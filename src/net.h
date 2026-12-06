@@ -62,6 +62,8 @@ int net_take_go(net_go *go);
  * car_link_deliver (the car_link_io's receive) */
 void net_race_send(const unsigned char *packet, int len);
 void net_race_receive(void);
+/* 1 once a valid RACE packet for the current race has arrived from machine `pcb` */
+int net_race_heard(int pcb);
 
 /* The LAN's games: while on, ask the Wi-Fi who hosts (a broadcast a second) and keep the
  * answers; net_found_list copies them (their count) */

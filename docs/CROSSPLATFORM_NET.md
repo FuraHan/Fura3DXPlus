@@ -121,15 +121,15 @@ After redirecting `stderr` to `save/log.txt`, log the active IP/mask/gateway/con
 
 ---
 
-### Patch 3 — Subnet-Directed LAN Broadcast + DNS / `host:port` / Dashed Codes (`src/net.c`)
+### Patch 3 — Subnet-Directed LAN Broadcast (Switch + Linux) + DNS / `host:port` / Dashed Codes (`src/net.c`)
 
 **Problems:**
-1. `net_scan()` only broadcasts `DISCOVER` to `INADDR_BROADCAST` (`255.255.255.255`), which Horizon OS `bsd:u` frequently drops/rejects (`ENETUNREACH`), breaking `GAMES NEARBY` auto-discovery between Switch and PC.
+1. `net_scan()` only broadcasts `DISCOVER` to `INADDR_BROADCAST` (`255.255.255.255`), which Horizon OS `bsd:u` frequently drops/rejects (`ENETUNREACH`) and which on multi-NIC / Docker / VPN Linux hosts leaves only the default route. Also `net_scan()` didn't explicitly `bind()` its UDP socket before calling `recvfrom()`.
 2. `net_open()` and `net_room_parse()` only accept literal dotted IPv4 or undashed 15-digit codes (no `:port`, no dashed `5-5-5` paste, and no DNS hostnames like `vs.example.com:27015`).
 
 **Fixes in `src/net.c`:**
-1. Include `<switch.h>` under `#ifdef __SWITCH__` (also provides `randomGet()` directly, so remove any duplicate `extern void randomGet(...)` prototype).
-2. In `net_scan()`, compute the Switch subnet broadcast address `(nip & nmask) | ~nmask` from `nifmGetCurrentIpConfigInfo()` and send `DISCOVER` to it **in addition to** `INADDR_BROADCAST` and `INADDR_LOOPBACK`:
+1. Include `<switch.h>` under `#ifdef __SWITCH__` (also provides `randomGet()` directly, so remove any duplicate `extern void randomGet(...)` prototype), and `<ifaddrs.h>` + `<net/if.h>` on non-Windows POSIX (Linux/macOS).
+2. In `net_scan()`, explicitly `bind()` `S.fd` to `INADDR_ANY:0`, collect subnet-directed broadcast addresses on Switch (`(nip & nmask) | ~nmask` via `nifmGetCurrentIpConfigInfo()`) **and** on Linux/macOS (`getifaddrs()` → every `IFF_UP | IFF_BROADCAST` IPv4 interface), and send `DISCOVER` to all subnet broadcasts **in addition to** `INADDR_BROADCAST` and `INADDR_LOOPBACK`:
    ```c
    uint32_t subnet_bcast = 0;
    #ifdef __SWITCH__
@@ -181,6 +181,28 @@ Reference implementation: [`src/vs_host.c`](../src/vs_host.c).
 3. Add `TAKEOVER_AFTER = 3.0` anti-hijack protection, `RACE_PACKET_MAX = 5 + 0x278 + 3` packet size validation, race-membership check before relaying, and switch from `time.time()` to `time.monotonic()`.
 
 Reference implementation: [`tools/vs_server.py`](../tools/vs_server.py).
+
+---
+
+### Patch 6 — Fix Fast-PC vs. Slow-Switch Race-Loading Deadlock (`src/net.h`, `src/net.c`, `src/app.c`)
+
+**Problem (Critical for Switch ↔ PC Crossplay):** A fast PC loads a course in ~4 frames (`0.06 s`), sends `HELLO(MENU_VS_LOADED)`, and waits on `"Please wait"`. A Nintendo Switch loading from SD card takes ~600 frames (`~10 s`). In stock `src/app.c`, on the exact frame the Switch finishes loading, it set `loaded = 1`, saw that the PC was already loaded, and **in the same frame** transitioned to `MENU_VS_RACE` (`status = 1`) — *never transmitting even a single `HELLO(MENU_VS_LOADED)` packet*. The PC then received 60 Hz `RACE` packets from the Switch for 30 seconds while still stuck on `"Please wait"`, until `VS_WAIT_MAX` kicked both back to the lobby!
+
+**Fix (Both Sender & Receiver):**
+1. **Sender (`src/app.c`):** Track `G.vs_loaded_sent` (incremented inside `vs_menu()` after `net_poll()` sends `MENU_VS_LOADED`), and require `G.vs_loaded_sent >= 1` before transitioning to `MENU_VS_RACE`.
+2. **Receiver (`src/net.h`, `src/net.c`, `src/app.c`):** Expose `int net_race_heard(int pcb)` returning `N.race != 0 && N.rx_any[pcb]`. In `vs_others_loaded()`, mark `pcb k` loaded if **either** `l->player[i].status == MENU_VS_LOADED` **or** `net_race_heard(k)` — so even if the single `MENU_VS_LOADED` UDP packet is dropped on Wi-Fi, the very first `RACE` packet (16 ms later) immediately unblocks the start!
+
+---
+
+### Patch 7 — Linux Firewall Note & Versus AI Benchmark Driver
+
+- **Linux `ufw` Firewall & Broadcast Replies:** When Switch hosts LAN and Linux scans `GAMES NEARBY`, Switch replies unicast from source port `27015:27024` to Linux's ephemeral scanner port. Linux `conntrack` does not associate a unicast reply with a broadcast query, so stateful firewalls (`ufw` / `nftables`) drop the `OFFER` unless you allow LAN host replies:
+  ```bash
+  sudo ufw allow 27015:27024/udp
+  sudo ufw allow in proto udp from 192.168.0.0/16 port 27015:27024
+  ```
+  *(Alternatively, entering Switch's LAN IP directly in `ONLINE VERSUS` sends a unicast `HELLO` which `conntrack` tracks automatically.)*
+- **AI Driver in LAN/Online Versus (`VS_AI` / `MT3DX_VS_AI=1..5`):** For hands-free cross-platform netcode benchmarking (Switch AI vs. PC AI), `MENU_VS` lobby includes a `DRIVER: HUMAN / AI (EASY..ACE)` toggle (`m->vs.ai_driver`, plus `MT3DX_VS_AI=1..5` env var). When active during `G.vs_race`, `race_frame()` drives `G.car` with `ai_step()` (using AT shifts, road/traffic observations, and remote `rival_body` positions) and logs `vs_ai` speed/RTT/steering telemetry every 5 s.
 
 ---
 

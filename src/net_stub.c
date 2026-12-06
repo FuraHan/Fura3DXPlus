@@ -22,6 +22,7 @@ int net_host_closed(void) { return 0; }
 int net_take_go(net_go *go) { return (void)go, 0; }
 void net_race_send(const unsigned char *packet, int len) { (void)packet, (void)len; }
 void net_race_receive(void) {}
+int net_race_heard(int pcb) { return (void)pcb, 0; }
 void net_scan(double now, int on) { (void)now, (void)on; }
 int net_found_list(net_found *out, int max) { return (void)out, (void)max, 0; }
 

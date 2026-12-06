@@ -388,7 +388,8 @@ static struct {
   double vs_area_at, vs_final_at;
   double vs_day_at, vs_day_final_at, vs_day_started, vs_tune_at;
   /* the race loaded: frames waited for the others', the machines (by PCB) seen loaded */
-  int vs_wait, vs_seen_loaded;
+  int vs_wait, vs_seen_loaded, vs_loaded_sent;
+  ai_slot vs_ai; /* optional AI driver for LAN/Online Versus benchmarking (G.menu.vs.ai_driver > 0) */
   net_go vs_go;
   int vs_timer_off; /* the versus host's TIME LIMIT off (its GO's ramp, bit 6) */
   float range_base[3]; /* the maps' draw ranges for this player (render_params.range) at DRAW DISTANCE's ARCADE */
@@ -2453,6 +2454,10 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
   G.race_model = &G.fd3s;
   G.rival = G.rival_env = -1;
   /* the versus: the server last used, this app's id there (fresh each start) */
+  if (getenv("MT3DX_VS_AI")) {
+    int d = atoi(getenv("MT3DX_VS_AI"));
+    if (d >= 1 && d <= 5) G.menu.vs.ai_driver = d;
+  }
   vs_ip_load();
   G.menu.vs.ramp = 6; /* WANGAN_OUT_13 */
   G.menu.vs.km = getenv("MT3DX_VSKM") ? atoi(getenv("MT3DX_VSKM")) : 13;  /* as the arcade's getJoinDist (MT3DX_VSKM: a test's shorter race) */
@@ -4926,7 +4931,9 @@ static void vs_menu(void) {
   }
   unsigned char profile[VS_PROFILE_LEN];
   vs_profile(profile);
-  net_poll(now, menu_vs_status(m), name, profile, VS_PROFILE_LEN);
+  int st_now = menu_vs_status(m);
+  net_poll(now, st_now, name, profile, VS_PROFILE_LEN);
+  if (st_now == MENU_VS_LOADED) G.vs_loaded_sent++;
   if (net_host_closed()) {
     vs_off();
     m->vs.state = MENU_VS_OFF, m->vs.n = 0;
@@ -5257,6 +5264,11 @@ static int vs_others_loaded(void) {
   int all = 1;
   for (int k = 0; k < G.vs_go.n && k < NET_PLAYERS; ++k) {
     if (k == G.vs_go.pcb || (G.vs_seen_loaded >> k & 1)) continue;
+    /* Also accept any incoming RACE packet from pcb k in case its single MENU_VS_LOADED HELLO was lost or skipped */
+    if (net_race_heard(k)) {
+      G.vs_seen_loaded |= 1 << k;
+      continue;
+    }
     for (int i = 0; i < l->n; ++i) {
       if (l->player[i].id != G.vs_go.player[k].id) continue;
       if (l->player[i].status == MENU_VS_LOADED) G.vs_seen_loaded |= 1 << k;
@@ -5487,6 +5499,7 @@ static void menu_frame(float dt, double frame_start) {
    * shown a moment at least) */
   if (vs && G.menu.ready && !G.menu.vs.loaded) {
     G.menu.vs.loaded = 1;
+    G.vs_loaded_sent = 0;
     fprintf(stderr, "versus: race loaded (%d frames)\n", G.menu.t);
   }
   int vs_waiting = vs && G.menu.vs.loaded && !vs_others_loaded();
@@ -5499,7 +5512,8 @@ static void menu_frame(float dt, double frame_start) {
     return;
   }
   G.menu.vs.wait_others = vs_waiting;
-  int vs_ready = vs && G.menu.ready && !G.menu.vs.wait_others && G.menu.t >= VS_LOADING_MIN;
+  /* Ensure at least one HELLO(MENU_VS_LOADED) has been sent before entering MENU_VS_RACE */
+  int vs_ready = vs && G.menu.ready && G.vs_loaded_sent >= 1 && !G.menu.vs.wait_others && G.menu.t >= VS_LOADING_MIN;
   if (vs_ready) go = 1;
   if (G.menu.save_erase) {
     save_erase(G.menu.save_erase);
@@ -5646,13 +5660,19 @@ static void menu_frame(float dt, double frame_start) {
      * Daikoku and met a junction its route never reaches (5.3 km to go: stuck) */
     if (!ten && !vs && G.menu.game == MENU_GAME_STORY) car_story_end(G.story_race == 0);
     car_set_rivals(rv, ten || vs ? 0 : G.n_rival);
-    if (car_start(&G.car, course, G.menu.manual, &spec) != 0) {
+    int race_manual = (vs && G.menu.vs.ai_driver > 0) ? 0 : G.menu.manual;
+    if (car_start(&G.car, course, race_manual, &spec) != 0) {
       fprintf(stderr, "course %d failed to start\n", course);
       if (vs) menu_vs_loading(&G.menu), G.menu.vs.state = MENU_VS_LOBBY;
       else menu_open(&G.menu);
     } else {
       effects_reset();
       G.vs_race = vs ? G.n_rival : 0;
+      if (G.vs_race && G.menu.vs.ai_driver > 0) {
+        int aid = G.menu.vs.ai_driver - 1;
+        ai_reset(&G.vs_ai, G.vs_go.pcb, aid, 0, G.vs_go.seed ^ G.vs_id);
+        fprintf(stderr, "versus: AI driver enabled (%s, pcb %d)\n", ai_diff_name(aid), G.vs_go.pcb);
+      }
       G.vs_prog_t = 0;
       story_cut_start();
       if (vs) G.menu.vs.state = MENU_VS_RACE;
@@ -7800,8 +7820,52 @@ void app_frame(float dt) {
       if (warp == -2) warp = getenv("MT3DX_WARPTEST") ? atoi(getenv("MT3DX_WARPTEST")) : -1;
       if (warp > 0 && G.race_frames == warp && i == 0) fprintf(stderr, "warp test: car_reset at frame %d\n", warp), car_reset(&G.car);
     }
-    car_autopilot(G.paused && G.vs_race); /* (a versus runs on under its pause menu: the pilot drives it) */
-    car_update(&G.car, &in);
+    if (G.vs_race && G.menu.vs.ai_driver > 0 && !G.paused) {
+      car_road_info road;
+      car_read_road(&road);
+      car_ai_obs obs[CAR_AI_MAX_OBS];
+      int n_obs = car_read_traffic_road(obs, CAR_AI_MAX_OBS);
+      if (road.valid) {
+        const float *b = G.car.body;
+        for (int k = 0; k < G.n_rival && k < CAR_RIVALS && n_obs < CAR_AI_MAX_OBS; ++k) {
+          if (!G.car.rival_shown[k]) continue;
+          const float *rb = G.car.rival_body[k];
+          float rx = (rb[12] - b[12]) * 0.1f, ry = (rb[13] - b[13]) * 0.1f, rz = (rb[14] - b[14]) * 0.1f;
+          float dz = rx * b[8] + ry * b[9] + rz * b[10];
+          float dx = -(rx * b[0] + ry * b[1] + rz * b[2]);
+          if (fabsf(dz) < 150.0f) {
+            obs[n_obs].odo = road.odo + dz * 1000.0f;
+            obs[n_obs].sx = road.sx + dx * 1000.0f;
+            obs[n_obs].speed_mps = sqrtf(G.car.rival_effect[k].vel[0] * G.car.rival_effect[k].vel[0] +
+                                         G.car.rival_effect[k].vel[2] * G.car.rival_effect[k].vel[2]);
+            obs[n_obs].half_w_mm = 940.0f;
+            obs[n_obs].len_mm = 4600.0f;
+            obs[n_obs].kind = 1;
+            obs[n_obs].seat = 1 + k;
+            n_obs++;
+          }
+        }
+      }
+      car_input ai_in;
+      float tsx = 0.0f, bias = 0.0f, urg = 0.0f;
+      ai_step(&G.vs_ai, &G.car, &road, obs, n_obs, &ai_in, &tsx, &bias, &urg);
+      car_set_ai_pilot(1, tsx, bias, urg);
+      car_autopilot(0);
+      car_update(&G.car, &ai_in);
+      car_set_ai_pilot(0, 0.0f, 0.0f, 0.0f);
+      if (G.vs_ai.ticks > 0 && G.vs_ai.ticks % 300 == 0) {
+        fprintf(stderr, "vs_ai t=%ds pcb=%d diff=%s avg=%.1f peak=%.1f cur=%.1f rem=%.0fm rtt=%.0fms st=%.3f\n",
+                G.vs_ai.ticks / 60, G.vs_go.pcb, ai_diff_name(G.vs_ai.diff),
+                (double)(G.vs_ai.speed_sum / (float)G.vs_ai.ticks) * 3.6,
+                (double)G.vs_ai.speed_peak * 3.6, (double)fabsf(car_kmh(&G.car)),
+                (double)G.car.race.remain, net_rtt_ms(),
+                (double)(G.vs_ai.steer_abs_sum / (float)G.vs_ai.ticks));
+      }
+    } else {
+      car_set_ai_pilot(0, 0.0f, 0.0f, 0.0f);
+      car_autopilot(G.paused && G.vs_race); /* (a versus runs on under its pause menu: the pilot drives it) */
+      car_update(&G.car, &in);
+    }
     pend_up = pend_down = pend_gear = 0;
     haptic_set_levels(G.menu.rum);
     haptic_step(&G.car, G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f && app_racing());

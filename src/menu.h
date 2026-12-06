@@ -489,6 +489,7 @@ typedef struct {
     short glyph[MENU_VS_PLAYERS][5]; /* the names' own characters (namedb.h's, -1 past the end; none from an older build) */
     unsigned char mismatch[MENU_VS_PLAYERS]; /* a player on another build (app.c VS_BUILD): no start with one */
     int ready, auto_ready;  /* this player is ready for the next round (a click each round; the host's START waits for every other player), and clicks it by itself (AUTO READY, saved) */
+    int ai_driver;          /* 0: HUMAN, 1..5: AI EASY..ACE (auto-drives this machine in LAN/Online Versus for benchmarking) */
     unsigned char ready_of[MENU_VS_PLAYERS]; /* each player's, from its status */
     int free; /* FREE DRIVE (hidden, experimental): this machine's own versus game, started at once, 99 km (app.c vs_menu) */
     int away; /* out of the lobby, still in its game: 1 CHANGE CAR (the garage's cars, no new one), 2 CUSTOMIZE CAR (no delete); NOT READY meanwhile, back to the lobby after */

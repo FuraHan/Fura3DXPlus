@@ -433,6 +433,10 @@ void net_race_receive(void) {
     }
 }
 
+int net_race_heard(int pcb) {
+  return N.race != 0 && pcb >= 0 && pcb < CAR_LINK_MACHINES && N.rx_any[pcb];
+}
+
 /* ---- the LAN's games: a DISCOVER to the Wi-Fi's broadcast address (and the loopback, for a
  * host on this machine: the harness) every SCAN_EVERY s, each host's OFFER kept till it has
  * been quiet SCAN_GONE s */

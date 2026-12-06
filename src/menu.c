@@ -10899,7 +10899,7 @@ void menu_name_ascii(const menu_state *m, char *out, int n) {
 #define VS_ICON 107010
 #define VS_LINE 107020
 enum { VS_KEYS = 12, VS_CONNECT = VS_KEYS, VS_RAMP_L, VS_RAMP_R, VS_KM_L, VS_KM_R, VS_START, VS_HOSTNET /* (online: host a game here) */, VS_AUTO /* (a player's: ready by itself each round) */,
-       VS_GARAGE /* (in the lobby: CHANGE CAR) */, VS_CUSTOM /* (and CUSTOMIZE CAR) */, VS_ADDRBOX /* (online: address/hostname input box for OSK / typing) */, VS_BUTTONS };
+       VS_GARAGE /* (in the lobby: CHANGE CAR) */, VS_CUSTOM /* (and CUSTOMIZE CAR) */, VS_ADDRBOX /* (online: address/hostname input box for OSK / typing) */, VS_AI /* (in the lobby: AI DRIVER toggle for LAN/Online benchmarking) */, VS_BUTTONS };
 #define VS_LEFT 60.0f
 #define VS_RIGHT 520.0f
 #define VS_RIGHT_W 460.0f
@@ -10926,6 +10926,7 @@ static void vs_button(const menu_state *m, int b, float r[4]) {
     { VS_LEFT, 444, 200, 56 },         /* CHANGE CAR */
     { VS_LEFT + 210, 444, 200, 56 },   /* CUSTOMIZE CAR */
     { VS_LEFT, 182, 410, 56 },         /* ADDRESS BOX */
+    { VS_LEFT, 388, 410, 46 },         /* AI DRIVER */
   };
   memcpy(r, R[b - VS_KEYS], sizeof R[0]);
   if (b == VS_CONNECT && m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF) r[2] = 200; /* (the address's CONNECT leaves room for HOST ONLINE) */
@@ -10957,7 +10958,7 @@ static int vs_visible(const menu_state *m, int b) {
   if (b < VS_KEYS && m->vs.kind != MENU_VS_NET && b >= m->vs.n_found) return 0;
   if (b == VS_HOSTNET) return m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF;
   if (b == VS_ADDRBOX) return m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF;
-  if (b == VS_GARAGE || b == VS_CUSTOM) return m->vs.state == MENU_VS_LOBBY && !m->vs.area_go; /* (anyone in the lobby) */
+  if (b == VS_GARAGE || b == VS_CUSTOM || b == VS_AI) return m->vs.state == MENU_VS_LOBBY && !m->vs.area_go; /* (anyone in the lobby) */
   if (b == VS_START || b == VS_AUTO) return m->vs.state == MENU_VS_LOBBY && (b == VS_START || m->vs.me != m->vs.host); /* (a player's READY takes the host's START's place) */
   if (b > VS_CONNECT && !vs_host(m)) return 0;
   return b != VS_RAMP_L && b != VS_RAMP_R; /* the area is voted (MENU_VS_AREA) */
@@ -11103,6 +11104,9 @@ static void vs_step(menu_state *m, const menu_in *in) {
     m->vs.km += b == VS_KM_L ? -1 : 1;
     m->vs.km = m->vs.km < 1 ? 1 : m->vs.km > 50 ? 50 : m->vs.km;
     snd_menu(SND_CURSOR);
+  } else if (b == VS_AI) {
+    m->vs.ai_driver = (m->vs.ai_driver + 1) % 6;
+    snd_menu(SND_SELECT);
   } else if (b == VS_GARAGE || b == VS_CUSTOM) { /* out to the garage's cars or the car's settings, the game kept (vs_away_enter) */
     snd_menu(SND_SELECT);
     vs_away_enter(m, b == VS_GARAGE ? 1 : 2);
@@ -11259,7 +11263,15 @@ static void draw_vs(const menu_state *m, int clock, int bars, float screen_w, fl
     hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_HOSTNET));
     vs_centred("HOST ONLINE", r, 2.6f, 1, 1, 1, 0.95f);
   }
-  if (m->vs.state == MENU_VS_LOBBY && !m->vs.area_go) { /* CHANGE CAR and CUSTOMIZE CAR, above LEAVE / STOP HOSTING */
+  if (m->vs.state == MENU_VS_LOBBY && !m->vs.area_go) { /* AI DRIVER, CHANGE CAR and CUSTOMIZE CAR, above LEAVE / STOP HOSTING */
+    static const char *const VS_AI_LAB[6] = {
+      "DRIVER: HUMAN", "DRIVER: AI (EASY)", "DRIVER: AI (NORMAL)",
+      "DRIVER: AI (HARD)", "DRIVER: AI (EXPERT)", "DRIVER: AI (ACE)"
+    };
+    int aid = m->vs.ai_driver >= 0 && m->vs.ai_driver < 6 ? m->vs.ai_driver : 0;
+    vs_button(m, VS_AI, r);
+    hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_AI));
+    vs_centred(VS_AI_LAB[aid], r, 2.5f, aid ? O[0] : 1.0f, aid ? O[1] : 1.0f, aid ? O[2] : 1.0f, 0.95f);
     vs_button(m, VS_GARAGE, r);
     hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_GARAGE));
     vs_centred("CHANGE CAR", r, 2.8f, 1, 1, 1, 0.95f);
