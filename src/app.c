@@ -4154,6 +4154,11 @@ static void movie_open(int select, int race, const int *rows, int n_rows) {
   G.movie_frame = 0;
   G.movie_fade = mv->fade;
   G.movie_in = 0;
+  /* Reset race sound memory so cutscenes never trigger stale countdown/GO or last-second timer ticks (B-398) */
+  G.time_shown = 0;
+  G.count_shown = 0;
+  G.sign = 0;
+  G.sign_t = 0;
   car_movie_update(&G.car, 0);
   hud_demo_start(mv->demo);
 }
@@ -4196,6 +4201,9 @@ static void movie_close(void) {
   G.movie_in = G.movie_fade ? MOVIE_FADE : 0;
   G.race_frames = 0, G.over_drawn = 0;
   G.time_shown = (int)G.car.race.time_left;
+  G.count_shown = 0;
+  G.sign = 0;
+  G.sign_t = 0;
   G.top_kmh = 0;
 }
 
@@ -5385,7 +5393,7 @@ static void menu_frame(float dt, double frame_start) {
     G.local_menu[0].local_mp = 1;
     G.local_menu[0].local_seat = 0;
     G.local_menu[0].local_done = 1;
-    if (G.menu.maker < CARDB_MAKERS && G.menu.car < 12) used |= 1ULL << (G.menu.maker * 12 + G.menu.car);
+    if (G.menu.maker < CARDB_MAKERS && G.menu.car < 12 && G.menu.maker * 12 + G.menu.car < 64) used |= 1ULL << (G.menu.maker * 12 + G.menu.car);
     /* Seats 1..N-1: CPU rivals with random standard cars & difficulty-scaled tunes */
     for (int p = 1; p < G.local_n; ++p) {
       G.local_cpu[p] = 1;
@@ -5697,6 +5705,9 @@ static void menu_frame(float dt, double frame_start) {
       }
       G.top_kmh = 0;
       G.time_shown = (int)G.car.race.time_left;
+      G.count_shown = 0;
+      G.sign = 0;
+      G.sign_t = 0;
       G.ten_rival_on = -1;
       G.ten_freeze = G.ten_beaten_on = G.ten_bgm_off = 0;
       G.ten_bgm_round = 0;
@@ -6477,6 +6488,7 @@ static void local_race_start(void) {
   G.view_far = 20000.0f * MENU_FAR_K[s];
   snd_set_car(specs[0].type, specs[0].power);
   snd_set_rev_tone(G.menu.rev_tone_on);
+  snd_car_mute(0);
   if (G.menu.song <= 0) G.menu.song = 1 + (rand() % 18);
 
   G.local_paused = 0;
@@ -6485,6 +6497,10 @@ static void local_race_start(void) {
   G.local_pause_sel = 0;
   G.local_res_sel = 0;
   G.local_over_frames = 0;
+  G.time_shown = (int)G.local_car[0].race.time_left;
+  G.count_shown = 0;
+  G.sign = 0;
+  G.sign_t = 0;
   G.race_frames = 0;
   G.in_menu = 0;
   G.local_phase = 4;
@@ -6794,7 +6810,7 @@ static void local_race_frame(float dt) {
       unsigned rng = (unsigned)time(NULL) ^ 0x61C88647u ^ (unsigned)G.race_frames;
       unsigned long long used = 0;
       if (G.local_npc_mode) {
-        if (G.menu.maker < CARDB_MAKERS && G.menu.car < 12) used |= 1ULL << (G.menu.maker * 12 + G.menu.car);
+        if (G.menu.maker < CARDB_MAKERS && G.menu.car < 12 && G.menu.maker * 12 + G.menu.car < 64) used |= 1ULL << (G.menu.maker * 12 + G.menu.car);
         for (int p = 1; p < G.local_n; ++p) {
           menu_local_init_seat(&G.local_menu[p], p, G.local_n);
           int mk, ci, col, pw, hd;
@@ -6948,6 +6964,36 @@ static void local_race_frame(float dt) {
                   G.local_car[p].race.vs_place > 0 ? G.local_car[p].race.vs_place : G.local_car[p].race.vs_rank + 1,
                   G.local_ai[p].traffic_hits, G.local_ai[p].wall_ticks);
     }
+    /* Local Match / NPC Versus race sound cues (countdown 3-2-1-GO, timer ticks, TIME EXTEND, route signs) */
+    if (G.local_phase == 4 && !G.local_paused) {
+      car_race *lr = &G.local_car[0].race;
+      if (lr->extended > 0 && !car_timer_off()) {
+        snd_menu(SND_TIME_EXTEND);
+        for (int p = 0; p < G.local_n; ++p) {
+          hud_set_slot(p);
+          hud_time_extend(G.local_car[p].race.total);
+        }
+        hud_set_slot(0);
+      }
+      for (int p = 0; p < G.local_n; ++p) G.local_car[p].race.extended = 0;
+      int left = (int)lr->time_left;
+      if (left < G.time_shown && left <= 9 && lr->state != CAR_RACE_GOAL && !car_timer_off())
+        snd_menu(left >= 5 ? SND_TIME_COUNT : SND_TIME_COUNT_LAST);
+      G.time_shown = left;
+      int count = lr->countdown > 0.0f ? (int)(lr->countdown + 1.0f / 12.0f) : 0;
+      if (count != G.count_shown && count <= 2) snd_menu(count ? SND_START321 : SND_START_GO);
+      G.count_shown = count;
+      int sign = lr->state == CAR_RACE_RUN ? lr->sign : 0;
+      if (sign != G.sign) {
+        G.sign = sign;
+        G.sign_t = 0;
+      }
+      if (G.sign > 0 && G.sign <= HUD_SIGNS && G.sign_t <= 0) {
+        snd_menu(hud_sign_blinks(G.sign) ? SND_TURN2 : G.sign >= 12 ? SND_TURN3 : SND_TURN);
+        G.sign_t = hud_sign_blinks(G.sign) ? 20 : 1 << 30;
+      }
+      G.sign_t--;
+    }
     /* Per-seat arcade finish trigger & 60 Hz placement animation (1st/4, 2nd/4, etc.) */
     if (G.local_phase == 4 && !G.local_paused) {
       for (int p = 0; p < G.local_n; ++p) {
@@ -6975,7 +7021,10 @@ static void local_race_frame(float dt) {
 
   /* Audio driven by P1 car while running */
   if (G.local_paused || G.local_phase == 5) snd_quiet();
-  else snd_update(&G.local_car[0], &in0, dt);
+  else {
+    snd_car_mute(G.local_menu[0].finish || (G.local_car[0].race.play_state == 2 && G.local_car[0].race.countdown <= 0.0f && G.local_car[0].race.remain <= 0.0f));
+    snd_update(&G.local_car[0], &in0, dt);
+  }
 
   /* Render Blur-style 2P/3P/4P split-screen viewports */
   G.rp.time += dt;
@@ -7755,37 +7804,41 @@ void app_frame(float dt) {
     G.ten_rival_on = race->ten_rival;
     snd_menu(race->ten_rival == G.n_ten - 1 ? SND_APPROACH3 : SND_APPROACH2);
   }
-  if (race->extended > 0 && !car_timer_off()) { /* (TIME LIMIT off: no TIME EXTEND, the time stays 999) */
-    snd_menu(SND_TIME_EXTEND);
-    hud_time_extend(race->total);
+  if (!movie) {
+    if (race->extended > 0 && !car_timer_off()) { /* (TIME LIMIT off: no TIME EXTEND, the time stays 999) */
+      snd_menu(SND_TIME_EXTEND);
+      hud_time_extend(race->total);
+    }
+    race->extended = 0;
+    int left = (int)race->time_left;
+    if (left < G.time_shown && left <= 9 && race->state != CAR_RACE_GOAL && !car_timer_off())
+      snd_menu(left >= 5 ? SND_TIME_COUNT : SND_TIME_COUNT_LAST);
+    G.time_shown = left;
+    if (G.vs_race) {
+      static int was_state = -99;
+      if (race->play_state != was_state) fprintf(stderr, "versus: play state %d -> %d (remain %.0f m, rank %d, place %d, time left %.0f)\n", was_state, race->play_state, (double)race->remain, race->vs_rank, race->vs_place, (double)race->time_left);
+      was_state = race->play_state;
+    }
+    /* the start's countdown (clStandardConsole::update -> clCountDownConsole::setCountDown):
+     * (int)(the seconds left + 1/12) as it changes; 2 and 1 with start321, 0 (GO) with start_go */
+    int count = race->countdown > 0.0f ? (int)(race->countdown + 1.0f / 12.0f) : 0;
+    if (count != G.count_shown && count <= 2) snd_menu(count ? SND_START321 : SND_START_GO);
+    G.count_shown = count;
+    /* the route sign's sound (clSignConsole::draw): as it comes, and the blinking ones' every
+     * 20 frames while they stay; turning2 for those, turning3 for the green arrows */
+    int sign = race->state == CAR_RACE_RUN ? race->sign : 0;
+    if (sign != G.sign) {
+      G.sign = sign;
+      G.sign_t = 0;
+    }
+    if (G.sign > 0 && G.sign <= HUD_SIGNS && G.sign_t <= 0) {
+      snd_menu(hud_sign_blinks(G.sign) ? SND_TURN2 : G.sign >= 12 ? SND_TURN3 : SND_TURN);
+      G.sign_t = hud_sign_blinks(G.sign) ? 20 : 1 << 30;
+    }
+    G.sign_t -= steps;
+  } else {
+    race->extended = 0;
   }
-  race->extended = 0;
-  int left = (int)race->time_left;
-  if (left < G.time_shown && left <= 9 && race->state != CAR_RACE_GOAL)
-    snd_menu(left >= 5 ? SND_TIME_COUNT : SND_TIME_COUNT_LAST);
-  G.time_shown = left;
-  if (G.vs_race) {
-    static int was_state = -99;
-    if (race->play_state != was_state) fprintf(stderr, "versus: play state %d -> %d (remain %.0f m, rank %d, place %d, time left %.0f)\n", was_state, race->play_state, (double)race->remain, race->vs_rank, race->vs_place, (double)race->time_left);
-    was_state = race->play_state;
-  }
-  /* the start's countdown (clStandardConsole::update -> clCountDownConsole::setCountDown):
-   * (int)(the seconds left + 1/12) as it changes; 2 and 1 with start321, 0 (GO) with start_go */
-  int count = race->countdown > 0.0f ? (int)(race->countdown + 1.0f / 12.0f) : 0;
-  if (count != G.count_shown && count <= 2) snd_menu(count ? SND_START321 : SND_START_GO);
-  G.count_shown = count;
-  /* the route sign's sound (clSignConsole::draw): as it comes, and the blinking ones' every
-   * 20 frames while they stay; turning2 for those, turning3 for the green arrows */
-  int sign = race->state == CAR_RACE_RUN ? race->sign : 0;
-  if (sign != G.sign) {
-    G.sign = sign;
-    G.sign_t = 0;
-  }
-  if (G.sign > 0 && G.sign <= HUD_SIGNS && G.sign_t <= 0) {
-    snd_menu(hud_sign_blinks(G.sign) ? SND_TURN2 : G.sign >= 12 ? SND_TURN3 : SND_TURN);
-    G.sign_t = hud_sign_blinks(G.sign) ? 20 : 1 << 30;
-  }
-  G.sign_t -= steps;
   if (race->state == CAR_RACE_RUN && race->countdown <= 0.0f) {
     G.top_kmh = fmaxf(G.top_kmh, car_kmh(&G.car));
     if (getenv("MT3DX_OWNSEL") && G.menu.own_sel < 0 && G.menu.n_own > 0) G.menu.own_sel = atoi(getenv("MT3DX_OWNSEL")) % G.menu.n_own; /* test: a card in hand (the test saves have none) */

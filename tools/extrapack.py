@@ -479,6 +479,9 @@ def main():
     sprites += registration_labels(elf, names, root)
     sprites.append((QMARK_ID, qmark()))
     sprites += [(PAUSE_TEXT_BASE + k, pause_word(w, font)) for k, w in enumerate(PAUSE_WORDS)]
+    import pack_fura_discs
+    sprites += pack_fura_discs.build_fura_sprites(font=font, car_fn=car, pause_word_fn=pause_word,
+                                                  ex_disc_base=EX_DISC_BASE, ex_title_base=EX_TITLE_BASE)
     sprites.append((PAUSE_TITLE_ID, headline.render_title_centred(PAUSE_TITLE, 160, 32, 24)))
     sprites.append((BLACKREF_ID, Image.open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "media", "black_level_ref.jpg")).convert("RGBA")))
     # the 10 out run's five soundtracks' names for the BGM select (the table's titles of their first loops, in app.c's TEN_LOOP order d, e, a, b, c),

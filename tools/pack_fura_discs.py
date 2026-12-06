@@ -11,14 +11,13 @@ from PIL import Image, ImageDraw, ImageFont
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headline  # noqa: E402
 import vsdiscs  # noqa: E402
-import extrapack  # noqa: E402
 
 SS = vsdiscs.SS
-EX_DISC_BASE = extrapack.EX_DISC_BASE    # 116000
-EX_TITLE_BASE = extrapack.EX_TITLE_BASE  # 116100
+EX_DISC_BASE = 116000
+EX_TITLE_BASE = 116100
 
 
-def draw_picto_npc(w, h):
+def draw_picto_npc(w, h, car_fn):
     """Black CPU microchip linked to a sports car silhouette (matches LAN/Server versus style)."""
     im = Image.new("L", (w, h), 255)
     d = ImageDraw.Draw(im)
@@ -50,15 +49,15 @@ def draw_picto_npc(w, h):
     # Right: sleek Wangan coupe silhouette (reusing extrapack.car scaled into right half)
     car_w, car_h = int(w * 0.48), int(h * 0.78)
     car_im = Image.new("L", (car_w, car_h), 255)
-    extrapack.car(ImageDraw.Draw(car_im), car_w, car_h, tuned=True)
+    car_fn(ImageDraw.Draw(car_im), car_w, car_h, tuned=True)
     im.paste(car_im, (int(w * 0.48), int((h - car_h) * 0.52)))
     return im
 
 
-def draw_picto_single(w, h):
+def draw_picto_single(w, h, car_fn):
     """Single tuned sports car silhouette."""
     im = Image.new("L", (w, h), 255)
-    extrapack.car(ImageDraw.Draw(im), w, h, tuned=True)
+    car_fn(ImageDraw.Draw(im), w, h, tuned=True)
     return im
 
 
@@ -149,37 +148,50 @@ def patch_menu_extra(path, new_sprites):
     print(f"patched {path}: {len(kept)} sprites (+{len(new_sprites)} custom)")
 
 
-def main():
-    font = vsdiscs.default_font()
+def build_fura_sprites(font=None, car_fn=None, pause_word_fn=None, ex_disc_base=EX_DISC_BASE, ex_title_base=EX_TITLE_BASE, save_ref=False):
+    """Build all Fura3DXPlus custom discs, topbar titles, NPC band, and NEW RACE pause word."""
+    if font is None:
+        font = vsdiscs.default_font()
+    if car_fn is None or pause_word_fn is None:
+        import extrapack
+        if car_fn is None:
+            car_fn = extrapack.car
+        if pause_word_fn is None:
+            pause_word_fn = extrapack.pause_word
     iw, ih = (vsdiscs.BOX[2] - vsdiscs.BOX[0] - 8) * SS, (vsdiscs.BOX[3] - vsdiscs.BOX[1] - 8) * SS
 
-    im_single = render_disc_two_line(draw_picto_single(iw, ih), "Single", "Player", font, is_sub=False)
+    im_single = render_disc_two_line(draw_picto_single(iw, ih, car_fn), "Single", "Player", font, is_sub=False)
     im_local = render_disc_two_line(draw_picto_local(iw, ih), "Local", "Multi", font, is_sub=False)
-    im_npc = render_disc_two_line(draw_picto_npc(iw, ih), "NPC", "versus", font, is_sub=True)
+    im_npc = render_disc_two_line(draw_picto_npc(iw, ih, car_fn), "NPC", "versus", font, is_sub=True)
     im_npc_txt = render_npc_txt(font, "Race against 1 to 3 CPU rivals.")
 
-    # Save generated NPC versus art under tools/vsdisc/ for reference
-    vsdisc_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsdisc")
-    im_npc.save(os.path.join(vsdisc_dir, "icon_npc.png"))
-    im_npc_txt.save(os.path.join(vsdisc_dir, "txt_npc.png"))
+    if save_ref:
+        vsdisc_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsdisc")
+        im_npc.save(os.path.join(vsdisc_dir, "icon_npc.png"))
+        im_npc_txt.save(os.path.join(vsdisc_dir, "txt_npc.png"))
 
-    import extrapack
-    im_new_race = extrapack.pause_word("NEW RACE", font)
+    im_new_race = pause_word_fn("NEW RACE", font)
 
-    sprites = [
-        (EX_DISC_BASE + 19, im_single),
-        (EX_DISC_BASE + 20, im_local),
-        (EX_DISC_BASE + 21, im_npc),
-        (EX_DISC_BASE + 22, im_npc_txt),
-        (EX_TITLE_BASE + 35, headline.render_title_sprite("Select play mode")),
-        (EX_TITLE_BASE + 36, headline.render_title_sprite("Local multiplayer")),
-        (EX_TITLE_BASE + 37, headline.render_title_sprite("NPC versus battle")),
+    return [
+        (ex_disc_base + 19, im_single),
+        (ex_disc_base + 20, im_local),
+        (ex_disc_base + 21, im_npc),
+        (ex_disc_base + 22, im_npc_txt),
+        (ex_title_base + 35, headline.render_title_sprite("Select play mode")),
+        (ex_title_base + 36, headline.render_title_sprite("Local multiplayer")),
+        (ex_title_base + 37, headline.render_title_sprite("NPC versus battle")),
         (123014, im_new_race),
     ]
 
+
+def main():
+    sprites = build_fura_sprites(save_ref=True)
+
     for rel in (
         "Fura3DXPlus-Export/data/menu_extra.bin",
+        "Fura3DXPlus-Japan/data/menu_extra.bin",
         "Super3DXPlus-Export/data/menu_extra.bin",
+        "Super3DXPlus-Japan/data/menu_extra.bin",
         "data/menu_extra.bin",
         "output-switch/switch/Fura3DXPlus/data/menu_extra.bin",
     ):

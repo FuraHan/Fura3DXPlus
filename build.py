@@ -669,7 +669,7 @@ def tools_hash(skip=(), only=None):
 # Conversion steps cheap enough to redo alone (tools/pipeline.py convert --only <step>, seconds): the tools files only that step reads, and the data
 # files it writes. When nothing but these files changed since a build, the setup redoes those steps and copies their files into the build, instead of the
 # hour-long conversion. (A file another step reads too belongs to the core: changing it still converts everything.)
-STEP_ONLY = {"extras": (("tools/extrapack.py",), ("menu_extra.bin",)),
+STEP_ONLY = {"extras": (("tools/extrapack.py", "tools/pack_fura_discs.py"), ("menu_extra.bin",)),
              "sound": (("tools/soundlist.py",), ("sound",)),  # (a folder: copied whole, the music in it kept)
              "minicourse": (("tools/stage/pack_mini.py",), ("minicourse.wpk", "minicourse.names"))}
 # the maps (seconds each): no files of their own (pack.py and pack_city.py are every pack's), so only an UPGRADES entry names them
