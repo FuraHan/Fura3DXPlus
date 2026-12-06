@@ -135,6 +135,15 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
     memcpy(o + 5, name, strlen(name) < NET_NAME ? strlen(name) : NET_NAME);
     put32(o + 5 + NET_NAME, H.owner);
     send_to(from, o, sizeof o);
+    if (!loopback_addr(from)) {
+      static uint32_t last_disc_ip;
+      if (from->a.sin_addr.s_addr != last_disc_ip) {
+        last_disc_ip = from->a.sin_addr.s_addr;
+        char fip[16] = "";
+        inet_ntop(AF_INET, &from->a.sin_addr, fip, sizeof fip);
+        fprintf(stderr, "versus host: DISCOVER from %s:%d -> sent OFFER\n", fip, ntohs(from->a.sin_port));
+      }
+    }
     return;
   }
   case RACE: {

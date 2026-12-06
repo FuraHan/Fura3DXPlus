@@ -12,6 +12,9 @@
 #include "netsock.h"
 #ifdef __SWITCH__
 #include <switch.h>
+#elif !defined(_WIN32)
+#include <ifaddrs.h>
+#include <net/if.h>
 #endif
 
 enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED };
@@ -438,6 +441,7 @@ static struct {
   double last;
   net_found found[NET_FOUND];
   int n;
+  int logged;
 } S = { .fd = NET_NOFD };
 
 void net_scan(double now, int on) {
@@ -453,8 +457,15 @@ void net_scan(double now, int on) {
     if (!net_fd_ok(S.fd)) return;
     int one = 1;
     setsockopt(S.fd, SOL_SOCKET, SO_BROADCAST, NET_SOCKOPT(&one), sizeof one);
+    struct sockaddr_in bind_a;
+    memset(&bind_a, 0, sizeof bind_a);
+    bind_a.sin_family = AF_INET;
+    bind_a.sin_addr.s_addr = htonl(INADDR_ANY);
+    bind_a.sin_port = 0;
+    bind(S.fd, (struct sockaddr *)&bind_a, sizeof bind_a);
     net_fd_nonblock(S.fd);
     S.last = -1e9;
+    S.logged = 0;
   }
   unsigned char b[256];
   for (;;) {
@@ -468,7 +479,8 @@ void net_scan(double now, int on) {
     uint32_t id = get32(b + 5 + NET_NAME);
     int k = 0;
     while (k < S.n && S.found[k].id != id) k++;
-    if (k == S.n) {
+    int is_new = (k == S.n);
+    if (is_new) {
       if (S.n >= NET_FOUND) continue;
       S.n++;
       memset(&S.found[k], 0, sizeof S.found[k]);
@@ -483,6 +495,11 @@ void net_scan(double now, int on) {
     f->name[NET_NAME] = 0;
     f->n = b[4];
     f->seen = now;
+    if (is_new) {
+      char shown[24];
+      log_mask_ip(f->ip, shown);
+      fprintf(stderr, "versus scan: found %s at %s:%d (%d players)\n", f->name, shown, f->port, f->n);
+    }
   }
   for (int k = S.n - 1; k >= 0; --k)
     if (now - S.found[k].seen > SCAN_GONE) memmove(&S.found[k], &S.found[k + 1], sizeof S.found[0] * (size_t)(--S.n - k));
@@ -493,27 +510,61 @@ void net_scan(double now, int on) {
   struct sockaddr_in to;
   memset(&to, 0, sizeof to);
   to.sin_family = AF_INET;
-  uint32_t subnet_bcast = 0;
+  uint32_t bcasts[8];
+  int nbcasts = 0;
 #ifdef __SWITCH__
   {
     /* Horizon OS bsd:u frequently drops/rejects 255.255.255.255; also send to the subnet-directed
      * broadcast (ip & mask) | ~mask obtained from nifm so LAN discovery works reliably Switch <-> PC. */
     u32 nip = 0, nmask = 0, ngw = 0, ndns1 = 0, ndns2 = 0;
     if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&nip, &nmask, &ngw, &ndns1, &ndns2)) && nip != 0 && nmask != 0)
-      subnet_bcast = (nip & nmask) | ~nmask;
+      bcasts[nbcasts++] = (nip & nmask) | ~nmask;
+  }
+#elif !defined(_WIN32)
+  {
+    /* Enumerate every UP IPv4 interface's subnet broadcast so multi-NIC / Docker / VPN Linux hosts
+     * reliably reach Wi-Fi/LAN peers (255.255.255.255 only leaves the default route). */
+    struct ifaddrs *ifa = NULL;
+    if (getifaddrs(&ifa) == 0) {
+      for (struct ifaddrs *cur = ifa; cur && nbcasts < 8; cur = cur->ifa_next) {
+        if (!cur->ifa_addr || cur->ifa_addr->sa_family != AF_INET) continue;
+        if (!(cur->ifa_flags & IFF_UP) || (cur->ifa_flags & IFF_LOOPBACK)) continue;
+        uint32_t ba = 0;
+        if ((cur->ifa_flags & IFF_BROADCAST) && cur->ifa_broadaddr && cur->ifa_broadaddr->sa_family == AF_INET) {
+          ba = ((struct sockaddr_in *)cur->ifa_broadaddr)->sin_addr.s_addr;
+        } else if (cur->ifa_netmask && cur->ifa_netmask->sa_family == AF_INET) {
+          uint32_t ip = ((struct sockaddr_in *)cur->ifa_addr)->sin_addr.s_addr;
+          uint32_t nm = ((struct sockaddr_in *)cur->ifa_netmask)->sin_addr.s_addr;
+          if (ip && nm) ba = (ip & nm) | ~nm;
+        }
+        if (!ba || ba == htonl(INADDR_BROADCAST)) continue;
+        int dup = 0;
+        for (int j = 0; j < nbcasts; ++j) if (bcasts[j] == ba) dup = 1;
+        if (!dup) bcasts[nbcasts++] = ba;
+      }
+      freeifaddrs(ifa);
+    }
   }
 #endif
   for (int p = 0; p < NET_PORT_TRIES; ++p) { /* (a host on another port than the usual, its own taken: the ports it tries) */
     to.sin_port = htons((uint16_t)(NET_PORT + p));
-    if (subnet_bcast) {
-      to.sin_addr.s_addr = subnet_bcast;
-      sendto(S.fd, (const char *)d, sizeof d, 0, (struct sockaddr *)&to, sizeof to);
+    for (int j = 0; j < nbcasts; ++j) {
+      to.sin_addr.s_addr = bcasts[j];
+      net_ssize r = sendto(S.fd, (const char *)d, sizeof d, 0, (struct sockaddr *)&to, sizeof to);
+      if (!S.logged && p == 0) {
+        char bs[16] = "";
+        inet_ntop(AF_INET, &to.sin_addr, bs, sizeof bs);
+        fprintf(stderr, "versus scan: subnet broadcast %s -> %s (errno=%d)\n", bs, r >= 0 ? "ok" : "err", r >= 0 ? 0 : errno);
+      }
     }
     to.sin_addr.s_addr = htonl(INADDR_BROADCAST);
-    sendto(S.fd, (const char *)d, sizeof d, 0, (struct sockaddr *)&to, sizeof to);
+    net_ssize r_all = sendto(S.fd, (const char *)d, sizeof d, 0, (struct sockaddr *)&to, sizeof to);
+    if (!S.logged && p == 0)
+      fprintf(stderr, "versus scan: 255.255.255.255 -> %s (errno=%d)\n", r_all >= 0 ? "ok" : "err", r_all >= 0 ? 0 : errno);
     to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     sendto(S.fd, (const char *)d, sizeof d, 0, (struct sockaddr *)&to, sizeof to);
   }
+  S.logged = 1;
 }
 
 int net_found_list(net_found *out, int max) {

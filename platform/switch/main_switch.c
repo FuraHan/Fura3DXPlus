@@ -1117,6 +1117,7 @@ int main(int argc, char **argv) {
       fprintf(stderr, "net: nifmGetCurrentIpConfigInfo rc=0x%08x (offline/airplane?)\n", (unsigned)ip_rc);
     }
   }
+  fflush(stderr);
 #endif
   recover_stranded_tmp_saves(P.save_dir);
 #ifdef __SWITCH__
@@ -1300,6 +1301,8 @@ int main(int argc, char **argv) {
 
     /* Periodically refresh live Switch controller names (e.g. handheld <-> detached Joy-Con / Pro) */
     if ((++pad_poll_tick & 31u) == 0u) pad_publish_names();
+    /* Flush buffered log.txt periodically while in menus (never during races) so HOME->Close never truncates menu/network logs */
+    if ((pad_poll_tick & 127u) == 0u && !app_racing()) fflush(stderr);
 
     /* Native Switch Controller Pairing & Grip/Order Applet requested from Local Multi Setup or Options */
     {

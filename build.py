@@ -455,7 +455,13 @@ def package(target):
         shutil.copy2(exe, os.path.join(pk, "Fura3DXPlus"))
         os.chmod(os.path.join(pk, "Fura3DXPlus"), 0o755)
         p = os.path.join(pk, "play.sh")
-        open(p, "w", newline="\n").write('#!/bin/sh\ncd "$(dirname "$0")"\nmkdir -p ../save\nexec ./Fura3DXPlus ../data --save ../save "$@"\n')
+        open(p, "w", newline="\n").write(
+            '#!/bin/sh\n'
+            'cd "$(dirname "$0")"\n'
+            'mkdir -p ../save\n'
+            '[ -f ../save/log.txt ] && mv -f ../save/log.txt ../save/log-prev.txt\n'
+            './Fura3DXPlus ../data --save ../save "$@" 2>&1 | tee ../save/log.txt\n'
+        )
         os.chmod(p, 0o755)
     open(os.path.join(pk, "README.txt"), "w", encoding="utf-8", newline="\n").write(
         "Fura3DXPlus (%s build)\n"
