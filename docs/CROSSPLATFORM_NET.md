@@ -278,3 +278,59 @@ wait
 | [`src/vs_host.c`](../src/vs_host.c) | Switch `self_ip` loopback guard |
 | [`tools/vs_server.py`](../tools/vs_server.py) | `PING`/`PONG` echo, `TIMEOUT_RACED`, `TAKEOVER_AFTER`, `time.monotonic()` |
 | [`src/app.h`](../src/app.h), [`src/app.c`](../src/app.c), [`src/menu.h`](../src/menu.h), [`src/menu.c`](../src/menu.c), [`platform/sdl2/main_sdl.c`](../platform/sdl2/main_sdl.c) | 64-byte `vs.ip`, `VS_ADDRBOX`, Switch `swkbd` hook, desktop typing & `Ctrl+V` paste |
+
+
+---
+
+## 7. Zero-Port-Forwarding P2P NAT Traversal (NAT-PMP, UDP Hole Punching & Automatic Relay Fallback)
+
+> **Status: Theoretical / Planned (Not Yet Implemented)** — Researched and architecturally verified for future implementation in Fura3DXPlus or other Super3DX+ forks. Sections 1–6 above are **Implemented & Verified**.
+
+### 7.1 Why `ldn` / `ldn_mitm` Does Not Solve Serverless Internet P2P
+
+- **Native Switch `ldn`** is short-range local Wi-Fi Direct (~10 m in the same room) with zero Internet routing.
+- **`ldn_mitm` / `switch-lan-play` / RyuLDN** only work over the Internet because they connect to a **central relay/room server** that forwards tunneled frames between consoles — they are not serverless P2P, and they break native Switch ↔ PC/Android crossplay.
+- True zero-port-forwarding P2P over standard BSD UDP sockets (`bsd:u`) works across **every** platform (Switch, Linux, Windows, macOS, Android) using standard NAT-traversal techniques below.
+
+### 7.2 NAT Traversal Comparison Matrix
+
+| Strategy | Manual Port Forward? | External Server? | Works Behind CGNAT / Mobile Hotspot? | Typical Success Rate | Race Latency |
+|---|---|---|---|---|---|
+| **UPnP + NAT-PMP** *(UPnP already in `src/nat.c`; NAT-PMP planned)* | **No** | **None** | **No** (fails on CGNAT or disabled router mapping) | ~45–55% | Direct P2P (lowest) |
+| **Zero-Server STUN UDP Hole Punch** *(peers swap STUN codes out-of-band)* | **No** | **None** (public STUN only) | **Cone CGNAT: Yes** / Symmetric: No | ~65–75% | Direct P2P (lowest) |
+| **Rendezvous + UDP Hole Punch (ICE-Lite)** | **No** | Tiny stateless UDP introducer (0 race bandwidth) | **Cone CGNAT: Yes** / Symmetric↔Symmetric: No | ~75–85% | Direct P2P (lowest) |
+| **Rendezvous + Hole Punch + Automatic Relay Fallback** *(Steam / Discord / Tailscale model)* | **No** | One tiny UDP server (`vs_server.py` v2; relays only when punch fails) | **Yes — 100%** (even strict 4G/5G Symmetric CGNAT) | **~100%** | Direct P2P (~80%), Relay (~20%) |
+
+> **Hard NAT Limit:** When **both** peers sit behind **Symmetric NAT** (common on 4G/5G cellular hotspots and strict carrier CGNAT), each outbound destination gets a different unpredictable external port. No direct P2P technique can traverse Symmetric↔Symmetric NAT without falling back to a relay server.
+
+### 7.3 Planned Architecture
+
+#### Phase A — Pure Zero-Server Improvements (`src/nat.c`)
+1. **NAT-PMP (RFC 6886) alongside UPnP SSDP:** Send a 12-byte UDP mapping request (`ver=0, op=1 (UDP), internal_port, external_port, lifetime=7200`) and external-IP request (`ver=0, op=0`) to `<gateway>:5351` using the real gateway IP (`nifmGetCurrentIpConfigInfo()` on Switch). Enables automatic port opening in <300 ms on OpenWrt, pfSense, UniFi, AirPort, and routers where UPnP is disabled.
+2. **Dual-STUN NAT-Type Probing:** Query two STUN servers from the same local UDP port to classify **Cone NAT** (same mapped external port → hole-punchable) vs. **Symmetric NAT** (different mapped external port → relay required) and show an explicit diagnostic line on `HOST ONLINE`.
+
+#### Phase B — Multi-Room Rendezvous, Simultaneous UDP Hole Punch & Relay Fallback (`tools/vs_server.py`, `src/net.c`, `src/vs_host.c`)
+
+Extends the `WV\x01` UDP protocol with message types `12..17` (keeping types `1..11` 100% untouched for direct LAN/IPv4 compatibility):
+
+| Type | Name | Direction | Purpose |
+|---|---|---|---|
+| `12` | `ROOM_CREATE` | Host (`H.fd`) → Server | Registers host's live NAT-mapped `IPv4:port`; server creates a room |
+| `13` | `ROOM_CREATED` | Server → Host | Returns a short 6-digit room code (e.g. `482-917`) |
+| `14` | `ROOM_JOIN` | Client (`N.fd`) → Server | Submits 6-digit room code from client's live UDP socket |
+| `15` | `PEER_INTRO` | Server → Host & Client | Introduces each peer's public `IPv4:port` + player ID |
+| `16` | `PUNCH` | Peer ↔ Peer | Direct UDP hole-punch probe sent every 100 ms for up to 1.5 s |
+| `17` | `PUNCH_ACK` | Peer ↔ Peer | Confirms direct P2P path open; switches traffic off the server |
+
+**Connection Flow:**
+1. Host opens `H.fd` (`vs_host.c`) and sends `ROOM_CREATE` to the rendezvous server → receives 6-digit room code (`482-917`).
+2. Joining player (Switch or PC) enters `482917`; `net.c` uses an **unconnected** UDP socket (`sendto`/`recvfrom` instead of `connect()`, so `N.fd` can talk to both the rendezvous server and the direct host simultaneously) and sends `ROOM_JOIN`.
+3. Server sends `PEER_INTRO` to both Host and Client. Both immediately blast `PUNCH` probes directly to each other's public `IPv4:port`.
+4. **Direct P2P Win (~80% of networks, including Cone CGNAT):** Upon receiving `PUNCH_ACK`, `net.c` switches its peer target to the Host's direct `IPv4:port` — 60 Hz race packets bypass the server completely (`DIRECT P2P` shown in Network Options).
+5. **Automatic Relay Fallback (~20% strict Symmetric CGNAT):** If no `PUNCH_ACK` arrives within `1.5 s`, `net.c` and `vs_host.c` transparently relay room packets through `tools/vs_server.py` (`RELAY` shown in Network Options) with zero user reconfiguration.
+
+### 7.4 Future Verification Strategy
+- **Simulated NAT Harness (Python + Headless Linux):**
+  - **Cone NAT ↔ Cone NAT:** Local UDP proxy drops unsolicited inbound packets until an outbound packet is sent → verify `PUNCH`/`PUNCH_ACK` succeeds and 2-instance `MT3DX_VS_AI` race relays **0** race packets through `vs_server.py`.
+  - **Symmetric NAT ↔ Symmetric NAT:** Local UDP proxy randomizes source port per destination → verify `1.5 s` fallback to relay and clean `0.0 frames` clock lock.
+- **Real Hardware Test:** Nintendo Switch on a 4G/5G phone hotspot ↔ Linux/Windows PC on home Wi-Fi (zero port forwarding on either router) racing via 6-digit room code with `DRIVER: AI (ACE)`.
