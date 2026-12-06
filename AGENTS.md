@@ -110,6 +110,16 @@ Before adding or editing any menu, read **[`docs/UI_REFERENCE.md`](docs/UI_REFER
 
 ---
 
+## Feature Documentation Rule (Fork-Portable Guides)
+
+Whenever a new feature or subsystem **works** — or when a feature is researched and verified to be **theoretically possible** (e.g., an architecture/feasibility design worth preserving for future work or other Super3DX+ forks) — **create or update its own dedicated Markdown guide under `docs/`**:
+
+- Keep each feature in its own focused file (e.g., `docs/LOCAL_MULTIPLAYER.md`, `docs/AI_NPC.md`, `docs/CROSSPLATFORM_NET.md`, `docs/CUSTOM_ASSETS_AND_SETUP.md`) rather than burying details inside a single giant doc.
+- Document architecture, key files & symbols, platform invariants, drop-in fork porting steps, and verification commands (and clearly label status as **Implemented & Verified** vs. **Theoretical / Planned** when documenting a researched design).
+- Always use **repo-relative links** inside `docs/*.md` and cross-link every new guide from `README.md`, `AGENTS.md`, and `docs/ARCHITECTURE.md`.
+
+---
+
 ## Copyright & Hygiene Rules
 
 Never commit copyrighted arcade data or build artifacts:
