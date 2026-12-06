@@ -116,6 +116,48 @@ empty and its select screen has five makers. `tools/cardb.py` leaves a leading m
 data (`CARDB_MAKERS` 5, `CARDB_MAKER0` 1: the port's maker p is the arcade's p + 1), while still numbering its packs and colour names.
 The maker row's tap boxes are centred on the screen from the maker count (`MAKER_X0`, `menu.c`).
 
+### The Export build with the Gemballa cars (issue 79)
+
+With a Japan dump beside the Export one (`--gemballa`, `SUPER3DX_GEMBALLA`; the setup asks), `tools/gemballa.py` puts them back:
+
+- **What the Export dump lacks.** Only the three cars' folders (`data/car/gem_964_38RS`, `gem_964_RSR`, `gem_997_AVA`: 166 files, 54 MB) and 28 pictures,
+  which it ships as blank stand-ins under their names (the cars' logos and background logos, the wheel photos, the maker's name, the rival boxes' car
+  names: one picture under three names or more, where the Japan dump has different ones). The rivals' own models (`characar/gem_*`), the wheels, lamps,
+  sounds, tuning animations, swatches and all other pictures are in it, and its `main` still has the cars, their ECarTypes (1 the 3.8 RS, 2 the RSR,
+  3 the Avalanche) and their English names, which are the Japan build's ("GEMBALLA 3.8RS" ...). A Gemballa on the Export build's physics drives exactly as
+  on the Japan build's: the same run, metre for metre.
+- **The view** (`pipeline.py arcade_view`) takes the three folders from the Japan dump; `cardb.py` then keeps the maker (`CARDB_MAKERS` 6,
+  `CARDB_MAKER0` 0, `CARDB_RESTORED` 1) and marks it `restored` in `cars.json`.
+- **The story.** The Export `main` swaps the Gemballa rivals (52 of `rivaldb.h`'s rows: Shima's 3.8 RS for the Z33, Masaki's RSR for the Eunos Cosmo,
+  Kijima's 3.8 RS for an RX-8, Ishida's Avalanche for the Alcyone SVX). `gemballa.py patch` reads the Japan build's tables (`pipeline.py gen` on the Japan
+  dump in `build/gemballa-jp`, some 20 seconds, kept while the dump and the tools are the same) and puts back, in the Export build's own tables: those
+  rows' car type, model and rival model (the rival models appended to `RIVALDB_CHARA`), the 10 out run's Shima (`tendb.h`), the story movies' cars (41
+  rows of `storymovie.h`), the title pages' rival pictures (34 of `storypre.h`) and the rival boxes' car names (5 of `storyinfo.h`), each picture by its
+  name in the Export build. The race takes a rival's car type from these tables (`CFG_RIVAL_CAR`), so the physics follows.
+- **menu.bin is the same file with or without them**: `menupack.py` leaves a restored maker out, its new colour names are numbered after all the others
+  (`cars.json` `std_texts`) and the card names by `card` (the standard cars in order, the restored ones after: `cardb_car.card`). `menu_extra.bin`
+  (`extrapack.py`, from `tools/gemballa.json`) carries what they add: their logos, swatches and plates, their card names, the story's pictures put back, the
+  Japan originals of the blank pictures (over `menu.bin`'s), and the six-maker select (`menu_layout_carsel_maker_`, `menu_g_carsel_maker_car_image`: the
+  Export build's have five makers' frames; the Japan build's two, their picture ids renumbered by name). `anm_find` takes the last animation of a name, so
+  `menu_extra.bin`'s replace `menu.bin`'s. A standard build becomes one with them, or back, with the quick steps alone (`build.py` GEM_STEPS: the car
+  packs, aero A, the characters, the stickers, `menu_extra.bin`), about ten minutes.
+- **Between builds.** Saves name cars by label: a card or a time attack run of a car the build has not is kept as it was and written back unseen
+  (`garage_keep`, `OWN_KEPT`), and `CARDB_ALIAS` finds the four cars the Japan and Export builds name differently under either name. In a versus the
+  profile names the arcade's maker (protocol 174): the Japan and the restored Export build see each other's Gemballas as they are, and the standard Export
+  build shows one as a Z33 in its first colour (the lobby: "GEMBALLA 3.8RS (AS A Z33)") that drives as the Gemballa's own ECarType and shows its 300 HP
+  (`CARDB_GONE`, the left-out maker's cars). The log names each other machine's car (`versus: machine 1 drives GEMBALLA 3.8RS, drawn as nis_Z33 ...`).
+
+## The night maps' fake bloom (clFlare)
+
+clGraphicFrame::drawHigh draws render view 5 (its own colour buffer, view 0's depth: initRenderView's table) with each night map's `FlareModel`
+(Tokyo's neon signs and glows, Tokyo Tower, the billboards; `map2_common.lua` flare_igbs), then clFlare::buildFlare takes it into a 256 x 256
+buffer (a plain copy), blurs it with `data/shader/flare1.cg` (shader 10: 8 bilinear taps at 1, 3, 5, 7 texels across, the sum / 5.5, at most 0.7)
+into a second and `flare2.cg` (11: the same, down) back, and clFlare::draw puts view 5 over the frame (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) and then the
+blur (SRC_COLOR, ONE: the glow squared, added; igAGLEVisualContext setBlendingSource / Destination, vtable +0x270 / +0x278, the arcade's enum
+to GL at 0x979ea40). The port packs the flare models as a chunk group of their own (WPK_FLARE, `pack.py --flare`), draws them with the long
+range buildings as before, and `render_flare` redraws them alone into a framebuffer that shares the frame's depth, takes that to 480 lines and
+then to 256 (the blur buffer as wide as the screen's shape makes it), runs its own two blur passes and adds the result.
+
 ## Pitfalls found
 
 - The Android flow of Re3DX+ never created `data/cutin/jp/*.txt` (only its iOS script copied them) and its README does

@@ -262,4 +262,19 @@ def choose_build(what):
             if a.lower() == "q":
                 return None
             game = game_from(a or browse_folder() or "")
+    # an Export build with the Gemballa cars (tools/gemballa.py): its sources are generated with them too, from the same Japan dump
+    import gemballa
+    os.environ.pop("SUPER3DX_GEMBALLA", None)
+    g = info.get("gemballa")
+    jp = g.get("dir") if isinstance(g, dict) else None
+    if jp:
+        while gemballa.problem(jp):
+            say("\nThis build has the Gemballa cars, from the Japan version in %s, which is not there any more. I need that folder again." % jp)
+            a = ask("Paste the Japan version's folder here, or press Enter to browse (q to quit): ")
+            if a.lower() == "q":
+                return None
+            jp = game_from(a or browse_folder() or "") or a
+        jp = gemballa.find_dump(jp)
+        os.environ["SUPER3DX_GEMBALLA"] = jp
+        say("With the Gemballa cars, from: " + jp)
     return folder, info, game

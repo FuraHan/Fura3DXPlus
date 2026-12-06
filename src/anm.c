@@ -312,7 +312,7 @@ int anm_sprites(int anim, int *out, int max) {
 int anm_sprite_id(int sprite) { return sprite >= 0 && (uint32_t)sprite < A.nsprites ? A.ids[sprite] : -1; }
 
 int anm_find(const char *name) {
-  for (uint32_t i = 0; i < A.nanims; ++i)
+  for (uint32_t i = A.nanims; i-- > 0;) /* (the last of the name: menu_extra.bin's over menu.bin's, the restored Gemballa's six-maker select) */
     if (same_name(A.anims[i].name, name)) return (int)i;
   return -1;
 }
@@ -438,6 +438,30 @@ static struct { float mul, add; } TINT = { 1.0f, 0.0f };
 void anm_tint(float mul, float add) { TINT.mul = mul, TINT.add = add; }
 
 
+/* anm_window: only a frame's records from..to-1 are drawn (one card of a strip, menu.c's course select), till set back with (0, -1) */
+static struct { int from, to; } WIN = { 0, -1 };
+void anm_window(int from, int to) { WIN.from = from, WIN.to = to; }
+
+int anm_frame_marks(int anim, int frame, int sprite, int *at, int max) {
+  if (anim < 0 || (uint32_t)anim >= A.nanims || sprite < 0) return 0;
+  const anm_anim *an = &A.anims[anim];
+  if (frame < 0) frame = 0;
+  if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
+  const anm_rec *r = an->recs + an->frames[frame][0];
+  int n = 0;
+  for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++r)
+    if (same_sprite(r->sprite, sprite) && n < max) at[n++] = (int)k;
+  return n;
+}
+
+int anm_frame_records(int anim, int frame) {
+  if (anim < 0 || (uint32_t)anim >= A.nanims) return 0;
+  const anm_anim *an = &A.anims[anim];
+  if (frame < 0) frame = 0;
+  if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
+  return (int)an->frames[frame][1];
+}
+
 void anm_draw_xy(int anim, int frame, float alpha, float dx, float dy, float sx, float sy, const anm_swap *swap,
                  int nswap) {
   if (anim < 0 || (uint32_t)anim >= A.nanims) return;
@@ -459,6 +483,7 @@ void anm_draw_xy(int anim, int frame, float alpha, float dx, float dy, float sx,
   const anm_rec *r = an->recs + an->frames[frame][0];
   int blend = 0, plain = dx == 0.0f && dy == 0.0f && sx == 1.0f && sy == 1.0f;
   for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++r) {
+    if (WIN.to >= 0 && ((int)k < WIN.from || (int)k >= WIN.to)) continue;
     int sprite = r->sprite;
     for (int i = 0; i < nswap; ++i)
       if (same_sprite(swap[i].from, sprite)) {

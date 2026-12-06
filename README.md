@@ -82,6 +82,6 @@ sdmc:/
 
 ### 📜 Credits & License
 - **Fura3DXPlus:** FuraHan
-- **Nintendo Switch Port (Super3DXPlus-NX / NSwitch3DX+):** Holymagi, FuraHan (dedicated Switch frontend, HD Rumble, `clkrst`, v1.1.2 sync, desktop-build-reusing Switch setup)
+- **Nintendo Switch Port (Super3DXPlus-NX / NSwitch3DX+):** Holymagi, FuraHan (dedicated Switch frontend, HD Rumble, `clkrst`, v1.2.1 sync, desktop-build-reusing Switch setup)
 - **Upstream Projects (Super3DX+ & Re3DX+):** [smolderyguest](<https://github.com/smolderyguest/Super3DXPlus>), [Allannn-sudo](<https://github.com/Allannn-sudo>), & other contributors — see `NOTICE.md` for full attributions.
 - **License:** Distributed under the **MIT License** — see `LICENSE` for details.

@@ -131,7 +131,7 @@ def run(build_py, jobs):
     if not chosen:
         return 1
     folder, info, game = chosen
-    stamp = {"tools": info.get("tools"), "main_md5": info.get("main_md5")}
+    stamp = {"tools": info.get("tools"), "main_md5": info.get("main_md5"), "gemballa": bool(os.environ.get("SUPER3DX_GEMBALLA"))}  # (the Export version with or without the Gemballa cars: other data)
 
     # 2 ------------------------------------------------------------------------------------------------------------
     step(2, total, "connect to the Pi")
@@ -220,7 +220,7 @@ def run(build_py, jobs):
         there = json.loads(r.stdout)
     except ValueError:
         there = {}
-    if there.get("tools") == stamp["tools"] and there.get("main_md5") == stamp["main_md5"] and stamp["tools"]:
+    if there.get("tools") == stamp["tools"] and there.get("main_md5") == stamp["main_md5"] and bool(there.get("gemballa")) == stamp["gemballa"] and stamp["tools"]:
         say("The data on the Pi is already current: not sending it again.")
     else:
         say("Sending the game's data (several GB; a few minutes on a wired network)...")

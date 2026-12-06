@@ -362,6 +362,10 @@ static struct {
   /* a select's race after its first: frames left of its fade in (the previous race's
    * STORYRACE_FADE: clRaceThread::run's setFade(0, 1, 1/3)) over its movie, and that fade */
   int period_in, period_fade;
+  /* a movie after the select's last race (clEffStoryType's period after it: episode 14's TO BE CONTINUED): 1 playing, 2 played; the race's end
+   * kept through it (car_movie_start clears the car) and the frames its show has stood held at its end */
+  int epilogue, epi_hold;
+  car_race epi_race;
   car_spec race_spec;
   int race_traffic; /* the time attack race has the traffic on (no records kept) */
   car_rival race_rv[CAR_RIVALS];
@@ -438,6 +442,7 @@ static const float START[CAR_COURSES][3] = {
   { 647, 124, 5496 }, { 35371, 18, 29427 }, { -38825, 52, 151331 },
   { -2988, 173, -11315 }, { 7821, 123, -7066 }, { -48658, 123, 1563 },
   { -16265, 103, -48750 }, { -4147, 53, 25205 }, { 10909, -77, 46167 },
+  { -48220, 134, 180594 }, { -7196, 53, 33105 }, { -16265, 103, -48750 }, { 101, 294, -351 }, /* (issue 73's: the car's place a second in, MT3DX_KMLOG) */
 };
 
 /* the build, for telling the pushes apart in perf.log */
@@ -594,7 +599,7 @@ static void perf_menu(float dt, double cpu) {
             "menu screen %d: course %s%s, %d of %u chunks cold, %d of %d car models, %d with paints (%s); 600 frames: %d slow, "
             "longest %.1f ms, %d under a movie; menu cpu %.1f avg %.1f max ms; present %.1f avg %.1f max ms; loading %d steps %.0f ms; %s; %.0f MB (%s)\n",
             G.menu.screen, G.seen.track == 2 ? "warm" : G.seen.track ? "up" : "loading",
-            G.seen.start == G.menu.course + 1 ? " (start warm)" : "", cold_chunks(), G.track.n_chunk, cars, CARDB_NPACKS,
+            G.seen.start == menu_ta_course(&G.menu) + 1 ? " (start warm)" : "", cold_chunks(), G.track.n_chunk, cars, CARDB_NPACKS,
             paints, G.loader ? "loading thread" : "in the frames", slow, longest * 1e3f, slow_movie, cpu_sum / frames, cpu_max,
             present_sum / frames, present_max, units,
             load_ms, warm, resident_mb(), PORT_BUILD);
@@ -907,7 +912,7 @@ static void records_load(void) {
   if (!text) return;
   const char *p = text;
   int used = 0;
-  for (int i = 0; i < CAR_COURSES; ++i) {
+  for (int i = 0; i < CAR_CARDS; ++i) {
     int v = 0;
     if (sscanf(p, "%d%n", &v, &used) != 1) break;
     p += used;
@@ -922,10 +927,18 @@ static void records_load(void) {
       G.car_best[G.n_car_best++].ms = ms;
     }
   }
+  /* the courses without a card (issue 73), after the car lines: "best <course> <ms>" (an older build stops before them and keeps the rest) */
+  while (sscanf(p, " best %d %d%n", &course, &ms, &used) == 2) {
+    p += used;
+    if (course >= CAR_CARDS && course < CAR_COURSES && ms > 0) G.best_ms[course] = ms;
+  }
   free(text);
   if (getenv("MT3DX_CARD_TEST")) { /* test: the bests as read, and the first course's best set to this many ms, kept (a second start reads it back) */
-    fprintf(stderr, "records: save %d: course 0 best %d ms, %d car bests\n", G.menu.save_slot, G.best_ms[0], G.n_car_best);
-    G.best_ms[0] = atoi(getenv("MT3DX_CARD_TEST"));
+    const int tc = getenv("MT3DX_CARD_TEST_COURSE") ? atoi(getenv("MT3DX_CARD_TEST_COURSE")) : 0; /* (that course's instead: 12..14 the reverse ones) */
+    if (tc >= 0 && tc < CAR_COURSES) {
+      fprintf(stderr, "records: save %d: course %d best %d ms, %d car bests\n", G.menu.save_slot, tc, G.best_ms[tc], G.n_car_best);
+      G.best_ms[tc] = atoi(getenv("MT3DX_CARD_TEST"));
+    }
     records_save();
   }
 }
@@ -937,9 +950,11 @@ static void records_save(void) {
     return;
   }
   size_t len = 0;
-  for (int i = 0; i < CAR_COURSES; ++i) len += (size_t)snprintf(text + len, 64 * 1024 - len, "%d%c", G.best_ms[i], i + 1 < CAR_COURSES ? ' ' : '\n');
+  for (int i = 0; i < CAR_CARDS; ++i) len += (size_t)snprintf(text + len, 64 * 1024 - len, "%d%c", G.best_ms[i], i + 1 < CAR_CARDS ? ' ' : '\n');
   for (int i = 0; i < G.n_car_best && len < 64 * 1024 - 80; ++i)
     len += (size_t)snprintf(text + len, 64 * 1024 - len, "car %d %d %d\n", G.car_best[i].course, G.car_best[i].pack, G.car_best[i].ms);
+  for (int i = CAR_CARDS; i < CAR_COURSES; ++i) /* (the reverse courses' after the car lines: records_load) */
+    if (G.best_ms[i] > 0) len += (size_t)snprintf(text + len, 64 * 1024 - len, "best %d %d\n", i, G.best_ms[i]);
   size_t olen = 0;
   unsigned char *out = rec_pack(MAGIC_CARD, text, len, &olen);
   free(text);
@@ -960,6 +975,11 @@ static int car_by_label(const char *label, int *maker, int *car, int *slot);
 #define REC_OWN "my-times.rec"
 static menu_rank_row OWN_ROW[MENU_RANK_COURSES][MENU_RANK_KEEP]; /* the runs made here: what my-times.rec keeps, whatever the others' files push out of the shown ranking */
 static unsigned char OWN_N[MENU_RANK_COURSES];
+/* my-times.rec's runs in a car this build has not (the Gemballa cars, made on a Japan build or the export build with them, issue 79): not shown, but
+ * written back as they were, so that the file loses nothing when the same save folder goes back to the build that has them */
+static char *OWN_KEPT;
+static size_t OWN_KEPT_LEN;
+static int OWN_KEPT_N;
 static unsigned long REC_SIG; /* the folder as it was read (names, sizes, times) */
 static int REC_FILES, REC_RUNS;
 
@@ -1022,7 +1042,24 @@ static int rank_add_text(const char *text, int own) {
     p = e ? e + 1 : p + strlen(p);
     int course;
     menu_rank_row row;
-    if (!rank_parse(line, &course, &row)) continue;
+    if (!rank_parse(line, &course, &row)) {
+      int c2, ms2;
+      char *cr = strchr(line, '\r');
+      if (cr) *cr = 0;
+      if (own && !strncmp(line, "rank", 4) && sscanf(line, "%*s %d %d", &c2, &ms2) == 2 && OWN_KEPT_N < 4000) { /* (a car this build has not: kept) */
+        size_t l = strlen(line);
+        char *k = realloc(OWN_KEPT, OWN_KEPT_LEN + l + 2);
+        if (k) {
+          OWN_KEPT = k;
+          memcpy(OWN_KEPT + OWN_KEPT_LEN, line, l);
+          OWN_KEPT_LEN += l;
+          OWN_KEPT[OWN_KEPT_LEN++] = '\n';
+          OWN_KEPT[OWN_KEPT_LEN] = 0;
+          OWN_KEPT_N++;
+        }
+      }
+      continue;
+    }
     if (own) own_add(course, &row);
     if (!rank_has(G.menu.rank_row[course], G.menu.rank_n[course], &row)) menu_rank_add(&G.menu, course, &row);
     got++;
@@ -1049,10 +1086,11 @@ static int rank_read_file(const char *path, int own) {
 
 /* the own runs, packed, into the folder's own file */
 static int rank_write_own(void) {
-  size_t cap = (size_t)MENU_RANK_COURSES * MENU_RANK_KEEP * 320 + 16, len = 0;
+  size_t cap = (size_t)MENU_RANK_COURSES * MENU_RANK_KEEP * 320 + OWN_KEPT_LEN + 16, len = 0;
   char *text = malloc(cap);
   if (!text) return 0;
   text[0] = 0;
+  if (OWN_KEPT_LEN) memcpy(text, OWN_KEPT, OWN_KEPT_LEN), len = OWN_KEPT_LEN, text[len] = 0; /* (the runs in cars this build has not, as they were) */
   for (int course = 0; course < MENU_RANK_COURSES; ++course)
     for (int i = 0; i < OWN_N[course]; ++i) {
       const menu_rank_row *r = &OWN_ROW[course][i];
@@ -1104,6 +1142,7 @@ static void records_reload(void) {
   records_mkdir();
   memset(G.menu.rank_n, 0, sizeof G.menu.rank_n);
   memset(OWN_N, 0, sizeof OWN_N);
+  free(OWN_KEPT), OWN_KEPT = NULL, OWN_KEPT_LEN = 0, OWN_KEPT_N = 0;
   snprintf(path, sizeof path, "%s/" REC_OWN, dir);
   int migrate = 0, runs = 0;
   size_t n = 0;
@@ -1154,10 +1193,16 @@ static void ranking_save(void);
 static void ranking_load(void) {
   records_reload();
   if (getenv("MT3DX_RANK_TEST")) { /* test: a run of this many ms on course 0 as a run of the player's, through the code a finished run takes */
-    int mk, c, sl;
-    if (car_by_label("TOYOTA SUPRA RZ [JZA80]", &mk, &c, &sl)) {
+    int mk = -1, c = -1, sl;
+    const char *want = getenv("MT3DX_RANK_TEST_CAR"); /* (the run's car: the first whose name has this text; the Supra by default) */
+    for (int m2 = 0; want && m2 < CARDB_ALL && mk < 0; ++m2)
+      for (int c2 = 0; c2 < CARDB_NCARS[m2]; ++c2)
+        if (strstr(CARDB_CARS[m2][c2].label, want)) { mk = m2, c = c2; break; }
+    if (mk >= 0 || car_by_label("TOYOTA SUPRA RZ [JZA80]", &mk, &c, &sl)) {
       menu_rank_row row = { atoi(getenv("MT3DX_RANK_TEST")), { 65, 66, 67, 68, 69 }, (signed char)mk, (signed char)c, 700, 1, 0 };
-      int shown = menu_rank_add(&G.menu, 0, &row), kept = own_add(0, &row);
+      int slot = getenv("MT3DX_RANK_TEST_SLOT") ? atoi(getenv("MT3DX_RANK_TEST_SLOT")) : 0; /* (that ranking slot's instead: 15 the port's Hakone Outbound) */
+      if (slot < 0 || slot >= MENU_RANK_COURSES) slot = 0;
+      int shown = menu_rank_add(&G.menu, slot, &row), kept = own_add(slot, &row);
       fprintf(stderr, "records: test run %d ms: place %d, own %d\n", row.ms, shown, kept);
       if (shown || kept) ranking_save();
     }
@@ -1270,7 +1315,7 @@ static void title_card_now(title_card *c) {
   c->st_streak = m->st_streak_car[mk][sl];
   for (int k = 0; k < G.n_car_best; ++k) {
     int slot = car_course_ta_slot(G.car_best[k].course);
-    if (G.car_best[k].pack == G.race_pack && slot >= 0) c->ta_ms[slot] = G.car_best[k].ms;
+    if (G.car_best[k].pack == G.race_pack && slot >= 0 && slot < TITLE_TA_SLOTS) c->ta_ms[slot] = G.car_best[k].ms; /* (the arcade's titles: its 15) */
   }
   memcpy(c->ten, m->ten_result, sizeof c->ten);
   c->vs_wins = m->vs_wins_car[mk][sl];
@@ -1334,12 +1379,21 @@ static int car_by_label(const char *label, int *maker, int *car, int *slot) {
     h[-1] = 0;
   }
   if (dup < 0 || dup >= MENU_DUPS) return 0;
-  for (int mk = 0; mk < CARDB_ALL; ++mk)
-    for (int c = 0; c < CARDB_NCARS[mk]; ++c)
-      if (same_name(CARDB_CARS[mk][c].label, buf)) {
-        *maker = mk, *car = c, *slot = c + MENU_GARAGE_CARS * dup;
-        return 1;
-      }
+  for (int pass = 0; pass < 2; ++pass) {
+    const char *want = buf;
+    if (pass) { /* (the other build's name for it: a garage moved between the Japan and the export build, issue 79) */
+      want = NULL;
+      for (int i = 0; i < CARDB_NALIAS && !want; ++i)
+        if (same_name(CARDB_ALIAS[i][0], buf)) want = CARDB_ALIAS[i][1];
+      if (!want) break;
+    }
+    for (int mk = 0; mk < CARDB_ALL; ++mk)
+      for (int c = 0; c < CARDB_NCARS[mk]; ++c)
+        if (same_name(CARDB_CARS[mk][c].label, want)) {
+          *maker = mk, *car = c, *slot = c + MENU_GARAGE_CARS * dup;
+          return 1;
+        }
+  }
   return 0;
 }
 
@@ -1572,6 +1626,14 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " traffic_vol %d", &tv) == 1 && tv >= 0 && tv <= 10) G.menu.vol[6] = tv;
   int tyv = -1; /* (VOLUME > TIRES, after it: 0..10, 5 the arcade's level; a file from before keeps the default) */
   if (n >= 3 && fscanf(f, " tires_vol %d", &tyv) == 1 && tyv >= 0 && tyv <= 10) G.menu.vol[7] = tyv;
+  int fg = 0, sb = 10, rf = 0; /* (FOG, SPEED BLUR and BUMPER CAMERA FOV, after it: the arcade's unless the file says otherwise) */
+  if (n >= 3 && fscanf(f, " fog %d", &fg) == 1 && fg >= 0 && fg < MENU_FOGS) G.menu.fog_lv = fg;
+  if (n >= 3 && fscanf(f, " speedblur %d", &sb) == 1 && sb >= 0 && sb <= 10) G.menu.blur_pct = sb;
+  if (n >= 3 && fscanf(f, " rooffov %d", &rf) == 1 && rf >= 0 && rf < MENU_ROOF_FOVS) G.menu.roof_fov = rf;
+  int gw = 1; /* (NEON GLOW, after it: on unless the file says otherwise) */
+  if (n >= 3 && fscanf(f, " glow %d", &gw) == 1) G.menu.glow_on = gw != 0;
+  int bf = 0; /* (MIRROR DISTANCE, after it: STANDARD unless the file says otherwise) */
+  if (n >= 3 && fscanf(f, " mirrorfar %d", &bf) == 1 && bf >= 0 && bf < MENU_BMS) G.menu.bm_far = bf;
   fclose(f);
   if (n < 3) return 0;
   G.menu.aa_mode = have_g2 && g2[0] >= 0 && g2[0] <= 2 ? g2[0] : hq[5] ? 2 : 1;
@@ -1590,8 +1652,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[96] = { -1 };
-  int now[96] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[101] = { -1 };
+  int now[101] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1624,6 +1686,7 @@ static void options_save(void) {
   now[93] = G.menu.aspect;
   now[94] = G.menu.vol[6];
   now[95] = G.menu.vol[7];
+  now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far;
   now[12] = G.menu.aa_mode == 2; /* (the option line's 4X, as it was) */
   if (G.options_global && !memcmp(now, last, sizeof now)) return;
   char path[1100];
@@ -1672,6 +1735,11 @@ static void options_save(void) {
   fprintf(f, "aspect %d\n", now[93]);
   fprintf(f, "traffic_vol %d\n", now[94]);
   fprintf(f, "tires_vol %d\n", now[95]);
+  fprintf(f, "fog %d\n", now[96]);
+  fprintf(f, "speedblur %d\n", now[97]);
+  fprintf(f, "rooffov %d\n", now[98]);
+  fprintf(f, "glow %d\n", now[99]);
+  fprintf(f, "mirrorfar %d\n", now[100]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -1687,8 +1755,37 @@ static void name_read(const char *line, short name[5]) {
   }
 }
 
+/* A garage's lines about a car this build has not (a Gemballa card made on a Japan build or on the export build with them, issue 79; a car of a
+ * build to come): none of it is shown, and it is all written back as it was after the cars that are, so that the garage loses nothing when it
+ * goes back to the build that has them. Any line whose last field is a car's label is one; the others are the garage's own (gearbox, name...). */
+static char *GARAGE_KEPT;
+static size_t GARAGE_KEPT_LEN;
+static int GARAGE_KEPT_OWN; /* (its cards: the "own" lines) */
+
+static void garage_keep(const char *line) {
+  size_t l = strlen(line);
+  if (GARAGE_KEPT_LEN + l > (1u << 20)) return;
+  char *k = realloc(GARAGE_KEPT, GARAGE_KEPT_LEN + l + 2);
+  if (!k) return;
+  GARAGE_KEPT = k;
+  memcpy(GARAGE_KEPT + GARAGE_KEPT_LEN, line, l);
+  GARAGE_KEPT_LEN += l;
+  if (!l || GARAGE_KEPT[GARAGE_KEPT_LEN - 1] != '\n') GARAGE_KEPT[GARAGE_KEPT_LEN++] = '\n';
+  GARAGE_KEPT[GARAGE_KEPT_LEN] = 0;
+  GARAGE_KEPT_OWN += !strncmp(line, "own ", 4);
+}
+
+/* a car line's label not this build's: the line is kept (garage_keep) and 1, else 0 */
+static int garage_unknown(const char *line, const char *label) {
+  int mk, c, sl;
+  if (car_by_label(label, &mk, &c, &sl)) return 0;
+  garage_keep(line);
+  return 1;
+}
+
 static void garage_load(void) {
   char path[1100], line[256], label[200];
+  free(GARAGE_KEPT), GARAGE_KEPT = NULL, GARAGE_KEPT_LEN = 0, GARAGE_KEPT_OWN = 0;
   snprintf(path, sizeof path, "%s/garage%d", G.save_dir, G.menu.save_slot);
   FILE *f = G.menu.save_slot ? fopen(path, "r") : NULL;
   if (!f && G.menu.save_slot) {
@@ -1719,6 +1816,7 @@ static void garage_load(void) {
     long long born;
     double odo;
     if (sscanf(line, "own %d %lld %lf %199[^\n]", &a, &born, &odo, label) == 4) {
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl) && menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS) < 0 && G.menu.n_own < MENU_OWN_MAX &&
           a >= 0 && a < CARDB_CARS[mk][c].ncolors) {
@@ -1729,6 +1827,7 @@ static void garage_load(void) {
     }
     long long used;
     if (sscanf(line, "cused %lld %199[^\n]", &used, label) == 2) { /* when a car was last driven */
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl)) {
         int k = menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS);
@@ -1737,6 +1836,7 @@ static void garage_load(void) {
       continue;
     }
     if (sscanf(line, "cname %d %d %d %d %d %199[^\n]", &t5[0], &t5[1], &t5[2], &t5[3], &t5[4], label) == 6) { /* a car's own name */
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl)) {
         int k = menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS);
@@ -1748,33 +1848,39 @@ static void garage_load(void) {
       continue;
     }
     if (sscanf(line, "cstory %d %d %199[^\n]", &a, &b, label) == 3) {
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl) && a >= 0) G.menu.st_div_car[mk][sl] = a, G.menu.st_bits_car[mk][sl] = b & 0xfffff;
       continue;
     }
     if (sscanf(line, "ccheck %d %d %199[^\n]", &a, &b, label) == 3) {
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a < 3 && b >= 0 && b < 3)
         G.menu.meter_car[mk][sl] = (signed char)a, G.menu.sound_car[mk][sl] = (signed char)b;
       continue;
     }
     if (sscanf(line, "cbonus %d %199[^\n]", &a, label) == 2) {
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a < 16) G.menu.st_bonus_car[mk][sl] = (unsigned char)a;
       continue;
     }
     if (sscanf(line, "cstar %d %d %199[^\n]", &a, &b, label) == 3) {
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a <= 999999 && b >= 0 && b <= 999999)
         G.menu.vs_stars_car[mk][sl] = a, G.menu.vs_count_car[mk][sl] = b;
       continue;
     }
     if (sscanf(line, "cclass %d %199[^\n]", &a, label) == 2) {
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a < HUD_CLASSES) G.menu.class_car[mk][sl] = (signed char)a;
       continue;
     }
     if (sscanf(line, "ctitle %d %d %d %199[^\n]", &a, &b, &c3, label) == 4) {
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl)) {
         G.menu.title_car[mk][sl] = (short)(a > 0 && a < 0x7fff ? a : 0);
@@ -1784,6 +1890,7 @@ static void garage_load(void) {
       continue;
     }
     if (sscanf(line, "sttune %d %d %d %199[^\n]", &a, &b, &c3, label) == 4) {
+      if (garage_unknown(line, label)) continue;
       for (int once = 1, mk, c, sl; once; once = 0)
           if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a <= CAR_TUNE_MAX && b >= 0 && b <= CAR_TUNE_MAX && c3 >= 0 && c3 < 20) {
             G.menu.st_power[mk][sl] = (signed char)a;
@@ -1793,6 +1900,7 @@ static void garage_load(void) {
       continue;
     }
     if (sscanf(line, "cplays %d %d %199[^\n]", &a, &b, label) == 3) { /* the card's plays and the special colour it wears */
+      if (garage_unknown(line, label)) continue;
       for (int once = 1, mk, c, sl; once; once = 0)
           if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a <= 30000 && b >= 0 && b <= 10) {
             G.menu.card_plays[mk][sl] = (short)a;
@@ -1801,6 +1909,7 @@ static void garage_load(void) {
       continue;
     }
     if (sscanf(line, "dress %d %d %199[^\n]", &a, &b, label) == 3) {
+      if (garage_unknown(line, label)) continue;
       for (int once = 1, mk, c, sl; once; once = 0)
           if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a <= 63 && b >= 0 && b <= 3) {
             G.menu.dress_lv[mk][sl] = (signed char)a;
@@ -1809,6 +1918,7 @@ static void garage_load(void) {
       continue;
     }
     if (sscanf(line, "wear %d %d %d %199[^\n]", &a, &b, &c3, label) == 4) {
+      if (garage_unknown(line, label)) continue;
       for (int once = 1, mk, c, sl; once; once = 0)
           if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a <= 1 && b >= 0 && b <= 4 && c3 >= 0 && c3 <= 3) {
             G.menu.mirror[mk][sl] = (signed char)a;
@@ -1818,16 +1928,19 @@ static void garage_load(void) {
       continue;
     }
     if (sscanf(line, "vinyl %d %199[^\n]", &a, label) == 2) {
+      if (garage_unknown(line, label)) continue;
       for (int once = 1, mk, c, sl; once; once = 0)
           if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a < 100) G.menu.vinyl[mk][sl] = (unsigned char)a;
       continue;
     }
     if (sscanf(line, "neon %d %199[^\n]", &a, label) == 2) {
+      if (garage_unknown(line, label)) continue;
       for (int once = 1, mk, c, sl; once; once = 0)
           if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a <= 12) G.menu.neon[mk][sl] = (signed char)a;
       continue;
     }
     if (sscanf(line, "wheel %d %199[^\n]", &a, label) == 2) {
+      if (garage_unknown(line, label)) continue;
       for (int once = 1, mk, c, sl; once; once = 0)
           if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a <= 255) G.menu.wheel[mk][sl] = (unsigned char)a;
       continue;
@@ -1841,12 +1954,14 @@ static void garage_load(void) {
     }
     if (sscanf(line, "cten %d %d %d %d %d %d %d %d %d %d %d %d %199[^\n]", &a, &t[0], &t[1], &t[2], &t[3], &t[4], &t[5],
                &t[6], &t[7], &t[8], &t[9], &t[10], label) == 13 && a >= 0 && a < 10) {
+      if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl))
         for (int i = 0; i < 11; ++i) G.menu.ten_car[mk][sl][a][i] = (signed char)(t[i] >= 0 && t[i] <= 3 ? t[i] : 0);
       continue;
     }
     if (sscanf(line, "tune %d %d %199[^\n]", &a, &b, label) != 3) continue;
+    if (garage_unknown(line, label)) continue;
     for (int once = 1, mk, c, sl; once; once = 0)
           if (car_by_label(label, &mk, &c, &sl) && b >= CAR_TUNE_TOTAL - CAR_TUNE_MAX && b <= CAR_TUNE_MAX) {
           G.menu.tune_full[mk][sl] = (signed char)(a != 0);
@@ -1854,7 +1969,8 @@ static void garage_load(void) {
         }
   }
   fclose(f);
-  if (!G.menu.n_own) garage_adopt_cars(legacy);
+  if (!G.menu.n_own && !GARAGE_KEPT_OWN) garage_adopt_cars(legacy); /* (a garage with cards, all of a car this build has not, is not one from before the cars) */
+  if (GARAGE_KEPT_OWN) fprintf(stderr, "garage%d: %d card(s) of cars this build has not, kept as they are (not shown)\n", G.menu.save_slot, GARAGE_KEPT_OWN);
   /* the cars' own names: a car from before them is called by the player's name, and */
   for (int k = 0; k < G.menu.n_own; ++k)
     if (G.menu.own[k].name[0] < 0) memcpy(G.menu.own[k].name, G.menu.name, sizeof G.menu.own[k].name);
@@ -1941,6 +2057,7 @@ static void garage_save(void) {
           if (G.menu.vinyl[mk][sl]) fprintf(f, "vinyl %d %s\n", G.menu.vinyl[mk][sl], label);
         }
       }
+  if (GARAGE_KEPT_LEN) fwrite(GARAGE_KEPT, 1, GARAGE_KEPT_LEN, f); /* (the cars this build has not, as they were) */
   int bad = fflush(f) != 0 || ferror(f);
   bad |= fclose(f) != 0;
   if (bad) {
@@ -2088,6 +2205,7 @@ static void save_take(void) {
     remove(path);
     card_path(path, sizeof path, G.menu.save_slot);
     remove(path);
+    free(GARAGE_KEPT), GARAGE_KEPT = NULL, GARAGE_KEPT_LEN = 0, GARAGE_KEPT_OWN = 0; /* (a new garage: no cards kept from the one loaded before) */
     garage_save();
   } else {
     garage_load();
@@ -2383,6 +2501,7 @@ int app_racing(void) {
   if (G.local_phase != 0) return G.local_phase == 4 && !G.local_paused;
   return !G.in_menu && !G.paused && !G.menu.finish && !(G.menu.ending == 2);
 }
+int app_panel_open(void) { return G.hud.tune_open || G.hud.phys; } /* (the F5 steering filter or F4 physics panel over the race: the PC player shows the pointer) */
 int app_fullscreen(void) { return G.menu.fullscreen; }
 void app_set_fullscreen(int on) {
   if (G.menu.fullscreen == (on != 0)) return;
@@ -2896,6 +3015,7 @@ static const cardb_color *chosen_color(void) {
     wear.swatch = car->custom[cc - 1].swatch;
     wear.name = car->custom[cc - 1].name;
     wear.paint = car->custom[cc - 1].paint;
+    wear.pack = car->colors[0].pack; /* (the special paints are in the first colour's model: a colour from another one, the Evo VIII's white, had the wrong paint, issue 91) */
   }
   return &wear;
 }
@@ -3131,6 +3251,11 @@ static const int ENDING_CHARA[2] = { 109, 108 };
 static int ending_row(void) {
   for (int i = 0; i < RIVALDB_N; ++i)
     if (RIVALDB[i].model == 247) return i;
+  /* (the export build has no 964 in its story: its ending's car is the one its movie table gives select 111, Shima's Z33) */
+  for (int k = 0; k < STORYMOVIE_N; ++k)
+    if (STORYMOVIE[k].select == 111 && STORYMOVIE[k].cars[0] > 0)
+      for (int i = 0; i < RIVALDB_N; ++i)
+        if (RIVALDB[i].type == STORYMOVIE[k].cars[0]) return i;
   return -1;
 }
 
@@ -3306,7 +3431,7 @@ static void load_wants_now(const menu_scene *shown, load_wants *w) {
   }
   w->paints_first = screen <= MENU_COLOR || chosen >= 0;
   w->hold_track = G.track_old.n_batch || G.track_old.n_tex;
-  w->course = G.menu.course >= 0 && G.menu.course < CAR_COURSES ? G.menu.course : 0;
+  w->course = menu_ta_course(&G.menu) >= 0 && menu_ta_course(&G.menu) < CAR_COURSES ? menu_ta_course(&G.menu) : 0; /* (REVERSE's course too) */
 }
 
 /* the first of w's paints to load whose model is in GL, or -1 */
@@ -3840,8 +3965,8 @@ static int mini_ticks(void) {
 static int mini_draw(void *ctx, float fade) {
   const menu_state *m = ctx;
   const int ticks = mini_ticks();
-  int card = m->sel;
   int ten = m->screen == MENU_TEN_COURSE, vs = m->screen == MENU_VS_AREA, st = m->screen == MENU_ST_RIVAL;
+  int card = ten ? m->sel : car_card_course(m->sel); /* (the time attack's: by the card's course, MINI_TA's rows) */
   if (vs) card = m->vs.item;
   if (st) card = menu_story_mini(m);
   if (!G.mini.n_batch || card < 0 || card >= (st ? MINI_ST_CARDS : vs ? MINI_VS_CARDS : ten ? MINI_TEN_CARDS : MINI_TA_CARDS)) return 0;
@@ -3928,6 +4053,7 @@ static int mini_draw(void *ctx, float fade) {
  * the race's course, its cars the race's rivals by their ECarType; the race (set up already)
  * starts over once it is done (movie_close) */
 #define MOVIE_FADE 20 /* clRaceThread::race's setFade: 1/3 s */
+#define EPI_HOLD 150 /* frames the movie after the last race stands at its held end before the result */
 /* a getFade's colour (clFader::draw: 1 atract_p_black, 2 Full_white) as hud_fade's grey */
 static float fade_grey(int fade) { return fade == 2 ? 1.0f : 0.0f; }
 static void story_cut_start(void);
@@ -3981,6 +4107,37 @@ static void movie_open(int select, int race, const int *rows, int n_rows) {
       G.movie_paint[k] = G.rival_paint[i];
       break;
     }
+    /* No rival of its type: the arcade's model is the select's car in that slot (clEffStoryType::getCar(k), whatever the period's
+     * ECarType says), so the race's rival in slot k. Export's episode 81 shows Ishida's car, the Japanese Gemballa (type 3) in its
+     * movie's table but the Subaru SVX (type 26) in its race and its model (issue 76): matched by type, no car drove in the movie */
+    for (int i = 0; mv->cars[k] && !G.movie_model[k] && i < n_rows && i < G.n_rival; ++i) {
+      if (used[i] || RIVALDB[rows[i]].slot != k) continue;
+      used[i] = 1;
+      cars[k] = G.race_rv[i];
+      cars[k].type = (unsigned)mv->cars[k]; /* (the movie's own type for its trails, as the arcade's Init gets it) */
+      G.movie_model[k] = G.rival_model[i];
+      G.movie_pack[k] = G.rival_pack[i];
+      G.movie_paint[k] = G.rival_paint[i];
+    }
+    /* Nor in that slot: a car only the movie shows (episode 27's Supra, Aizawa's, beside Gachan's Hiace), its type's own model from
+     * another select, loaded now */
+    for (int j = 0; mv->cars[k] && !G.movie_model[k] && j < RIVALDB_N; ++j) {
+      if (RIVALDB[j].type != mv->cars[k]) continue;
+      int paint, pack = rival_look(j, &paint);
+      if (pack < 0) continue;
+      pack_load_now(pack, paint != 0);
+      load_sync(NULL); /* (car_pack sees it loaded) */
+      G.movie_model[k] = car_pack(pack);
+      if (!G.movie_model[k]) continue;
+      G.movie_pack[k] = pack;
+      G.movie_paint[k] = paint;
+      int base_paint, base = rival_base(j, &base_paint);
+      for (int t = 0; base >= 0 && t < 6; ++t) cars[k].tyres[t] = CARDB_TYRES[base][t];
+      cars[k].spokes = base >= 0 ? (int)CARDB_TYRES[base][6] : 5;
+      cars[k].character = RIVALDB[j].character;
+      fprintf(stderr, "story movie: car %d (type %d) is %s, not in the race\n", k + 1, mv->cars[k], RIVALDB[j].name);
+    }
+    if (mv->cars[k] && !G.movie_model[k]) fprintf(stderr, "story movie: car %d (type %d) has no model\n", k + 1, mv->cars[k]);
   }
   car_cutin_stop();
   hud_story_cut_file(NULL);
@@ -4026,6 +4183,12 @@ static void movie_close(void) {
   car_movie_end();
   hud_demo_end();
   G.movie_len = 0;
+  if (G.epilogue == 1) { /* (the movie after the last race: on to its result, the race's end as it was) */
+    G.epilogue = 2;
+    G.car.race = G.epi_race;
+    G.movie_in = 0;
+    return;
+  }
   car_set_rivals(G.race_rv, G.race_nrv);
   if (car_start(&G.car, G.race_course, G.menu.manual, &G.race_spec) != 0) fprintf(stderr, "race after the movie failed to start\n");
   story_cut_start();
@@ -4034,6 +4197,37 @@ static void movie_close(void) {
   G.race_frames = 0, G.over_drawn = 0;
   G.time_shown = (int)G.car.race.time_left;
   G.top_kmh = 0;
+}
+
+/* The story's period after the select's last race (clRaceThread::run goes on through clEffStoryType's periods: episode 14's is its TO BE
+ * CONTINUED movie, src/storymovie.h's race 1 of select 13): on a WIN, that movie before the result (issue 84). 1 when it started. */
+static int rival_rows(int first, int rows[RACE_ROWS]);
+static int story_next_race(int select, int race);
+static int story_epilogue_start(const car_race *race) {
+  const int pick = G.menu.story_pick;
+  if (G.epilogue || G.rival < 0 || G.menu.game != MENU_GAME_STORY || G.n_ten || G.vs_race || G.menu.ending == 2) return 0;
+  int won = race->won;
+  if (getenv("MT3DX_STORY_WIN")) won = getenv("MT3DX_STORY_WIN")[0] != '0';
+  if (!won || RIVALDB[G.rival].select != pick || story_next_race(pick, G.story_race) >= 0) return 0;
+  int have = 0;
+  for (int i = 0; i < STORYMOVIE_N && !have; ++i) have = STORYMOVIE[i].select == pick && STORYMOVIE[i].race == G.story_race + 1;
+  if (!have) return 0;
+  G.epi_race = *race;
+  G.epilogue = 1;
+  G.epi_hold = 0;
+  int rows[RACE_ROWS];
+  const int n = rival_rows(G.rival, rows);
+  movie_open(pick, G.story_race + 1, rows, n);
+  if (G.movie_len <= 0) { /* (no movie after all: the result at once) */
+    G.epilogue = 2;
+    G.car.race = G.epi_race;
+    return 0;
+  }
+  /* (the race fades out into it as into a next race: getFade of the race's period) */
+  G.period_fade = pick >= 0 && pick < STORYRACE_SELECTS && G.story_race < 5 ? STORYRACE_FADE[pick][G.story_race] : 0;
+  G.period_in = G.period_fade ? MOVIE_FADE : 0;
+  fprintf(stderr, "story: the movie after select %d's last race\n", pick);
+  return 1;
 }
 
 /* ---- the versus (the port's: net.c; over a server, tools/vs_server.py; over
@@ -4055,7 +4249,7 @@ static void movie_close(void) {
  * what both ends must compute alike for a race to stay in sync (the physics and car code the packets feed, the start, the track and ramp choice). A look,
  * a menu, an option, a fix that stays on one machine does not touch it. Bump it by one in the commit that makes such a change, and say why in the log
  * of docs/VERSUS.md "Protocol versions". The static asserts below hold the wire's own numbers: one that fails means the wire changed, so bump this. */
-#define VS_BUILD 173
+#define VS_BUILD 174
 /* and the car's special colour (menu ccolor: 0 its own) */
 #define VS_PROFILE_CC 21
 #define VS_PROFILE 22
@@ -4158,8 +4352,12 @@ static void vs_link_receive(void *ctx) { (void)ctx; net_race_receive(); }
 
 static void vs_profile(unsigned char *p) {
   int power, handling;
+  if (getenv("MT3DX_CARPICK")) /* test: the versus in that car too (the race's own pick below comes after the profile has gone out) */
+    for (int mk = 0; mk < CARDB_ALL; ++mk)
+      for (int ci = 0; ci < CARDB_NCARS[mk]; ++ci)
+        if (strstr(CARDB_CARS[mk][ci].label, getenv("MT3DX_CARPICK"))) G.menu.maker = mk, G.menu.car = ci, G.menu.color = 0, mk = CARDB_ALL, ci = 999;
   menu_tune(&G.menu, &power, &handling);
-  p[0] = (unsigned char)G.menu.maker, p[1] = (unsigned char)G.menu.car, p[2] = (unsigned char)G.menu.color;
+  p[0] = (unsigned char)(G.menu.maker + CARDB_MAKER0), p[1] = (unsigned char)G.menu.car, p[2] = (unsigned char)G.menu.color; /* (the arcade's maker: vs_car) */
   p[3] = (unsigned char)power, p[4] = (unsigned char)handling;
   for (int i = 0; i < 5; ++i) p[VS_PROFILE_CAR + i] = G.menu.name[i] >= 0 ? (unsigned char)G.menu.name[i] : 255;
   int title = menu_title(&G.menu);
@@ -4217,22 +4415,55 @@ static int vs_r35(int maker, int car) {
   return 0;
 }
 
+/* A player's car from its profile, in this build's CARDB: 1 and *mk, *car, *color set, 0 none this app knows. The profile names the arcade's maker
+ * (the port's + CARDB_MAKER0): the Japan build has GEMBALLA in front and the Export build not, so the port's own numbers named another maker on the
+ * other build, a car of the wrong make or none (issue 64: a Japan player's car turned into the Export player's own, with its 280 HP). A car this build
+ * has no data for (a Japan player's Gemballa, on the Export build) is the Nissan Z33 in its first colour, undressed (*stand_in 1), as the Export
+ * build's own story has Shima's car. */
+/* the car of a maker this build leaves out that a player drives (CARDB_GONE: the arcade's maker and car, its label, horsepower and ECarType), or NULL */
+static const cardb_gone *vs_gone(const net_player *pl) {
+  if (pl->profile_len < VS_PROFILE_CAR || (int)pl->profile[0] >= CARDB_MAKER0) return NULL;
+  for (int i = 0; i < CARDB_NGONE; ++i)
+    if (CARDB_GONE[i].maker == (int)pl->profile[0] && CARDB_GONE[i].car == (int)pl->profile[1]) return &CARDB_GONE[i];
+  return NULL;
+}
+
+static int vs_car(const net_player *pl, int *mk, int *car, int *color, int *stand_in) {
+  const unsigned char *p = pl->profile;
+  *stand_in = 0;
+  if (pl->profile_len < VS_PROFILE_CAR) return 0;
+  int m = (int)p[0] - CARDB_MAKER0;
+  if (m < 0) { /* (a maker this build leaves out) */
+    static int z33_mk = -1, z33 = -1;
+    for (int i = 0; z33 < 0 && i < CARDB_ALL; ++i)
+      for (int j = 0; j < CARDB_NCARS[i]; ++j)
+        if (strstr(CARDB_CARS[i][j].label, "[Z33]")) z33_mk = i, z33 = j;
+    if (z33 < 0) return 0;
+    *mk = z33_mk, *car = z33, *color = 0, *stand_in = 1;
+    return 1;
+  }
+  if (m >= CARDB_ALL || p[1] >= CARDB_NCARS[m] || p[2] >= CARDB_CARS[m][p[1]].ncolors) return 0;
+  *mk = m, *car = p[1], *color = p[2];
+  return 1;
+}
+
 /* a player's car from its profile (NULL: none this app knows) */
 static const cardb_color *vs_color(const net_player *pl) {
   const unsigned char *p = pl->profile;
-  if (pl->profile_len < VS_PROFILE_CAR || p[0] >= CARDB_ALL || p[1] >= CARDB_NCARS[p[0]]) return NULL;
-  const cardb_car *c = &CARDB_CARS[p[0]][p[1]];
-  if (p[2] >= c->ncolors) return NULL;
-  int cc = pl->profile_len > VS_PROFILE_CC ? p[VS_PROFILE_CC] : 0;
-  if (cc <= 0 || cc > c->ncustom) return &c->colors[p[2]];
+  int mk, car, color, stand_in;
+  if (!vs_car(pl, &mk, &car, &color, &stand_in)) return NULL;
+  const cardb_car *c = &CARDB_CARS[mk][car];
+  int cc = !stand_in && pl->profile_len > VS_PROFILE_CC ? p[VS_PROFILE_CC] : 0;
+  if (cc <= 0 || cc > c->ncustom) return &c->colors[color];
   /* the special colour the player's card wears: its swatch, name and paint over its own colour's (a few copies, one a call: the callers use it at once) */
   static cardb_color wear[8];
   static int at;
   cardb_color *w = &wear[at++ & 7];
-  *w = c->colors[p[2]];
+  *w = c->colors[color];
   w->swatch = c->custom[cc - 1].swatch;
   w->name = c->custom[cc - 1].name;
   w->paint = c->custom[cc - 1].paint;
+  w->pack = c->colors[0].pack; /* (the special paints' model, issue 91) */
   return w;
 }
 
@@ -4660,9 +4891,12 @@ static void vs_menu(void) {
         end |= pl->profile[VS_PROFILE_CAR + j] == 255;
         m->vs.glyph[i][j] = (short)(end ? -1 : pl->profile[VS_PROFILE_CAR + j]);
       }
-      const cardb_color *col = vs_color(pl);
-      const cardb_car *car = col ? &CARDB_CARS[pl->profile[0]][pl->profile[1]] : NULL;
-      vs_ascii(m->vs.car[i], sizeof m->vs.car[i], car ? car->label : "?");
+      int cmk, ccar, ccol, cstand;
+      const cardb_car *car = vs_car(pl, &cmk, &ccar, &ccol, &cstand) ? &CARDB_CARS[cmk][ccar] : NULL;
+      char standl[64];
+      const cardb_gone *gn = cstand ? vs_gone(pl) : NULL;
+      snprintf(standl, sizeof standl, "%s (AS A Z33)", gn ? gn->label : "GEMBALLA");
+      vs_ascii(m->vs.car[i], sizeof m->vs.car[i], cstand ? standl : car ? car->label : "?");
       m->vs.mismatch[i] = i != l->me && !vs_same_build(pl);
       if (m->vs.mismatch[i]) {
         char why[64];
@@ -4741,10 +4975,11 @@ static void vs_menu(void) {
     for (int k = 0; k < m->vs.match_n; ++k) {
       const net_player *pl = &go.player[k];
       const unsigned char *p = pl->profile;
-      int car = vs_color(pl) != NULL;
-      m->vs.match[k].maker = car ? p[0] : -1;
-      m->vs.match[k].car = car ? p[1] : -1;
-      m->vs.match[k].color = car ? p[2] : -1;
+      int cmk, ccar, ccol, stand_in;
+      int car = vs_car(pl, &cmk, &ccar, &ccol, &stand_in);
+      m->vs.match[k].maker = car ? cmk : -1;
+      m->vs.match[k].car = car ? ccar : -1;
+      m->vs.match[k].color = car ? ccol : -1;
       m->vs.match[k].power = car && p[3] <= CAR_TUNE_MAX ? p[3] : 0;
       m->vs.match[k].handling = car && p[4] <= CAR_TUNE_MAX ? p[4] : 0;
       for (int j = 0, end = pl->profile_len < VS_PROFILE_NAME; j < 5; ++j) {
@@ -4759,10 +4994,12 @@ static void vs_menu(void) {
       }
       /* (an older build's: none, the box shows the first) */
       vs_dress_t d = vs_dress(pl);
+      if (stand_in) memset(&d, 0, sizeof d); /* (another car's parts) */
       m->vs.match[k].aero = d.aero, m->vs.match[k].mirror = d.mirror, m->vs.match[k].wing = d.wing;
       m->vs.match[k].bonnet = d.bonnet, m->vs.match[k].wheel = d.wheel, m->vs.match[k].neon = d.neon;
       m->vs.match[k].vinyl = d.vinyl;
-      m->vs.match[k].ccolor = pl->profile_len > VS_PROFILE_CC ? pl->profile[VS_PROFILE_CC] : 0;
+      m->vs.match[k].ccolor = !stand_in && pl->profile_len > VS_PROFILE_CC ? pl->profile[VS_PROFILE_CC] : 0;
+      { const cardb_gone *gn = stand_in ? vs_gone(pl) : NULL; m->vs.match[k].stock_hp = gn ? gn->hp : 0; }
       m->vs.match[k].title = pl->profile_len >= VS_PROFILE_DRESS ? p[VS_PROFILE_NAME] | p[VS_PROFILE_NAME + 1] << 8 : 0;
     }
     m->vs.ramp = go.ramp < MENU_VS_RAMPS ? go.ramp : 0;
@@ -4990,8 +5227,8 @@ static void vs_left_check(void) {
     G.vs_left[k] = 1;
     G.vs_left_n++;
     car_link_drop(k);
-    const cardb_color *col = vs_color(&G.vs_go.player[k]);
-    const cardb_car *car = col ? &CARDB_CARS[G.vs_go.player[k].profile[0]][G.vs_go.player[k].profile[1]] : NULL;
+    int cmk, ccar, ccol, cstand;
+    const cardb_car *car = vs_car(&G.vs_go.player[k], &cmk, &ccar, &ccol, &cstand) && !cstand ? &CARDB_CARS[cmk][ccar] : NULL;
     char name[64];
     snprintf(name, sizeof name, "%s", car ? car->label : G.vs_go.player[k].name);
     for (char *c = name; *c; ++c)
@@ -5048,7 +5285,7 @@ static void menu_frame(float dt, double frame_start) {
   } else if (G.menu.game == MENU_GAME_TEN) {
     if (G.menu.screen == MENU_PRE) city = TEN_CITY[menu_ten_course(&G.menu)];
   } else if (G.menu.screen == MENU_BGM || G.menu.screen == MENU_PRE) /* decided, not while browsing */
-    city = car_course_city(G.menu.course);
+    city = car_course_city(menu_ta_course(&G.menu));
   if ((G.menu.zone != G.track_zone || city != G.track_city || G.hd_reload) && !G.menu.slide && rest &&
       track_open(city, G.menu.zone) != 0) {
     fprintf(stderr, "no map of city %d zone %d, back to Tokyo's morning\n", city, G.menu.zone);
@@ -5067,7 +5304,7 @@ static void menu_frame(float dt, double frame_start) {
   /* (the HD maps' ASTC packs, some 270 MB, are not streamed under the race: the title page waits
    * for all of one, or PRE_WAIT_MAX; a time zone changed just before had the race start on a
    * map mostly not in, black) */
-  int start_in = G.seen.track == 2 || (!G.hd_maps && G.seen.track == 1 && G.seen.start == G.menu.course + 1);
+  int start_in = G.seen.track == 2 || (!G.hd_maps && G.seen.track == 1 && G.seen.start == menu_ta_course(&G.menu) + 1);
   if (vs_load) start_in = G.seen.track == 2 && city == G.track_city; /* the race starts off the course's start */
   int pre = G.menu.screen == MENU_PRE || vs_load;
   int hud_in = 1;
@@ -5223,7 +5460,14 @@ static void menu_frame(float dt, double frame_start) {
       for (int mk = 0; mk < CARDB_ALL; ++mk)
         for (int ci = 0; ci < CARDB_NCARS[mk]; ++ci)
           if (strstr(CARDB_CARS[mk][ci].label, getenv("MT3DX_CARPICK"))) G.menu.maker = mk, G.menu.car = ci, G.menu.color = 0, mk = CARDB_ALL, ci = 999;
-      fprintf(stderr, "test: the race's car is %s\n", CARDB_CARS[G.menu.maker][G.menu.car].label);
+      /* (and MT3DX_CARPICK_COLOR=n its colour n, MT3DX_CARPICK_CC=n the special colour n, MT3DX_CARPICK_AERO=n aero set n: the issue 91 and 89 checks; the
+       * last two are the card's slot's, so they stay in the save: a copy of one) */
+      const char *e;
+      if ((e = getenv("MT3DX_CARPICK_COLOR")) && atoi(e) >= 0 && atoi(e) < CARDB_CARS[G.menu.maker][G.menu.car].ncolors) G.menu.color = atoi(e);
+      if ((e = getenv("MT3DX_CARPICK_CC")) && atoi(e) >= 0 && atoi(e) <= CARDB_CARS[G.menu.maker][G.menu.car].ncustom) G.menu.ccolor[G.menu.maker][menu_slot(&G.menu)] = (signed char)atoi(e);
+      if ((e = getenv("MT3DX_CARPICK_AERO")) && atoi(e) >= 0 && atoi(e) <= 3) G.menu.aero[G.menu.maker][menu_slot(&G.menu)] = atoi(e);
+      fprintf(stderr, "test: the race's car is %s, colour %d, special colour %d, aero %d\n", CARDB_CARS[G.menu.maker][G.menu.car].label, G.menu.color,
+              G.menu.ccolor[G.menu.maker][menu_slot(&G.menu)], G.menu.aero[G.menu.maker][menu_slot(&G.menu)]);
     }
     const cardb_color *col = chosen_color();
     int power, handling;
@@ -5242,7 +5486,7 @@ static void menu_frame(float dt, double frame_start) {
     G.n_rival = 0;
     memset(G.rival_dress, 0, sizeof G.rival_dress);
     G.n_ten = 0;
-    int ten = G.rival == TEN_FIRST, course = G.menu.course;
+    int ten = G.rival == TEN_FIRST, course = menu_ta_course(&G.menu); /* (a card's, or its reverse: issue 73) */
     car_set_ten(0, 0, NULL, 0);
     if (ten) {
       /* the 10-in-a-row: all the level's rivals' models now (one on the road, a new one each
@@ -5281,6 +5525,10 @@ static void menu_frame(float dt, double frame_start) {
         memset(o, 0, sizeof *o);
         o->pcb = k;
         o->type = (unsigned)oc->type;
+        { const cardb_gone *gn = vs_gone(pl); if (gn && gn->type > 0) o->type = (unsigned)gn->type; /* (a stand-in drives as the car it stands in for: the export
+                                                                                                  * build's sim has the Gemballas' ECarTypes, only not their models) */
+          fprintf(stderr, "versus: machine %d drives %s, drawn as %s (ECarType %u)%s\n", k, gn ? gn->label : "its car", CARDB_PACKS[oc->pack], o->type,
+                  gn ? ": a car this build has not" : vs_color(pl) ? "" : ": a car this build does not know, as this machine's own"); }
         for (int j = 0; j < 6; ++j) o->tyres[j] = CARDB_TYRES[oc->pack][j];
         o->spokes = (int)CARDB_TYRES[oc->pack][6];
         o->power = pl->profile_len >= VS_PROFILE_CAR && pl->profile[3] <= CAR_TUNE_MAX ? pl->profile[3] : 0;
@@ -5291,6 +5539,7 @@ static void menu_frame(float dt, double frame_start) {
         pack_load_now(oc->pack, oc->paint != 0);
         /* dressed up as its player's (the profile's; its aero and wheels in now) */
         G.rival_dress[G.n_rival] = vs_dress(pl);
+        { int smk, scar, scol, stand_in; if (vs_car(pl, &smk, &scar, &scol, &stand_in) && stand_in) memset(&G.rival_dress[G.n_rival], 0, sizeof G.rival_dress[G.n_rival]); } /* (a stand-in: another car's parts) */
         G.rival_tune[G.n_rival][0] = o->power, G.rival_tune[G.n_rival][1] = o->handling;
         menu_aero_want(oc->pack, G.rival_dress[G.n_rival].aero);
         if (G.rival_dress[G.n_rival].wheel) wheel_model(G.rival_dress[G.n_rival].wheel);
@@ -5334,7 +5583,7 @@ static void menu_frame(float dt, double frame_start) {
     if (!ten && !vs && G.menu.game == MENU_GAME_STORY) car_story_end(G.story_race == 0);
     car_set_rivals(rv, ten || vs ? 0 : G.n_rival);
     if (car_start(&G.car, course, G.menu.manual, &spec) != 0) {
-      fprintf(stderr, "course %d failed to start\n", G.menu.course);
+      fprintf(stderr, "course %d failed to start\n", course);
       if (vs) menu_vs_loading(&G.menu), G.menu.vs.state = MENU_VS_LOBBY;
       else menu_open(&G.menu);
     } else {
@@ -5343,7 +5592,7 @@ static void menu_frame(float dt, double frame_start) {
       G.vs_prog_t = 0;
       story_cut_start();
       if (vs) G.menu.vs.state = MENU_VS_RACE;
-      fprintf(stderr, "race: course %d (%s), %s colour %d, power %d handling %d, %s (slot %d, full tune %d, story tune %d/%d)\n", G.menu.course,
+      fprintf(stderr, "race: course %d (%s), %s colour %d, power %d handling %d, %s (slot %d, full tune %d, story tune %d/%d)\n", course,
               G.menu.official ? "official machine" : "personal best", CARDB_CARS[G.menu.maker][G.menu.car].label,
               G.menu.color, power, handling, G.menu.manual ? "MT" : "AT", menu_slot(&G.menu), G.menu.tune_full[G.menu.maker][menu_slot(&G.menu)],
               G.menu.st_power[G.menu.maker][menu_slot(&G.menu)], G.menu.st_handling[G.menu.maker][menu_slot(&G.menu)]);
@@ -5357,6 +5606,10 @@ static void menu_frame(float dt, double frame_start) {
       int z = G.track_zone;
       G.rp.fog_far = FOG[G.track_city][z].far;
       G.rp.fog_near = FOG[G.track_city][z].near;
+      /* FOG (issue 82): LIGHT starts and ends it twice as far off; OFF none (the sky's far-off fog). The colours are the arcade's own FogParam: Tokyo's
+       * night has its day's blue, Fukuoka's day a black one */
+      if (G.menu.fog_lv == MENU_FOG_LIGHT) G.rp.fog_far *= 2.0f, G.rp.fog_near *= 2.0f;
+      else if (G.menu.fog_lv == MENU_FOG_OFF) G.rp.fog_far = 2e9f, G.rp.fog_near = 1e9f;
       memcpy(G.rp.fog_color, FOG[G.track_city][z].color, sizeof G.rp.fog_color);
       memcpy(G.rp.grade, MAP_GRADE[G.track_city][z], sizeof G.rp.grade);
       G.rp.wet = G.console && z && G.menu.wet_on ? 0.75f : 0.0f; /* (a night's road shines with its lights) */
@@ -5427,7 +5680,7 @@ static void menu_frame(float dt, double frame_start) {
           for (int j = 0; j < 5; ++j) b->name[j] = o->glyph[j];
           b->title = o->title;
           b->plate = CARDB_CARS[mk][c].plate;
-          b->hp = car_tune_hp(CARDB_CARS[mk][c].hp, power);
+          b->hp = car_tune_hp(known && o->stock_hp > 0 ? o->stock_hp : CARDB_CARS[mk][c].hp, power); /* (a stand-in's: the real car's) */
           b->grade = car_tune_grade(power, handling);
           b->power = power, b->handling = handling;
           b->steps = r35 || vs_r35(mk, c);
@@ -5455,6 +5708,7 @@ static void menu_frame(float dt, double frame_start) {
       G.race_course = course;
       G.period_fade = G.menu.pre_fade;
       G.period_in = G.period_fade ? MOVIE_FADE : 0;
+      G.epilogue = G.epi_hold = 0;
       G.menu.pre_fade = 0;
       if (G.menu.ending == 2) {
         movie_open(111, 0, rows, n_rival);
@@ -5702,18 +5956,28 @@ static void draw_backmirror(const car_state *c, int movie) {
   float fovy = 2.0f * atanf(tanf(c->mirror_fov * 0.5f) / aspect);
   mat4 view;
   memcpy(view.m, c->mirror_view, sizeof view.m);
-  mat4 vp = mat4_mul(mat4_perspective(fovy, aspect, c->mirror_near, BM_FAR), view);
+  /* MIRROR DISTANCE (issue 83): the ranges below times 3, or the view ahead's own (DRAW DISTANCE's, and its fog) */
+  float far_ground = BM_FAR, far_short = BM_SHORT, fog_near = BM_FOG, fog_far = BM_FAR;
+  if (G.menu.bm_far == MENU_BM_FAR) far_ground *= 3.0f, far_short *= 3.0f, fog_near *= 3.0f, fog_far *= 3.0f;
+  else if (G.menu.bm_far == MENU_BM_FULL) {
+    far_ground = G.rp.range[WPK_GROUND], far_short = G.rp.range[WPK_SHORT];
+    fog_near = G.rp.fog_near, fog_far = G.rp.fog_far;
+  }
+  const float far_long = G.menu.bm_far == MENU_BM_FULL ? G.rp.range[WPK_LONG] : far_short;
+  float far_all = far_ground > far_short ? far_ground : far_short;
+  if (far_long > far_all) far_all = far_long;
+  mat4 vp = mat4_mul(mat4_perspective(fovy, aspect, c->mirror_near, far_all), view);
   float eye[3];
   const float *V = c->mirror_view;
   for (int j = 0; j < 3; j++) eye[j] = -(V[12] * V[4 * j] + V[13] * V[4 * j + 1] + V[14] * V[4 * j + 2]);
   render_params rp = G.rp;
-  rp.range[WPK_GROUND] = BM_FAR;
-  rp.range[WPK_SHORT] = BM_SHORT;
+  rp.range[WPK_GROUND] = far_ground;
+  rp.range[WPK_SHORT] = far_short;
   /* the big structures too (a bridge's deck and towers are the map's long batches: the car on
-   * a bridge saw itself over nothing), to the buildings' range */
-  rp.range[WPK_LONG] = BM_SHORT;
-  rp.fog_near = BM_FOG;
-  rp.fog_far = BM_FAR;
+   * a bridge saw itself over nothing), to the buildings' range (FULL: the view's own) */
+  rp.range[WPK_LONG] = far_long;
+  rp.fog_near = fog_near;
+  rp.fog_far = fog_far;
   rp.object_visible = NULL;
   rp.n_objects = 0;
   rp.draws = rp.triangles = rp.new_chunks = 0;
@@ -5745,7 +6009,7 @@ static void draw_backmirror(const car_state *c, int movie) {
     wpk_draw(&G.track, &vp, &ident, eye, pass, &rp);
     /* not the player's own car: its body, wing or roof parts filled the view from the arcade's
      * mirror camera (a HIACE, an aero kit) */
-    draw_race_cars(c, &vp, eye, pass, 0, 0, BM_FAR, &rp);
+    draw_race_cars(c, &vp, eye, pass, 0, 0, far_ground, &rp);
   }
   render_blend_pass(0);
   render_backmirror_end();
@@ -5942,7 +6206,7 @@ static int want_smooth(void) {
   static int env = -2;
   if (env == -2) env = getenv("MT3DX_INTERP") ? atoi(getenv("MT3DX_INTERP")) : -1;
   if (env >= 0) return env;
-  if (!G.menu.smooth_on) return 0; /* (GAME OPTIONS > GRAPHICS > SMOOTH MOTION off: the arcade's own 60 Hz game, whatever the screen and the player) */
+  if (!G.menu.smooth_on) return 0; /* (OPTIONS > DISPLAY > MOTION INTERPOLATION off: the arcade's own 60 Hz game, whatever the screen and the player) */
   if (force_smooth) return 1; /* (a player that cannot show a 60 Hz game on a faster screen: ANGLE's swap interval 2 gave 37 fps) */
   float hz = display_hz > 0 ? display_hz : disp_dt > 0 ? 1.0f / disp_dt : 60.0f; /* (the PC player shows the menus at 60 on a 120 Hz screen: the screen's own rate counts) */
   return fabsf(hz - 60.0f) > 3.0f || G.vs_race;
@@ -6203,6 +6467,8 @@ static void local_race_start(void) {
   int z = G.track_zone;
   G.rp.fog_far = FOG[G.track_city][z].far;
   G.rp.fog_near = FOG[G.track_city][z].near;
+  if (G.menu.fog_lv == MENU_FOG_LIGHT) G.rp.fog_far *= 2.0f, G.rp.fog_near *= 2.0f;
+  else if (G.menu.fog_lv == MENU_FOG_OFF) G.rp.fog_far = 2e9f, G.rp.fog_near = 1e9f;
   memcpy(G.rp.fog_color, FOG[G.track_city][z].color, sizeof G.rp.fog_color);
   memcpy(G.rp.grade, MAP_GRADE[G.track_city][z], sizeof G.rp.grade);
   G.rp.wet = 0.0f;
@@ -6743,6 +7009,8 @@ static void local_race_frame(float dt) {
     float aspect = (float)vw / (float)vh;
     float ref_aspect = aspect < (4.0f / 3.0f) ? aspect : (4.0f / 3.0f);
     float fovy = 2.0f * atanf(tanf(c->cam_fov * 0.5f) / ref_aspect);
+    if (G.local_cam[p] != 0 && G.menu.roof_fov > 0 && G.menu.roof_fov < MENU_ROOF_FOVS)
+      fovy = MENU_ROOF_FOV[G.menu.roof_fov] * ((float)M_PI / 180.0f);
     mat4 proj = mat4_perspective(fovy, aspect, c->cam_near, G.view_far);
     mat4 view;
     memcpy(view.m, c->cam_view, sizeof view.m);
@@ -7331,6 +7599,11 @@ void app_frame(float dt) {
        * time stands and its picture with it (clGraphicFreezeCallback) */
       if (hud_demo_step()) {
         if (G.interp) pose_get(&G.car, &pose_prev), pose_prev_ok = 1; /* (it stands still: nothing to blend towards) */
+        /* (the movie after the last race ends held, its picture negated, with nothing to let it go: the result comes over it after a while) */
+        if (G.epilogue == 1 && hud_demo_held_last() && ++G.epi_hold >= EPI_HOLD) {
+          movie_close();
+          break;
+        }
         continue;
       }
       if (ending && G.movie_frame + 1.0f >= G.movie_len) break; /* (held at its last frame) */
@@ -7470,6 +7743,12 @@ void app_frame(float dt) {
   if (G.n_ten && race->ten_rival >= 0 && race->ten_rival < G.n_ten && G.ten_pack[race->ten_rival] >= 0) {
     G.rival_model[0] = car_pack(G.ten_pack[race->ten_rival]);
     G.rival_paint[0] = G.ten_paint[race->ten_rival];
+    if (G.rival_pack[0] != G.ten_pack[race->ten_rival]) { /* (its pack too: the headlights' flares, the tail lamps' trails and the backfire's exhausts are
+                                                          * the pack's, and they stayed the first rival's: Ogishima's low flares on every car after him) */
+      G.rival_pack[0] = G.ten_pack[race->ten_rival];
+      spark_backfire_car(1, G.rival_pack[0], 0, 0);
+      fprintf(stderr, "ten: rival %d is %s\n", race->ten_rival + 1, pack_name(G.rival_pack[0]));
+    }
   }
   /* clRaceThread::race and changeTenRival as each rival is set up: approach2, the last's approach3 */
   if (G.n_ten && race->ten_rival >= 0 && race->ten_rival != G.ten_rival_on) {
@@ -7518,6 +7797,7 @@ void app_frame(float dt) {
     race->over = race->won = 1; /* test: the story race won after this many frames */
 #endif
   if (G.vs_race && G.vs_forfeit && G.vs_left_t > 120 && !race->over) race->vs_place = 1, race->over = 1; /* (every other machine left: the round ends, the one left the winner) */
+  if (race->over && !G.menu.finish && !movie && story_epilogue_start(race)) movie = 1;
   if (race->over && !G.menu.finish && !movie) {
     int goal = race->state == CAR_RACE_GOAL;
     garage_save(); /* the mileage */
@@ -7594,9 +7874,9 @@ void app_frame(float dt) {
       menu_dress_win(&G.menu, getenv("WMMT_DRESS_WIN") ? atoi(getenv("WMMT_DRESS_WIN")) : beaten);
     } else {
       /* (every run counts, the traffic one too: a player who left it on never had a record kept) */
-      if (goal) records_goal(G.menu.course, race, &res, 1);
+      if (goal) records_goal(menu_ta_course(&G.menu), race, &res, 1);
       menu_finish_open(&G.menu, goal, goal ? &res : NULL);
-      title_race_over(TITLE_TA, goal, race, G.menu.course, goal && res.rank == 1);
+      title_race_over(TITLE_TA, goal, race, menu_ta_course(&G.menu), goal && res.rank == 1);
       garage_save();
     }
   }
@@ -7627,7 +7907,7 @@ void app_frame(float dt) {
   else if (G.sharp_rest > 0) G.sharp_rest--;
   if (sharp && G.sharp_rest > 0) G.sharp_rested++;
   render_sharpen(sharp && !G.sharp_rest ? SHARP_AMOUNT : 0.0f, sharp);
-  int blurred = render_blur_begin(G.phone ? 0.0f : G.car.cam_blur, G.fb_w, G.fb_h);
+  int blurred = render_blur_begin(G.phone ? 0.0f : G.car.cam_blur * (float)G.menu.blur_pct * 0.1f, G.fb_w, G.fb_h); /* (SPEED BLUR, issue 86) */
   int scene_w = G.fb_w, scene_h = G.fb_h;
   if (blurred) render_blur_size(&scene_w, &scene_h);
   G.scene_w = scene_w, G.scene_h = scene_h;
@@ -7641,6 +7921,7 @@ void app_frame(float dt) {
   float aspect = (float)G.fb_w / (float)G.fb_h;
   /* the arcade's view across 4:3; a wider screen sees more at the sides */
   float fovy = 2.0f * atanf(tanf(c->cam_fov * 0.5f) / (4.0f / 3.0f));
+  if (!CAM_CHASE() && !movie && G.menu.roof_fov > 0 && G.menu.roof_fov < MENU_ROOF_FOVS) fovy = MENU_ROOF_FOV[G.menu.roof_fov] * ((float)M_PI / 180.0f); /* (BUMPER CAMERA FOV, issue 83) */
   mat4 proj = mat4_perspective(fovy, aspect, c->cam_near, G.view_far); /* (20000, the arcade's, unless DRAW DISTANCE is farther) */
   render_hq_view(c->cam_near, G.view_far, tanf(fovy * 0.5f) * aspect, tanf(fovy * 0.5f));
   mat4 view;
@@ -7790,6 +8071,8 @@ void app_frame(float dt) {
   if (!movie) stagefx_draw_world(&proj, &view, &G.rp);
   if (!movie && G.vs_race) junction_draw(&proj, &view, &G.rp);
   render_blend_pass(0);
+  /* the fake bloom (clFlare): the map's flare models blurred and added over the frame, last of the 3D as clGraphicFrame::drawHigh has it */
+  if (G.menu.glow_on) render_flare(&G.track, &vp, c->cam_pos, &G.rp); /* (GRAPHICS > NEON GLOW) */
   SEG_END(SEG_LIGHTS);
   /* the first race frame draws all it can see; after it, whatever the menus left cold that
    * comes into reach, for WARM_MS a frame */

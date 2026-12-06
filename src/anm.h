@@ -39,6 +39,11 @@ void anm_draw(int anim, int frame, float alpha);
  * has `from`, sized as `to`. The frame is moved by (dx, dy) on the 640x480 screen. */
 typedef struct { int from, to; } anm_swap;
 void anm_draw_ex(int anim, int frame, float alpha, float dx, float dy, const anm_swap *swap, int nswap);
+/* draw only records from..to-1 of each frame from now on ((0, -1): all again) */
+void anm_window(int from, int to);
+/* the places in a frame of the records showing `sprite` (up to max), and how many records the frame has */
+int anm_frame_marks(int anim, int frame, int sprite, int *at, int max);
+int anm_frame_records(int anim, int frame);
 /* The same, scaled: each point p of the frame goes to (dx, dy) + zoom * p. */
 void anm_draw_xf(int anim, int frame, float alpha, float dx, float dy, float zoom, const anm_swap *swap, int nswap);
 /* And scaled by sx across, sy down (clSpriteAnime's setScale and setPos). */

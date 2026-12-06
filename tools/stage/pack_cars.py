@@ -79,8 +79,10 @@ HIDDEN = re.compile(r"^(FOG_LIGHT_ON|LAMP_REAR_ON\d*|L_WINKER_ON|R_WINKER_ON|BAC
 # the lamps by mode: lit in a race, unlit in the menus
 LAMP_ON = re.compile(r"^(LIGHT_ON|LAMP_REAR_HALF\d*)$")
 LAMP_OFF = re.compile(r"^(LIGHT_OFF|LAMP_REAR_OFF\d*)$")
-# the brake lamp model's switches
-BRAKE_HIDDEN = re.compile(r"^(WINKER_L|WINKER_R|MW_L|MW_R)$")
+# the brake lamp model's switches: the winkers, by their switch or (some aero sets' and story cars' models have none above them, or a misspelt
+# WNKER_R, the Hakosuka's) by the mesh's own name; a Maya namespace ("kpcg10_light_original:WINKER_L") is left off first. Shown, they were
+# lamps lit all the time (issue 89: the Corolla's, the Celsior's and the Supra's aero sets)
+BRAKE_HIDDEN = re.compile(r"^(WI?NKER_[LR]|MW_[LR]|winker_[lr](Shape)?)$")
 # the stop lamps on the brake for some wings (bits 0..4 of the car's mask): STOP_HIGH, STOP_WING2
 BRAKE_WINGS = {"STOP_HIGH": pack.BRAKE_HIGH, "STOP_WING2": pack.BRAKE_WING2}
 # dress-up parts: the first of each is the stock one
@@ -95,7 +97,13 @@ LAMP_SET = re.compile(r"^LAMP_REAR_(OFF|HALF)([12])$")
 
 def stock(m, wings=(0, 0)):
     """wings: the brake lamp model's STOP_HIGH and STOP_WING2 masks (brake_lamp)"""
+    # (the brake lamp model's meshes: its root is brakelamp_<car>, a few aero sets' backelamp_<car>)
+    lamp = bool(m["path"]) and (m["path"][0] or "").lower().startswith(("brakelamp_", "backelamp_"))
+    if lamp and BRAKE_HIDDEN.match((m.get("name") or "").rsplit(":", 1)[-1]):
+        return False
     for name in m["path"]:
+        if lamp:
+            name = (name or "").rsplit(":", 1)[-1]
         p = PART.match(name)
         if p and p.group(1) in WORN and 1 <= int(p.group(2)) <= WORN[p.group(1)][1]:
             m["group"] = WORN[p.group(1)][0] + int(p.group(2)) - 1
@@ -113,7 +121,7 @@ def stock(m, wings=(0, 0)):
             continue
         if HIDDEN.match(name) or (p and p.group(2) != "1"):
             return False
-        if BRAKE_HIDDEN.match(name):
+        if BRAKE_HIDDEN.match(name) if lamp else name in ("WINKER_L", "WINKER_R", "MW_L", "MW_R"):
             return False
         if LAMP_ON.match(name):
             m["group"] = pack.LAMP_ON
@@ -128,7 +136,7 @@ def stock(m, wings=(0, 0)):
             if not mask:
                 return False
             m["group"] = BRAKE_WINGS[name] + mask
-    if "group" not in m and m["path"] and m["path"][0].lower().startswith("brakelamp_"):
+    if "group" not in m and lamp:
         m["group"] = pack.BRAKE_LIGHT
     return True
 

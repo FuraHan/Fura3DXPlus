@@ -271,6 +271,19 @@ def install_on_phone(sdk, apk, pkg):
     return False
 
 
+# ------------------------------------------------------------------------------------------------------------ the icon
+# a picture of your own for the app's icon, in the project folder (beside setup-android): square is best, it is cropped to a square from its middle
+ICON_NAMES = ("android-icon.png", "android-icon.jpg", "android-icon.jpeg", "android-icon.webp")
+
+
+def find_icon():
+    for n in ICON_NAMES:
+        p = os.path.join(ROOT, n)
+        if os.path.isfile(p):
+            return p
+    return None
+
+
 # ------------------------------------------------------------------------------------------------------------ the setup
 def run(build_py, jobs):
     total = 4
@@ -309,6 +322,12 @@ def run(build_py, jobs):
     keystore = os.path.join(TOOLS, "android", "debug.keystore")
     cmd = [sys.executable, os.path.join(ROOT, "platform", "android", "build_apk.py"), "--sdk", sdk, "--jdk", jdk, "--out", out_apk, "--pkg", pkg,
            "--label", label, "--embed", os.path.join(folder, "data"), "--keystore", keystore]
+    icon = find_icon()
+    if icon:
+        say("App icon: %s" % os.path.relpath(icon, ROOT))
+        cmd += ["--icon", icon]
+    else:
+        say("(For an icon of your own, put a picture named %s next to setup-android and run this again.)" % ICON_NAMES[0])
     rc = run_logged(cmd, log)
     if rc:
         explain_failure(log, rc)

@@ -89,8 +89,8 @@ typedef struct {
 
 /* The time attack ranking, the machine's (every save's runs): per course (the time attack slot, 0..14) the best runs, fastest first,
  * for the attract loop's ranking screen, the result's place and the console's RECORD TIME. */
-#define PORT_VERSION "1.1.2" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
-#define MENU_RANK_COURSES 15
+#define PORT_VERSION "1.2.1" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
+#define MENU_RANK_COURSES 16 /* the arcade's 15 slots (stage - 363) and the port's Hakone Outbound (car.c, issue 73) */
 #define MENU_RANK_KEEP 30
 typedef struct {
   int ms;
@@ -242,6 +242,11 @@ typedef struct {
    * FRAME TIMING LOG switch (saved on the option file's "pcgfx" line; read by main_sdl.c at the start, app_pc_pref) */
   int pc_row, pc_api, pc_pace, pc_log;
   int center_tach; /* the touch controls' CENTER TACH (saved, off by default: hud.h center_tach, issue 63) */
+  /* FOG (GRAPHICS: MENU_FOG_*, issue 82), SPEED BLUR (GRAPHICS: the arcade's radial blur at speed in tenths 0..10, issue 86) and BUMPER CAMERA FOV
+   * (GAMEPLAY: 0 the arcade's, else MENU_ROOF_FOV[] degrees up and down, issue 83); all saved */
+  int fog_lv, blur_pct, roof_fov;
+  int glow_on; /* GRAPHICS > NEON GLOW: the night maps' fake bloom (render_flare), the arcade's, on */
+  int bm_far; /* GRAPHICS > MIRROR DISTANCE (issue 83): MENU_BM_* how far the back mirror draws */
   int trail_on; /* TAIL LIGHT TRAILS (GRAPHICS, saved, on by default: the arcade's CTailLampTrail, trail.c) */
   int view_far; /* DRAW DISTANCE's step (MENU_FAR_K) */
   int aniso, aniso_row; /* (ANISOTROPIC FILTERING's step: 0 off, 1 2X, 2 4X, 3 8X, 4 16X, MENU_ANISO; its row where the player filters that way: app_console) */
@@ -535,6 +540,7 @@ typedef struct {
       int title; /* (0 not sent) */
       int aero, mirror, wing, bonnet, wheel, neon, vinyl; /* its dress-up (menu_car's) */
       int ccolor; /* the special colour its card wears (0 its own) */
+      int stock_hp; /* a stand-in's (a car this build has not, shown as another): the real car's stock horsepower, 0 the car's own */
     } match[MENU_VS_PLAYERS];
   } vs;
   /* Controller and keyboard input (menu_action; docs/INPUT.md): the presses since the last step, which step() makes menu_in of.
@@ -602,6 +608,13 @@ enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS };
 static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };
 /* DRAW DISTANCE's steps (GRAPHICS, saved): the draw ranges and the far plane times these (0, the arcade's, by default) */
 #define MENU_FAR_STEPS 3
+/* FOG: the map's own (the arcade's FogParam), twice as far off, none */
+enum { MENU_FOG_ARCADE, MENU_FOG_LIGHT, MENU_FOG_OFF, MENU_FOGS };
+/* the back mirror's reach: the port's own short one (STANDARD), three times as far, or as far as the view ahead (DRAW DISTANCE's) */
+enum { MENU_BM_STANDARD, MENU_BM_FAR, MENU_BM_FULL, MENU_BMS };
+/* BUMPER CAMERA FOV: the arcade's, or this many degrees from the top of the view to the bottom */
+#define MENU_ROOF_FOVS 9
+static const float MENU_ROOF_FOV[MENU_ROOF_FOVS] = { 0.0f, 50.0f, 55.0f, 60.0f, 65.0f, 70.0f, 75.0f, 80.0f, 90.0f };
 static const float MENU_FAR_K[MENU_FAR_STEPS] = { 1.0f, 1.6f, 2.5f };
 
 /* The cars the car select shows in 3D this frame (the carousel, or the colour turntable),
@@ -698,6 +711,8 @@ void menu_story_tune(const menu_state *m, int *power, int *handling);
 int menu_story_points(menu_state *m, int won);
 /* The story race's loop (0 the first) and its episode's losses so far, for the rivals */
 int menu_story_loop(const menu_state *m);
+/* the time attack's course (car.c's numbering) of the chosen card (its menu order, m->course); a versus' m->course is car.c's already */
+int menu_ta_course(const menu_state *m);
 int app_best_ms(int course); /* the app's: the player's best time on a course (ms, 0 none), for the card check's time attack page */
 int menu_story_losses(const menu_state *m);
 /* The episode's end: a WIN clears its losses, a LOSE counts one */

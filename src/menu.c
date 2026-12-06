@@ -94,6 +94,7 @@ static struct {
   /* its result's advantage row and tuning points: the gauge's frame, the gauge, the title / message */
   int st_adv, st_waku, st_bar, st_moji;
   int rensyou; /* the win streak (menu_g_finish_rensyou) */
+  int st_cont;  /* TO BE CONTINUED... in its place on chapters 9 and 14 (menu_layout_demo_14_continued) */
   int win2, st_adv2; /* the WIN title and the advantage and time rows 50 px higher (menu_g_finish_win_2, menu_g_finish_tg_result_2): a result with the gauge or the streak under them */
   /* clTaResult's rows: the course, the course's, the car type's and the player's best, the
    * sections, TOTAL TIME, the top speed, the ranking */
@@ -131,7 +132,7 @@ static void draw_bottom(int bars, float fade) {
   if (hud_style() != HUD_STYLE_TOUCH && bottom_kind > BK_NONE && bottom_kind < BK_COUNT && bottom_anim[bottom_kind] >= 0) anm_draw(bottom_anim[bottom_kind], bars ? bars : bottom_clock % 160, fade);
 }
 
-#define N_COURSES CAR_COURSES /* the course cards (car.h; car_course_id their course ids) */
+#define N_COURSES CAR_COURSES /* the course cards, in the arcade's menu order (car_card_course gives each one's course; issue 73: 15, the arcade's 12 and its three without a card) */
 #define MOVE_MODE 4   /* clMenuSpinBoxStd: 1/5 of the way a frame, at rest on the fifth */
 #define DECIDE_MODE 10
 #define MOVE_COURSE 10
@@ -181,17 +182,20 @@ static void draw_title(int frame, float alpha) {
 /* ---- the time attack ranking (clRanking) ---- */
 
 /* nsMenuCheck::taCourseIDFromMenuOrder; clRanking::run skips course ids 5, 7 and 11 */
-static const int ORDER_TO_COURSE[15] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 10, 11, 12, 13 };
+static const int ORDER_TO_COURSE[CAR_COURSE_IDS] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 14, 10, 11, 15, 12, 13 }; /* (15: the port's Hakone Outbound, after Inbound) */
 /* nsTaData::getBgSprite and getCourceNameSprite, by course id */
-static const int COURSE_BG[15] = { JID(2863), JID(2866), JID(2869), JID(2865), JID(2870), JID(2873), JID(2880), JID(2880), JID(2357), JID(2355), JID(2885), JID(2885), JID(3930), JID(6244), JID(2359) };
-static const int COURSE_NAME[15] = { JID(3931), JID(3932), JID(3933), JID(3934), JID(5609), JID(3936), JID(5610), JID(3937), JID(3944), JID(3939), JID(5611), JID(3941), JID(3942), JID(3943), JID(5612) };
+/* (ids 5, 7 and 11, the courses without a card in this arcade, and the port's 15: the arcade's table gives 5 the westbound name and 7 its
+ * neighbour's picture and the other way's name; issue 73 has the old cards' own, menu_p_pre_course_s05, s08, s11 (Inbound) and s10 (Outbound),
+ * and the pictures chosen for their cards: 06A, 11A, Hakone's for Inbound, 13A for Outbound) */
+static const int COURSE_BG[CAR_COURSE_IDS] = { JID(2863), JID(2866), JID(2869), JID(2865), JID(2870), JID(2873), JID(2880), PIC_menu_p_pre_back_11A, JID(2357), JID(2355), JID(2885), JID(2885), JID(3930), JID(6244), JID(2359), PIC_menu_p_pre_back_13A };
+static const int COURSE_NAME[CAR_COURSE_IDS] = { JID(3931), JID(3932), JID(3933), JID(3934), JID(5609), PIC_menu_p_pre_course_s05, JID(5610), PIC_menu_p_pre_course_s08, JID(3944), JID(3939), JID(5611), PIC_menu_p_pre_course_s11, JID(3942), JID(3943), JID(5612), PIC_menu_p_pre_course_s10 };
 
 /* ---- the course cards' distances (clThread_6_2_CourseSelect's constructor) ---- */
 
 /* clEffTaCourseType::getTaDist by course id: the length in mm yt::TARaceFieldAry gives each
  * time attack stage (0x9778900); ids 5, 7 and 11 have no card */
-static const float COURSE_LEN[15] = { 13771708.0f, 13815960.0f, 17464274.0f, 17643834.0f, 22491096.0f, 0, 15103232.0f, 0,
-                                      14938780.0f, 18659480.0f, 15790000.0f, 0, 59798504.0f, 38178028.0f, 16810000.0f };
+static const float COURSE_LEN[CAR_COURSE_IDS] = { 13771708.0f, 13815960.0f, 17464274.0f, 17643834.0f, 22491096.0f, 22237216.0f, 15103232.0f, 14431788.0f,
+                                      14938780.0f, 18659480.0f, 15790000.0f, 8300000.0f, 59798504.0f, 38178028.0f, 16810000.0f, 8300000.0f };
 /* menu_p_course_no_N_template by menu order: tens, ones and tenths of a km (0x93e3a40) */
 static const int KM_TEMPLATE[15][3] = {
   { JID(7031), JID(7032), JID(7033) }, { JID(7034), JID(7035), JID(7036) }, { JID(7037), JID(7038), JID(7039) }, { JID(7040), JID(7226), JID(7227) }, { JID(7228), JID(7229), JID(7230) },
@@ -199,25 +203,41 @@ static const int KM_TEMPLATE[15][3] = {
   { JID(7259), JID(7260), JID(7261) }, { JID(7243), JID(7244), JID(7245) }, { JID(7246), JID(7247), JID(7248) }, { JID(7249), JID(7250), JID(7251) }, { JID(7252), JID(7253), JID(7254) },
 };
 #define KM_DIGIT JID(2239) /* menu_p_course_no_0..9 (0x93e3b00) */
-static anm_swap km_swaps[15 * 3];
-static int km_nswaps;
 
-/* setImageReplace of each card's digits, with the arcade's float maths: a zero tens digit
- * is blanked */
-static void km_init(void) {
-  km_nswaps = 0;
-  for (int order = 0; order < 15; ++order) {
-    float len = COURSE_LEN[ORDER_TO_COURSE[order]];
-    if (len <= 0) continue;
-    int km = (int)(len * 1e-6f), tenths = (int)(len * 1e-5f);
-    int digit[3] = { km / 10, km % 10, tenths % 10 };
-    for (int k = 0; k < 3; ++k) {
-      anm_swap *sw = &km_swaps[km_nswaps++];
-      sw->from = anm_sprite(KM_TEMPLATE[order][k]);
-      sw->to = k == 0 && digit[0] == 0 ? -1 : anm_sprite(KM_DIGIT + digit[k]);
-    }
-  }
+/* a card's km digits (setImageReplace, with the arcade's float maths: a zero tens digit is blanked) into the templates of the place `order` */
+static int km_swaps_for(int card, int order, anm_swap *sw) {
+  const float len = COURSE_LEN[ORDER_TO_COURSE[card]];
+  const int km = (int)(len * 1e-6f), tenths = (int)(len * 1e-5f);
+  const int digit[3] = { km / 10, km % 10, tenths % 10 };
+  for (int k = 0; k < 3; ++k) sw[k] = (anm_swap){ anm_sprite(KM_TEMPLATE[order][k]), k == 0 && digit[0] == 0 ? -1 : anm_sprite(KM_DIGIT + digit[k]) };
+  return 3;
 }
+
+/* ---- the course select's strip (issue 73): menu_layout_ta_course has the arcade's 12 cards, the course select 15. Its frames hold a group of
+ * records a card (from the card's frame, menu_p_course_waku_1), 88 px apart; each group is drawn on its own, the layout's card place `slot`
+ * showing card slot + strip_off with that card's picture, name and km. The decided frames hold the chosen card's group alone. ---- */
+static const int SLOT_ORDER[12] = { 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 14, 15 }; /* the card each place shows in the arcade, in the 16 cards' order */
+static const int SLOT_KM[12] = { 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 13, 14 }; /* ... and its km templates' (KM_TEMPLATE: the arcade's 15-card order) */
+static const int SLOT_PHOTO[12] = { PIC_menu_p_course_image_01A, PIC_menu_p_course_image_02B, PIC_menu_p_course_image_04A, PIC_menu_p_course_image_02A,
+                                    PIC_menu_p_course_image_04B, PIC_menu_p_course_image_10A, PIC_menu_p_course_image_14, PIC_menu_p_course_image_12,
+                                    PIC_menu_p_course_image_16, PIC_menu_p_course_image_13B, PIC_menu_p_course_image_tokyo, PIC_menu_p_course_image_kanagawa };
+static const int SLOT_NAME[12] = { PIC_menu_p_course_name_01, PIC_menu_p_course_name_02, PIC_menu_p_course_name_03, PIC_menu_p_course_name_04,
+                                   PIC_menu_p_course_name_05a, PIC_menu_p_course_name_07a, PIC_menu_p_course_name_13, PIC_menu_p_course_name_09,
+                                   PIC_menu_p_course_name_15, PIC_menu_p_course_name_10a, PIC_menu_p_course_name_12, PIC_menu_p_course_name_12 };
+/* (the two long courses' cards have a second line under the name, places 10 and 11) */
+static const int SLOT_SUB[12] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, PIC_menu_p_course_name_12_2, PIC_menu_p_course_name_13_2 };
+
+static int card_photo(int card) {
+  for (int i = 0; i < 12; ++i)
+    if (SLOT_ORDER[i] == card) return SLOT_PHOTO[i];
+  return card == 5 ? PIC_menu_p_course_image_06A : card == 7 ? PIC_menu_p_course_image_11A : card == 12 ? PIC_menu_p_course_image_13B : PIC_menu_p_course_image_13A;
+}
+static int card_name(int card) {
+  for (int i = 0; i < 12; ++i)
+    if (SLOT_ORDER[i] == card) return SLOT_NAME[i];
+  return card == 5 ? PIC_menu_p_course_name_05 : card == 7 ? PIC_menu_p_course_name_07 : card == 12 ? PIC_menu_p_course_name_11 : PIC_menu_p_course_name_10;
+}
+static int card_sub(int card) { return card == 14 ? PIC_menu_p_course_name_12_2 : card == 15 ? PIC_menu_p_course_name_13_2 : -1; }
 
 /* A fresh machine's top ten: clTimeAttackRankingDataManager::load fills every course from
  * clRankingDefault::data_ (records 5, 4, 3, 2, 1, 0, 46, 45, 44, 43 in insertion order),
@@ -257,14 +277,18 @@ static struct {
   int bg_template, name_template, waku_template;
 } R;
 
-/* The arcade ranks a new course each round (seqRanking(round % 15)), skipping ids 5, 7 and
- * 11 (no card). */
-static int course_for(int demo) {
-  for (int i = 0; i < 15; ++i) {
-    int id = ORDER_TO_COURSE[(demo + i) % 15];
-    if (id != 5 && id != 7 && id != 11) return id;
-  }
-  return 0;
+/* a course id's ranking slot (the rows are kept by clEffTaCourseType's stage - 363, car_course_ta_slot; the ids and the slots differ from
+ * Nagoya on: the attract ranking read Nagoya's, Osaka's, Hakone's, Tokyo's and Kanagawa's from another course's rows), -1 none */
+static int rank_slot_of_id(int id) {
+  for (int k = 0; k < CAR_COURSES; ++k)
+    if (car_course_id(k) == id) return car_course_ta_slot(k);
+  return -1;
+}
+/* The arcade ranks a new course each round (seqRanking(round % 15)), skipping ids 5, 7 and 11 (no card in it); with their cards back (issue 73)
+ * every one has its turn */
+static int course_for(const menu_state *m, int demo) {
+  (void)m;
+  return ORDER_TO_COURSE[(demo % CAR_COURSE_IDS + CAR_COURSE_IDS) % CAR_COURSE_IDS];
 }
 
 /* menu_p_ranking_time0..9 (the Japan build's 3352..3361) */
@@ -397,13 +421,13 @@ static void draw_ranking(const menu_state *m) {
   float fade = 1.0f;
   if (t < FADE) fade = (float)t / FADE;
   else if (t > RANKING_LEN) fade = 1.0f - (float)(t - RANKING_LEN) / FADE;
-  int course = course_for(m->demo);
+  int course = course_for(m, m->demo);
   anm_swap bg = { R.bg_template, anm_sprite(COURSE_BG[course]) };
   draw_photo_bg(&bg, fade);
   anm_swap head[2] = { { R.name_template, anm_sprite(COURSE_NAME[course]) }, { R.waku_template, R.name_waku } };
   anm_draw_ex(ID.ranking_bg, 0, fade, 0, 0, head, 2);
   /* clRanking::run starts plate k's slide-in (layout frames 11..49) at frame 13 + 2(k-1) */
-  int key = rank_course_key(course);
+  int key = rank_course_key(rank_slot_of_id(course));
   int real = 0;
   while (real < m->rank_n[key] && real < 10 && m->rank_row[key][real].ms <= DEFAULT_TIME_MS) real++;
   for (int k = 1; k <= 10; ++k) {
@@ -521,7 +545,7 @@ static const cardb_color *color_of(int mk, int car, int color, int cc) {
   const cardb_car *c = &CARDB_CARS[mk][car];
   cardb_color *r = &ring[at++ & 3];
   *r = c->colors[color];
-  if (cc > 0 && cc <= c->ncustom) r->swatch = c->custom[cc - 1].swatch, r->name = c->custom[cc - 1].name, r->paint = c->custom[cc - 1].paint;
+  if (cc > 0 && cc <= c->ncustom) r->swatch = c->custom[cc - 1].swatch, r->name = c->custom[cc - 1].name, r->paint = c->custom[cc - 1].paint, r->pack = c->colors[0].pack; /* (the special paints' model, issue 91) */
   return r;
 }
 
@@ -623,7 +647,7 @@ static void car_select_enter(menu_state *m, int screen) {
   }
   if (screen == MENU_COURSE) {
     m->sel = m->course;
-    m->course_pos = m->sel <= 3 ? m->sel : m->sel >= 9 ? m->sel - 6 : 3;
+    m->course_pos = m->sel <= 3 ? m->sel : m->sel >= N_COURSES - 3 ? m->sel - (N_COURSES - 6) : 3;
   }
 }
 
@@ -1933,6 +1957,7 @@ static void ccolor_open(menu_state *m) {
   for (int i = 0; i < n && i < 10; ++i) {
     CC_CAR.colors[1 + i] = base->colors[m->color];
     CC_CAR.colors[1 + i].swatch = base->custom[i].swatch, CC_CAR.colors[1 + i].name = base->custom[i].name, CC_CAR.colors[1 + i].paint = base->custom[i].paint;
+    CC_CAR.colors[1 + i].pack = base->colors[0].pack; /* (the special paints' model, issue 91) */
   }
   CC_CAR.ncolors = 1 + n;
   snd_menu(SND_SELECT);
@@ -2351,6 +2376,9 @@ typedef struct { const char *name, *note; int kind; int *v; int max; const char 
 static const char *const AA_NAME[3] = { "OFF", "2X", "4X" };
 static const char *const ANISO_NAME[5] = { "OFF", "2X", "4X", "8X", "16X" };
 static const char *const FAR_NAME[MENU_FAR_STEPS] = { "ARCADE", "FAR", "FARTHEST" };
+static const char *const FOG_NAME[MENU_FOGS] = { "ARCADE", "LIGHT", "OFF" };
+static const char *const BM_FAR_NAME[MENU_BMS] = { "STANDARD", "FAR", "FULL" };
+static const char *const ROOF_FOV_NAME[MENU_ROOF_FOVS] = { "ARCADE", "50", "55", "60", "65", "70", "75", "80", "90" };
 static const char *const RSCALE_NAME[7] = { "50%", "60%", "70%", "75%", "80%", "90%", "100%" };
 const float MENU_RSCALE[7] = { 0.5f, 0.6f, 0.7f, 0.75f, 0.8f, 0.9f, 1.0f };
 
@@ -2409,18 +2437,28 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     r[n++] = (orow){ "MILEAGE SCREEN", "SHOW THE MILEAGE TALLY AFTER A SINGLE PLAYER GAME", OK_SWITCH, &m->milage_on };
     r[n++] = (orow){ "CAMERA SHAKE", "HOW MUCH THE VIEW SHAKES AT SPEED AND ON ROUGH ROAD. 0% KEEPS IT STEADY", OK_PCT, &m->cam_shake };
     r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER CAMERA", OK_SWITCH, &m->bm_on };
+    r[n++] = (orow){ "BUMPER CAMERA FOV", "THE BUMPER CAMERA'S FIELD OF VIEW, IN DEGREES FROM TOP TO BOTTOM.\nARCADE IS THE ORIGINAL; HIGHER SEES MORE", OK_STEP, &m->roof_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
     r[n++] = (orow){ "ROTARY BUZZER", "THE TONE THE MAZDA ROTARY CARS SOUND AT THE REV LIMIT, AS IN THE ARCADE", OK_SWITCH, &m->rev_tone_on };
   } else if (page == MENU_PAGE_DISPLAY) {
     if (m->win_row) r[n++] = (orow){ "WINDOW MODE", "WINDOWED OR FULLSCREEN (F11 OR ALT+ENTER ANYTIME)", OK_WIN, &m->fullscreen };
     if (m->aspect_row) r[n++] = (orow){ "ASPECT RATIO", "FREE FILLS THE SCREEN (A WIDER ONE SEES MORE AT THE SIDES). 4:3 IS THE ARCADE'S PICTURE,\n16:9 A WIDESCREEN'S: BLACK BARS FILL THE REST", OK_STEP, &m->aspect, MENU_ASPECTS - 1, ASPECT_NAME };
     if (m->res_row) r[n++] = (orow){ "RESOLUTION", "TAKES EFFECT AT THE NEXT START", OK_RES, &m->hires };
-    r[n++] = (orow){ "SMOOTH MOTION", "UNCAPS THE FRAME RATE TO THE SCREEN'S: EVEN MOTION ON 90/120/144 HZ SCREENS AND IN\nVERSUS. ADDS ONE FRAME OF DELAY", OK_SWITCH, &m->smooth_on }; /* (issue 57: looked for as "uncap") */
+    if (m->pc_row) { /* (the Windows player's; here since PR 87, which found it lost among the debug rows) */
+      static const char *const API[MENU_PC_APIS] = { "VULKAN", "D3D11", "OPENGL" };
+      r[n++] = (orow){ "GRAPHICS API", "VULKAN (ANGLE) IS THE SMOOTHEST. D3D11 (ANGLE) OR OPENGL (THE CARD'S OWN DRIVER)\nIF IT DOES NOT START OR STUTTERS. TAKES EFFECT AT THE NEXT START", OK_STEP, &m->pc_api, MENU_PC_APIS - 1, API };
+    }
+    /* (the name PR 87's: what it does. Issue 57 looked for it as "uncap") */
+    r[n++] = (orow){ "MOTION INTERPOLATION", "UNCAPS THE FRAME RATE: THE CARS MOVE SMOOTHLY ON 90/120/144 HZ SCREENS AND IN VERSUS.\nADDS ONE FRAME OF INPUT DELAY", OK_SWITCH, &m->smooth_on };
     if (m->fps_row) r[n++] = (orow){ "60 FPS LOCK", "ASKS FOR A 60 HZ SCREEN. HELPS ON 90/120 HZ PHONES THAT DROP TO 45 (ANDROID 11+)", OK_SWITCH, &m->lock60 };
     if (m->win_row) r[n++] = (orow){ "BLACK LEVEL", "ADJUST THE PICTURE IF IT LOOKS WASHED OUT", OK_DISPLAY, NULL };
   } else {
     r[n++] = (orow){ "TEXTURES", "HOW SHARP THE ROAD'S AND THE SCENERY'S TEXTURES STAY IN THE DISTANCE", OK_MIP, &m->mip };
     if (m->aniso_row) r[n++] = (orow){ "ANISOTROPIC FILTERING", "KEEPS THE ROAD SHARP AT A GLANCING ANGLE. LOWER IS FASTER ON A WEAK GPU.\nTAKES FULL EFFECT AT THE NEXT START", OK_STEP, &m->aniso, 4, ANISO_NAME };
     r[n++] = (orow){ "DRAW DISTANCE", "HOW FAR AHEAD THE ROAD AND THE BUILDINGS ARE DRAWN. ARCADE IS THE ORIGINAL.\nFARTHER COSTS MORE GPU TIME", OK_STEP, &m->view_far, MENU_FAR_STEPS - 1, FAR_NAME };
+    r[n++] = (orow){ "MIRROR DISTANCE", "HOW FAR BACK THE BUMPER CAMERA'S MIRROR DRAWS THE ROAD AND THE BUILDINGS.\nFULL MATCHES DRAW DISTANCE. FARTHER COSTS MORE GPU TIME", OK_STEP, &m->bm_far, MENU_BMS - 1, BM_FAR_NAME };
+    r[n++] = (orow){ "FOG", "THE HAZE OVER THE DISTANCE, IN EACH MAP'S OWN COLOUR. ARCADE IS THE ORIGINAL.\nLIGHT STARTS IT TWICE AS FAR AWAY. TAKES EFFECT AT THE NEXT RACE", OK_STEP, &m->fog_lv, MENU_FOGS - 1, FOG_NAME };
+    r[n++] = (orow){ "SPEED BLUR", "THE BLUR AT THE EDGES OF THE VIEW AT HIGH SPEED. 100% IS THE ARCADE'S, 0% NONE", OK_PCT, &m->blur_pct };
+    r[n++] = (orow){ "NEON GLOW", "THE SOFT GLOW AROUND THE NEON SIGNS, TOKYO TOWER AND THE BILLBOARDS AT NIGHT, AS IN THE ARCADE", OK_SWITCH, &m->glow_on };
     r[n++] = (orow){ "REFLECTION", "CAR PAINT AND GLASS REFLECT THEIR SURROUNDINGS, AS IN THE ARCADE", OK_SWITCH, &m->over_on };
     r[n++] = (orow){ "TAIL LIGHT TRAILS", "THE STREAKS THE OTHER CARS' TAIL LIGHTS LEAVE AS THEY MOVE ACROSS THE VIEW, AS IN THE ARCADE", OK_SWITCH, &m->trail_on };
     if (m->hq_rows) {
@@ -2440,12 +2478,10 @@ static int debug_rows(menu_state *m, orow r[8]) {
   r[2] = (orow){ "PHYSICS PANEL", "THE CAR'S SLIP, GRIP IN USE AND G FORCES OVER THE RACE (F4 ON A KEYBOARD)", OK_SWITCH, &m->phys_on };
   int n = 3;
   if (m->loader_row) r[n++] = (orow){ "BACKGROUND LOADING", "ON LOADS CARS AND TRACKS WHILE YOU BROWSE: SMOOTHER RACES, A SLOWER FIRST LOAD.\nOFF LOADS IN THE MENU FRAMES' SPARE TIME. TAKES EFFECT AT THE NEXT START", OK_SWITCH, &m->loader_on };
-  if (m->pc_row) { /* (the Windows player's: how the picture gets to the screen, for a PC whose screen stutters) */
-    static const char *const API[MENU_PC_APIS] = { "VULKAN", "D3D11", "OPENGL" };
+  if (m->pc_row) { /* (the Windows player's: how the picture gets to the screen, for a PC whose screen stutters; the GRAPHICS API is on DISPLAY) */
     static const char *const PACE[MENU_PC_PACES] = { "AUTO", "HOLD", "GPU WAIT", "VRR CAP" };
-    r[n++] = (orow){ "GRAPHICS API", "VULKAN (ANGLE) IS THE SMOOTHEST. D3D11 (ANGLE) OR OPENGL (THE CARD'S OWN DRIVER)\nIF IT DOES NOT START OR STUTTERS. TAKES EFFECT AT THE NEXT START", OK_STEP, &m->pc_api, MENU_PC_APIS - 1, API };
     r[n++] = (orow){ "FRAME PACING", "AUTO: THE SCREEN PACES THE GAME. HOLD: THE GAME'S OWN CLOCK TOO. GPU WAIT: LESS DELAY,\nMORE STUTTER RISK. VRR CAP: A FEW FPS UNDER THE REFRESH, FOR G-SYNC / FREESYNC", OK_STEP, &m->pc_pace, MENU_PC_PACES - 1, PACE };
-    r[n++] = (orow){ "FRAME TIMING LOG", "WRITES EACH SLOW FRAME AND A SUMMARY EVERY 600 FRAMES TO LOG.TXT (FOR A STUTTER REPORT)", OK_SWITCH, &m->pc_log };
+    r[n++] = (orow){ "FRAME-TIME LOG", "WRITES EACH SLOW FRAME AND A SUMMARY EVERY 600 FRAMES TO LOG.TXT (FOR A STUTTER REPORT)", OK_SWITCH, &m->pc_log };
   }
   return n;
 }
@@ -5425,8 +5461,8 @@ static void draw_card(const menu_state *m, int clock, float fade, int bars, void
       anm_draw_sprite(row >= 0 ? row : anm_sprite(CARD_TEXT + C_TITLE0), x, y, fade);
     }
   }
-  int flat = o->car;
-  for (int mk = 0; mk < o->maker; ++mk) flat += CARDB_NCARS[mk];
+  int flat = CARDB_CARS[o->maker][o->car].card; /* (cardb.py: the standard cars in order, a maker restored from a Japan dump after them, so
+                                                 * that menu.bin is the same file with or without it; menu_extra.bin has its names) */
   if (card_field(T_CARD_CAR1, &x, &y)) anm_draw_sprite(anm_sprite(CARD_CAR + 2 * flat), x, y, fade);
   if (card_field(T_CARD_CAR2, &x, &y)) anm_draw_sprite(anm_sprite(CARD_CAR + 2 * flat + 1), x, y, fade);
   if (card_field(T_CARD_COLOR, &x, &y))
@@ -5657,7 +5693,7 @@ static void back_to_modes(menu_state *m, int white) {
   go(m, game ? MENU_GAME : MENU_COURSE); /* (the time attack: its course select, the screen before the time zone) */
   m->t = white ? FADE : 0; /* white: no fade in from black */
   m->sel = game ? game_slot(m->game) : m->course;
-  if (!game) m->course_pos = m->sel <= 3 ? m->sel : m->sel >= 9 ? m->sel - 6 : 3;
+  if (!game) m->course_pos = m->sel <= 3 ? m->sel : m->sel >= N_COURSES - 3 ? m->sel - (N_COURSES - 6) : 3;
   m->slide = m->card_t = 0;
   m->bars = 1;
   m->music = 1;
@@ -5850,7 +5886,7 @@ static void set_time6(anm_swap *sw, const int *tmpl, float s) {
 
 static void result_setup(const menu_state *m) {
   const menu_result *r = &m->result;
-  RES.course[0] = (anm_swap){ anm_sprite(T_RES_COURSE), anm_sprite(COURSE_NAME[car_course_id(m->course)]) };
+  RES.course[0] = (anm_swap){ anm_sprite(T_RES_COURSE), anm_sprite(COURSE_NAME[car_course_id(menu_ta_course(m))]) };
   RES.course[1] = (anm_swap){ anm_sprite(T_RES_TIME), anm_sprite(RES_TIME_NAME[m->zone]) };
   const float best[3] = { r->course_record, r->car_record, r->personal };
   const int news[3] = { r->new_course, r->new_car, r->new_personal };
@@ -6233,6 +6269,13 @@ static void st_result_step(const menu_state *m, int t) {
 
 /* a WIN with the tuning points gauge under it or a streak: the arcade draws the title (menu_g_finish_win_2) and the advantage and time rows (menu_g_finish_tg_result_2) 50 px higher than
  * for one without, the streak's animation then fits between the time row and the gauge's frame; the first ones for a result with neither */
+static int st_loop(const menu_state *m);
+/* clRaceResultConsole::point_calc (0x85e0b4d): a WIN of the loop's episode 9 in the first loop, or 14 in any, has TO BE CONTINUED...
+ * (menu_layout_demo_14_continued, its picture swapped for the second) in place of YOU WIN! (menu_g_finish_win_2 / win): 60 px up in the
+ * layout with the gauge or a streak, 25 without (issue 84) */
+static int st_cont(const menu_state *m) {
+  return m->finish_story == 1 && ID.st_cont >= 0 && (m->story_n == 13 || (m->story_n == 8 && st_loop(m) == 0));
+}
 static int st_use2(const menu_state *m) {
   return m->finish_story == 1 && ID.win2 >= 0 && ID.st_adv2 >= 0 && anm_frames(ID.st_adv2) > 100 && (m->st_show || m->finish_streak >= 2);
 }
@@ -6410,7 +6453,7 @@ static void draw_result(const menu_state *m, int t) {
   }
   if (t >= RES_SECTIONS) anm_draw_ex(ID.res_sections, 0, 1, 0, 0, RES.sections, 4 * 7);
   /* clTaResult::run: section_2 too on course ids 12 and 13 (Tokyo, Kanagawa) */
-  int id = car_course_id(m->course);
+  int id = car_course_id(menu_ta_course(m));
   if (t >= RES_SECTIONS && (id == 12 || id == 13) && ID.res_sections2 >= 0)
     anm_draw_ex(ID.res_sections2, 0, 1, 0, 0, RES.sections2, 3 * 7);
   if (t >= RES_TOTAL) {
@@ -6467,7 +6510,13 @@ void menu_finish_draw(const menu_state *m) {
     }
   } else if (m->finish_story == 1 || m->finish_story == 2) {
     int a = m->finish_story == 1 ? (st_use2(m) ? ID.win2 : ID.win) : ID.lose, len = m->finish_story == 1 ? anm_frames(a) : ST_LOSE_LEN;
-    anm_draw(a, t < len ? t : len - 1, 1);
+    if (st_cont(m)) {
+      const int n = anm_frames(ID.st_cont);
+      anm_swap pic = { anm_sprite(PIC_menu_p_demo_14_continued), anm_sprite(PIC_menu_p_demo_14_continued2) };
+      anm_draw_ex(ID.st_cont, t < n ? t : n - 1, 1, 0, st_use2(m) ? -60.0f : -25.0f, &pic, pic.to >= 0 ? 1 : 0);
+    } else {
+      anm_draw(a, t < len ? t : len - 1, 1);
+    }
     draw_st_result(m, t);
   } else if (m->finish_story == 4) draw_ten_result();
   else draw_result(m, t);
@@ -6491,7 +6540,7 @@ void menu_finish_warm(int goal) {
   int g = goal == 2 ? 2 : goal != 0;
   if (n[g] < 0) {
     n[g] = 0;
-    int extra[40], ne = 0;
+    int extra[48], ne = 0; /* (20 digits, NEW, the courses' names, the two times') */
     for (int d = 0; d < 10; ++d) extra[ne++] = RES_DIGIT + d;
     for (int d = 0; d < 10; ++d) extra[ne++] = RES_BIG_DIGIT + d;
     extra[ne++] = RES_NEW;
@@ -6638,11 +6687,12 @@ void menu_pause_draw(const menu_state *m) {
 #define PRE_LEN 150 /* frames it shows at least */
 /* nsMenuCheck::getCourseImageTaBg (morning, night) and getCourseImageTaCourseName by course
  * id (0x93ddac0), getTimeSprite4CourseDecide by time zone (0x93dde34) */
-static const int PRE_BG[2][15] = {
-  { JID(2863), JID(2866), JID(2869), JID(2865), JID(2870), JID(2873), JID(2880), JID(2880), JID(2357), JID(2355), JID(2885), JID(2885), JID(3930), JID(6244), JID(2359) },
-  { JID(3901), JID(3904), JID(3907), JID(3903), JID(3908), JID(3911), JID(3918), JID(3918), JID(3293), JID(3292), JID(3923), JID(3923), JID(5608), JID(6779), JID(3295) },
+static const int PRE_BG[2][CAR_COURSE_IDS] = {
+  { JID(2863), JID(2866), JID(2869), JID(2865), JID(2870), JID(2873), JID(2880), PIC_menu_p_pre_back_11A, JID(2357), JID(2355), JID(2885), JID(2885), JID(3930), JID(6244), JID(2359), PIC_menu_p_pre_back_13A },
+  { JID(3901), JID(3904), JID(3907), JID(3903), JID(3908), JID(3911), JID(3918), PIC_menu_p_pre_back_11A_n, JID(3293), JID(3292), JID(3923), JID(3923), JID(5608), JID(6779), JID(3295), PIC_menu_p_pre_back_13A_n },
 };
-static const int PRE_NAME[15] = { JID(3931), JID(3932), JID(3933), JID(3934), JID(3936), JID(3936), JID(5610), JID(3937), JID(3944), JID(3939), JID(5611), JID(3941), JID(3942), JID(3943), JID(5612) };
+/* (ids 5, 7, 11, 15: the old cards' own names, issue 73; the arcade's table gave 5 and 7 the other way's) */
+static const int PRE_NAME[CAR_COURSE_IDS] = { JID(3931), JID(3932), JID(3933), JID(3934), JID(3936), PIC_menu_p_pre_course_s05, JID(5610), PIC_menu_p_pre_course_s08, JID(3944), JID(3939), JID(5611), PIC_menu_p_pre_course_s11, JID(3942), JID(3943), JID(5612), PIC_menu_p_pre_course_s10 };
 static const int PRE_TIME[2] = { JID(4751), JID(3301) };
 enum { T_PRE_BG = JID(0xb2f), T_PRE_NAME = JID(0x1b9a), T_PRE_TIME = JID(0x15ed), T_PRE_LOGO = JID(0x1a96), T_LOGO_MAXI3 = JID(0x1643),
        T_PRE_TITLE_TA = JID(2909), S_PRE_TITLE_VS = JID(2910) };
@@ -6652,7 +6702,6 @@ enum { T_PRE_BG = JID(0xb2f), T_PRE_NAME = JID(0x1b9a), T_PRE_TIME = JID(0x15ed)
  * "<number> WA" in the digit templates (src/storypre.h); menu_g_pre_sound_st. */
 enum { T_ST_PICTURE = JID(0x1e10), T_ST_TITLE = JID(0x1295), T_ST_CAR = JID(0x1e0d), T_ST_CAR_SPOT = JID(3947), T_ST_DIGIT = JID(0x1d1d),
        T_ST_WA = JID(0xdb0) };
-#define STORY_NUMBER_DX 66.0f
 
 static int draw_pre_story(const menu_state *m, float fade) {
   if (m->game != MENU_GAME_STORY || m->story_sel < 0 || m->story_sel >= STORYPRE_N || ID.pre_st < 0) return 0;
@@ -6665,27 +6714,37 @@ static int draw_pre_story(const menu_state *m, float fade) {
   sw[n++] = (anm_swap){ anm_sprite(T_ST_TITLE), anm_sprite(s->title) };
   for (int k = 0; k < 3; ++k) sw[n++] = (anm_swap){ anm_sprite(T_ST_CAR + k), s->cars[k] > 1 ? anm_sprite(s->cars[k]) : -1 };
   sw[n++] = (anm_swap){ anm_sprite(T_ST_CAR_SPOT), -1 };
-  for (int k = 0; k < 6; ++k) sw[n + k] = (anm_swap){ anm_sprite(k < 5 ? T_ST_DIGIT + k : T_ST_WA), -1 };
-  anm_draw_ex(ID.pre_st, 0, fade, 0, 0, sw, n + 6);
-  /* The number: this data's title sprite reads "Chapter" where the arcade's digit places
-   * begin, so the digits go after it (STORY_NUMBER_DX) and WA is left out. Drawn on its own,
-   * everything but the digit places hidden. */
-  int nd = 0;
-  anm_swap num[6 + 6];
+  /* The number (the ctor, 0x883d74a): getStoryClearLoop * 100 + getStorySelectInLoop + 1, at most 99999, its digits
+   * from the left in the five places 0x1d1d.. (after "Chapter" / 第), and the place after the last digit (the sixth is
+   * 0xdb0) gets 話 (the picture 0xdb0) in the Japan build, nothing in the Export build; the rest are hidden (issue 84:
+   * this had the select's own number, shifted right, and no 話). */
+  const int number = m->story_n >= 0 ? st_loop(m) * 100 + m->story_n + 1 : s->episode;
   char text[8];
-  snprintf(text, sizeof text, "%d", s->episode);
-  int len = (int)strlen(text);
-  for (int k = 0; k < 6; ++k)
-    num[nd++] = (anm_swap){ anm_sprite(k < 5 ? T_ST_DIGIT + k : T_ST_WA), k < len && k < 5 ? anm_sprite(STORYPRE_DIGIT[text[k] - '0']) : -1 };
-  for (int k = 0; k < n; ++k) num[nd++] = (anm_swap){ sw[k].from, -1 };
-  anm_draw_ex(ID.pre_st, 0, fade, STORY_NUMBER_DX, 0, num, nd);
+  snprintf(text, sizeof text, "%d", number > 99999 ? 99999 : number);
+  const int len = (int)strlen(text);
+  for (int k = 0; k < 6; ++k) {
+    int pic = -1;
+    if (k < len) pic = anm_sprite(STORYPRE_DIGIT[text[k] - '0']);
+    else if (k == len && !WMMT_LANG_EN) pic = anm_sprite(T_ST_WA);
+    sw[n + k] = (anm_swap){ anm_sprite(k < 5 ? T_ST_DIGIT + k : T_ST_WA), pic };
+  }
+  anm_draw_ex(ID.pre_st, 0, fade, 0, 0, sw, n + 6);
   /* the ctor (0x883d9a5): with the card's getStorySuccessiveVictoryCount above 0, "Now at %d wins" at the top right (clSpriteFont at
    * 620, 20) on every chapter (issue 55: it was only past chapter 100, and the chapter's number) */
   const int streak = m->st_streak_car[m->maker][menu_slot(m)];
   if (streak > 0) {
     char w[32];
-    snprintf(w, sizeof w, "Now at %d wins", streak);
-    ex_text(2, w, 620.0f - ex_width(2, w), 14.0f, fade);
+    const int jp_now = anm_sprite(EXF_BASE + 295), jp_wins = anm_sprite(EXF_BASE + 296); /* (EXF_JP_STREAK: the Japan build's 現在, 連勝中) */
+    if (!WMMT_LANG_EN && jp_now >= 0 && jp_wins >= 0) { /* (issue 84: the Japan build's arcade reads 現在 N 連勝中) */
+      snprintf(w, sizeof w, "%d", streak);
+      const float x = 620.0f - 48.0f - ex_width(2, w) - 32.0f; /* (font 2's full width 16 for each of the five kanji) */
+      anm_draw_sprite(jp_now, x, 14.0f, fade);
+      ex_text(2, w, x + 32.0f, 14.0f, fade);
+      anm_draw_sprite(jp_wins, x + 32.0f + ex_width(2, w), 14.0f, fade);
+    } else {
+      snprintf(w, sizeof w, "Now at %d wins", streak);
+      ex_text(2, w, 620.0f - ex_width(2, w), 14.0f, fade);
+    }
   }
   return 1;
 }
@@ -6693,12 +6752,22 @@ static int draw_pre_story(const menu_state *m, float fade) {
 /* the 10-in-a-row's (clThread_7_3_LoadDisp::run 0x88a8630): menu_layout_pre_or with the
  * course's background, name, time zone and start ramp by level (src/tendb.h, 0x940d420) and
  * the level (0x940d3e0) in 0x186f */
+static int ten_night(int order, int level);
 static int draw_pre_ten(const menu_state *m, float fade) {
   if (m->game != MENU_GAME_TEN || ID.pre_or < 0) return 0;
   const int *p = TENDB_PRE[m->ten_course][m->ten_level];
-  anm_swap bg = { anm_sprite(T_PRE_BG), anm_sprite(p[0]) };
+  /* the time zone chosen (the time zone select; the arcade had only the level's own): the background and the time zone of the nearest level of the
+   * same course that has it, the level's own name, number and ramp */
+  const int *t = p;
+  int night = m->zones > 1 ? m->zone == 1 : ten_night(m->ten_course, m->ten_level);
+  for (int d = 0; night != ten_night(m->ten_course, m->ten_level) && d < TENDB_LEVELS && t == p; ++d)
+    for (int s = 1; s >= -1 && t == p; s -= 2) {
+      int lv = m->ten_level + s * d;
+      if (lv >= 0 && lv < TENDB_LEVELS && ten_night(m->ten_course, lv) == night) t = TENDB_PRE[m->ten_course][lv];
+    }
+  anm_swap bg = { anm_sprite(T_PRE_BG), anm_sprite(t[0]) };
   draw_photo_bg(&bg, fade);
-  anm_swap sw[4] = { { anm_sprite(T_PRE_NAME), anm_sprite(p[1]) }, { anm_sprite(T_PRE_TIME), anm_sprite(p[2]) },
+  anm_swap sw[4] = { { anm_sprite(T_PRE_NAME), anm_sprite(p[1]) }, { anm_sprite(T_PRE_TIME), anm_sprite(t[2]) },
                      { anm_sprite(JID(0x186f)), anm_sprite(TENDB_PRE_LV[m->ten_level]) }, { anm_sprite(JID(0x1870)), anm_sprite(p[3]) } };
   anm_draw_ex(ID.pre_or, 0, fade, 0, 0, sw, 4);
   return 1;
@@ -6706,7 +6775,7 @@ static int draw_pre_ten(const menu_state *m, float fade) {
 
 /* (vs: the versus', the time attack's page with menu_p_pre_title_vs for its title) */
 static void draw_pre_as(const menu_state *m, float fade, int vs) {
-  int k = car_course_id(m->course), z = m->zone;
+  int k = car_course_id(menu_ta_course(m)), z = m->zone;
   int story = !vs && (draw_pre_story(m, fade) || draw_pre_ten(m, fade));
   if (!story) {
     anm_swap bg = { anm_sprite(T_PRE_BG), anm_sprite(PRE_BG[z][k]) };
@@ -6909,6 +6978,19 @@ static int ch_hit(const menu_state *m, const float *r) {
 /* where the key is: the touch HUD's bar has its keys either side of the middle (the key in the middle); the arcade bar's glyphs are on its left, the key at its right end */
 static const float TRAFFIC_RIGHT[4] = { 486, 407.5f, 130, 35 };
 static const float *traffic_key(void) { return hud_style() == HUD_STYLE_TOUCH ? CH_KEY : TRAFFIC_RIGHT; }
+/* ---- the game mode select's FREE DRIVE key (issue 90): where the course select's TRAFFIC is, the touch HUD's bar's middle or the arcade bar's right end. A tap or
+ * a click on it starts free drive, and so do a pad's or a keyboard's VIEW, up and down (the select's discs go left and right only). ---- */
+static int free_key_on(const menu_state *m) { return m->screen == MENU_GAME; }
+static void draw_free_key(float screen_w, float screen_h) {
+  const float k = 1.6f, *r = traffic_key();
+  const char *t = "FREE DRIVE";
+  float px = 3.0f;
+  hud_ui_begin(screen_w, screen_h);
+  while (px > 1.6f && hud_ui_text_width(t, px) > (r[2] - 10.0f) * k) px -= 0.2f;
+  hud_ui_button(r[0] * k, r[1] * k, r[2] * k, r[3] * k, 0);
+  hud_ui_text(t, (r[0] + 0.5f * r[2]) * k - 0.5f * hud_ui_text_width(t, px), (r[1] + 0.5f * r[3]) * k - 3.5f * px, px, 1, 1, 1, 1);
+  hud_ui_end();
+}
 static void draw_traffic(const menu_state *m, float screen_w, float screen_h) {
   const float k = 1.6f, *r = traffic_key();
   float px = 3.0f;
@@ -6991,6 +7073,7 @@ void menu_story_tune(const menu_state *m, int *power, int *handling) {
 }
 
 int menu_story_loop(const menu_state *m) { return st_loop(m); }
+int menu_ta_course(const menu_state *m) { return m->game == MENU_GAME_TA ? car_card_course(m->course) : m->course; }
 
 int menu_story_losses(const menu_state *m) { return m->st_lost_n == m->story_n ? m->st_lost : 0; }
 
@@ -7842,8 +7925,9 @@ static const short OR_FACE[11][9] = {
   { JID(1852), JID(1852), JID(1852), JID(1852), JID(1852), JID(1852), JID(1852), JID(1852), JID(1852) },
 };
 
-/* the title page's time zone 0x15ed: menu_p_pre_day_night (3301) or _morning */
-static int ten_night(int order, int level) { return TENDB_PRE[order][level][2] == 3301; }
+/* the title page's time zone 0x15ed: menu_p_pre_day_night or _morning (by name: the Japan build's 3301 is another picture in the export build, where
+ * every level started on the morning) */
+static int ten_night(int order, int level) { return TENDB_PRE[order][level][2] == PIC_menu_p_pre_day_night; }
 
 int menu_ten_course(const menu_state *m) { return TEN_ORDER[m->ten_course]; }
 int menu_ten_stage(const menu_state *m) { return TEN_STAGE[menu_ten_course(m)]; }
@@ -8172,6 +8256,7 @@ void menu_init(menu_state *m) {
   ID.lose = anm_find("menu_g_finish_lose");
   ID.st_adv = anm_find("menu_g_finish_tg_result");
   ID.rensyou = anm_find("menu_g_finish_rensyou");
+  ID.st_cont = anm_find("menu_layout_demo_14_continued");
   ID.win2 = anm_find("menu_g_finish_win_2");
   ID.st_adv2 = anm_find("menu_g_finish_tg_result_2");
   ID.st_waku = anm_find("menu_g_finish_point_waku");
@@ -8199,11 +8284,12 @@ void menu_init(menu_state *m) {
   ID.ten_finish = anm_find("menu_layout_or_finish_result");
   ID.ten_summary = anm_find("menu_layout_or_result_A");
   ranking_init();
-  km_init();
-  /* the FD3S, the car the port started with */
-  m->maker = 1;
-  m->car = 2;
-  m->color = 0;
+
+  /* the FD3S, the car the port started with (found by its label: the makers before MAZDA differ between the builds) */
+  m->maker = m->car = m->color = 0;
+  for (int mk = 0; mk < CARDB_MAKERS; ++mk)
+    for (int c = 0; c < CARDB_NCARS[mk]; ++c)
+      if (strstr(CARDB_CARS[mk][c].label, "[FD3S]") && !strstr(CARDB_CARS[mk][c].label, "（")) m->maker = mk, m->car = c;
   /* getBgmSelect1st: a player without a card starts on RANDOM */
   m->bgm = 0;
   m->song = -1;
@@ -8222,6 +8308,7 @@ void menu_init(menu_state *m) {
   m->vol[7] = 5; /* (the tyres' and brakes' squeal: the arcade's) */
   m->ten_beep = 1;
   m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->trail_on = 1, m->key_alpha = 10;
+  m->fog_lv = MENU_FOG_ARCADE, m->blur_pct = 10, m->roof_fov = 0, m->glow_on = 1; /* (FOG, SPEED BLUR, BUMPER CAMERA FOV: the arcade's) */
   m->mip = 2;
   /* (the SSAO off: its 20 ms on the Mi 6 cost the 60 fps) */
   m->hd_tex = 1, m->bloom_on = 0, m->ssao_on = 0, m->wet_on = 0, m->paint_on = 1, m->aa4 = 0, m->aa_mode = 1, m->rscale = 6, m->loader_on = 1;
@@ -9178,16 +9265,18 @@ static int name_is(const char *s, const char *pre, int whole) {
   return !*pre && (!whole || !*s);
 }
 
-/* the works colours' picture: the car's maker's (get_car_data + 0: menu_p_tg_tune_vinyl_maker_*) */
+/* the works colours' picture: the car's maker's (get_car_data + 0: menu_p_tg_tune_vinyl_maker_*). The Japan version's ids, as JID() gives them to this build: the
+ * bare numbers were the Japan version's, and on the Export version they named other sprites, so the works sticker had no icon there (issue 77) */
 static int vinyl_works_icon(const menu_state *m) {
+  static const int MAKER_ICON[5] = { JID(0x1cc3), JID(0x1cc4), JID(0x1cc5), JID(0x1cc6), JID(0x1cc7) }; /* maz, mit, nis, sub, toy */
   const char *p = CARDB_PACKS[chosen_car(m, m->car)->colors[0].pack];
-  if (name_is(p, "nis_R35", 0) || name_is(p, "gem", 0)) return 0x1cc2;
-  if (name_is(p, "nis_SELEN", 1)) return 0x1cc8;
-  if (name_is(p, "nis_KPGC10", 1)) return 0x1cc9;
+  if (name_is(p, "nis_R35", 0) || name_is(p, "gem", 0)) return JID(0x1cc2);
+  if (name_is(p, "nis_SELEN", 1)) return JID(0x1cc8);
+  if (name_is(p, "nis_KPGC10", 1)) return JID(0x1cc9);
   static const char *const MK[5] = { "maz", "mit", "nis", "sub", "toy" };
   for (int k = 0; k < 5; ++k)
-    if (name_is(p, MK[k], 0)) return 0x1cc3 + k;
-  return 0x1cc2;
+    if (name_is(p, MK[k], 0)) return MAKER_ICON[k];
+  return JID(0x1cc2);
 }
 
 static void tg_vinyl_open(menu_state *m) {
@@ -11523,7 +11612,7 @@ static void draw_vs_area(const menu_state *m, int clock, int bars, float screen_
   if (m->vs.free) draw_topbar(bars, fade, &mes); /* (free drive: no time limit, the infinity) */
   else draw_topbar_timed(bars, fade, &mes), vs_timer(m->vs.timer, bars, fade);
   draw_bottom(bars, fade);
-  if (!m->vs.voted && m->vs.area_final < 0) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, 0);
+  if (!m->vs.voted && m->vs.area_final < 0) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, m->vs.free); /* (the touch screen's back key: free drive's only, back out to the game mode select; a versus has no way back from its vote, issue 95) */
   draw_vs_omakase(m, screen_w, screen_h);
   if (m->vs.timer == 0 && m->vs.area_final < 0) draw_wait(0, m->t, fade); /* (the time up: waiting on the others, dimmed) */
 }
@@ -11626,7 +11715,7 @@ static int match_scene3d(const menu_state *m, menu_scene *s) {
     mc->pack = col->pack;
     mc->paint = col->paint;
     int cc = m->vs.match[i].ccolor;
-    if (cc > 0 && cc <= c->ncustom) mc->paint = c->custom[cc - 1].paint; /* (the special colour its card wears) */
+    if (cc > 0 && cc <= c->ncustom) mc->paint = c->custom[cc - 1].paint, mc->pack = c->colors[0].pack; /* (the special colour its card wears, in its model: issue 91) */
     mc->tuned = 1, mc->tune_set = 1, mc->tune_pw = m->vs.match[i].power, mc->tune_hd = m->vs.match[i].handling; /* (its tune's exhaust, roll cage and the like) */
     mc->aero = m->vs.match[i].aero, mc->mirror = m->vs.match[i].mirror, mc->wing = m->vs.match[i].wing;
     mc->bonnet = m->vs.match[i].bonnet, mc->wheel = m->vs.match[i].wheel, mc->neon = m->vs.match[i].neon;
@@ -11781,7 +11870,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
   }
     if (m->screen == MENU_GAME || m->screen == MENU_VS_SEL || m->screen == MENU_MODE || m->screen == MENU_COURSE ||
       m->screen == MENU_TEN_COURSE) {
-    if (m->screen == MENU_COURSE && ch_hit(m, traffic_key())) {
+    if ((m->screen == MENU_COURSE && ch_hit(m, traffic_key())) || (free_key_on(m) && ch_hit(m, traffic_key()))) { /* (TRAFFIC; FREE DRIVE, issue 90) */
       in->view = 1;
       return 1;
     }
@@ -12123,7 +12212,13 @@ static void step(menu_state *m) {
       menu_start(m);
       return;
     }
-    if (m->screen == MENU_TITLE && m->t >= TITLE_LEN + FADE) go(m, MENU_RANKING);
+    if (m->screen == MENU_TITLE && m->t >= TITLE_LEN + FADE) {
+      if (getenv("MT3DX_RANK_DEMO")) m->demo = atoi(getenv("MT3DX_RANK_DEMO")); /* (test: this round's course, ORDER_TO_COURSE's place) */
+      go(m, MENU_RANKING);
+      const int id = course_for(m, m->demo), slot = rank_slot_of_id(id);
+      if (getenv("MT3DX_LOG")) fprintf(stderr, "ranking: course id %d, slot %d, %d rows, first %d ms\n", id, slot, slot >= 0 ? m->rank_n[slot] : 0,
+                                       slot >= 0 && m->rank_n[slot] ? m->rank_row[slot][0].ms : 0);
+    }
     else if (m->screen == MENU_RANKING && m->t >= RANKING_LEN + FADE) go(m, MENU_LOGO);
 #if WMMT_LANG_EN
     /* the prologue has two parts: the English one stays, the second (the 20XX text, in Japanese) is skipped */
@@ -12694,7 +12789,7 @@ static void step(menu_state *m) {
       return;
     }
   }
-  if (m->screen == MENU_GAME && in.view) { /* (whichever mode is chosen) */
+  if (m->screen == MENU_GAME && (in.view || in.dy)) { /* (whichever mode is chosen; VIEW, up or down, or the FREE DRIVE key) */
     /* FREE DRIVE (experimental, hidden: the view button on the game mode select, whichever mode is chosen): a versus game of this machine alone (app.c vs_menu), the area and
      * the time of day voted for, then 999 km and on (app.c moves the goal): no time limit, the versus' traffic, the route free at every junction (CBranch: the side of the road the leader crosses on) */
     snd_menu(SND_TIME_EXTEND); /* (system_se/turning6, the checkpoint's TIME EXTEND) */
@@ -12722,7 +12817,7 @@ static void step(menu_state *m) {
       /* the spin box's place on screen: going right it stays at 3 from the fourth card on
        * till the ninth (the 10-in-a-row's: the seventh), going left at 2 from the third card on */
       m->course_scroll_from = m->sel - m->course_pos;
-      if (d > 0 && !(m->course_pos > 2 && m->sel <= (ten ? TEN_COURSES - 4 : 8))) m->course_pos++;
+      if (d > 0 && !(m->course_pos > 2 && m->sel <= (ten ? TEN_COURSES - 4 : N_COURSES - 4))) m->course_pos++;
       if (d < 0 && (m->course_pos > 2 || m->sel <= 2)) m->course_pos--;
     }
     m->from = m->sel;
@@ -12999,6 +13094,38 @@ int menu_update(menu_state *m, float dt) {
   return 0;
 }
 
+/* the strip's first card on the layout's places: the places 0..11 cover the cards on screen (the leftmost one, course_dx's, from one before
+ * it to eight after it), the selection and where it came from */
+static int strip_off(const menu_state *m) {
+  const int first = m->sel - m->course_pos, last = first + 8 < N_COURSES - 1 ? first + 8 : N_COURSES - 1;
+  int off = last - 11 > 0 ? last - 11 : 0;
+  if (off > m->sel) off = m->sel;
+  if (m->from >= 0 && off > m->from) off = m->from;
+  if (m->sel - off > 11) off = m->sel - 11;
+  return off < 0 ? 0 : off > N_COURSES - 12 ? N_COURSES - 12 : off;
+}
+
+/* the course select's strip: each of the layout's card places in turn, with the card it shows */
+static void draw_course_strip(const menu_state *m, int f, float fade) {
+  const int off = strip_off(m), waku = anm_sprite(PIC_menu_p_course_waku_1);
+  int at[16];
+  const int n = anm_frame_marks(ID.course, f, waku, at, 16), total = anm_frame_records(ID.course, f);
+  const float dx = course_dx(m) + 88.0f * (float)off;
+  for (int g = 0; g < n; ++g) {
+    const int slot = n == 12 ? g : m->sel - off, card = slot + off; /* (a decided frame: the chosen card's group alone) */
+    if (slot < 0 || slot > 11 || card >= N_COURSES) continue;
+    anm_swap sw[6];
+    int ns = 0;
+    sw[ns++] = (anm_swap){ anm_sprite(SLOT_PHOTO[slot]), anm_sprite(card_photo(card)) };
+    sw[ns++] = (anm_swap){ anm_sprite(SLOT_NAME[slot]), anm_sprite(card_name(card)) };
+    if (SLOT_SUB[slot] >= 0) sw[ns++] = (anm_swap){ anm_sprite(SLOT_SUB[slot]), card_sub(card) >= 0 ? anm_sprite(card_sub(card)) : -1 };
+    ns += km_swaps_for(card, SLOT_KM[slot], sw + ns);
+    anm_window(at[g], g + 1 < n ? at[g + 1] : total);
+    anm_draw_ex(ID.course, f, fade, dx, 0, sw, ns);
+  }
+  anm_window(0, -1);
+}
+
 /* frame of the layout animation for the current state */
 static int layout_frame(const menu_state *m, int *arrow) {
   *arrow = -1;
@@ -13011,9 +13138,10 @@ static int layout_frame(const menu_state *m, int *arrow) {
     }
     return m->sel * 100 + m->t % 60;
   }
-  int k = m->sel;
+  const int off = m->screen == MENU_COURSE ? strip_off(m) : 0; /* (the time attack's 15 cards on the layout's 12 places) */
+  int k = m->sel - off;
   if (m->from >= 0)
-    return m->from < k ? m->from * 100 + 90 + m->t : k * 100 + 99 - m->t;
+    return m->from - off < k ? (m->from - off) * 100 + 90 + m->t : k * 100 + 99 - m->t;
   if (m->deciding) {
     int t = DECIDE_COURSE + FADE - m->deciding;
     return k * 100 + 61 + (t < DECIDE_COURSE ? t : DECIDE_COURSE - 1);
@@ -13244,7 +13372,9 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
     if (m->t < FADE && !m->deciding) fade = (float)(m->t + 1) / FADE;
     draw_setting(m, clock, draw3d, ctx, bars);
     /* (the balance keys whenever the tune can be split: FULL TUNE's, a story tune's of 20 or more) */
-    if (!m->deciding) hud_draw_menu_keys(screen_w, screen_h, m->key_held, m->tune_full[m->maker][menu_slot(m)] || st_rebalance_ok(m), 1);
+    if (!m->deciding)
+      hud_draw_menu_keys(screen_w, screen_h, m->key_held, m->tune_full[m->maker][menu_slot(m)] || st_rebalance_ok(m),
+                         !m->vs.tuning || (m->vs.free && !m->vs.tuned)); /* (the back key where back goes somewhere: not on a versus' HP screen, where it does nothing; free drive's goes back to its time of day vote) */
     if (m->tune_confirm && !m->deciding) draw_tune_confirm(m, screen_w, screen_h);
     if (m->vs.tuning && m->vs.tune_timer == 0) anm_fill(0, 0, 0, 1), draw_wait(1, m->t, 1); /* (the 15 seconds up: black, Please wait!, till the cars come in) */
     anm_fill(0, 0, 0, 1.0f - fade);
@@ -13333,7 +13463,7 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
     /* the screen fades in from the course select's black */
     if (m->t < FADE && !m->deciding) fade = (float)(m->t + 1) / FADE;
     draw_day_select(m, clock, fade, bars);
-    if (!m->deciding && !(m->vs.day && m->vs.day_voted)) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, !m->vs.day);
+    if (!m->deciding && !(m->vs.day && m->vs.day_voted)) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, !m->vs.day || (m->vs.free && m->vs.day_final < 0)); /* (the time of day vote: back to the area in free drive only, issue 95) */
     if (m->vs.day) draw_vs_omakase(m, screen_w, screen_h);
     if (m->flash) anm_fill(1, 1, 1, (float)m->flash / FLASH_LEN); /* back from the race's pause menu */
     return;
@@ -13519,15 +13649,16 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
      * city's map for cards 6..9, Nagoya, Osaka, Fukuoka, Hakone; the others' (Tokyo's, the time
      * attack's 10 and 11 too; flag 0x3c / 0x38 clear) clMiniatureCourse::update, the 3D map */
     static const int CITY_MAP[4] = { JID(0x1832), JID(0x15b9), JID(0x19a4), JID(0x1831) };
-    int city = m->sel >= 6 && m->sel <= 9;
+    const int cc = m->screen == MENU_COURSE ? car_card_course(m->sel) : m->sel, ci = cc == 14 || cc == 15 ? 9 : cc; /* (issue 73's Hakone Inbound and Outbound: Hakone's) */
+    int city = ci >= 6 && ci <= 9;
     /* (the cities' picture, Japan's map with the city's name, and over it their miniature too, as the newer builds show them: issue 12) */
     if (city && m->from < 0 && ID.course_map >= 0) {
-      anm_swap map = { anm_sprite(JID(0x15b9)), anm_sprite(CITY_MAP[m->sel - 6]) };
+      anm_swap map = { anm_sprite(JID(0x15b9)), anm_sprite(CITY_MAP[ci - 6]) };
       anm_draw_ex(ID.course_map, 0, fade, 0, 0, &map, 1);
     }
     if (mini3d) mini3d((void *)m, fade);
     if (m->screen == MENU_TEN_COURSE) anm_draw_ex(ID.or_course, f, fade, course_dx(m), 0, NULL, 0);
-    else anm_draw_ex(ID.course, f, fade, course_dx(m), 0, km_swaps, km_nswaps);
+    else draw_course_strip(m, f, fade);
   }
   if (arrow >= 0) anm_draw(ID.arrow, arrow, fade);
   anm_swap or_mes = { anm_sprite(T_TOPBAR_MES), anm_sprite(S_MES_OR_COURSE) };
@@ -13551,6 +13682,7 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
   draw_bottom(bars, fade);
   if (!m->deciding) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, 1);
   if (!m->deciding && m->screen == MENU_COURSE && m->from < 0) draw_traffic(m, screen_w, screen_h);
+  if (!m->deciding && !m->local_mp && free_key_on(m) && m->from < 0) draw_free_key(screen_w, screen_h);
   if (m->local_mp && m->local_done) draw_wait(0, m->t, 1.0f);
   if (black > 0.0f) anm_fill(0, 0, 0, black);
   if (m->flash) anm_fill(1, 1, 1, (float)m->flash / FLASH_LEN);

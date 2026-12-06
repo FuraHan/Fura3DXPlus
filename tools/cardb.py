@@ -51,6 +51,15 @@ HIDDEN_COLOR = ({43: "Private taxi", 52: "Private taxi", 51: "Driving school car
 HIDDEN_TYPE = {43: 32}  # the Aristo taxi: the Aristo's
 # labels the saves tell apart (src/app.c car_by_label) from the cars they share a name with
 HIDDEN_LABEL = {50: "TOYOTA HIACE HIGH LIFT", 51: "Mazda Mazdaspeed Atenza [GG3P]（教習車仕様）"}
+# the cars the Japan and the export builds name differently (a save's car is its label, src/app.c car_by_label): one build's
+# card found under the other's name (a garage moved between them, issue 79)
+LABEL_ALIASES = [("Mazda ROADSTER [NCEC]", "Mazda MX－5 [NCEC]"), ("Mazda Mazdaspeed Atenza [GG3P]", "Mazda Mazdaspeed6 [GG3P]"),
+                 ("TOYOTA ARISTO V300 [JZS161]（個タク仕様）", "TOYOTA ARISTO V300 [JZS161]（Taxi）"),
+                 ("TOYOTA CELSIOR [UCF10]（個タク仕様）", "TOYOTA CELSIOR [UCF10]（Taxi）")]
+# the export build with the Japan build's Gemballa cars (tools/gemballa.py, issue 79): the makers whose data came from the Japan
+# dump are marked "restored" in cars.json, and their new colour names (the special colours') come after every other: menu.bin
+# (menupack.py) is made from the rest alone, so it is the same file with or without them; menu_extra.bin carries theirs
+RESTORED = bool(os.environ.get("SUPER3DX_GEMBALLA"))
 TEXT_FIRST = 100002  # menupack.py: TEXT_BASE + 2 fixed texts, then the colour names
 
 
@@ -121,7 +130,7 @@ def main():
     if len(ids) == 3:
         SPEED_GEARS.clear()
         SPEED_GEARS.update({gid: 4 + n for n, gid in enumerate(ids)})
-    texts, packs, makers = [], {}, []
+    texts, packs, makers, gone = [], {}, [], []
     on_disk = {f.lower(): f for f in os.listdir(car_dir)}
     lists = []
     for mk in range(6):
@@ -136,6 +145,10 @@ def main():
         raise SystemExit("cardb.py: makers %s have no car data; only the first makers can be left out" % skip)
     if skip:
         print("makers left out, no car data: %s" % ", ".join(MAKERS[mk] for mk in skip))
+    restored = [0] if RESTORED and 0 not in skip and lists[0] else []  # (GEMBALLA, from the Japan dump)
+    if RESTORED and not restored:
+        raise SystemExit("cardb.py: SUPER3DX_GEMBALLA is set but the Gemballa cars have no car data in the dump's view")
+    deferred = []  # (a restored maker's special colours: their names numbered after all the others)
     hidden = []
     for h, mk in enumerate(HIDDEN_MAKERS):
         p = m.call(A(0x88EC0E0), mk, h)
@@ -177,9 +190,13 @@ def main():
                     paint0 = len(packs[owner_folder])
                     for i in range(n_custom):
                         name = m.cstr(m.r32(p + 0x3C + 4 * i))
+                        custom.append(dict(text=None, name=name, swatch=m.r32(p + 0x10 + 4 * i), paint=paint0 + i))
+                        if mk in restored:
+                            deferred.append(custom[-1])
+                            continue
                         if name not in texts:
                             texts.append(name)
-                        custom.append(dict(text=TEXT_FIRST + texts.index(name), swatch=m.r32(p + 0x10 + 4 * i), paint=paint0 + i))
+                        custom[-1]["text"] = TEXT_FIRST + texts.index(name)
             d = m.call(A(0x88DC0C8), ranges[k][0])
             v = [m.r32(d + 4 * i) for i in range(12)]
             hp = m.r32(m.call(A(0x8568754), ranges[k][0]) + 0x20)
@@ -189,8 +206,24 @@ def main():
                              lines=[m.cstr(v[0]), m.cstr(v[1])],
                              logo=v[5], drive=v[6], speed=v[7], bglogo=v[9], plate=v[11], hp=hp, colors=colors, custom=custom))
         if mk in skip:  # (its packs and colour names are in the lists above all the same: their numbering stays the Japan build's)
+            gone += [dict(maker=mk, car=i, label=c["label"], hp=c["hp"], type=c["colors"][0]["type"] if c["colors"] else 0)
+                     for i, c in enumerate(cars)]
             continue
-        makers.append(dict(name=(MAKERS + ["HIDDEN"])[mk], cars=cars))
+        makers.append(dict(name=(MAKERS + ["HIDDEN"])[mk], cars=cars, **({"restored": True} if mk in restored else {})))
+    n_std_texts = len(texts)
+    for x in deferred:
+        if x["name"] not in texts:
+            texts.append(x["name"])
+        x["text"] = TEXT_FIRST + texts.index(x["name"])
+    # each car's card name (menu.bin's CARD_CAR_BASE + 2 * card): the standard cars' places in order, the restored makers' after
+    # them, so the numbering is the same with or without them
+    n_card = 0
+    for want in (False, True):
+        for mk in makers:
+            if bool(mk.get("restored")) == want:
+                for c in mk["cars"]:
+                    c["card"] = n_card
+                    n_card += 1
     hidden_packs = [c["folder"] for c in makers[-1]["cars"]]
     folder_list = sorted(f for f in packs if f not in hidden_packs) + hidden_packs
     wheel_list = lualite.load(f"{car_dir}/../wheel_list.lua", {"AbsPath": "data/"})["WheelList"]
@@ -205,7 +238,7 @@ def main():
         wheel = next((w for w in wheel_list if w.get("name") == car["TireStatus"].get("wheel_name")), {})
         tyres[f] = [round(v, 1) for k in (0, 1) for v in (loc[k][0] * 100, TYRE_RADIUS * sc[k]["scale_zy"] * 100,
                                                           loc[k][1] * 100)] + [wheel.get("spoke", wheel.get("soke", 5))]
-    out = dict(makers=makers, texts=texts, packs={f: len(packs[f]) for f in folder_list})
+    out = dict(makers=makers, texts=texts, std_texts=n_std_texts, packs={f: len(packs[f]) for f in folder_list})
     here = os.path.dirname(os.path.abspath(__file__))
     json.dump(out, open(f"{here}/cars.json", "w"), ensure_ascii=False, indent=1)
 
@@ -228,6 +261,7 @@ def main():
          "  cardb_color colors[12]; /* (the arcade has 8 at most; the menu builds up to 12 for its special colour select) */",
          "  int ncustom;       /* its special colours (BodyCustomColorTexture): ten, none for the R35 */",
          "  cardb_custom custom[10];",
+         "  int card;          /* its card name in menu.bin (CARD_CAR + 2 * card): the same with or without restored makers */",
          "} cardb_car;", "",
          "#define CARDB_MAKERS %d  /* the maker select's */" % (len(makers) - 1),
          "#define CARDB_HIDDEN %d  /* the hidden cars' page, after them */" % (len(makers) - 1),
@@ -253,10 +287,29 @@ def main():
             cols = ", ".join("{ %d, %d, %d, %d, %d, %d }" % (x["swatch"], x["text"], folder_list.index(x["folder"]),
                                                              x["paint"], x["type"], x["gears"]) for x in c["colors"])
             cust = ", ".join("{ %d, %d, %d }" % (x["swatch"], x["text"], x["paint"]) for x in c["custom"])
-            h.append('    { "%s", %d, %d, %d, %d, %d, %d, %d, { %s }, %d, { %s } },' % (
+            h.append('    { "%s", %d, %d, %d, %d, %d, %d, %d, { %s }, %d, { %s }, %d },' % (
                 c["label"].replace('"', "'"), c["logo"], c["drive"], c["speed"], c["bglogo"], c["plate"], c["hp"],
-                len(c["colors"]), cols, len(c["custom"]), cust))
+                len(c["colors"]), cols, len(c["custom"]), cust, c["card"]))
         h.append("  },")
+    h.append("};")
+    h.append("")
+    h.append("/* 1: the maker in front is the Japan build's Gemballa, its data from a Japan dump (tools/gemballa.py, issue 79) */")
+    h.append("#define CARDB_RESTORED %d" % (1 if restored else 0))
+    h.append("")
+    h.append("/* the cars of the makers left out (no data): what another build's player in one of them drives (a versus' stand-in, app.c vs_car):")
+    h.append(" * the arcade's maker and car, label, stock horsepower and ECarType */")
+    h.append("typedef struct { int maker, car; const char *label; int hp, type; } cardb_gone;")
+    h.append("#define CARDB_NGONE %d" % len(gone))
+    h.append("static const cardb_gone CARDB_GONE[%d] = {" % max(1, len(gone)))
+    h += ['  { %d, %d, "%s", %d, %d },' % (g["maker"], g["car"], g["label"].replace('"', "'"), g["hp"], g["type"]) for g in gone] or ['  { -1, -1, "", 0, 0 },']
+    h.append("};")
+    h.append("")
+    labels = {c["label"] for mk in makers for c in mk["cars"]}
+    aliases = [(a, b) for x, y in LABEL_ALIASES for a, b in ((x, y), (y, x)) if b in labels]
+    h.append("/* another build's name for a car (its card in a garage moved from that build): { that name, this build's } */")
+    h.append("#define CARDB_NALIAS %d" % len(aliases))
+    h.append("static const char *const CARDB_ALIAS[%d][2] = {" % max(1, len(aliases)))
+    h += ['  { "%s", "%s" },' % (a, b) for a, b in aliases] or ['  { "", "" },']
     h.append("};")
     h += ["", "#endif", ""]
     open(f"{here}/../src/cardb.h", "w", encoding="utf8").write("\n".join(h))

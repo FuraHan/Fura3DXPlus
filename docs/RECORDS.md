@@ -12,8 +12,8 @@ The time attack records live in a folder next to your saves:
 
 The files are not text: each is packed and scrambled, with a check of what is in it, so a time cannot be typed in with a text editor. A file that has been changed (or damaged in a bad copy) is left out whole, and the log says so (`records: <file>: not a records file, or changed since it was made`). This is a speed bump, not a lock: the game's code is open, and anyone who builds it can write a file the same way.
 
-A run the game cannot place (a car this version does not have, such as a Japan-only or Export-only one) is skipped, and a file is read up to 2 MB.
+A run the game cannot place (a car this version does not have, such as a Gemballa on the standard Export version) is not shown; in your own `my-times.rec` it is kept as it is when the file is written again, so it is back when the same save folder goes to a version that has the car (issue 79). A file is read up to 2 MB.
 
 The plain files of the builds before this (`ranking`, `records1`, `records2`, ...) are read once, the first time, and become `my-times.rec` and `card<n>.dat`. They are left where they are, unused: an older build still reads them (without the newer runs).
 
-For tests, `MT3DX_RANK_TEST=<ms>` adds a run of that time on course 0 as yours, and `MT3DX_CARD_TEST=<ms>` sets the open save's course 0 best to that time and says what it read.
+For tests, `MT3DX_RANK_TEST=<ms>` adds a run of that time on course 0 as yours (in the Supra, or the first car whose name has `MT3DX_RANK_TEST_CAR`), and `MT3DX_CARD_TEST=<ms>` sets the open save's course 0 best to that time and says what it read.

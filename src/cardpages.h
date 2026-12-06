@@ -128,12 +128,15 @@ static void cp_vs(const menu_state *m, float fade, int clock) {
 
 /* ---- 7: time attack: the player's best on every course, the list scrolling down by itself and round (the challenge button stops it); the
  * window is the frame's own: the rows run under the mask ---- */
-static const int CP_STAGE[15] = { JID(0x0edb), JID(0x0edc), JID(0x0edd), JID(0x0ede), JID(0x0edf), JID(0x0ee0), JID(0x0ee1), JID(0x0ee2), JID(0x0ee3), JID(0x0ee4),
-                                  JID(0x0ee5), JID(0x0ee6), JID(0x0ee7), JID(0x0ee8), JID(0x0ee9) };
+/* menu_p_card_4_stageNN (0x0edb + NN - 1), by car.c's course: the arcade's labels are by stage (and read Wangan's and Yokohane's ways the other way
+ * round from their starts: issue 73), the list indexed them by course id (Nagoya's row read Hanshin's). Hakone's full run has no label of its own:
+ * its card's name (-1 here) */
+static const int CP_STAGE[CAR_COURSES] = { JID(0x0edb), JID(0x0edc), JID(0x0edd), JID(0x0ede), JID(0x0ee0), JID(0x0ee2), JID(0x0ee8), JID(0x0ee3),
+                                           JID(0x0ee9), -1, JID(0x0ee6), JID(0x0ee7), JID(0x0edf), JID(0x0ee1), JID(0x0ee5), JID(0x0ee4) };
 #define CP_TA_PITCH 62.0f
 static void cp_ta_row(int k, float y, float fade) {
-  int id = car_course_id(k);
-  cp_sprite(CP_STAGE[id < 15 ? id : 0], 39.0f, y - 2.0f, fade);
+  if (k >= 0 && k < CAR_COURSES && CP_STAGE[k] >= 0) cp_sprite(CP_STAGE[k], 39.0f, y - 2.0f, fade);
+  else cp_sprite(PIC_menu_p_course_name_10a, 39.0f, y - 2.0f, fade); /* (Hakone) */
   cp_sprite(JID(0x06e8), 25.0f, y + 22.0f, fade);
   int ms = app_best_ms(k);
   char t[32];
@@ -152,7 +155,7 @@ static void cp_ta(const menu_state *m, int clock, float fade) {
   for (int k = 0; k < N_COURSES; ++k)
     for (int lap = 0; lap < 2; ++lap) {
       float y = 141.0f + CP_TA_PITCH * (float)k - off + (lap ? total : 0.0f);
-      if (y > 118.0f && y < 392.0f) cp_ta_row(k, y, fade);
+      if (y > 118.0f && y < 392.0f) cp_ta_row(car_card_course(k), y, fade); /* (the course select's order) */
     }
   cp_anim(CP.mask, 0, fade, NULL, 0);
   /* the scroll bar's knob, along the bar with how far the list has gone, its button glowing (the anim's 30 frames) */

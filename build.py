@@ -39,6 +39,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(ROOT, ".super3dx")  # downloaded toolchain pieces (git-ignored)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from setupkit import ask, yes, step, run_logged, explain_failure, find_game, game_from, browse_folder, ISSUES  # noqa: E402  (the guided setups' shared helpers)
+import gemballa  # noqa: E402  (the Export version's Gemballa cars from a Japan dump, issue 79)
 SDL_VER = "2.30.9"
 ZIG_VER = "0.17.1"
 ZIG = {  # (url, sha256) from ziglang.org/download/index.json
@@ -635,7 +636,8 @@ def preflight():
                 "  Moving the project folder to a simple path, such as C:\\Fura3DXPlus, avoids that.")
     return None
 
-SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "tools/setup_", "tools/headline/dev/", "tools/headline/README.md", "tools/demangle.cpp")
+SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "tools/setup_", "tools/headline/dev/", "tools/headline/README.md", "tools/demangle.cpp",
+             "tools/vkprogs/", "tools/vkglsl.py")  # (the Android app's Vulkan shader table: build_apk.py's, none of the data's)
 
 
 def _generated_in_tools(rel):
@@ -676,6 +678,18 @@ STEP_ONLY.update({"tokyo-day": ((), ("tokyo.wpk", "sky.wpk")), "tokyo-night": ((
 STEP_ONLY.update({"%s-%s" % (c, t): ((), tuple(f % (c, "" if t == "daytime" else "_night") for f in ("%s%s.wpk", "sky_%s%s.wpk")))
                   for c in ("oosaka", "hakone", "nagoya", "fukuoka") for t in ("daytime", "night")})
 MAP_STEPS = tuple(s for s in STEP_ONLY if s.startswith(("tokyo-", "oosaka-", "hakone-", "nagoya-", "fukuoka-")))
+# the car packs (a minute or two each): every step pack_cars.py makes, all redone when it changes. The cars and the aero sets share data/cars
+# (copied once, with the first)
+STEP_ONLY.update({"cars": (("tools/stage/pack_cars.py",), ("cars",)), "cars-aero-a": (("tools/stage/pack_cars.py",), ()),
+                  "cars-aero-b": (("tools/stage/pack_cars.py",), ()), "cars-aero-c": (("tools/stage/pack_cars.py",), ()),
+                  "wheels": (("tools/stage/pack_cars.py",), ("wheels",)), "characters": (("tools/stage/pack_cars.py",), ("chara",))})
+CAR_STEPS = ("cars", "cars-aero-a", "cars-aero-b", "cars-aero-c", "wheels", "characters")
+# the stickers (pack_vinyl.py: a few minutes, every car's)
+STEP_ONLY["vinyl"] = (("tools/stage/pack_vinyl.py",), ("vinyl",))
+# the Export version's Gemballa cars from a Japan dump (tools/gemballa.py, issue 79), put in or taken out of an existing build: the generation (every
+# update's), their car packs, aero A (they have no B or C), the story's rival models, their stickers and menu_extra.bin (their pictures, names and the
+# six-maker select). menu.bin is the same with or without them: no hour-long conversion either way.
+GEM_STEPS = ("cars", "cars-aero-a", "characters", "vinyl", "extras")
 # steps whose files the sources' generation makes (pipeline.py gen, which every update runs first): only copied, no conversion step run
 GEN_STEPS = ("minicourse",)
 _STEP_FILES = tuple(f for files, _ in STEP_ONLY.values() for f in files)
@@ -692,16 +706,26 @@ def step_hash(name):
 
 # Builds made before build-info.json had "core" and "steps": their "tools" fingerprint, the core fingerprint the tools had then, and the steps that bring
 # that build's data up to date. An entry counts only while the core is still that one (anything else changed since: the full conversion, as before).
+CORE_NOW = "058ac4e106618bde6558cee82cc7821727069fcd2ca0f5ffe59a36170c5cd3d7"  # (core_hash() of these tools: once any core file changes it no longer matches, and the upgrades below give way to the full conversion)
 UPGRADES = {
+    # Every entry's core is today's: tools/stage/pack_cars.py became the car steps' own and the Android shader table (tools/vkprogs, vkglsl.py) left
+    # the fingerprint after 1.1.2; nothing else in the core changed since 1.1.0. Since 1.1.2: the brake lamps' winkers by their meshes' names (issue
+    # 89), so the car steps in every entry. Also since 1.1.2, the Export version's Gemballa cars (issue 79: cardb.py, menupack.py, pipeline.py, the new
+    # gemballa.py): without them a build's data is the same as before (menu.bin the same file), only the generation every update runs changed. And
+    # since 1.1.2 the night maps' flare models in a group of their own (pack.py --flare, pack_city.py, pipeline.py's Tokyo: the fake bloom, issue 70),
+    # so the map steps in every entry. And since 1.1.2 menu_extra.bin's new pictures (TO BE CONTINUED, the Japan build's win streak, the
+    # Gemballa additions, the three new course cards' names and pictures) and the course select's 3D maps of those three courses (issue 73:
+    # pack_mini.py): extras and minicourse in every entry.
     # 1.1.0 (1ba50ff): since then extrapack.py's new top bar title (GAMEPLAY), and the sound step's own list (tools/soundlist.py: the hits and the brakes,
     # issue 70; pipeline.py's prepare_sound reads it, nothing else in the pipeline changed), pack_mini.py's story cards (the story select's map) and the
     # maps' buildings by the arcade's blocks (pack.py --blocks, given only by the map steps: every other pack is as it was)
-    "130b88ea6bd87ed21dd9497ec3a697da35efbdfab66c80c38e3e9935f6979136": ("c73306f1585eea6b1cb131fd7eebdf4464a564912d94511eb11ee4e4817514a7",
-                                                                         ("extras", "sound", "minicourse") + MAP_STEPS),
+    "130b88ea6bd87ed21dd9497ec3a697da35efbdfab66c80c38e3e9935f6979136": (CORE_NOW, ("extras", "sound", "minicourse") + MAP_STEPS + CAR_STEPS),
     # 1.1.1 (234418a): the sound step's list, the story's miniatures and the maps' blocks since; in both, every sky at 8 bits a channel
     # (pack.py --rgba8, given only by the skies: the map steps, which copy the sky packs too)
-    "b96d2955f3aaf0c4c93bab30461d8285c174732884bd1077f0d94202d7e30124": ("c73306f1585eea6b1cb131fd7eebdf4464a564912d94511eb11ee4e4817514a7",
-                                                                         ("sound", "minicourse") + MAP_STEPS),
+    "b96d2955f3aaf0c4c93bab30461d8285c174732884bd1077f0d94202d7e30124": (CORE_NOW, ("extras", "sound", "minicourse") + MAP_STEPS + CAR_STEPS),
+    # 1.1.2 (de23fc2), and 1.1.2 as re-tagged (04a720b: the Android shader table's new programs, which made it a different fingerprint)
+    "05dd1ac763c2f5935765a6c345c19abc1965470bd00831f96c1e395f15504bbf": (CORE_NOW, ("extras", "minicourse") + MAP_STEPS + CAR_STEPS),
+    "c07c3430271184cc95cf295c9f0ad2c48c0df93f94924488c907919289f7d4eb": (CORE_NOW, ("extras", "minicourse") + MAP_STEPS + CAR_STEPS),
 }
 
 
@@ -728,13 +752,21 @@ def read_info(folder):
         return None
 
 
+def gemballa_of(info):
+    """the Japan dump an earlier build's Gemballa cars came from (build-info.json), or None"""
+    g = (info or {}).get("gemballa")
+    return g.get("dir") if isinstance(g, dict) else None
+
+
 def write_info(folder, md5, region, game=None):
     import json, time
+    jp = os.environ.get("SUPER3DX_GEMBALLA")
     commit = None
     if which("git") and os.path.isdir(os.path.join(ROOT, ".git")):
         r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True)
         commit = r.stdout.strip() or None
-    json.dump({"tools": tools_hash(), "core": core_hash(), "steps": {s: step_hash(s) for s in STEP_ONLY}, "main_md5": md5, "region": region, "built": time.strftime("%Y-%m-%d %H:%M"), "source_commit": commit, "game_dir": game},
+    json.dump({"tools": tools_hash(), "core": core_hash(), "steps": {s: step_hash(s) for s in STEP_ONLY}, "main_md5": md5, "region": region, "built": time.strftime("%Y-%m-%d %H:%M"), "source_commit": commit, "game_dir": game,
+               "gemballa": {"dir": jp, "main_md5": gemballa.JAPAN_MD5} if jp else None},
               open(os.path.join(folder, "build-info.json"), "w", encoding="utf-8"), indent=1)
 
 
@@ -809,7 +841,94 @@ def refresh(game, target, opt, jobs, steps=()):
     build_exe(target, None, opt, jobs)
 
 
-def wizard(folder, opt, jobs, full=False):
+def drop_gemballa(data):
+    """the Gemballa cars' packs out of an Export build's data folder (tools/pipeline.py drop_gemballa)"""
+    import pipeline as pl
+    return pl.drop_gemballa(data)
+
+
+def ask_gemballa(info, given=None):
+    """the Export version's Gemballa cars: the Japan dump to take them from, or None for the standard Export version (issue 79). An earlier
+    build's choice (build-info.json) is offered first; `given` (--gemballa, "none" for none) answers without asking."""
+    if given:
+        if given.lower() == "none":
+            return None
+        why = gemballa.problem(given)
+        if why:
+            die("--gemballa: " + why)
+        return gemballa.find_dump(given)
+    say("\nThe Export version comes without the Gemballa cars (their car data and some of their pictures are not in it), and its story gives")
+    say("their drivers other cars. If you also have your own copy of the Japan version, the setup can put them back from it: the three")
+    say("Gemballa cars in the car select, and the story's Gemballa rivals as the Japan version has them (Shima's 964, Masaki's RSR, Ishida's")
+    say("Avalanche). Everything else stays the Export version, in English. You can change your mind later: running the setup again switches")
+    say("them on or off in a few minutes, and your saves keep any Gemballa car either way.")
+    old = gemballa_of(info)
+    if old and not gemballa.problem(old):
+        say("\nYour build here has them, from the Japan version in:\n    " + old)
+        if yes("Keep them?"):
+            return gemballa.find_dump(old)
+        return None
+    if old:
+        say("\nYour build here has them, from a Japan version that is no longer where it was (%s)." % old)
+    empty = 0
+    while True:
+        say("\nTo put them back: press Enter to browse for the Japan version's folder, or paste / drag it into this window and press Enter.")
+        a = ask("To build the standard Export version without them, type s and press Enter (q to quit): ")
+        if a.lower() == "q":
+            sys.exit(1)
+        if a.lower() in ("s", "skip", "n", "no"):
+            return None
+        folder = a or browse_folder()
+        if not folder:
+            empty += 1
+            if empty >= 2:  # (nothing chosen twice, or no one at the keyboard: the standard version)
+                say("No folder chosen: the standard Export version, without them.")
+                return None
+            continue
+        folder = game_from(folder) or folder
+        why = gemballa.problem(folder)
+        if not why:
+            say("The Gemballa cars come from: " + gemballa.find_dump(folder))
+            return gemballa.find_dump(folder)
+        say("\nThat folder will not do: " + why)
+
+
+def move_aside(dest):
+    """rename a game folder out of the way of its new build: the path it went to, or None while something holds it (Windows will not move a folder a running game,
+    an Explorer window or a command window has open, issue 97). A leftover .old that could not be deleted gets a new name beside it, not a failed move onto it."""
+    for i in range(1, 100):
+        old = dest + (".old" if i == 1 else ".old%d" % i)
+        shutil.rmtree(old, ignore_errors=True)
+        if os.path.exists(old):
+            continue
+        try:
+            os.replace(dest, old)
+            return old
+        except OSError:
+            return None
+    return None
+
+
+def folder_movable(dest):
+    """whether a game folder can be moved now (renamed and put straight back)"""
+    import time
+    tmp = dest + ".check"
+    if os.path.exists(tmp):
+        return False
+    try:
+        os.replace(dest, tmp)
+    except OSError:
+        return False
+    for _ in range(50):
+        try:
+            os.replace(tmp, dest)
+            return True
+        except OSError:
+            time.sleep(0.1)
+    sys.exit("The game folder was moved to %s for a moment and could not be put back: rename it back to %s by hand." % (tmp, dest))
+
+
+def wizard(folder, opt, jobs, full=False, gem_arg=None):
     target = "windows" if os.name == "nt" else "macos" if platform.system() == "Darwin" else "linux"
     total = 4
     for stream in (sys.stdout, sys.stderr):  # a Windows console that cannot show a character must not stop the build
@@ -913,12 +1032,25 @@ def wizard(folder, opt, jobs, full=False):
     dest = os.path.join(ROOT, "Fura3DXPlus-" + region)
     info = read_info(dest)
     exe_name = "Fura3DXPlus.exe" if target == "windows" else "Fura3DXPlus"
+    jp = ask_gemballa(info if info and info.get("main_md5") == md5 else None, gem_arg) if region == "Export" else None
+    if jp:
+        os.environ["SUPER3DX_GEMBALLA"] = jp
+    else:
+        os.environ.pop("SUPER3DX_GEMBALLA", None)
     redo = steps_to_redo(info) if not full and info and info.get("main_md5") == md5 else None  # (the quick conversion steps the data needs: [] none, None all)
+    gem_change = redo is not None and bool(jp) != bool(gemballa_of(info))
+    if gem_change:  # (the Gemballa cars in or out of an existing build: its quick steps, whatever else it needs)
+        redo = [s for s in STEP_ONLY if s in redo or s in GEM_STEPS]
     can_update = redo is not None and os.path.isfile(os.path.join(dest, exe_name)) and os.path.isdir(os.path.join(dest, "data"))
     if can_update:
         say("\nFound your earlier build: " + dest)
         built_when = (info.get("built", "earlier"), (" from commit " + info["source_commit"]) if info.get("source_commit") else "")
-        if redo:
+        if gem_change:
+            say("Built %s%s. The Gemballa cars are %s it with a few of its files (%s), made again with the player:" %
+                (built_when + ("put into" if jp else "taken out of", ", ".join(f for s in redo for f in STEP_ONLY[s][1]))))
+            say("about ten minutes, not the hour-long conversion, and your saves are not touched (a Gemballa car in them stays there, unseen, "
+                "until a build with them reads it again).")
+        elif redo:
             say("Built %s%s. Most of its converted data is still valid; only a few small files (%s) are made again, with the player:" %
                 (built_when + (", ".join(f for s in redo for f in STEP_ONLY[s][1]),)))
             say("a few minutes, not the hour-long conversion, and your saves are not touched.")
@@ -935,6 +1067,11 @@ def wizard(folder, opt, jobs, full=False):
             say("Your saves in its `save` folder are kept: they are copied into the new build.")
         if not yes("\nReady. Start the build now? (about an hour; nothing to click once it starts)"):
             return 1
+        while os.path.isdir(dest) and not folder_movable(dest):  # (found now, not after the hour: the new build replaces this folder at the end; issue 97)
+            say("\nThe earlier build in\n\n    %s\n\nis in use, so the new one could not replace it at the end. "
+                "Close the game, any File Explorer window showing that folder, and any command window opened in it." % dest)
+            if not yes("Check again?"):
+                return 1
     step(3, total, "build the player" if can_update else "convert the data and build the game (about an hour; nothing to click)")
     t0 = time.time()
     log = os.path.join(ROOT, "build", "logs", "setup-%s.txt" % time.strftime("%Y%m%d-%H%M%S"))
@@ -965,6 +1102,8 @@ def wizard(folder, opt, jobs, full=False):
                         shutil.copytree(src, os.path.join(dest, "data", f), dirs_exist_ok=True)
                     else:
                         shutil.copy2(src, os.path.join(dest, "data", f))
+            if region == "Export" and not jp:  # (a build that had the Gemballa cars: their packs out of it)
+                drop_gemballa(os.path.join(dest, "data"))
         except PermissionError:
             say("\nThe game could not be updated because a file is in use: close the game (and any window showing that folder) and run setup again.")
             return 1
@@ -974,11 +1113,19 @@ def wizard(folder, opt, jobs, full=False):
         pk = os.path.join(built, "package")
         old = None
         if os.path.isdir(dest):  # replace the earlier build, keeping its saves
-            old = dest + ".old"
-            shutil.rmtree(old, ignore_errors=True)
-            if os.path.isdir(os.path.join(dest, "save")):
-                shutil.copytree(os.path.join(dest, "save"), os.path.join(pk, "save"), dirs_exist_ok=True)
-            os.replace(dest, old)
+            while True:
+                if os.path.isdir(os.path.join(dest, "save")):  # (again on each try: the game may have saved since)
+                    shutil.copytree(os.path.join(dest, "save"), os.path.join(pk, "save"), dirs_exist_ok=True)
+                old = move_aside(dest)
+                if old:
+                    break
+                say("\nThe new build is finished, but the earlier one in\n\n    %s\n\ncannot be moved out of the way: something is using it. "
+                    "Close the game, any File Explorer window showing that folder, and any command window opened in it, then try again." % dest)
+                if not yes("Try again now?"):
+                    say("\nYour earlier build and its saves are untouched. The new build is in\n\n    %s\n\n"
+                        "To finish by hand: rename the old folder, then move that `package` folder to\n\n    %s\n\n"
+                        "and copy the `save` folder from the old build into it." % (pk, dest))
+                    return 1
         os.replace(pk, dest)
         write_info(dest, md5, region, game)
         if old:
@@ -1099,10 +1246,17 @@ def main():
     ap.add_argument("--steps", default="", help="refresh: these quick conversion steps too (comma separated, build.py STEP_ONLY)")
     ap.add_argument("--full", action="store_true", help="wizard: rebuild everything even if the earlier build is up to date")
     ap.add_argument("-y", "--yes", dest="auto_yes", action="store_true", help="switch-setup: auto-accept prompts to install missing tools")
+    ap.add_argument("--gemballa", metavar="JAPAN_DUMP", help="the Export version with the Gemballa cars from this Japan dump (data, all, gensrc, refresh; "
+                    "wizard: answers its question, 'none' for none). tools/gemballa.py")
     a = ap.parse_args()
+    if a.gemballa and a.cmd != "wizard":
+        why = gemballa.problem(a.gemballa)
+        if why:
+            die("--gemballa: " + why)
+        os.environ["SUPER3DX_GEMBALLA"] = gemballa.find_dump(a.gemballa)
     if a.cmd == "wizard":
         try:
-            sys.exit(wizard(a.arcade, a.opt, a.jobs, a.full))
+            sys.exit(wizard(a.arcade, a.opt, a.jobs, a.full, a.gemballa))
         except KeyboardInterrupt:
             sys.exit("\nStopped. Run setup again whenever you like.")
         except SystemExit as e:  # a plain-language message from a helper (a failed download, a missing tool...)

@@ -10,8 +10,9 @@ draw (A(0x85db554)) each frame. clEffectTable::init (A(0x85d5f18)) takes table t
 A(0x976b7c0) + 8 t {ptr, count}: 12 bytes each {frame, type, arg}, run once the table's frame
 counter (+0x1f0, one up an update) reaches their frame. The types (the jump table at
 A(0x93d00f8)): 0/1 the picture's colours inverted on/off (clGraphicFrame +0x174), 2/3 its after
-image 0.7/0 (+0x17c), 4..7 clMenuFade::setFade (+4) over 1/6 s (A(0x9771194)): 4 from black, 5 to
-black, 6 from white, 7 to white; 8 anime row arg (A(0x976fc00), 24 bytes: cluster, x, y, anime
+image 0.7/0 (+0x17c), 4..7 clMenuFade::setFade (+4) over 1/6 s (A(0x9771194)): 4 to black, 5 from
+black, 6 to white, 7 from white (setFade(from, to): its value is how clear the picture is, draw covers
+it by 1 - value); 8 anime row arg (A(0x976fc00), 24 bytes: cluster, x, y, anime
 id, start, length) played once; 9 its cluster stopped; 10 clCutinDisp::setSpeak with the flash,
 cut-in row arg; 11 setEnd(row arg's place); 15 SE row arg (A(0x976fae0), 12 bytes: emOneshotType,
 frequency, volume; -1 the one-shot table's own); 20/21 the movie held / let go (+0x1e0:

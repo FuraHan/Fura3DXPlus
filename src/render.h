@@ -82,6 +82,9 @@ enum { WPK_GROUND, WPK_SHORT, WPK_LONG, WPK_GROUPS };
 #define WPK_LAMPV 0x137u
 /* a car's shadow volume (pack.py --shadow): drawn by render_shadows alone */
 #define WPK_SHADOW 0xffffu
+/* a map's flare models (its lua's FlareModel: Tokyo's neon signs and their glows; pack.py --flare): drawn with the long range buildings, and again
+ * alone by render_flare, which blurs them and adds the glow over the frame (the arcade's clFlare, its view 5) */
+#define WPK_FLARE 0xfffeu
 
 /* batch flags: the low bits are the blend mode (1 alpha, 2 additive), the rest a texture flipbook */
 #define WPK_BLEND_MASK 3
@@ -117,6 +120,7 @@ typedef struct {
   int lit;       /* WPK3: normals and materials, drawn with the cars' lighting */
   uint32_t stride; /* vertex bytes: 24, 32 lit */
   int two_sided; /* draw back faces too (the cars: their models mix both windings) */
+  int has_flare; /* chunks of the WPK_FLARE group (a map's flare models): render_flare has something to blur */
   int solid;     /* opaque batches ignore the textures' alpha (the sky box's leave it empty) */
   unsigned char *warm; /* by chunk: drawn before (the driver finishes a texture's upload on first use) */
   int warm_chunk;       /* wpk_prewarm's chunk under way (-1 none) and its next batch */
@@ -166,6 +170,7 @@ typedef struct {
   float uv_shift[2]; /* added to every texture coordinate (the miniature course's running gradation) */
   const unsigned char *object_visible; /* by object index; objects are drawn to range[WPK_SHORT] */
   int n_objects;
+  int flare_only; /* only the WPK_FLARE chunks (render_flare) */
   int lamps_on; /* the cars' WPK_LAMP_ON chunks instead of their WPK_LAMP_OFF ones: a race's cars */
   int no_gloss; /* the maps' gloss batches without their reflection (plain base * colour) */
   int braking;  /* the car's WPK_BRAKE_STOP chunks instead of its WPK_BRAKE_RUN ones */
@@ -325,6 +330,9 @@ void render_shadows(const wpk_scene *const *s, const mat4 *mvp, int n, render_pa
  * Draw the HUD after it. */
 int render_blur_begin(float amount, int w, int h);
 void render_blur_end(void);
+/* the fake bloom (the arcade's clFlare): the scene's flare models (WPK_FLARE) drawn alone over the frame's depth, blurred at 256 high and added
+ * over the frame (between render_blur_begin and render_blur_end; nothing without them or MT3DX_NO_FLARE=1) */
+void render_flare(const wpk_scene *s, const mat4 *view_proj, const float *eye_local, render_params *p);
 /* The size the 3D is drawn at between render_blur_begin (that returned 1) and its end
  * (render_hq_level's share of the screen's), for its viewport. */
 void render_blur_size(int *w, int *h);

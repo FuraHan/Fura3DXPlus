@@ -884,6 +884,7 @@ int wpk_open(wpk_scene *s, const char *path) {
     memcpy(&s->chunks[i], r, 32);
     s->chunks[i].group = 0;
     if (v2) memcpy(&s->chunks[i].group, r + 32, 4);
+    s->has_flare |= s->chunks[i].group == WPK_FLARE;
   }
   free(chunk_tbl);
   for (uint32_t i = 0; i < h.n_batch; ++i) s->batches[i].gloss = s->batches[i].cube = 0xFFFF;
@@ -2236,6 +2237,203 @@ void render_blur_end(void) {
   glEnable(GL_CULL_FACE);
 }
 
+/* ---- the fake bloom (clFlare, clGraphicFrame::drawHigh): the map's flare models (FlareModel, the WPK_FLARE chunks: Tokyo's neon signs, their glows,
+ * the tower, the night maps' billboards) drawn alone into a buffer of their own (the arcade's view 5: its own colour, view 0's depth), that taken
+ * down to 256 x 256 (buildFlare's first, plain copy), blurred across (flare1.cg: 8 bilinear taps at 1, 3, 5, 7 texels each side, the sum / 5.5,
+ * at most 0.7) then down (flare2.cg, the same), and added over the frame as its own square (clFlare::draw: SRC_COLOR, ONE). The arcade's view 5
+ * was 640 x 480: the port takes the models' buffer down to that height first (a box of taps, so a sign of a few pixels does not flicker), and its
+ * blur buffer is 256 high and as wide as the screen's shape makes it, so the glow has the arcade's size on a wide screen. The models themselves
+ * are drawn with the long range buildings already (the arcade's clFlare::draw puts view 5's own picture over the frame: the same). ---- */
+static const char *FS_FLARE_COPY =
+  "precision mediump float; uniform sampler2D uTex; uniform vec2 uOff; varying vec2 vUV;\n"
+  "void main() {\n"
+  "  gl_FragColor = vec4((texture2D(uTex, vUV + vec2(-uOff.x, -uOff.y)).rgb + texture2D(uTex, vUV + vec2(uOff.x, -uOff.y)).rgb\n"
+  "                     + texture2D(uTex, vUV + vec2(-uOff.x, uOff.y)).rgb + texture2D(uTex, vUV + uOff).rgb) * 0.25, 1.0);\n"
+  "}\n";
+static const char *FS_FLARE_BLUR =
+  "precision mediump float; uniform sampler2D uTex; uniform vec2 uStep; varying vec2 vUV;\n"
+  "void main() {\n"
+  "  vec3 c = texture2D(uTex, vUV - uStep).rgb + texture2D(uTex, vUV - 3.0 * uStep).rgb + texture2D(uTex, vUV - 5.0 * uStep).rgb\n"
+  "         + texture2D(uTex, vUV - 7.0 * uStep).rgb + texture2D(uTex, vUV + uStep).rgb + texture2D(uTex, vUV + 3.0 * uStep).rgb\n"
+  "         + texture2D(uTex, vUV + 5.0 * uStep).rgb + texture2D(uTex, vUV + 7.0 * uStep).rgb;\n"
+  "  gl_FragColor = vec4(min(c * (1.0 / 5.5), vec3(0.7)), 1.0);\n"
+  "}\n";
+#define FLARE_H 256     /* clFlare(256, 256) */
+#define FLARE_VIEW_H 480 /* the arcade's screen, view 5's buffer */
+
+static struct {
+  int w, h, kind, samples; /* the models' buffer: the frame's size; kind 1 multisampled (resolved by a blit), 2 multisampled to texture, 3 plain */
+  GLuint depth;            /* the frame's depth it shares (its renderbuffer or texture) */
+  GLuint color_rb, fbo, res_tex, res_fbo;
+  int mw, aw;              /* the view-sized buffer's width (FLARE_VIEW_H high) and the blur's (FLARE_H high) */
+  GLuint mid_tex, mid_fbo, tex[2], tfbo[2];
+  GLuint copy, blur;
+  GLint copy_off, blur_step;
+  int failed;
+} fl;
+
+static GLuint flare_texture(int w, int h) {
+  GLuint t;
+  glGenTextures(1, &t);
+  glBindTexture(GL_TEXTURE_2D, t);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  return t;
+}
+
+static void flare_free(void) {
+  GLuint f[] = { fl.fbo, fl.res_fbo, fl.mid_fbo, fl.tfbo[0], fl.tfbo[1] }, t[] = { fl.res_tex, fl.mid_tex, fl.tex[0], fl.tex[1] };
+  for (int i = 0; i < 5; ++i)
+    if (f[i]) glDeleteFramebuffers(1, &f[i]);
+  for (int i = 0; i < 4; ++i)
+    if (t[i]) glDeleteTextures(1, &t[i]);
+  if (fl.color_rb) glDeleteRenderbuffers(1, &fl.color_rb);
+  fl.fbo = fl.res_fbo = fl.mid_fbo = fl.tfbo[0] = fl.tfbo[1] = fl.res_tex = fl.mid_tex = fl.tex[0] = fl.tex[1] = fl.color_rb = 0;
+  fl.w = fl.h = 0;
+}
+
+/* the buffers for a frame of w x h drawn into the framebuffer whose depth (and kind) render_hq / the radial blur made: 1 ready */
+static int flare_targets(int w, int h) {
+  int kind = hq.on ? (hq.msrt ? 2 : 1) : 3;
+  GLuint depth = kind == 1 ? hq.ms_depth : kind == 2 ? (hq.z_tex ? hq.z_tex : hq.rt_depth) : blur.depth;
+  int samples = kind == 3 ? 0 : hq.samples;
+  if (fl.w == w && fl.h == h && fl.kind == kind && fl.depth == depth && fl.samples == samples) return fl.fbo != 0;
+  flare_free();
+  fl.w = w, fl.h = h, fl.kind = kind, fl.depth = depth, fl.samples = samples;
+  if (!depth || (kind != 3 && !hq.blit)) return 0;
+  if (!fl.copy) {
+    const char *attribs[] = { "aPos" };
+    fl.copy = gl_compile_program(VS_POST, FS_FLARE_COPY, attribs, 1);
+    fl.blur = gl_compile_program(VS_POST, FS_FLARE_BLUR, attribs, 1);
+    if (!fl.copy || !fl.blur) {
+      fprintf(stderr, "render_flare: no programs, no fake bloom\n");
+      fl.failed = 1;
+      return 0;
+    }
+    glUseProgram(fl.copy);
+    glUniform1i(glGetUniformLocation(fl.copy, "uTex"), 0);
+    fl.copy_off = glGetUniformLocation(fl.copy, "uOff");
+    glUseProgram(fl.blur);
+    glUniform1i(glGetUniformLocation(fl.blur, "uTex"), 0);
+    fl.blur_step = glGetUniformLocation(fl.blur, "uStep");
+  }
+  fl.res_tex = flare_texture(w, h);
+  glGenFramebuffers(1, &fl.fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, fl.fbo);
+  if (kind == 1) { /* (its own multisampled colour beside the frame's multisampled depth; resolved into res_tex) */
+    glGenRenderbuffers(1, &fl.color_rb);
+    glBindRenderbuffer(GL_RENDERBUFFER, fl.color_rb);
+    hq.storage_ms(GL_RENDERBUFFER, samples, GL_RGBA8_, w, h);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, fl.color_rb);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth);
+    fl.res_fbo = hq_fbo(fl.res_tex);
+    glBindFramebuffer(GL_FRAMEBUFFER, fl.fbo);
+  } else if (kind == 2) {
+    hq.tex_ms(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fl.res_tex, 0, samples);
+    if (hq.z_tex) {
+      hq.tex_ms(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT_, GL_TEXTURE_2D, depth, 0, samples);
+    } else {
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth);
+    }
+  } else {
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fl.res_tex, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth);
+  }
+  int ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  fl.mw = (int)((float)FLARE_VIEW_H * (float)w / (float)h + 0.5f);
+  fl.aw = (int)((float)FLARE_H * (float)w / (float)h * 0.75f + 0.5f); /* (256 for the arcade's 4:3, wider for a wider screen) */
+  fl.mid_tex = flare_texture(fl.mw, FLARE_VIEW_H);
+  fl.mid_fbo = hq_fbo(fl.mid_tex);
+  ok = ok && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  for (int i = 0; i < 2 && ok; ++i) {
+    fl.tex[i] = flare_texture(fl.aw, FLARE_H);
+    fl.tfbo[i] = hq_fbo(fl.tex[i]);
+    ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  }
+  fprintf(stderr, "render_flare: %s %dx%d (%s), %dx%d, blur %dx%d\n", ok ? "fake bloom" : "no fake bloom: incomplete", w, h,
+          kind == 1 ? "multisampled, resolved" : kind == 2 ? "multisampled to texture" : "plain", fl.mw, FLARE_VIEW_H, fl.aw, FLARE_H);
+  if (!ok) {
+    flare_free();
+    fl.w = w, fl.h = h; /* (not again for this size) */
+  }
+  return ok;
+}
+
+void render_flare(const wpk_scene *s, const mat4 *view_proj, const float *eye_local, render_params *p) {
+  static int off = -1; /* (test: MT3DX_NO_FLARE=1 without it, to compare) */
+  if (off < 0) off = getenv("MT3DX_NO_FLARE") != NULL;
+  if (off || fl.failed || !s->has_flare || blur.w <= 0 || (!hq.on && !blur.depth)) return;
+  GLint scene, vp[4], dfunc;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &scene);
+  if (!hq.on && (GLuint)scene != blur.fbo) return; /* (drawn straight to the screen: no depth of its own to share) */
+  glGetIntegerv(GL_VIEWPORT, vp);
+  if (!flare_targets(blur.w, blur.h)) {
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)scene);
+    return;
+  }
+  /* the models alone, over the frame's depth */
+  glBindFramebuffer(GL_FRAMEBUFFER, fl.fbo);
+  glViewport(vp[0], vp[1], vp[2], vp[3]);
+  glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
+  glGetIntegerv(GL_DEPTH_FUNC, &dfunc);
+  glDepthFunc(GL_LEQUAL); /* (they wrote their depth in the frame already) */
+  glDepthMask(GL_FALSE);
+  const mat4 ident = mat4_identity();
+  p->flare_only = 1;
+  for (int pass = 0; pass < WPK_PASSES; ++pass) {
+    render_blend_pass(pass == WPK_BLEND);
+    wpk_draw(s, view_proj, &ident, eye_local, pass, p);
+  }
+  p->flare_only = 0;
+  render_blend_pass(0);
+  glDepthMask(GL_TRUE);
+  glDepthFunc((GLenum)dfunc);
+  if (fl.kind == 1) {
+    glBindFramebuffer(GL_READ_FRAMEBUFFER_, fl.fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER_, fl.res_fbo);
+    hq.blit(0, 0, fl.w, fl.h, 0, 0, fl.w, fl.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  }
+  /* down to the view's height (a box of four taps, each a bilinear one: about the step between the two), to the blur's, then across and down */
+  GLint bsrc, bdst;
+  glGetIntegerv(GL_BLEND_SRC_RGB, &bsrc);
+  glGetIntegerv(GL_BLEND_DST_RGB, &bdst);
+  glBindVertexArrayOES(0);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_BLEND);
+  glEnableVertexAttribArray(0);
+  float r = (float)fl.h / (float)FLARE_VIEW_H;
+  glUseProgram(fl.copy);
+  glUniform2f(fl.copy_off, r > 1.0f ? 0.25f * r / (float)fl.w : 0.0f, r > 1.0f ? 0.25f * r / (float)fl.h : 0.0f);
+  hq_pass(fl.copy, fl.mid_fbo, fl.mw, FLARE_VIEW_H, fl.res_tex);
+  glUniform2f(fl.copy_off, 0.0f, 0.0f); /* (buildFlare's copy: one bilinear tap a texel) */
+  hq_pass(fl.copy, fl.tfbo[0], fl.aw, FLARE_H, fl.mid_tex);
+  glUseProgram(fl.blur);
+  glUniform2f(fl.blur_step, 1.0f / (float)fl.aw, 0.0f);
+  hq_pass(fl.blur, fl.tfbo[1], fl.aw, FLARE_H, fl.tex[0]);
+  glUniform2f(fl.blur_step, 0.0f, 1.0f / (float)FLARE_H);
+  hq_pass(fl.blur, fl.tfbo[0], fl.aw, FLARE_H, fl.tex[1]);
+  /* over the frame: the glow times itself, added */
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_COLOR, GL_ONE);
+  glUseProgram(fl.copy);
+  hq_pass(fl.copy, (GLuint)scene, vp[2], vp[3], fl.tex[0]);
+  glDisable(GL_BLEND);
+  glBlendFunc((GLenum)bsrc, (GLenum)bdst);
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)scene);
+  glViewport(vp[0], vp[1], vp[2], vp[3]);
+  glEnable(GL_DEPTH_TEST);
+  glEnable(GL_CULL_FACE);
+}
+
 void render_blend_pass(int on) {
   if (on) {
     glEnable(GL_BLEND);
@@ -2520,6 +2718,11 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
      * (WPK_WHEEL 0x100 and on) once a pack has 253 objects or more (the course selects' miniatures with the story's cards): taken for wheels and lamps,
      * they were drawn on every map whatever its card */
     int wheel = -1;
+    if (p->flare_only && ch->group != WPK_FLARE) continue; /* (render_flare: the flare models alone) */
+    if (ch->group == WPK_FLARE) { /* a map's flare models (FlareModel): drawn as its long range buildings, and again by render_flare */
+      range = p->range[WPK_LONG];
+      goto ranged;
+    }
     if (p->object_visible && ch->group >= WPK_GROUPS && (int)(ch->group - WPK_GROUPS) < p->n_objects) {
       if (!p->object_visible[ch->group - WPK_GROUPS]) continue;
       range = p->range[WPK_SHORT];

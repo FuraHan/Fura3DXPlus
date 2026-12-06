@@ -5,8 +5,9 @@ A(0x9330524)): data/<city>/daytime/daytime.lua or data/<city>/night/night.lua, f
 (oosaka), Hakone, Nagoya and Fukuoka. Each one names
   GroundModel                         -> the ground group
   ShortRangeBuildModel                -> the short-range buildings
-  LongRangeBuildModel and FlareModel  -> the long-range group (the glowing signs at night,
-                                         as pack_tokyo.sh does for Tokyo's)
+  LongRangeBuildModel                 -> the long-range group
+  FlareModel                          -> the flare group (the glowing billboards at night: drawn as the long-range
+                                         buildings, and blurred into the fake bloom, render.c render_flare)
   SkyBoxModel                         -> sky_<city>[_night].wpk
   CourseArrow                         -> arrows_<city>[_night].wpk + .names (the junction
                                          arrow boards, one object per junction block)
@@ -54,7 +55,8 @@ def main():
 
     ground = files("GroundModel")
     short = files("ShortRangeBuildModel")
-    long_ = files("LongRangeBuildModel") + files("FlareModel")
+    long_ = files("LongRangeBuildModel")
+    flare = files("FlareModel")  # (the night's billboards: the fake bloom's, render.c render_flare; drawn as the long range buildings all the same)
     pack = [sys.executable, os.path.join(HERE, "pack.py")]
     # the buildings' textures at the arcade's own size, as Tokyo's (pack_tokyo.sh)
     cmd = pack + [os.path.join(out, city + suffix + ".wpk"), "--textures", textures,
@@ -63,6 +65,8 @@ def main():
         cmd += ["--short"] + short
     if long_:
         cmd += ["--long"] + long_
+    if flare:
+        cmd += ["--flare"] + flare
     print(" ".join(os.path.basename(c) for c in cmd), flush=True)
     if not os.environ.get("PACK_SKY_ONLY"):  # (PACK_SKY_ONLY: the sky alone, to redo it)
         subprocess.check_call(cmd)

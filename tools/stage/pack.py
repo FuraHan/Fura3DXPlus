@@ -56,6 +56,8 @@ OBJECTS = 3
 GLOSS_MAX = 256  # the gloss maps' largest side (smooth masks; up to 512 in the arcade's data)
 CUBE_MAX = 256   # the reflection cubes' (64 to 256 in the arcade's data)
 SHADOW = 0xFFFF  # chunk group of a car's shadow volume (render.c render_shadows), never drawn as a model
+FLARE = 0xFFFE  # a map's flare models (--flare: its lua's FlareModel, Tokyo's neon signs and glows): drawn with the long range buildings and again by
+                # render.c render_flare, the arcade's fake bloom (clFlare: blurred and added over the frame); textured and blocked as the long range
 WHEEL = 0x100   # chunk groups WHEEL + corner (FL, FR, RL, RR): a car's tyre and wheel there (render.h WPK_WHEEL)
 LAMP_OFF = 0x110  # a car's lamps unlit (LIGHT_OFF, LAMP_REAR_OFF*): the menus' cars (render.h WPK_LAMP_OFF)
 LAMP_ON = 0x111   # lit (LIGHT_ON, LAMP_REAR_HALF*): the race's cars (render.h WPK_LAMP_ON)
@@ -465,7 +467,7 @@ def collect(paths, library, max_tex, places=(), swaps=None, shade=False, keep=No
                 if obj not in objects:
                     objects.append(obj)
                 g = OBJECTS + objects.index(obj)
-            if BLOCKS and g in (1, 2):  # (the buildings: by their arcade block, split_by_chunk)
+            if BLOCKS and g in (1, 2, FLARE):  # (the buildings: by their arcade block, split_by_chunk)
                 blk = next((n for n in m.get("path", ()) if n and n.startswith("BLOCK")), None)
                 if blk is not None:
                     _BLOCK_OF[id(vert)] = _BLOCK_IDS.setdefault((path, blk), len(_BLOCK_IDS))
@@ -639,7 +641,7 @@ def write(path, textures, order, cells, chunk, lit=False, cubes=None, cube_order
         fp.write(footer)
     tris = sum(len(b[3]) // 3 for b in batches)
     tex_bytes = sum(len(textures[n][3]) for n in order)
-    for g in range(OBJECTS):
+    for g in list(range(OBJECTS)) + [FLARE]:
         sel = [c for c in chunks if c[4] == g]
         if sel:
             print("  group %d: %d chunks, %d triangles" % (g, len(sel), sum(
@@ -655,6 +657,7 @@ def main():
     ap.add_argument("scenes", nargs="*")
     ap.add_argument("--short", nargs="+", default=[])
     ap.add_argument("--long", nargs="+", default=[])
+    ap.add_argument("--flare", nargs="+", default=[], help="the map's flare models (FlareModel): the long range group's, kept apart for the flare pass")
     ap.add_argument("--objects", nargs="+", default=[])
     ap.add_argument("--swap", nargs="+", default=[], metavar="TEXTURE=IMAGE")
     ap.add_argument("--shade", action="store_true", help="bake sky light from the normals")
@@ -678,7 +681,7 @@ def main():
     library = load_library(a.textures) if a.textures else None
     cubes = load_cubes(a.textures) if a.textures and not a.lit else None
     cube_order = []
-    paths = [(0, p) for p in a.scenes] + [(1, p) for p in a.short] + [(2, p) for p in a.long] + \
+    paths = [(0, p) for p in a.scenes] + [(1, p) for p in a.short] + [(2, p) for p in a.long] + [(FLARE, p) for p in a.flare] + \
         [(OBJECTS, p) for p in a.objects]
     places = [(model, load_placements(txt)) for model, txt in a.place]
     textures, order, meshes, objects = collect(paths, library, (a.max_tex, a.max_tex_build, a.max_tex_build), places,

@@ -384,12 +384,16 @@ TEXTS = [
 # The car select (tools/cars.json, from cardb.py): each car's logo, drive, gears and
 # background logo sprites, each colour's swatch, and the colour names (font 0, after the
 # texts above: src/cardb.h numbers them on from TEXT_BASE + 2).
+# A maker restored from another dump (the export build's Gemballa, tools/gemballa.py) is left out, and so are its own colour
+# names (after std_texts): menu.bin is the same file with or without it, and menu_extra.bin carries what it adds (extrapack.py).
 CARS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cars.json")))
-for _maker in CARS["makers"]:
+STD_MAKERS = [_m for _m in CARS["makers"] if not _m.get("restored")]
+STD_TEXTS = CARS["texts"][:CARS.get("std_texts", len(CARS["texts"]))]
+for _maker in STD_MAKERS:
     for _car in _maker["cars"]:
         EXTRA += [_car[k] for k in ("logo", "drive", "speed", "bglogo", "plate")]
         EXTRA += [c["swatch"] for c in _car["colors"]] + [c["swatch"] for c in _car.get("custom", [])]
-TEXTS += [(0, t) for t in CARS["texts"]]
+TEXTS += [(0, t) for t in STD_TEXTS]
 # The BGM select of a player without a card: nsMenuCheck's set 0 (counts at 0x93dd760, ids
 # at 0x93dd780) holds RANDOM (0x6e), twenty songs and NO BGM (-1). Each line's name
 # (getBgmSelectName: nsAudio::getMusicTitle's 12-byte {path, volume, title} records at
@@ -1080,11 +1084,11 @@ def main():
         ids.append(CARD_CLASS_BASE + k)
         sprites.append(render_text(elf, names, root, 5, name + LANG_TEXT["class"] + "/"))
         ids.append(CARD_CLASSP_BASE + k)
-    for k, car in enumerate(c for m in CARS["makers"] for c in m["cars"]):
+    for k, car in enumerate(c for m in STD_MAKERS for c in m["cars"]):
         for line in range(2):
             sprites.append(render_text(elf, names, root, 2, car["lines"][line].strip() or " "))
-            ids.append(CARD_CAR_BASE + 2 * k + line)
-    for k, text in enumerate(CARS["texts"]):
+            ids.append(CARD_CAR_BASE + 2 * car.get("card", k) + line)
+    for k, text in enumerate(STD_TEXTS):
         sprites.append(render_text(elf, names, root, 2, text))
         ids.append(CARD_COLOR_BASE + k)
 

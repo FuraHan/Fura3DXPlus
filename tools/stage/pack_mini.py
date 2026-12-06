@@ -146,6 +146,18 @@ def main():
     elf = Elf(os.path.join(root, "main"))
     cdir = os.path.join(root, "data/menu3d/course")
     tables = [(tag, course_data(elf, base, n)) for tag, base, n in TABLES]
+    # the time attack's courses without a card in this arcade (issue 73: src/car.c's courses 12..15, after the 12 by card): the Wangan,
+    # Yokohane and Hakone cards' rows with their own route (data/menu3d/course has them: cs_sk_wg_e, cs_sk_yh_d, and Hakone's one-way runs:
+    # cs_hn_o from the bottom, Inbound, cs_hn_f from the top, Outbound)
+    ta = tables[0][1]
+    for base, marks, route in ((4, "sk/cs_sk_wg_macula.igb", "sk/cs_sk_wg_e"), (5, "sk/cs_sk_yh_macula.igb", "sk/cs_sk_yh_d"),
+                               (9, "hn/cs_hn_macula.igb", "hn/cs_hn_o"), (9, "hn/cs_hn_macula.igb", "hn/cs_hn_f")):
+        r = list(ta[base]) if base < len(ta) else []
+        if r and all(os.path.isfile(os.path.join(cdir, f)) for f in (marks, route + "_gradation.igb", route + "_runlight.igb")):
+            r[2], r[3], r[4] = marks, route + "_gradation.igb", route + "_runlight.igb"
+        else:
+            r = [""] * 8  # (not in this dump: no miniature on that card)
+        ta.append(r)
     sb = story_base(elf)
     tables.append(("ST", course_data(elf, sb, ST_CARDS) if sb else []))  # (none found: an empty table, the story select without its map)
     if not sb:

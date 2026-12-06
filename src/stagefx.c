@@ -268,7 +268,7 @@ void stagefx_init(const char *data_dir) {
 void stagefx_player(float kmh, int ta_course, float vel) {
   player_kmh = kmh;
   car_vel = vel;
-  ta_hakone = ta_course == 10 || ta_course == 11; /* (clStageMiscObjectManager's ctor: getTaCourseSelect 10 or 11) */
+  ta_hakone = ta_course == 10 || ta_course == 11 || ta_course == 15; /* (clStageMiscObjectManager's ctor: getTaCourseSelect 10 or 11; 15 the port's Hakone Outbound, issue 73) */
   is_ta = ta_course >= 0;
   ta_id = ta_course;
 }

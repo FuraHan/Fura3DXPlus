@@ -24,6 +24,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import headline  # noqa: E402
+from wmmtaddr import lang  # noqa: E402
 import vsdiscs  # noqa: E402
 
 EX_DISC_BASE, EX_TITLE_BASE, OPTION_TEXT_BASE, NAME_GLYPH1_BASE = 116000, 116100, 101900, 108100  # (EX_DISC and EX_TITLE were 110000 and 110100: the Japan build's title glyphs, TITLE_GLYPH1_BASE + k up to 1573, covered them, and the titles' キ and グ drew as the red C and S of an English picture, issue 38; src/menu.c ex_at takes either)
@@ -224,7 +225,10 @@ EXTRA_NAMED = ["menu_p_card_8_sound_1_1", "menu_p_card_8_sound_2_1", "menu_p_car
                "menu_p_card_3_menu_1", "menu_p_card_3_menu_2", "menu_p_card_3_menu_3", "menu_p_card_3_menu_4", "menu_p_card_3_menu_5",
                "menu_p_card_4_lv_gold", "menu_p_card_4_lv_none", "menu_p_card_4_lv_bronze", "menu_p_card_4_lv_silver", "menu_p_card_2_chara_xxx_00",
                "menu_p_card_2_chara_waku", "menu_p_card_2_chara_hatena", "menu_p_card_2_clear_kai", "menu_p_card_2_clear", "menu_p_card_2_clear_shu",
-               "menu_p_card_2_clear_wa", "menu_p_card_2_chara_ramp_12", "menu_p_card_2_chara_ramp_14"] + ["menu_p_milage_bg", "menu_p_milage_title_bar", "menu_p_milage_km", "menu_p_milage_comma"] + ["cons_p_last_remaining"] + ["menu_p_milage_%d" % k for k in range(10)] + ["menu_p_card_2_st%02d" % k for k in range(1, 100)] + ["menu_p_card_2_st%d" % k for k in range(100, 111)] + [
+               "menu_p_card_2_clear_wa", "menu_p_card_2_chara_ramp_12", "menu_p_card_2_chara_ramp_14"] + ["menu_p_milage_bg", "menu_p_milage_title_bar", "menu_p_milage_km", "menu_p_milage_comma"] + ["cons_p_last_remaining"] + ["menu_p_demo_14_continued", "menu_p_demo_14_continued2"] + [  # (issue 73's three cards: their pictures, names, pre-race pictures and names)
+    "menu_p_course_image_06A", "menu_p_course_image_11A", "menu_p_course_image_13A", "menu_p_course_name_05", "menu_p_course_name_07", "menu_p_course_name_10", "menu_p_course_name_11",
+    "menu_p_pre_back_06A", "menu_p_pre_back_06A_n", "menu_p_pre_back_11A", "menu_p_pre_back_11A_n", "menu_p_pre_back_13A", "menu_p_pre_back_13A_n",
+    "menu_p_pre_course_s05", "menu_p_pre_course_s08", "menu_p_pre_course_s10", "menu_p_pre_course_s11"] + ["menu_p_milage_%d" % k for k in range(10)] + ["menu_p_card_2_st%02d" % k for k in range(1, 100)] + ["menu_p_card_2_st%d" % k for k in range(100, 111)] + [
     "menu_p_card_2_chara_ramp_" + k for k in ("01A", "02A", "03A", "04A", "05A", "06A", "07A", "08A", "09A", "10A", "11A", "13A", "13B", "13c")] + ["menu_p_card_4_lv%02d" % k for k in range(1, 11)] + ["menu_p_card_4_stage%02d" % k for k in range(1, 16)]
 # the arcade's own fonts as ASCII glyphs (src/menu.c EXF): id EXF_BASE + 100 * font + (char - 32)
 EXF_BASE, EXF_FONTS = 120000, (1, 2, 5)
@@ -278,15 +282,19 @@ def arcade_sprite(mp, elf, names, root, sid):
     return im
 
 
-def pack_anims(mp, elf, names, root, have):
-    """(sprites missing from menu.bin, the id table, the animations) for EXTRA_ANIMS"""
+def pack_anims(mp, elf, names, root, have, more=(), pictures=None):
+    """(sprites missing from menu.bin, the id table, the animations) for EXTRA_ANIMS, and `more`: (name, path, id map) of animations
+    from elsewhere (the Japan build's maker select, its picture ids turned into this build's). pictures: a picture of its own for an id"""
     idpos, idlist, anims, new = {}, [], [], {}
-    for name in EXTRA_ANIMS:
-        path = next((p for p in (f"{root}/data/anime/{name}.anm", f"{root}/data/anime-us/{name}.anm") if os.path.isfile(p)), "")
+    todo = [(name, next((p for p in (f"{root}/data/anime/{name}.anm", f"{root}/data/anime-us/{name}.anm") if os.path.isfile(p)), ""), None)
+            for name in EXTRA_ANIMS] + list(more)
+    for name, path, remap in todo:
         if not path:
             print("no animation", name)
             continue
         frames, recs = mp.load_anm(path, 0)
+        if remap is not None:
+            recs = [(remap.get(r[0], -1) if r[0] >= 0 else r[0],) + tuple(r[1:]) for r in recs]
         packed = b""
         for r in recs:
             sid = r[0]
@@ -294,7 +302,7 @@ def pack_anims(mp, elf, names, root, have):
                 idpos[sid] = len(idlist)
                 idlist.append(sid)
                 if sid not in have and sid not in new:
-                    im = arcade_sprite(mp, elf, names, root, sid)
+                    im = (pictures or {}).get(sid) or arcade_sprite(mp, elf, names, root, sid)
                     if im is not None:
                         new[sid] = im
             packed += struct.pack("<HH6f4h4h", idpos.get(sid, 0xFFFF), mp.BLEND.get(r[15], 0), *r[1:7],
@@ -366,6 +374,90 @@ def qmark():
     return out
 
 
+# The export build with the Gemballa cars (tools/gemballa.py, issue 79): menu.bin is the standard build's, so what they add is here.
+GEM_ANIMS = ("menu_layout_carsel_maker_", "menu_g_carsel_maker_car_image")  # (the maker select: 100 frames a maker, the export build's have five)
+
+
+def placeholders(root, jp):
+    """the export dump's stand-ins for Gemballa pictures: one picture under three names or more, where the Japan dump has different ones
+    (the cars' logos, the wheel photos, the rival boxes' car names): {name: the Japan dump's file}"""
+    import collections
+    import hashlib
+    import gemballa
+    ex, jd = os.path.join(root, "data", "sprite"), os.path.join(jp, "data", "sprite")
+
+    def md5(p):
+        return hashlib.md5(open(p, "rb").read()).hexdigest()
+
+    groups = collections.defaultdict(list)
+    for f in os.listdir(ex):
+        if gemballa.GEM_PIC.search(f):
+            groups[md5(os.path.join(ex, f))].append(f)
+    out = {}
+    for h, fs in groups.items():
+        jm = [md5(os.path.join(jd, f)) for f in fs if os.path.isfile(os.path.join(jd, f))]
+        if len(fs) >= 3 and len(jm) == len(fs) and len(set(jm)) >= 2 and h not in jm:
+            out.update({f: os.path.join(jd, f) for f in fs})
+    return out
+
+
+def gemballa_extras(mp, elf, names, root, have):
+    """(sprites, pictures by id, animations for pack_anims' `more`) of the restored makers, or empty without them"""
+    import json
+    here = os.path.dirname(os.path.abspath(__file__))
+    cars = json.load(open(os.path.join(here, "cars.json"), encoding="utf-8"))
+    restored = [mk for mk in cars["makers"] if mk.get("restored")]
+    if not restored:
+        return [], {}, []
+    try:
+        g = json.load(open(os.path.join(here, "gemballa.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        raise SystemExit("extrapack.py: cars.json has the Gemballa cars but tools/gemballa.json is missing: run `pipeline.py gen ... --gemballa` again")
+    jp = g["jp"]
+    by_name = {}
+    for sid, n in sorted(names.items()):
+        by_name.setdefault(n.split("/")[-1].rsplit(".", 1)[0], sid)
+    pictures = {}
+    for f, path in placeholders(root, jp).items():
+        sid = by_name.get(f.rsplit(".", 1)[0])
+        if sid is not None:
+            im = Image.open(path).convert("RGBA")
+            size = tuple(round(v) for v in struct.unpack_from("<2f", elf.d, elf.off(mp.TABLE_VA + 44 * sid + 16)))
+            if size != im.size and min(size) > 0:
+                im = im.resize(size, Image.LANCZOS)
+            pictures[sid] = im
+    want = set(g.get("story_sprites", []))
+    for mk in restored:
+        for car in mk["cars"]:
+            want.update(car[k] for k in ("logo", "drive", "speed", "bglogo", "plate"))
+            want.update(c["swatch"] for c in car["colors"])
+            want.update(c["swatch"] for c in car.get("custom", []))
+    sprites = [(sid, im) for sid, im in pictures.items()]  # (over menu.bin's blank ones, whether it has them or not)
+    for sid in sorted(want - set(pictures)):
+        if sid not in have:
+            im = arcade_sprite(mp, elf, names, root, sid)
+            if im is not None:
+                sprites.append((sid, im))
+    # their colour names (font 0, the colour select) and card lines (font 2): numbered after the standard ones (cardb.py)
+    for k in range(cars["std_texts"], len(cars["texts"])):
+        sprites.append((mp.TEXT_BASE + 2 + k, mp.render_text(elf, names, root, 0, cars["texts"][k])))
+        sprites.append((mp.CARD_COLOR_BASE + k, mp.render_text(elf, names, root, 2, cars["texts"][k])))
+    for mk in restored:
+        for car in mk["cars"]:
+            for line in range(2):
+                sprites.append((mp.CARD_CAR_BASE + 2 * car["card"] + line, mp.render_text(elf, names, root, 2, car["lines"][line].strip() or " ")))
+    # the six-maker select: the Japan build's two animations, their pictures by name in this build
+    jnames = {int(k): v for k, v in json.load(open(g["jp_names"], encoding="utf-8")).items()}
+    remap = {jid: by_name[n] for jid, n in jnames.items() if n in by_name}
+    more = [(n, os.path.join(jp, "data", "anime", n + ".anm"), remap) for n in GEM_ANIMS]
+    for n, path, _ in more:
+        if not os.path.isfile(path):
+            raise SystemExit("extrapack.py: the Japan dump has no %s" % path)
+    print("Gemballa: %d pictures (%d of the Japan dump's in place of blank ones), %d colour names, %d cards, the six-maker select" %
+          (len(sprites), len(pictures), len(cars["texts"]) - cars["std_texts"], sum(len(mk["cars"]) for mk in restored)))
+    return sprites, pictures, more
+
+
 def main():
     root, out = sys.argv[1], sys.argv[2]
     font = sys.argv[3] if len(sys.argv) > 3 else vsdiscs.FONT or vsdiscs.default_font()
@@ -414,6 +506,8 @@ def main():
             sprites.append((sid, im))
     for font in EXF_FONTS:
         sprites += [(EXF_BASE + 100 * font + (ord(c) - 32), mp.render_text(elf, names, root, font, c)) for c in map(chr, range(33, 127))]
+    if lang() != "en":  # the story title page's win streak, 現在 %d 連勝中, around font 2's digits (src/menu.c EXF_JP_STREAK)
+        sprites += [(EXF_BASE + 200 + 95 + k, mp.render_text(elf, names, root, 2, t)) for k, t in enumerate(("現在", "連勝中"))]
     # the UV table's cells the race consoles swap in (hud.c UV_BASE + n): the last stretch's big digits and lines (120..139: the km and Remaining of the distance callouts too), the route choice's arrows (218..231), boards and names (246..263), Wrong way (268)
     cells = mp.uv_cells()
     for n in [*range(120, 140), *range(218, 232), *range(246, 264), 268]:
@@ -421,7 +515,9 @@ def main():
         im = Image.open(f"{root}/{names[sid]}").convert("RGBA")
         w, h = im.size
         sprites.append((UV_BASE + n, im.crop((round(u0 * w), round(v0 * h), round(u1 * w), round(v1 * h)))))
-    new, idlist, anims = pack_anims(mp, elf, names, root, have | {sid for sid, _ in sprites})
+    gem_sprites, gem_pictures, gem_anims = gemballa_extras(mp, elf, names, root, have | {sid for sid, _ in sprites})
+    sprites += gem_sprites
+    new, idlist, anims = pack_anims(mp, elf, names, root, have | {sid for sid, _ in sprites}, gem_anims, gem_pictures)
     sprites += new
     with open(out, "wb") as f:
         f.write(b"WMN3" + struct.pack("<I", len(sprites)))

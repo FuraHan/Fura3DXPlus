@@ -1,7 +1,7 @@
 # ANGLE (libEGL.dll, libGLESv2.dll, vulkan-1.dll)
 
 The Windows player draws through these files, Google's ANGLE, which runs OpenGL ES on top of Vulkan or Direct3D 11. By default it uses ANGLE over Vulkan
-(the GRAPHICS API row in DEBUG OPTIONS: VULKAN, D3D11 or OPENGL, from the next start). Where Vulkan is missing or will not start it falls back to ANGLE over
+(the GRAPHICS API row in OPTIONS > DISPLAY: VULKAN, D3D11 or OPENGL, from the next start). Where Vulkan is missing or will not start it falls back to ANGLE over
 Direct3D 11 by itself, and the log says so (`GRAPHICS API: ...`).
 
 Why: at 120 Hz on an RTX 4090, ANGLE over Direct3D 11 now and then took two refreshes to show a frame, a frame in 12 for seconds at a time (35-47 in an

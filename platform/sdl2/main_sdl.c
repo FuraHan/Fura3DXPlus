@@ -73,7 +73,7 @@ static struct {
 /* Vulkan's crash check (issue 80). Some NVIDIA drivers (621.01, 621.24, on PCs with two GPUs) crash inside nvoglv64.dll while ANGLE over Vulkan makes
  * the window or rebuilds it for fullscreen: the game is gone before it can fall back. Each of those moments on Vulkan first writes save/vulkan-check.txt
  * (what it was doing), and 3 s of frames after it remove it. Found at the next start, the last one died there: this start is ANGLE over Direct3D 11,
- * as 1.0.0 was, and the GRAPHICS API is set to D3D11 (DEBUG OPTIONS: VULKAN tries it again). */
+ * as 1.0.0 was, and the GRAPHICS API is set to D3D11 (OPTIONS > DISPLAY: VULKAN tries it again). */
 static int vk_on;                   /* this start is on ANGLE over Vulkan (angle_backend) */
 static int vk_fell_back;            /* the last start on Vulkan died: this one is on Direct3D 11, the option is set so after app_init */
 static volatile int vk_guard_frames; /* frames left until vulkan-check.txt goes */
@@ -698,7 +698,7 @@ static int game(void *arg) {
   app_loader_row(1); /* (BACKGROUND LOADING: the Mac is arm64 too, outside the block below) */
 #endif
 #if defined(_WIN32) && !defined(WMMT_NO_AUTO_ANGLE)
-  app_pc_row(1); /* (the debug options' GRAPHICS API, FRAME PACING and FRAME TIMING LOG) */
+  app_pc_row(1); /* (DISPLAY's GRAPHICS API; the debug options' FRAME PACING and FRAME-TIME LOG) */
 #endif
 #if (!defined(__aarch64__) && !defined(__arm__)) || defined(WMMT_MACOS)
   if (!CRT.on) app_window_row(1); /* the game options get a WINDOW MODE row (the Pi's kiosk has no windows) */
@@ -791,7 +791,7 @@ static int game(void *arg) {
       if (act == 2) ShellExecuteA(NULL, "open", app_save_folder(), NULL, NULL, SW_SHOWNORMAL); /* (log.txt is in it) */
 #endif
     }
-    P.cursor_hide = app_racing();
+    P.cursor_hide = app_racing() && !app_panel_open(); /* (the pointer stays for the F4 / F5 panels, which take clicks) */
     pad_rumble_frame();
     wheel_frame(); /* (a wheel's forces, wheel.c) */
     /* the attract loop's movies (movie.c: data_dir/intro.wmv, playdemo.wmv, tutorial.wmv); one that is not there ends at once */
@@ -1337,7 +1337,7 @@ static void angle_backend(int api) {
     angle_platform_set("d3d11");
     vk_fell_back = 1;
     fprintf(stderr, "GRAPHICS API: the last start on Vulkan closed during %s (the graphics driver stopped the game): ANGLE over Direct3D 11 from now on "
-                    "(DEBUG OPTIONS > GRAPHICS API: VULKAN tries it again; a newer graphics driver may fix it)\n", what);
+                    "(OPTIONS > DISPLAY > GRAPHICS API: VULKAN tries it again; a newer graphics driver may fix it)\n", what);
   } else if (api == MENU_PC_API_D3D11) {
     angle_platform_set("d3d11");
     fprintf(stderr, "GRAPHICS API: D3D11 (ANGLE over Direct3D 11)\n");

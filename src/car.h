@@ -13,6 +13,7 @@ typedef struct {
   int shift_up, shift_down; /* edge-triggered requests */
   int gear;       /* an H shifter's position pressed (1..6, 0 none): the lever goes there at once, before any shift up or down */
   int analog;     /* steer is the iPad's tilt (the gyro's), not the buttons' */
+  int direct;     /* steer is a hand on a wheel already (the touch screen's wheel): no steering filter, followed as DIRECT follows an analog input (issue 81) */
   int flash;      /* the headlights are off for this step of their flashing (the interrupt switch's second job, any race): CMachine +0x3b5, which the other machines see in the packet */
 } car_input;
 
@@ -257,8 +258,16 @@ enum { CAR_VIEW_ROOF = 0, CAR_VIEW_BEHIND = 1 };
 /* The course cards of the arcade's course select (menu_layout_ta_course), in their order:
  * C1 in, C1 out, New Belt Line CCW/CW, Wangan, Yokohane (K1), Nagoya, Osaka, Fukuoka,
  * Hakone, Tokyo and Kanagawa (the long runs); car_course_id gives the arcade's course id. */
-#define CAR_COURSES 12
+#define CAR_CARDS 12
+/* ... then the courses the arcade still has without a card of its own (issue 73: ids 5, 7 and 11): Wangan line (eastbound), Yokohane line
+ * Downward and Hakone Inbound; and the port's own Hakone Outbound (id 15, ranking slot 15). The saves keep courses by these numbers; the
+ * course select shows all 16 in the arcade's menu order, Hakone Outbound after Hakone Inbound. */
+#define CAR_COURSES 16
+#define CAR_COURSE_IDS 16 /* the course ids (the arcade's 0..14, and 15) */
 int car_course_id(int course);
+/* the course of the course select's card (its menu order), and the card course whose road a course runs (the HUD's road name) */
+int car_card_course(int card);
+int car_course_road(int course);
 /* the course's time attack slot (clEffTaCourseType, its stage - 363; src/title.h), -1 none */
 int car_course_ta_slot(int course);
 /* The arcade's cities (a map each, scene files data/<city>/<time zone>/<..>.lua); the

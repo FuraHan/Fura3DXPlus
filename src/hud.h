@@ -151,6 +151,7 @@ void hud_demo_start(int table);
 int hud_demo_step(void);
 void hud_demo_draw(const hud_state *h);
 void hud_demo_end(void);
+int hud_demo_held_last(void);
 /* The story's in-race lines (Cut::clCutIn: car_cutin_start's file, NULL none; its speak and end
  * calls; one step a race frame) */
 void hud_story_cut_file(const char *name);

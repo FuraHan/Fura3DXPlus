@@ -24,6 +24,8 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gemballa  # noqa: E402  (the export build's Gemballa cars from a Japan dump, issue 79)
 
 
 def sh(*cmd, env=None, cwd=ROOT, stdout=None, check=True):
@@ -138,7 +140,30 @@ def arcade_view(arcade, view):
         _link_dir(os.path.join(cut, "us"), os.path.join(view, "data", "cutin", "jp"))
         lang = "english"
         print("region text: cutin/jp -> cutin/us")
+    jp = gemballa_dump()
+    if jp:  # the export build with the Gemballa cars (tools/gemballa.py): their three folders, empty in the export dump, are the Japan dump's
+        car = os.path.join(arcade, "data", "car")
+        _unlink(os.path.join(view, "data", "car"))
+        os.makedirs(os.path.join(view, "data", "car"))
+        for e in os.listdir(car):
+            if e in gemballa.GEM_CARS:
+                continue
+            (_link_dir if os.path.isdir(os.path.join(car, e)) else _link_file)(os.path.join(car, e), os.path.join(view, "data", "car", e))
+        for e in gemballa.GEM_CARS:
+            _link_dir(os.path.join(jp, "data", "car", e), os.path.join(view, "data", "car", e))
+        print("Gemballa: data/car/%s from %s" % (", ".join(gemballa.GEM_CARS), jp))
     return lang
+
+
+def gemballa_dump():
+    """the Japan dump the export build's Gemballa cars come from (--gemballa / SUPER3DX_GEMBALLA, checked), or None"""
+    jp = gemballa.source()
+    if not jp:
+        return None
+    why = gemballa.problem(jp)
+    if why:
+        sys.exit("the Gemballa cars cannot come from there: " + why)
+    return gemballa.find_dump(jp)
 
 
 def _is_link(p):
@@ -192,6 +217,11 @@ def gen(arcade, phys):
     for need in ("main", "data"):
         if not os.path.exists(os.path.join(real, need)):
             sys.exit("%s has no %s: it must be a dump of the game with `main` and `data/`" % (real, need))
+    jp = gemballa_dump()
+    if jp and gemballa.md5_of(os.path.join(real, "main")) != gemballa.EXPORT_MD5:
+        sys.exit("--gemballa is for the Export version: this dump is not it (the Japan version has the Gemballa cars itself)")
+    if not jp and os.path.exists(gemballa.OUT_JSON):
+        os.remove(gemballa.OUT_JSON)  # (an earlier build's with them: menu_extra.bin must not carry them)
     view = _view_dir("arcade-view-gen")
     arcade_view(real, view)
     main = os.path.join(view, "main")
@@ -216,10 +246,14 @@ def gen(arcade, phys):
     run("tools/uvtab.py")
     print("story and 10-in-a-row...")
     run("tools/rivaldb.py", main, os.path.join(d, "characar"))
+    if jp:
+        run("tools/gemballa.py", "patch", "rivaldb")  # (before halodb, traildb and the characters' step read its rival models)
     run("tools/halodb.py", main, d)
     run("tools/traildb.py", main, d)
     for t in ("partdb", "storysel", "storyinfo", "storymovie", "storypre", "storydemo"):
         run("tools/%s.py" % t, main)
+    if jp:
+        run("tools/gemballa.py", "patch", "story")
     run("tools/storycity.py", main, os.path.join(d, "carconfig", "ytConfigStory.txt"))
     run("tools/sttune.py", main)
     run("tools/steff.py", main)
@@ -228,6 +262,8 @@ def gen(arcade, phys):
     run("tools/storynight.py", main)
     # (namedb.py and tendb.py import menupack.py, which reads the story headers above)
     run("tools/tendb.py", main, os.path.join(d, "carconfig", "ytConfigTenFight.txt"))
+    if jp:
+        run("tools/gemballa.py", "patch", "tendb")
     run("tools/namedb.py", main)
     print("3D bits...")
     os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
@@ -318,12 +354,24 @@ def pack_tokyo(ctx, tod):
     # (the buildings' textures at the arcade's own size, up to 1024: 256 smeared the windows into stripes)
     args = ["--textures", os.path.join(t, "textures.igb"), "--max-tex-build", "1024", "--blocks", "--place",
             os.path.join(a, "stage_common", "gurdrail_%s.igb" % tod), "tools/stage/barricades.txt"]
-    args += [igb(n) for n in g] + ["--short"] + [igb(n) for n in s] + ["--long"] + [igb(n) for n in l]
+    # the night's flare models (tokyo/night/night.lua FlareModel: the neon signs, their glows, the tower, the billboards) kept apart: the fake bloom
+    # (render.c render_flare, the arcade's clFlare) blurs them and adds the glow; drawn as the long range buildings all the same
+    fl = [n for n in l if n in TOKYO_FLARE] if tod == "night" else []
+    args += [igb(n) for n in g] + ["--short"] + [igb(n) for n in s] + ["--long"] + [igb(n) for n in l if n not in fl]
+    if fl:
+        args += ["--flare"] + [igb(n) for n in fl]
     pack(ctx, out, *args)
     pack(ctx, "data/arrows%s.wpk" % suffix, "--textures", os.path.join(t, "textures.igb"), "--objects",
          os.path.join(a, "coursearrow", "tk_coursearrow_distribution.igb"))
     pack(ctx, "data/sky%s.wpk" % suffix, "--textures", os.path.join(t, "textures.igb"), "--chunk", "1000000", "--max-tex", "1024", "--rgba8",
          *[igb(n) for n in sky])  # (8 bits a channel: 16 bits banded the gradients, their dither showed)
+
+
+# Tokyo night's FlareModel (data/tokyo/night/night.lua)
+TOKYO_FLARE = set(("sk_ginza_glow sk_edagawa_glow sk_kasumigaseki_glow sk_shibapark10_glow sk_rb_glow sk_oi_glow sk_odaiba_glow sk_tower_N sk_ginza_sign "
+                   "sk_shibapark10_sign sk_kasumigaseki_sign sk_oi_sign sk_edagawa_sign sk_rb_sign wg_area01_kanban_ni wg_area02_kanban_ni "
+                   "wg_area04_kanban_ni wg_area06_kanban_ni wg_area09_kanban_ni wg_area11_kanban_ni yh_area01_kanban_ni yh_area02_kanban_ni "
+                   "yh_area05_kanban_ni yh_area06_kanban_ni yh_area07_kanban_ni yh_area08_kanban_ni").split())
 
 
 def pack_traffic(ctx):
@@ -512,6 +560,8 @@ def convert(arcade, media, only, keep_going):
     lang = arcade_view(real, view)
     ctx = Ctx(real, view, real, lang, media)
     os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
+    if not gemballa_dump() and gemballa.md5_of(os.path.join(real, "main")) == gemballa.EXPORT_MD5:
+        drop_gemballa(os.path.join(ROOT, "data"))
     logs = os.path.join(ROOT, "build", "logs")
     os.makedirs(logs, exist_ok=True)
     done, failed = 0, []
@@ -552,19 +602,38 @@ def convert(arcade, media, only, keep_going):
     print("CONVERSION DONE")
 
 
+def drop_gemballa(data):
+    """an export build without the Gemballa cars: their packs left by an earlier conversion with them (data/cars, data/vinyl, the rivals'
+    models in data/chara) out, so that a build packaged from data/ is the standard one"""
+    gone = []
+    for sub, ext in (("cars", ".wpk"), ("vinyl", ".vpk"), ("chara", ".wpk")):
+        d = os.path.join(data, sub)
+        for f in (os.listdir(d) if os.path.isdir(d) else []):
+            if f.lower().startswith("gem_") and f.endswith(ext):
+                os.remove(os.path.join(d, f))
+                gone.append(sub + "/" + f)
+    if gone:
+        print("the Gemballa cars' packs from an earlier conversion with them, removed: " + ", ".join(gone))
+    return gone
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     g = sub.add_parser("gen")
     g.add_argument("arcade")
     g.add_argument("--phys", action="store_true", help="also the recompiled physics (src/phys/phys_rc.c, data/phys.img, src/phys/rc_addr.h)")
+    g.add_argument("--gemballa", metavar="JAPAN_DUMP", help="the Export version with the Gemballa cars, from this Japan dump (tools/gemballa.py)")
     c = sub.add_parser("convert")
     c.add_argument("arcade")
+    c.add_argument("--gemballa", metavar="JAPAN_DUMP", help="as gen's (the same for both)")
     c.add_argument("--no-media", action="store_true", help="skip the sounds, the music and the movies (they need ffmpeg)")
     c.add_argument("--only", help="one step only (see `steps`)")
     c.add_argument("--keep-going", action="store_true")
     sub.add_parser("steps")
     a = ap.parse_args()
+    if getattr(a, "gemballa", None):
+        os.environ["SUPER3DX_GEMBALLA"] = os.path.abspath(a.gemballa)
     if a.cmd == "gen":
         try:
             gen(a.arcade, a.phys)

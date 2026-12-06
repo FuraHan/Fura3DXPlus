@@ -51,6 +51,7 @@ void app_tune(int on); /* the steering filter's tuning panel on, off or (-1) fli
 int app_bind_capturing(void);
 /* The race is on screen and takes the keys (not a menu, the pause menu or a result). */
 int app_racing(void);
+int app_panel_open(void); /* the steering filter (F5) or physics (F4) panel is over the race */
 /* the window mode (the PC player): 0 windowed, 1 fullscreen; app_window_row(1) gives the game options their WINDOW MODE row */
 int app_fullscreen(void);
 void app_set_fullscreen(int on);

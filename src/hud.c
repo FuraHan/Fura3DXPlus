@@ -247,17 +247,20 @@ void hud_input(hud_state *h, car_input *in) {
   }
   if (h->steer_mode == HUD_STEER_WHEEL || h->steer_mode == HUD_STEER_STICK) in->steer = h->steer_v;
   in->analog = h->gyro || h->steer_mode == HUD_STEER_WHEEL || h->steer_mode == HUD_STEER_STICK;
+  /* the touch wheel is turned like a wheel, a quarter turn to full lock: the filter (made for a pad's stick) only lagged it, 0.15 s at the default
+   * SMOOTHING (issue 81: "not responsive enough") */
+  in->direct = h->steer_mode == HUD_STEER_WHEEL;
   in->throttle = h->throttle_touch ? (h->slide ? h->throttle_v : 1.0f) : 0.0f;
   in->brake = h->brake_touch ? (h->slide ? h->brake_v : 1.0f) : 0.0f;
   if (h->ax_steer != 0.0f) { /* the pad's steering axis: analog */
     in->steer = h->ax_steer;
-    in->analog = 1;
+    in->analog = 1, in->direct = 0;
   }
   if (h->ax_gas > in->throttle) in->throttle = h->ax_gas;
   if (h->ax_brake > in->brake) in->brake = h->ax_brake;
   if (h->kb & (HUD_KB_LEFT | HUD_KB_RIGHT)) { /* the keys: digital, whatever the OPTION screen's steering */
     in->steer = (h->kb & HUD_KB_RIGHT ? 1.0f : 0.0f) - (h->kb & HUD_KB_LEFT ? 1.0f : 0.0f);
-    in->analog = 0;
+    in->analog = 0, in->direct = 0;
   }
   if (h->kb & HUD_KB_ACCEL) in->throttle = 1.0f;
   if (h->kb & HUD_KB_BRAKE) in->brake = 1.0f;
@@ -365,7 +368,7 @@ enum {
   SPR_GOAL_DOT, SPR_GOAL_KM, SPR_GOAL_M,
   SPR_TA_DIGIT, SPR_LTIME = SPR_TA_DIGIT + 10, SPR_LTIME_SHADOW = SPR_LTIME + 10, SPR_GOAL_DIGIT = SPR_LTIME_SHADOW + 10,
   SPR_MAP_NAME = SPR_GOAL_DIGIT + 10,
-  SPR_REC_YOUR = SPR_MAP_NAME + CAR_COURSES, SPR_REC_TIME, SPR_REC_DASH, SPR_BUYIN,
+  SPR_REC_YOUR = SPR_MAP_NAME + CAR_CARDS, SPR_REC_TIME, SPR_REC_DASH, SPR_BUYIN,
   SPR_SIGN, /* E2DSign 1..14 */
   SPR_MAP_TEXT = SPR_SIGN + HUD_SIGNS, /* EMapText 1..19 (clTimeConsole::setMapName) */
   SPR_RANK = SPR_MAP_TEXT + 19, /* the class's letters N A B C S, then its digits 0..9 */
@@ -1661,15 +1664,18 @@ static void draw_remain_call(const car_state *car) {
   const int frame = 240 + t % REMAIN_PULSE * 60 / REMAIN_PULSE;
   anm_swap sw[5] = { { anm_sprite(T_LAST_D2), -1 }, { anm_sprite(T_LAST_D1), -1 },
                      { anm_sprite(T_LAST_D0), uv(UV_LAST_D0 + remain_km[sl]) }, { anm_sprite(T_LAST_M), -1 },
-                     { anm_sprite(PIC_cons_p_finish_nokori), -1 } };
+                     { anm_sprite(PIC_cons_p_finish_nokori), WMMT_LANG_EN ? -1 : anm_sprite(PIC_cons_p_finish_nokori) } };
   anm_draw_ex(anim, frame, alpha, 0, 0, sw, 5);
   float d0[4], wa;
-  const int word = anm_sprite(PIC_cons_p_last_remaining);
+  /* (the Japan build: the animation's own 残り, as its arcade shows it (issue 84), and the English word not drawn) */
+  const int word = WMMT_LANG_EN ? anm_sprite(PIC_cons_p_last_remaining) : -1;
   if (anm_sprite_rect_at(anim, frame, anm_sprite(T_LAST_D0), 0, d0, &wa)) { /* (small, on the digit's lower left, its end under the digit's start) */
     const float sc = 0.8f; /* (the reference's word is small beside the digit) */
-    float x = d0[0] - anm_sprite_width(word) * sc + REMAIN_WORD_DX, y = d0[3] - anm_sprite_height(word) * sc + REMAIN_WORD_DY;
-    if (getenv("MT3DX_LOG")) fprintf(stderr, "callout: digit %.0f %.0f %.0f %.0f word %.0fx%.0f at %.0f %.0f\n", d0[0], d0[1], d0[2], d0[3], anm_sprite_width(word), anm_sprite_height(word), x, y);
-    { const float xf[6] = { x, y, sc, 0, 0, sc }; anm_draw_sprite_xf(word, xf, alpha); }
+    if (word >= 0) {
+      float x = d0[0] - anm_sprite_width(word) * sc + REMAIN_WORD_DX, y = d0[3] - anm_sprite_height(word) * sc + REMAIN_WORD_DY;
+      if (getenv("MT3DX_LOG")) fprintf(stderr, "callout: digit %.0f %.0f %.0f %.0f word %.0fx%.0f at %.0f %.0f\n", d0[0], d0[1], d0[2], d0[3], anm_sprite_width(word), anm_sprite_height(word), x, y);
+      { const float xf[6] = { x, y, sc, 0, 0, sc }; anm_draw_sprite_xf(word, xf, alpha); }
+    }
     float km[4];
     if (anm_sprite_rect_at(anim, frame, anm_sprite(T_LAST_M), 0, km, &wa)) anm_draw_sprite(uv(UV_NOKORI_KM), km[0] + REMAIN_KM_DX, km[1], alpha); /* (the unit by hand too, further off the digit) */
   }
@@ -2249,6 +2255,9 @@ void hud_demo_start(int table) {
 
 void hud_demo_end(void) { hud_demo_start(-1); }
 
+/* whether the show holds the movie with no event left to let it go */
+int hud_demo_held_last(void) { return demo.table >= 0 && demo.held && demo.next >= STORYDEMO_TABLE[demo.table].n; }
+
 static void demo_speak(int row) {
   const storydemo_cutin *c = &STORYDEMO_CUTIN[row];
   int pos = c->pos < 6 ? c->pos : 0;
@@ -2278,7 +2287,9 @@ int hud_demo_step(void) {
     switch (e->type) {
     case 0: case 1: demo.negaposi = e->type == 0; break;
     case 4: case 5: case 6: case 7:
-      demo.fade_from = e->type & 1 ? 0.0f : 1.0f;
+      /* (clMenuFade's value is how clear the picture is: draw covers it by 1 - value. 4 and 6 go 1 -> 0, to black or white, 5 and 7
+       * back: issue 84's white and black that stayed in chapters 15, 35 and 90 had them the wrong way round) */
+      demo.fade_from = e->type & 1 ? 1.0f : 0.0f;
       demo.fade_to = 1.0f - demo.fade_from;
       demo.fade_t = 0;
       demo.fade_black = e->type < 6;
@@ -2516,7 +2527,8 @@ static void draw_ta(const hud_state *h, const car_state *car, const mat4 *proj) 
   el_apply(); /* (the projection again: the map's own drawing changed the program) */
   glEnableVertexAttribArray(1);
   /* the black box over the map: the course's name, in a story race the road's (S2DInfoMap +0x14) */
-  if (!ta_story && ta_course >= 0 && ta_course < CAR_COURSES) map_blit(SPR_MAP_NAME + ta_course, 15, 266);
+  /* (issue 73's courses: their road's name, as the cards' own have it, with no way: setMapNameTa's cells for ids 5, 7 and 11 read the other way) */
+  if (!ta_story && ta_course >= 0 && ta_course < CAR_COURSES) map_blit(SPR_MAP_NAME + car_course_road(ta_course), 15, 266);
   if (ta_story && r->map_text >= 1 && r->map_text <= 19) map_blit(SPR_MAP_TEXT + r->map_text - 1, 15, 266);
   el_end();
   if (!free_drive) { /* (FREE DRIVE: no time limit to show) */
