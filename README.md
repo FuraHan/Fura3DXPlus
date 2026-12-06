@@ -4,7 +4,7 @@
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 ![Backend](https://img.shields.io/badge/Graphics-OpenGL%20ES%203.2%20(switch--mesa)-5586A4?style=flat-square)
 
-An unofficial **Nintendo Switch** homebrew port of *Wangan Midnight Maximum Tune 3DX+*, built on top of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus) and [Re3DX+](NOTICE.md) using `devkitPro`, `libnx`, `SDL2`, and OpenGL ES (`switch-mesa`).
+**FuraHan's experimental feature fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus) for research and educational purposes** — an unofficial **Nintendo Switch** (and Linux/PC) port of *Wangan Midnight Maximum Tune 3DX+*, built on top of Super3DX+ and [Re3DX+](NOTICE.md) using `devkitPro`, `libnx`, `SDL2`, and OpenGL ES (`switch-mesa`).
 
 > [!IMPORTANT]
 > - **No Copyrighted Assets Included:** This repository contains **source code and build tools only**. No ROMs, arcade dumps, or `menu.bin` files are provided. You must supply your own legal dump of *Wangan Midnight Maximum Tune 3DX+* (Export or Japan).
@@ -15,11 +15,20 @@ An unofficial **Nintendo Switch** homebrew port of *Wangan Midnight Maximum Tune
 ## Features
 
 - **Up to Date with Super3DX+ v1.2.1:** Includes Gemballa Export support, neon night glow, fog/blur/FOV/mirror options, arcade camera shake, oncoming-lane traffic, stage effects, tail-lamp trails, Free Drive, Time Attack records, `VS_BUILD 174`, and audio/visual refinements.
-- **Tactical AI & Local Split-Screen (2P–4P + NPC Versus):** Full single-player NPC Versus and 2P/3P/4P split-screen Local Multiplayer with adjustable CPU difficulty (`EASY`–`ACE`), pure vs arcade boost, full arcade HUD per viewport, and native Switch pad-only multi-controller + OS pairing screen (`PAIR CONTROLLERS`).
-- **Native 60 FPS Performance:** Runs via OpenGL ES (`switch-mesa`) with Switch-tuned performance shims, 8 MB physics stack, drift-free split-screen pacing, and safe Horizon OS DVFS clock boost via `clkrst` (`sys-clk` compatible, restored on exit).
-- **Native Switch Controls & HD Rumble:** Physical Switch button labels (`A`/`B`/`X`/`Y`/`ZL`/`ZR`/`L`/`R`/`+`/`-`), rebindable buttons/axes, capacitive touch menu navigation, and per-player `libnx` HD Rumble.
-- **Unified Cross-Platform Setup & Shared `output/` Layout:** One command (`./setup.sh` on Linux/macOS, `setup.bat` on Windows, or `python3 setup.py`) lets you convert/update `output/data/` once, build any platform (`output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/`) without duplicating `data/`, or do both — with automatic tool installation.
+- **Native 60 FPS Switch Performance:** Runs via OpenGL ES (`switch-mesa`) with Switch-tuned performance shims (`nxport.h`), an 8 MB physics stack, and safe Horizon OS DVFS clock boost via `clkrst` (`sys-clk` compatible, original clocks restored on exit).
+- **Native Switch Controls & HD Rumble:** Physical Switch button labels (`A`/`B`/`X`/`Y`/`ZL`/`ZR`/`L`/`R`/`+`/`-`), rebindable buttons/axes, capacitive touch menu navigation, and `libnx` HD Rumble.
 - **Dynamic SD Card Folders:** `Fura3DXPlus.nro` automatically locates `data/` and `save/` beside itself regardless of folder name (plus scans `sdmc:/switch/*/` as a fallback for emulators like Ryujinx).
+
+### Exclusive Features in Fura3DXPlus
+
+- **Local Split-Screen Multiplayer (2P / 3P / 4P):** Couch split-screen Versus (`2P` side-by-side, `3P` Blur-style, `4P` 2×2) with lockstep multi-instance physics, full original arcade HUD per viewport, extended race distances up to **50 km**, always-available pause (showing who paused, even in Full-CPU mode), and post-race `RESTART` / `NEW RACE` / `EXIT`.
+- **Tactical Battle AI & Single-Player `NPC VERSUS`:** Stabilized zero-lag Stanley + yaw-rate PD steering controller paired with a 5-layer tactical AI (`EASY`–`ACE`, randomized Smooth/Rough & Aggressive/Calm personalities, slipstream drafting, traffic weaving, and lane/pack diversity) — playable in full-screen 1P **NPC Versus** or mixed human/CPU split-screen (`0–4` humans).
+- **Course-Accurate WMMT 3DX+ HP Meta Tuning:** AI racers tune around the real 3DX+ course HP meta (825 HP max / 34-pt Full Tune: Wangan/Kiba 825 HP, Ariake/Osaka/Hakone Up 760 HP, Hakone Down/Fukuoka 740 HP, C1 700–720 HP), scaling symmetrically from razor-exact on `ACE` (`±0`) to loose on `EASY` (`±5`), with a `680 HP` floor in Local Match.
+- **Cross-Platform LAN & Online Versus (Switch ↔ PC / Android):** Direct Horizon OS BSD UDP (`bsd:u` + `nifm`) crossplay with **no `ldn_mitm` or Nintendo Switch Online required** (works even behind Atmosphere DNS MITM / Exosphere), featuring Switch + Linux subnet-directed LAN broadcasts, UPnP/NAT Horizon OS fixes, fast-PC vs. slow-Switch race-loading handshake sync, `PING`/`PONG` clock sync in `tools/vs_server.py`, DNS/`host:port` & dashed room-code parsing, and native Switch `swkbd` + desktop typing/`Ctrl+V` paste.
+- **LAN / Online `AI DRIVER` Benchmark Mode:** Toggle `DRIVER: HUMAN / AI (EASY..ACE)` directly inside any LAN or Online lobby (or pass `MT3DX_VS_AI=1..5`) so AI drives your car with live rival tracking and 5 s speed/RTT/sync telemetry for hands-free cross-platform netcode benchmarking.
+- **Native Switch Controller Pairing & Per-Player HD Rumble:** Console-adapted pad-only `1P–4P` mapping with Horizon OS's native **`PAIR CONTROLLERS`** (`hidLaShowControllerSupport`) grip/order applet in both Local Multi Setup and Options, plus independent per-player HD Rumble.
+- **Unified Cross-Platform Setup, Shared `output/` Layout & Custom Switch Icon:** Single interactive/CLI builder (`./setup.sh`, `setup.bat`, `python3 setup.py`) that builds shared `output/data/` once without duplicating it per platform, with `--icon <image|default>` support keeping a trademark-free `"FDX"` default icon tracked in git while letting users embed a custom 256×256 Horizon-safe icon locally.
+- **Standalone Fork Porting Guides (`docs/`):** Dedicated drop-in architecture & porting guides for every custom subsystem so features can be cleanly researched or incorporated into other Super3DX+ forks.
 
 ---
 
