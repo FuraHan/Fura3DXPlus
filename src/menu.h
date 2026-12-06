@@ -476,7 +476,7 @@ typedef struct {
    * distance; the app fills in what it found and the lobby each frame. */
   struct {
     int kind;            /* MENU_VS_LAN, MENU_VS_NET */
-    char ip[16]; /* the address typed, or a 15 digit room code */
+    char ip[64]; /* the address typed (IPv4, host:port, or 15 digit room code) */
     int connect;         /* the screen's ask: 1 connect (the server's: to ip; else host), -1 disconnect (the app clears it) */
     int join;            /* the screen's ask: join found game join - 1 (the app clears it) */
     int hosting;         /* the app's: this device hosts the lobby */
@@ -582,6 +582,8 @@ typedef struct {
   int pad_pair_req;      /* 1 when PAIR CONTROLLERS is activated; consumed once by app_pad_pair_req() */
   int pad_pair_min;      /* requested min players (1..4) for native controller pairing screen */
   int pad_pair_max;      /* requested max players (1..4) for native controller pairing screen */
+  int vs_kbd_row;        /* 1: platform provides a native OS software keyboard (e.g. Switch swkbd) */
+  int vs_kbd_req;        /* 1 when ONLINE VERSUS keyboard is requested; consumed once by app_vs_kbd_req() */
   int local_mp;          /* 1: this menu_state is running inside a split-viewport local MP seat */
   int local_seat;        /* 0..3 */
   int local_done;        /* 1: seat finished car+trans select, waiting for others */

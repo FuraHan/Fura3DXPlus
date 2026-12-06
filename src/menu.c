@@ -10899,7 +10899,7 @@ void menu_name_ascii(const menu_state *m, char *out, int n) {
 #define VS_ICON 107010
 #define VS_LINE 107020
 enum { VS_KEYS = 12, VS_CONNECT = VS_KEYS, VS_RAMP_L, VS_RAMP_R, VS_KM_L, VS_KM_R, VS_START, VS_HOSTNET /* (online: host a game here) */, VS_AUTO /* (a player's: ready by itself each round) */,
-       VS_GARAGE /* (in the lobby: CHANGE CAR) */, VS_CUSTOM /* (and CUSTOMIZE CAR) */, VS_BUTTONS };
+       VS_GARAGE /* (in the lobby: CHANGE CAR) */, VS_CUSTOM /* (and CUSTOMIZE CAR) */, VS_ADDRBOX /* (online: address/hostname input box for OSK / typing) */, VS_BUTTONS };
 #define VS_LEFT 60.0f
 #define VS_RIGHT 520.0f
 #define VS_RIGHT_W 460.0f
@@ -10925,6 +10925,7 @@ static void vs_button(const menu_state *m, int b, float r[4]) {
     { VS_LEFT, 568, 410, 44 },         /* AUTO READY */
     { VS_LEFT, 444, 200, 56 },         /* CHANGE CAR */
     { VS_LEFT + 210, 444, 200, 56 },   /* CUSTOMIZE CAR */
+    { VS_LEFT, 182, 410, 56 },         /* ADDRESS BOX */
   };
   memcpy(r, R[b - VS_KEYS], sizeof R[0]);
   if (b == VS_CONNECT && m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF) r[2] = 200; /* (the address's CONNECT leaves room for HOST ONLINE) */
@@ -10955,6 +10956,7 @@ static int vs_visible(const menu_state *m, int b) {
   if (b < VS_KEYS && m->vs.state != MENU_VS_OFF) return 0;
   if (b < VS_KEYS && m->vs.kind != MENU_VS_NET && b >= m->vs.n_found) return 0;
   if (b == VS_HOSTNET) return m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF;
+  if (b == VS_ADDRBOX) return m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF;
   if (b == VS_GARAGE || b == VS_CUSTOM) return m->vs.state == MENU_VS_LOBBY && !m->vs.area_go; /* (anyone in the lobby) */
   if (b == VS_START || b == VS_AUTO) return m->vs.state == MENU_VS_LOBBY && (b == VS_START || m->vs.me != m->vs.host); /* (a player's READY takes the host's START's place) */
   if (b > VS_CONNECT && !vs_host(m)) return 0;
@@ -11050,6 +11052,11 @@ static void vs_step(menu_state *m, const menu_in *in) {
     go(m, MENU_VS_SEL);
     return;
   }
+  if (in->view && m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF && m->vs_kbd_row) {
+    m->vs_kbd_req = 1;
+    snd_menu(SND_SELECT);
+    return;
+  }
   if (in->select >= 0 && vs_visible(m, in->select)) m->vs.focus = in->select + 1; /* a button chosen outright */
   else if (in->select < 0 && (in->dx || in->dy)) {
     vs_move(m, in);
@@ -11075,6 +11082,13 @@ static void vs_step(menu_state *m, const menu_in *in) {
       m->vs.ip[len + 1] = 0;
     }
     snd_menu(SND_CURSOR);
+  } else if (b == VS_ADDRBOX) {
+    if (m->vs_kbd_row) {
+      m->vs_kbd_req = 1;
+      snd_menu(SND_SELECT);
+    } else {
+      snd_menu(SND_CURSOR);
+    }
   } else if (b == VS_HOSTNET) { /* host a game here, the router asked to open its port */
     m->vs.connect = 2;
     snd_menu(SND_SELECT);
@@ -11186,9 +11200,23 @@ static void draw_vs(const menu_state *m, int clock, int bars, float screen_w, fl
     hud_ui_text("THEY TYPE IT UNDER CONNECT", VS_LEFT, 366, 2.0f, 1, 1, 1, 0.6f);
   } else if (m->vs.kind == MENU_VS_NET) {
     /* the server */
-    vs_label("SERVER ADDRESS OR ROOM CODE", VS_LEFT, 160, 2.5f, 0.85f);
-    hud_ui_rect(VS_LEFT, 182, 410, 56, 0, 0, 0, 0.55f);
-    char ip[24];
+    if (off && m->vs_kbd_row) {
+      vs_label("ADDRESS / ROOM CODE", VS_LEFT, 161, 2.2f, 0.85f);
+      const char *hint = "[X] KEYBOARD";
+      float hw = hud_ui_text_width(hint, 2.0f);
+      hud_ui_text(hint, VS_LEFT + 410.0f - hw, 162, 2.0f, O[0], O[1], O[2], 0.95f);
+    } else {
+      vs_label("SERVER ADDRESS OR ROOM CODE", VS_LEFT, 160, 2.5f, 0.85f);
+    }
+    int box_lit = off && vs_lit(m, VS_ADDRBOX);
+    hud_ui_rect(VS_LEFT, 182, 410, 56, box_lit ? 0.25f : 0, box_lit ? 0.14f : 0, 0, box_lit ? 0.72f : 0.55f);
+    if (box_lit) {
+      hud_ui_rect(VS_LEFT, 182, 410, 3, O[0], O[1], O[2], 0.95f);
+      hud_ui_rect(VS_LEFT, 182 + 53, 410, 3, O[0], O[1], O[2], 0.95f);
+      hud_ui_rect(VS_LEFT, 182, 3, 56, O[0], O[1], O[2], 0.95f);
+      hud_ui_rect(VS_LEFT + 407, 182, 3, 56, O[0], O[1], O[2], 0.95f);
+    }
+    char ip[72];
     int caret = off && (clock / 30) % 2;
     snprintf(ip, sizeof ip, "%s_", m->vs.ip);
     /* as big as fits the box, the caret's room kept (a long address overflowed it) */

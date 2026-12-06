@@ -11,6 +11,9 @@
 #include "car.h"
 #include "net.h"
 #include "netsock.h"
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, PING, PONG };
 #define TIMEOUT 6.0
@@ -37,6 +40,7 @@ static struct {
   net_fd fd;
   int open, port;
   uint32_t owner;
+  uint32_t self_ip; /* Switch nifm IP (network byte order), in case Horizon OS stamps local traffic with LAN IP instead of 127.0.0.1 */
   player p[NET_PLAYERS];
   int n;
   int ramp, km, song;
@@ -104,7 +108,9 @@ static int lan_addr(const addr *x) {
   uint32_t a = ntohl(x->a.sin_addr.s_addr);
   return a >> 24 == 127 || a >> 24 == 10 || a >> 20 == 0xac1 || a >> 16 == 0xc0a8 || a >> 16 == 0xa9fe;
 }
-static int loopback_addr(const addr *x) { return ntohl(x->a.sin_addr.s_addr) >> 24 == 127; }
+static int loopback_addr(const addr *x) {
+  return ntohl(x->a.sin_addr.s_addr) >> 24 == 127 || (H.self_ip != 0 && x->a.sin_addr.s_addr == H.self_ip);
+}
 
 /* a player silent for this long may be taken over by a new address (a phone's Wi-Fi changing hands); before it, a packet in its name from
  * another address is thrown away: the ids are in every lobby packet, and without this anyone who sees one could take that player's place */
@@ -265,6 +271,12 @@ int vs_host_open(uint32_t owner, int online) {
   H.port = port;
   H.fd = fd;
   H.owner = owner;
+#ifdef __SWITCH__
+  {
+    u32 nip = 0, nmask = 0, ngw = 0, ndns1 = 0, ndns2 = 0;
+    if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&nip, &nmask, &ngw, &ndns1, &ndns2))) H.self_ip = nip;
+  }
+#endif
   H.km = 13;
   H.open = 1;
   return 0;

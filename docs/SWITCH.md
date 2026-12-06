@@ -169,7 +169,11 @@ saved to `save/bindings`.
 | **Left Stick / D-Pad** | Navigate Menus | Steer Left / Right (D-Pad Up/Down also Shift) |
 | **Touchscreen** | Tap Menu Buttons | Touch HUD (if launched with `--hud touch`) |
 
-- **Versus (LAN / Online):** Uses the shared `net.c` / `vs_host.c` implementation (protocol `VS_BUILD 173` in v1.1.2). All machines must run the same protocol version.
+- **Versus (Cross-Platform LAN / Online):** Uses standard Horizon OS BSD UDP sockets (`bsd:u` + `nifm`, protocol `VS_BUILD 174`) — no Nintendo Switch Online or `ldn_mitm` required, and works even with Atmosphere DNS MITM / Exosphere enabled. Nintendo Switch, Linux, Windows, macOS, and Android interoperate natively over:
+  - **LAN** (same Wi-Fi or phone hotspot, using subnet-directed broadcast discovery),
+  - **Direct Online** (`HOST ONLINE` via UPnP 15-digit room code), or
+  - **Dedicated Relay Server** (`python3 tools/vs_server.py [port]` — works behind CGNAT/mobile hotspots with `PING`/`PONG` clock sync).
+  On `ONLINE VERSUS`, press `X` (or tap the address box) to open the native Switch software keyboard (`swkbd`) for typing IPv4, `host:port`, DNS hostnames, or room codes. All machines must run the same `VS_BUILD`.
 
 ## 6. Performance, Clocks & Known Limits
 

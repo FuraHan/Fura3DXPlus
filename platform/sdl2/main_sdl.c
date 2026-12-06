@@ -759,6 +759,11 @@ static int game(void *arg) {
       else if (ev[i].kind == 5) app_phys(-1);
       else if (ev[i].kind == 6) app_tune(-1);
       else if (ev[i].kind == 7) app_set_fullscreen(!app_fullscreen()); /* F11, Alt+Enter */
+      else if (ev[i].kind == 8) app_vs_type_char(ev[i].code); /* ONLINE VERSUS direct keyboard typing */
+      else if (ev[i].kind == 9) { /* Ctrl+V paste into ONLINE VERSUS address box */
+        char *clip = SDL_GetClipboardText();
+        if (clip) { app_vs_set_addr(clip); SDL_free(clip); }
+      }
       else if (ev[i].kind == 2) app_input_p(ev[i].player, ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
     }
@@ -1783,10 +1788,37 @@ int main(int argc, char **argv) {
         push_ev(0, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));
       }
       break;
+    case SDL_TEXTINPUT:
+      if (app_vs_typing()) {
+        for (const char *s = e.text.text; *s; ++s) {
+          unsigned char c = (unsigned char)*s;
+          if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == ':') {
+            SDL_LockMutex(P.mx);
+            if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ .kind = 8, .code = (int)c };
+            SDL_UnlockMutex(P.mx);
+          }
+        }
+      }
+      break;
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
       int down = e.type == SDL_KEYDOWN, sym = (int)e.key.keysym.sym;
       if (down && sym == SDLK_ESCAPE && !app_bind_capturing()) P.quit = 1;
+      if (down && app_vs_typing()) {
+        if ((e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI)) && sym == SDLK_v) {
+          push_ev(9, 0, 0, 0);
+          break;
+        }
+        if (sym == SDLK_BACKSPACE) {
+          SDL_LockMutex(P.mx);
+          if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ .kind = 8, .code = '\b' };
+          SDL_UnlockMutex(P.mx);
+          break;
+        }
+        /* Don't let printable address characters also fire menu bindings while typing in ONLINE VERSUS */
+        if ((sym >= '0' && sym <= '9') || (sym >= 'a' && sym <= 'z') || sym == '.' || sym == '-' || sym == ':' || sym == ';')
+          break;
+      }
       if (down && !e.key.repeat && sym == SDLK_F3 && !app_bind_capturing()) push_ev(4, 0, 0, 0); /* F3: the input readout on and off */
       if (down && !e.key.repeat && sym == SDLK_F4 && !app_bind_capturing()) push_ev(5, 0, 0, 0); /* F4: the physics panel on and off */
       if (down && !e.key.repeat && sym == SDLK_F5 && !app_bind_capturing()) push_ev(6, 0, 0, 0); /* F5: the steering filter's tuning panel */

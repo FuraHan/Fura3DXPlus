@@ -10,6 +10,9 @@
 #include "car.h"
 #include "netdiag.h"
 #include "netsock.h"
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED };
 #define SCAN_EVERY 1.0
@@ -206,7 +209,15 @@ int net_open(const char *host, int port, uint32_t id) {
   memset(&a, 0, sizeof a);
   a.sin_family = AF_INET;
   a.sin_port = htons((uint16_t)port);
-  if (inet_pton(AF_INET, host, &a.sin_addr) != 1) return -1;
+  if (inet_pton(AF_INET, host, &a.sin_addr) != 1) {
+    struct addrinfo hint, *res = NULL;
+    memset(&hint, 0, sizeof hint);
+    hint.ai_family = AF_INET;
+    hint.ai_socktype = SOCK_DGRAM;
+    if (getaddrinfo(host, NULL, &hint, &res) != 0 || !res) return -1;
+    a.sin_addr = ((struct sockaddr_in *)res->ai_addr)->sin_addr;
+    freeaddrinfo(res);
+  }
   net_fd fd = socket(AF_INET, SOCK_DGRAM, 0);
   if (!net_fd_ok(fd)) return -1;
   net_fd_nonblock(fd);
@@ -482,8 +493,22 @@ void net_scan(double now, int on) {
   struct sockaddr_in to;
   memset(&to, 0, sizeof to);
   to.sin_family = AF_INET;
+  uint32_t subnet_bcast = 0;
+#ifdef __SWITCH__
+  {
+    /* Horizon OS bsd:u frequently drops/rejects 255.255.255.255; also send to the subnet-directed
+     * broadcast (ip & mask) | ~mask obtained from nifm so LAN discovery works reliably Switch <-> PC. */
+    u32 nip = 0, nmask = 0, ngw = 0, ndns1 = 0, ndns2 = 0;
+    if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&nip, &nmask, &ngw, &ndns1, &ndns2)) && nip != 0 && nmask != 0)
+      subnet_bcast = (nip & nmask) | ~nmask;
+  }
+#endif
   for (int p = 0; p < NET_PORT_TRIES; ++p) { /* (a host on another port than the usual, its own taken: the ports it tries) */
     to.sin_port = htons((uint16_t)(NET_PORT + p));
+    if (subnet_bcast) {
+      to.sin_addr.s_addr = subnet_bcast;
+      sendto(S.fd, (const char *)d, sizeof d, 0, (struct sockaddr *)&to, sizeof to);
+    }
     to.sin_addr.s_addr = htonl(INADDR_BROADCAST);
     sendto(S.fd, (const char *)d, sizeof d, 0, (struct sockaddr *)&to, sizeof to);
     to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -510,33 +535,88 @@ void net_room_code(const char *ip, int port, char out[24]) {
 }
 
 int net_room_parse(const char *text, char ip[16], int *port) {
-  if (strchr(text, '.')) {
+  if (!text) return -1;
+  while (*text == ' ' || *text == '\t') ++text;
+  char clean[128];
+  int clen = 0;
+  while (text[clen] && clen < (int)sizeof clean - 1) clean[clen] = text[clen], ++clen;
+  while (clen > 0 && (clean[clen - 1] == ' ' || clean[clen - 1] == '\t' || clean[clen - 1] == '\r' || clean[clen - 1] == '\n')) --clen;
+  clean[clen] = 0;
+  if (!clen) return -1;
+
+  /* 1. 15-digit room code (optionally grouped with dashes/spaces, e.g. 12345-67890-12345) */
+  int only_code = 1, ndig = 0;
+  unsigned long long v = 0;
+  for (int i = 0; i < clen; ++i) {
+    if (clean[i] >= '0' && clean[i] <= '9') {
+      if (ndig < 15) v = v * 10 + (unsigned)(clean[i] - '0');
+      ++ndig;
+    } else if (clean[i] != '-' && clean[i] != ' ') {
+      only_code = 0;
+      break;
+    }
+  }
+  if (only_code && ndig >= 10 && ndig <= 15 && !(v >> 48)) {
     struct in_addr a;
-    if (inet_pton(AF_INET, text, &a) != 1) return -1;
-    snprintf(ip, 16, "%s", text);
-    *port = NET_PORT;
+    a.s_addr = htonl((uint32_t)(v >> 16));
+    if (inet_ntop(AF_INET, &a, ip, 16)) {
+      *port = (int)(v & 0xffff);
+      return *port > 0 ? 0 : -1;
+    }
+    return -1;
+  }
+
+  /* 2. Dotted IPv4 or DNS hostname, with optional :port suffix (e.g. 192.168.1.50:27015 or vs.example.com:27015) */
+  char host[128];
+  snprintf(host, sizeof host, "%s", clean);
+  int p = NET_PORT;
+  char *colon = strrchr(host, ':');
+  if (colon) {
+    *colon++ = 0;
+    if (!*colon) return -1;
+    long pv = 0;
+    for (const char *q = colon; *q; ++q) {
+      if (*q < '0' || *q > '9') return -1;
+      pv = pv * 10 + (*q - '0');
+      if (pv > 65535) return -1;
+    }
+    if (pv < 1) return -1;
+    p = (int)pv;
+  }
+  if (!host[0]) return -1;
+
+  struct in_addr a;
+  if (inet_pton(AF_INET, host, &a) == 1) {
+    if (!inet_ntop(AF_INET, &a, ip, 16)) return -1;
+    *port = p;
     return 0;
   }
-  int n = (int)strlen(text);
-  if (n < 10 || n > 15) return -1;
-  unsigned long long v = 0;
-  for (int i = 0; i < n; ++i) {
-    if (text[i] < '0' || text[i] > '9') return -1;
-    v = v * 10 + (unsigned)(text[i] - '0');
+
+  /* Reject pure digits/junk that failed room-code length check before hitting DNS */
+  int has_alpha_or_dot = 0;
+  for (const char *q = host; *q; ++q) {
+    if ((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z') || *q == '.') has_alpha_or_dot = 1;
+    else if (!((*q >= '0' && *q <= '9') || *q == '-')) return -1;
   }
-  if (v >> 48) return -1;
-  struct in_addr a;
-  a.s_addr = htonl((uint32_t)(v >> 16));
-  if (!inet_ntop(AF_INET, &a, ip, 16)) return -1;
-  *port = (int)(v & 0xffff);
-  return *port > 0 ? 0 : -1;
+  if (!has_alpha_or_dot) return -1;
+
+  if (net_sock_init() != 0) return -1;
+  struct addrinfo hint, *res = NULL;
+  memset(&hint, 0, sizeof hint);
+  hint.ai_family = AF_INET;
+  hint.ai_socktype = SOCK_DGRAM;
+  if (getaddrinfo(host, NULL, &hint, &res) != 0 || !res) return -1;
+  struct sockaddr_in *sin = (struct sockaddr_in *)res->ai_addr;
+  int ok = inet_ntop(AF_INET, &sin->sin_addr, ip, 16) != NULL;
+  freeaddrinfo(res);
+  if (!ok) return -1;
+  *port = p;
+  return 0;
 }
 
-/* a random number from the system (RtlGenRandom on Windows, /dev/urandom elsewhere); the clock and the process's id only if that fails */
+/* a random number from the system (RtlGenRandom on Windows, randomGet on Switch, /dev/urandom elsewhere); the clock and the process's id only if that fails */
 #ifdef _WIN32
 BOOLEAN WINAPI SystemFunction036(PVOID buffer, ULONG length);
-#elif defined(__SWITCH__)
-extern void randomGet(void *buf, size_t len);
 #endif
 uint32_t net_random32(void) {
   uint32_t v = 0;

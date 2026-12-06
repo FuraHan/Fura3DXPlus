@@ -709,6 +709,38 @@ static void nx_show_controller_support(int min_p, int max_p) {
   pad_publish_names();
   if (P.audio) SDL_PauseAudioDevice(P.audio, 0);
 }
+
+static void nx_show_vs_keyboard(char *buf, size_t cap) {
+  if (!buf || cap < 2) return;
+  nx_rumble_stop();
+  if (P.audio) SDL_PauseAudioDevice(P.audio, 1);
+
+  SwkbdConfig kbd;
+  if (R_SUCCEEDED(swkbdCreate(&kbd, 0))) {
+    swkbdConfigMakePresetDefault(&kbd);
+    swkbdConfigSetType(&kbd, SwkbdType_QWERTY);
+    swkbdConfigSetHeaderText(&kbd, "Online Versus Address / Room Code");
+    swkbdConfigSetSubText(&kbd, "Enter IPv4, host:port, or 15-digit room code");
+    swkbdConfigSetGuideText(&kbd, "e.g. 192.168.1.50 or vs.example.com:27015");
+    swkbdConfigSetInitialText(&kbd, buf);
+    swkbdConfigSetStringLenMax(&kbd, (u32)(cap > 64 ? 63 : cap - 1));
+    swkbdConfigSetOkButtonText(&kbd, "OK");
+    char out[128] = { 0 };
+    Result rc = swkbdShow(&kbd, out, sizeof out);
+    fprintf(stderr, "swkbd online addr: rc=0x%08x\n", (unsigned)rc);
+    if (R_SUCCEEDED(rc)) snprintf(buf, cap, "%s", out);
+    swkbdClose(&kbd);
+  }
+
+  memset(PAD_HELD, 0, sizeof PAD_HELD);
+  SDL_LockMutex(P.mx);
+  P.n_ev = 0;
+  SDL_UnlockMutex(P.mx);
+  SDL_PumpEvents();
+  SDL_Event drop;
+  while (SDL_PollEvent(&drop)) {}
+  if (P.audio) SDL_PauseAudioDevice(P.audio, 0);
+}
 #endif
 
 static void fit_window(int ww, int wh, int *fw, int *fh) {
@@ -956,10 +988,17 @@ static void poll_events(int *left_down, int *finger_down) {
 
 int main(int argc, char **argv) {
 #ifdef __SWITCH__
-  /* Initialize nifm (advisory for LAN/Wi-Fi) and BSD sockets for LAN / Online Versus. */
+  /* Initialize nifm (for Switch IP/mask/gateway & LAN status) and BSD sockets with buffers sized
+   * for 60 Hz 4-player cross-platform UDP racing + concurrent UPnP/STUN NAT worker thread. */
   Result nifm_rc = nifmInitialize(NifmServiceType_User);
   int nifm_ok = R_SUCCEEDED(nifm_rc);
-  Result sock_rc = socketInitializeDefault();
+  SocketInitConfig sock_cfg = *socketGetDefaultInitConfig();
+  sock_cfg.udp_tx_buf_size = 0x10000; /* 64 KB */
+  sock_cfg.udp_rx_buf_size = 0x20000; /* 128 KB */
+  sock_cfg.sb_efficiency = 4;
+  sock_cfg.num_bsd_sessions = 4;
+  sock_cfg.bsd_service_type = BsdServiceType_User;
+  Result sock_rc = socketInitialize(&sock_cfg);
   int sock_ok = R_SUCCEEDED(sock_rc);
 #endif
 
@@ -1059,7 +1098,25 @@ int main(int argc, char **argv) {
   fprintf(stderr, "save_dir: %s\n", P.save_dir);
 #ifdef __SWITCH__
   if (!nifm_ok) fprintf(stderr, "net: nifmInitialize failed (0x%08x), continuing\n", (unsigned)nifm_rc);
-  if (!sock_ok) fprintf(stderr, "net: socketInitializeDefault failed (0x%08x)\n", (unsigned)sock_rc);
+  if (!sock_ok) fprintf(stderr, "net: socketInitialize failed (0x%08x)\n", (unsigned)sock_rc);
+  if (nifm_ok) {
+    u32 nip = 0, nmask = 0, ngw = 0, ndns1 = 0, ndns2 = 0;
+    NifmInternetConnectionType ctype = 0;
+    u32 wifi_bars = 0;
+    NifmInternetConnectionStatus cstatus = 0;
+    Result ic_rc = nifmGetInternetConnectionStatus(&ctype, &wifi_bars, &cstatus);
+    Result ip_rc = nifmGetCurrentIpConfigInfo(&nip, &nmask, &ngw, &ndns1, &ndns2);
+    if (R_SUCCEEDED(ip_rc)) {
+      const unsigned char *a = (const unsigned char *)&nip;
+      const unsigned char *m = (const unsigned char *)&nmask;
+      const unsigned char *g = (const unsigned char *)&ngw;
+      fprintf(stderr, "net: Switch IP %u.%u.%u.%u mask %u.%u.%u.%u gw %u.%u.%u.%u (conn=%d type=%d bars=%u rc=0x%x)\n",
+              a[0], a[1], a[2], a[3], m[0], m[1], m[2], m[3], g[0], g[1], g[2], g[3],
+              (int)cstatus, (int)ctype, (unsigned)wifi_bars, (unsigned)ic_rc);
+    } else {
+      fprintf(stderr, "net: nifmGetCurrentIpConfigInfo rc=0x%08x (offline/airplane?)\n", (unsigned)ip_rc);
+    }
+  }
 #endif
   recover_stranded_tmp_saves(P.save_dir);
 #ifdef __SWITCH__
@@ -1189,6 +1246,7 @@ int main(int argc, char **argv) {
     app_pad_only(1);
 #ifdef __SWITCH__
     app_pad_pair_row(1);
+    app_vs_kbd_row(1);
 #endif
     pad_publish_names();
     app_display_hz(60.0f);
@@ -1249,6 +1307,18 @@ int main(int argc, char **argv) {
       if (app_pad_pair_req(&pair_min, &pair_max)) {
 #ifdef __SWITCH__
         nx_show_controller_support(pair_min, pair_max);
+        last = now_s();
+#endif
+      }
+    }
+
+    /* Native Switch Software Keyboard requested from ONLINE VERSUS address box */
+    {
+      char kbd_buf[64] = { 0 };
+      if (app_vs_kbd_req(kbd_buf, sizeof kbd_buf)) {
+#ifdef __SWITCH__
+        nx_show_vs_keyboard(kbd_buf, sizeof kbd_buf);
+        app_vs_set_addr(kbd_buf);
         last = now_s();
 #endif
       }

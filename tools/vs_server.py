@@ -22,6 +22,8 @@ Protocol (UDP, little-endian), every datagram starts with b"WV", version 1, type
                  src/vs_host.c, answers it; this server does not)
   8 OFFER  s->c  u8 players, char name[16], u32 the host's own player id
   9 CLOSED s->c  u32 the host's id (an app's host closing its game; this server does not)
+ 10 PING   c->s  u32 id, u32 timestamp_ms (echoed straight back as PONG for RTT & clock sync)
+ 11 PONG   s->c  u32 id, u32 timestamp_ms
 The profile is the client's own (its car); the server passes it on unread.
 """
 import random
@@ -31,20 +33,24 @@ import sys
 import time
 
 MAGIC = b"WV\x01"
-HELLO, LOBBY, START, GO, RACE, BYE = 1, 2, 3, 4, 5, 6
+HELLO, LOBBY, START, GO, RACE, BYE, PING, PONG = 1, 2, 3, 4, 5, 6, 10, 11
 MAX_PLAYERS = 4
 TIMEOUT = 6.0
 TIMEOUT_RACING = 20.0  # a player loading or racing (status 1): its device may stall a while at the start
+TIMEOUT_RACED = 5.0    # once race packets started arriving, drop quickly if they stop (matches vs_host.c)
+TAKEOVER_AFTER = 3.0   # prevent an active player's id from being hijacked by another address
+RACE_PACKET_MAX = 5 + 0x278 + 3  # race id, pcb, CAR_LINK_PACKET, u16 rtt, u8 flags
 
 
 class Player:
-    def __init__(self, pid, addr):
+    def __init__(self, pid, addr, now):
         self.id = pid
         self.addr = addr
         self.status = 0
         self.name = b""
         self.profile = b""
-        self.seen = time.time()
+        self.seen = now
+        self.raced = False
         self.race = 0  # the race id it was sent GO for
         self.pcb = 0
 
@@ -67,7 +73,7 @@ def main():
     ramp, km, race_id = 0, 13, 0
     races = {}    # race id -> list of (pcb, Player)
     relayed = 0
-    last_report = time.time()
+    last_report = time.monotonic()
 
     def lobby_to(p):
         host = 0
@@ -85,8 +91,11 @@ def main():
             data, addr = s.recvfrom(4096)
         except socket.timeout:
             data, addr = None, None
-        now = time.time()
-        gone = [p for p in players if now - p.seen > (TIMEOUT_RACING if p.status == 1 else TIMEOUT)]
+        now = time.monotonic()
+        gone = [
+            p for p in players
+            if now - p.seen > (TIMEOUT_RACED if p.raced else TIMEOUT_RACING if p.status == 1 else TIMEOUT)
+        ]
         for p in gone:
             print("%s left (timed out)" % p.name.rstrip(b"\0").decode("latin-1"), flush=True)
             players.remove(p)
@@ -99,13 +108,21 @@ def main():
         if not data or len(data) < 4 or data[:3] != MAGIC:
             continue
         kind, body = data[3], data[4:]
+        if kind == PING:
+            if len(body) >= 8 and len(data) <= 64:
+                s.sendto(MAGIC + bytes([PONG]) + body, addr)
+            continue
         sender = next((p for p in players if p.addr == addr), None)
         if kind == RACE:
-            if len(body) < 5 or not sender:
+            if len(body) < 5 or len(body) > RACE_PACKET_MAX or not sender:
                 continue
             rid, pcb = struct.unpack_from("<IB", body)
             sender.seen = now
-            for q_pcb, q in races.get(rid, ()):
+            sender.raced = True
+            race_list = races.get(rid, ())
+            if not any(q is sender for _, q in race_list):
+                continue
+            for q_pcb, q in race_list:
                 if q is not sender and q in players:
                     s.sendto(data, q.addr)
                     relayed += 1
@@ -114,16 +131,24 @@ def main():
             if len(body) < 22:
                 continue
             pid, status, name, n = struct.unpack_from("<IB16sB", body)
-            profile = body[22:22 + n]
+            if len(body) < 22 + n:
+                continue
+            profile = body[22:22 + min(n, 64)]
             p = next((q for q in players if q.id == pid), None)
+            if p is not None and p.addr != addr and now - p.seen < TAKEOVER_AFTER:
+                continue
+            if any(q is not p and q.addr == addr for q in players):
+                continue
             if p is None:
                 if len(players) >= MAX_PLAYERS:
                     continue
-                p = Player(pid, addr)
+                p = Player(pid, addr, now)
                 players.append(p)
                 print("%s joined from %s:%d (%d players)" % (name.rstrip(b"\0").decode("latin-1"), addr[0], addr[1],
                                                              len(players)), flush=True)
             changed = (p.status, p.name, p.profile, p.addr) != (status, name, profile, addr)
+            if status != 1:
+                p.raced = False
             p.addr, p.status, p.name, p.profile, p.seen = addr, status, name, profile, now
             if changed:
                 lobby_all()
@@ -143,7 +168,7 @@ def main():
                 del races[old]
             print("race %d: ramp %d, %d km, %d players" % (race_id, ramp, km, len(machines)), flush=True)
             for i, p in enumerate(machines):
-                p.race, p.pcb, p.status = race_id, i, 1
+                p.race, p.pcb, p.status, p.raced = race_id, i, 1, False
                 body_go = struct.pack("<IIBBBB", race_id, seed, ramp, km, len(machines), i)
                 for j, q in enumerate(machines):
                     body_go += struct.pack("<BI16sB", j, q.id, q.name, len(q.profile)) + q.profile

@@ -2563,6 +2563,46 @@ int app_pad_pair_req(int *min_players, int *max_players) {
   return 1;
 }
 
+static int vs_addr_char_ok(int ch) {
+  return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+         ch == '.' || ch == '-' || ch == ':';
+}
+
+void app_vs_kbd_row(int on) { G.menu.vs_kbd_row = on != 0; }
+
+int app_vs_kbd_req(char *initial, int cap) {
+  if (!G.menu.vs_kbd_req) return 0;
+  G.menu.vs_kbd_req = 0;
+  if (initial && cap > 0) snprintf(initial, (size_t)cap, "%s", G.menu.vs.ip);
+  return 1;
+}
+
+void app_vs_set_addr(const char *addr) {
+  if (!addr) return;
+  size_t k = 0;
+  for (size_t i = 0; addr[i] && k < sizeof G.menu.vs.ip - 1; ++i) {
+    unsigned char c = (unsigned char)addr[i];
+    if (vs_addr_char_ok(c)) G.menu.vs.ip[k++] = (char)c;
+  }
+  G.menu.vs.ip[k] = 0;
+}
+
+int app_vs_typing(void) {
+  return G.in_menu && G.menu.screen == MENU_VS && G.menu.vs.kind == MENU_VS_NET && G.menu.vs.state == MENU_VS_OFF;
+}
+
+void app_vs_type_char(int ch) {
+  if (!app_vs_typing()) return;
+  size_t len = strlen(G.menu.vs.ip);
+  if (ch == '\b' || ch == 127) {
+    if (len > 0) G.menu.vs.ip[len - 1] = 0, snd_menu(SND_CURSOR);
+  } else if (vs_addr_char_ok(ch) && len < sizeof G.menu.vs.ip - 1) {
+    G.menu.vs.ip[len] = (char)ch;
+    G.menu.vs.ip[len + 1] = 0;
+    snd_menu(SND_CURSOR);
+  }
+}
+
 void app_set_pad_info(int slot, const char *name) {
   if (slot < 0 || slot >= 4) return;
   if (name && *name) snprintf(G.menu.local_pad_names[slot], sizeof G.menu.local_pad_names[slot], "%s", name);
@@ -4519,7 +4559,7 @@ static void vs_ip_load(void) {
   if (fgets(ip, sizeof ip, f)) {
     int k = 0;
     for (int i = 0; ip[i]; ++i)
-      if ((ip[i] >= '0' && ip[i] <= '9') || ip[i] == '.') ip[k++] = ip[i];
+      if (vs_addr_char_ok((unsigned char)ip[i])) ip[k++] = ip[i];
     ip[k] = 0;
     memcpy(G.menu.vs.ip, ip, sizeof ip);
   }

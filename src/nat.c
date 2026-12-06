@@ -10,6 +10,9 @@
 #include <string.h>
 
 #include "netsock.h"
+#ifdef __SWITCH__
+#include <switch.h>
+#endif
 
 #ifdef _WIN32
 typedef HANDLE nat_thread;
@@ -45,6 +48,16 @@ static struct {
   char control[256], service[96], args[700];
   int have_map;
 } T;
+
+static void nat_sleep_ms(int ms) {
+#ifdef _WIN32
+  Sleep((DWORD)ms);
+#elif defined(__SWITCH__)
+  svcSleepThread((s64)ms * 1000000LL);
+#else
+  usleep((useconds_t)ms * 1000u);
+#endif
+}
 
 static void say(int state, const char *note) {
   snprintf(T.info.note, sizeof T.info.note, "%s", note);
@@ -131,8 +144,18 @@ static int between(const char *from, const char *tag, char *out, int max) {
   return 1;
 }
 
-/* this machine's address on the network the router is on: the address a UDP socket would send from (nothing is sent) */
+/* this machine's address on the network the router is on: on Switch read nifm directly (works even offline/behind DNS-MITM); elsewhere the address a UDP socket would send from */
 static int local_ip(char out[16]) {
+#ifdef __SWITCH__
+  {
+    u32 nip = 0, nmask = 0, ngw = 0, ndns1 = 0, ndns2 = 0;
+    if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&nip, &nmask, &ngw, &ndns1, &ndns2)) && nip != 0) {
+      struct in_addr ia;
+      ia.s_addr = nip;
+      if (inet_ntop(AF_INET, &ia, out, 16) != NULL) return 0;
+    }
+  }
+#endif
   net_fd fd = socket(AF_INET, SOCK_DGRAM, 0);
   if (!net_fd_ok(fd)) return -1;
   struct sockaddr_in a;
@@ -158,9 +181,10 @@ static int ssdp(char *location, int max, const char *mine) {
   /* the multicast out of the adapter the network is on (a PC with a VPN, WSL or virtual machines has more than one) */
   struct in_addr ifa;
   if (inet_pton(AF_INET, mine, &ifa) == 1 && ifa.s_addr) setsockopt(fd, IPPROTO_IP, IP_MULTICAST_IF, NET_SOCKOPT(&ifa), sizeof ifa);
-  /* and the router asked directly too (its address is usually the network's .1 or .254): a reply from the address asked is let through by a
-   * firewall that drops a multicast search's answers */
-  struct sockaddr_in gw[2];
+  /* and the router asked directly too (its address is usually .1 or .254, plus the real nifm gateway on Switch):
+   * a reply from the address asked is let through by a firewall that drops a multicast search's answers */
+  struct sockaddr_in gw[3];
+  int ngw_cand = 2;
   for (int g = 0; g < 2; ++g) {
     memset(&gw[g], 0, sizeof gw[g]);
     gw[g].sin_family = AF_INET;
@@ -168,6 +192,19 @@ static int ssdp(char *location, int max, const char *mine) {
     inet_pton(AF_INET, mine, &gw[g].sin_addr);
     ((unsigned char *)&gw[g].sin_addr)[3] = g ? 254 : 1;
   }
+#ifdef __SWITCH__
+  {
+    u32 nip = 0, nmask = 0, ngw = 0, ndns1 = 0, ndns2 = 0;
+    if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&nip, &nmask, &ngw, &ndns1, &ndns2)) && ngw != 0 &&
+        ngw != gw[0].sin_addr.s_addr && ngw != gw[1].sin_addr.s_addr) {
+      memset(&gw[2], 0, sizeof gw[2]);
+      gw[2].sin_family = AF_INET;
+      gw[2].sin_port = htons(1900);
+      gw[2].sin_addr.s_addr = ngw;
+      ngw_cand = 3;
+    }
+  }
+#endif
   static const char *const ST[] = { "urn:schemas-upnp-org:device:InternetGatewayDevice:1", "urn:schemas-upnp-org:service:WANIPConnection:1",
                                     "urn:schemas-upnp-org:service:WANPPPConnection:1" };
   struct sockaddr_in to;
@@ -181,18 +218,13 @@ static int ssdp(char *location, int max, const char *mine) {
       char q[300];
       int n = snprintf(q, sizeof q, "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: %s\r\n\r\n", ST[s]);
       sendto(fd, q, n, 0, (struct sockaddr *)&to, sizeof to);
-      for (int g = 0; g < 2; ++g) sendto(fd, q, n, 0, (struct sockaddr *)&gw[g], sizeof gw[g]);
+      for (int g = 0; g < ngw_cand; ++g) sendto(fd, q, n, 0, (struct sockaddr *)&gw[g], sizeof gw[g]);
     }
     for (int t = 0; t < 12 && !found && !T.cancel; ++t) { /* about 1.2 s a round */
       char b[1500];
       int n = (int)recv(fd, b, sizeof b - 1, 0);
       if (n <= 0) {
-#ifdef _WIN32
-        Sleep(100);
-#else
-        struct timeval tv = { 0, 100000 };
-        select(0, NULL, NULL, NULL, &tv);
-#endif
+        nat_sleep_ms(100);
         continue;
       }
       b[n] = 0;
@@ -373,12 +405,7 @@ static NAT_THREAD_FN worker(void *arg) {
   }
   /* (renewing the lease while the game is hosted) */
   for (int sec = 0; T.have_map && !T.cancel; ++sec) {
-#ifdef _WIN32
-    Sleep(1000);
-#else
-    struct timeval tv = { 1, 0 };
-    select(0, NULL, NULL, NULL, &tv);
-#endif
+    nat_sleep_ms(1000);
     if (sec >= 3000) {
       sec = 0;
       soap("AddPortMapping", T.args, buf, BIG);

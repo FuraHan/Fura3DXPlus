@@ -1,7 +1,7 @@
 # Versus: hosting and joining
 
 The versus screen has two discs: **LAN** and **ONLINE VERSUS**. Up to 4 players. Everyone needs the same build number (a mismatched player shows
-VERSION MISMATCH and holds the start). The Windows, Linux/Pi and Android players all speak the same protocol (`tools/vs_server.py` documents it).
+VERSION MISMATCH and holds the start). The Nintendo Switch, Windows, Linux/Pi, macOS, and Android players all speak the same UDP protocol (`tools/vs_server.py` documents it) with identical deterministic floating-point physics (`-DRC_FPT=double -ffp-contract=off`), so cross-platform LAN and Online races work natively without `ldn_mitm` or Nintendo Switch Online.
 
 ## LAN
 
@@ -25,12 +25,11 @@ router to forward it (UPnP, nothing to set up on most home routers) and finds it
 
 The forwarding is a lease of two hours, renewed while the game is hosted and removed when hosting stops.
 
-**Joining.** ONLINE VERSUS → type the host's **room code** or its IPv4 address (an address with dots uses port 27015) → **CONNECT**.
+**Joining.** ONLINE VERSUS → type the host's **room code** (with or without dashes), IPv4 address (`ip` or `ip:port`), or DNS hostname (`host` or `host:port`; omitting `:port` uses `27015`) → **CONNECT**. On desktop you can type directly or paste with `Ctrl+V`; on Nintendo Switch press `X` or tap the address box to open the native Switch keyboard (`swkbd`).
 
 ## A dedicated server
 
-`python3 tools/vs_server.py [port]` on any computer the players can reach (a VPS, a Pi; forward the UDP port if it is at home). Everyone types
-its address. It relays the race packets; nobody has to be the host's machine.
+`python3 tools/vs_server.py [port]` on any computer the players can reach (a VPS, a Pi; forward the UDP port if it is at home). Everyone enters its IP/hostname (and `:port` if non-default). It relays the race packets and echoes `PING`/`PONG` for RTT display and frame-clock sync, so players behind CGNAT or mobile hotspots (Switch and PC alike) can race together without hosting ports.
 
 ## Ports and "port in use"
 

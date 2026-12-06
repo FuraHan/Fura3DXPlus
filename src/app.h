@@ -49,6 +49,13 @@ void app_set_pad_info(int slot, const char *name);
 void app_pad_only(int on);
 void app_pad_pair_row(int on);
 int app_pad_pair_req(int *min_players, int *max_players);
+/* Native OS software keyboard hook for ONLINE VERSUS address/hostname/room-code input (e.g. Switch swkbd),
+ * plus desktop direct typing/clipboard paste helpers. */
+void app_vs_kbd_row(int on);
+int app_vs_kbd_req(char *initial, int cap);
+void app_vs_set_addr(const char *addr);
+int app_vs_typing(void);
+void app_vs_type_char(int ch);
 /* The input readout (steering, gas and brake bars, the raw axes) over the race: on, off or (-1) switched. */
 void app_readout(int on);
 void app_phys(int on); /* the physics panel on, off or (-1) flipped (F4) */
