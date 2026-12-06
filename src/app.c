@@ -6302,7 +6302,7 @@ static void local_mp_exit(void) {
   int was_npc = G.local_npc_mode;
   car_sim_free_extras();
   car_sim_select(0);
-  car_set_ai_pilot(0, 0.0f, 0.0f);
+  car_set_ai_pilot(0, 0.0f, 0.0f, 0.0f);
   car_set_versus(0, NULL, 0, 0, 0, 0, NULL);
   hud_set_slot(0);
   hud_set_local_vs(0);
@@ -6441,7 +6441,7 @@ static void local_race_start(void) {
 
   for (int p = 0; p < G.local_n; ++p) {
     car_sim_select(p);
-    car_set_ai_pilot(0, 0.0f, 0.0f);
+    car_set_ai_pilot(0, 0.0f, 0.0f, 0.0f);
     car_link_car others[CAR_LINK_MACHINES - 1];
     int no = 0;
     for (int q = 0; q < G.local_n; ++q) {
@@ -6823,7 +6823,7 @@ static void local_race_frame(float dt) {
       G.menu.pause.open = 0;
       car_sim_free_extras();
       car_sim_select(0);
-      car_set_ai_pilot(0, 0.0f, 0.0f);
+      car_set_ai_pilot(0, 0.0f, 0.0f, 0.0f);
       hud_set_slot(0);
       hud_set_local_vs(0);
       hud_set_vs(NULL, 0);
@@ -6971,11 +6971,12 @@ static void local_race_frame(float dt) {
       car_sim_select(p);
       car_input in;
       if (G.local_cpu[p]) {
-        float tsx = 0.0f, bias = 0.0f;
-        ai_step(&G.local_ai[p], &G.local_car[p], &roads[p], obs, n_obs, &in, &tsx, &bias);
-        car_set_ai_pilot(1, tsx, bias);
+        float tsx = 0.0f, bias = 0.0f, urg = 0.0f;
+        ai_step(&G.local_ai[p], &G.local_car[p], &roads[p], obs, n_obs, &in, &tsx, &bias, &urg);
+        if (p > 0) G.local_car[p].impact = 0.0f; /* snd_update clears P1's impact; clear P2-P4 after AI reads it */
+        car_set_ai_pilot(1, tsx, bias, urg);
       } else {
-        car_set_ai_pilot(0, 0.0f, 0.0f);
+        car_set_ai_pilot(0, 0.0f, 0.0f, 0.0f);
         G.local_hud[p].kb = G.local_kb[p];
         if (autodrive) G.local_hud[p].kb |= HUD_KB_ACCEL;
         G.local_hud[p].ax_steer = bind_axis_value(BA_STEER, G.local_hud[p].ax_raw);
@@ -7002,13 +7003,14 @@ static void local_race_frame(float dt) {
     if (getenv("MT3DX_AI_LOG") && G.race_frames > 0 && G.race_frames % 300 == 0) {
       for (int p = 0; p < G.local_n; ++p)
         if (G.local_cpu[p] && G.local_ai[p].ticks > 0)
-          fprintf(stderr, "ai_bench t=%ds seat=%dP diff=%s style=%s avg=%.1f peak=%.1f cur=%.1f rem=%.0fm rank=%d hits=%d wall=%d\n",
+          fprintf(stderr, "ai_bench t=%ds seat=%dP diff=%s style=%s avg=%.1f peak=%.1f cur=%.1f rem=%.0fm rank=%d hits=%d wall=%d st=%.3f revs=%d\n",
                   G.race_frames / 60, p + 1, ai_diff_name(G.local_ai[p].diff), ai_style_name(&G.local_ai[p]),
                   (double)(G.local_ai[p].speed_sum / (float)G.local_ai[p].ticks) * 3.6,
                   (double)G.local_ai[p].speed_peak * 3.6,
                   (double)fabsf(car_kmh(&G.local_car[p])), (double)G.local_car[p].race.remain,
                   G.local_car[p].race.vs_place > 0 ? G.local_car[p].race.vs_place : G.local_car[p].race.vs_rank + 1,
-                  G.local_ai[p].traffic_hits, G.local_ai[p].wall_ticks);
+                  G.local_ai[p].traffic_hits, G.local_ai[p].wall_ticks,
+                  (double)(G.local_ai[p].steer_abs_sum / (float)G.local_ai[p].ticks), G.local_ai[p].steer_revs);
     }
     /* Local Match / NPC Versus race sound cues (countdown 3-2-1-GO, timer ticks, TIME EXTEND, route signs) */
     if (G.local_phase == 4 && !G.local_paused) {

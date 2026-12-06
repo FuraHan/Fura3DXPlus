@@ -463,7 +463,8 @@ int car_read_road(car_road_info *out);
 /* Read all active COtherCar highway traffic cars from the active slot's COtherGen in native road (odo, sx) coordinates. */
 int car_read_traffic_road(car_ai_obs *out, int max_out);
 /* Drive the active physics slot's steering with the arcade's CMcPilot toward target_sx (mm)
- * plus optional steer_bias, while still taking throttle/brake from car_input. */
-void car_set_ai_pilot(int on, float target_sx, float steer_bias);
+ * plus optional steer_bias and urgency (0 = steady straight/cruise, 1 = tight corner or dodge),
+ * while still taking throttle/brake from car_input. */
+void car_set_ai_pilot(int on, float target_sx, float steer_bias, float urgency);
 
 #endif

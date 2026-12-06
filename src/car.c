@@ -217,7 +217,9 @@ static struct {
   uint32_t info_story, result, first_pt, title_log;
   float steer_held;
   int ai_on;
-  float ai_target_sx, ai_steer_bias;
+  float ai_target_sx, ai_steer_bias, ai_urgency, ai_steer;
+  float ai_prev_psi, ai_dpsi;
+  int ai_psi_ok;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
 
@@ -2042,6 +2044,9 @@ void car_set_filter(int on, int smooth, int counter) {
   filt_counter = counter < 0 ? 0 : counter > 20 ? 20 : counter;
 }
 
+static uint16_t road_phi_ahead(float ahead_mm);
+static float phi_diff_rad(uint16_t a, uint16_t b);
+
 void car_update(car_state *c, const car_input *in) {
   if (!P.ready) return;
   /* digital buttons: the arcade expects a wheel, so stand in for the driver's hands.
@@ -2094,18 +2099,76 @@ void car_update(car_state *c, const car_input *in) {
     if (in->shift_down && P.lever > -1) P.lever--;
   }
   WF(P.gin, c->steer);
-  if (P.ai_on) {
-    /* Tactical AI steering via the arcade's own CMcPilot::Drive toward P.ai_target_sx (mm). */
-    uint32_t pilot = M32(RCA(98028dc));
-    if (pilot) {
-      WF(pilot, P.ai_target_sx);
-      W32(pilot + 4, M32(RCA(9802928)));
-      call(f_89bcca8, 2, pilot, P.m);
-      float st = -MF(pilot + 0x14) + P.ai_steer_bias;
-      if (st < -1.0f) st = -1.0f;
-      if (st > 1.0f) st = 1.0f;
-      WF(P.gin, st);
+  if (P.ai_on && P.m) {
+    /* Critically-damped Stanley + road-tangent lookahead + yaw-rate PD steering controller
+     * reading the exact CMachine road/heading fields (no CMcPilot phase lag or 2000 mm wall-bounce!). */
+    float sx = MF(P.m + 0x96cu);
+    float sx_min = MF(P.m + 0x97cu);
+    float sx_max = MF(P.m + 0x980u);
+    float v = c->speed > 1.0f ? c->speed : 1.0f;
+    float kmh = v * 3.6f;
+    float urg = P.ai_urgency < 0.0f ? 0.0f : P.ai_urgency > 1.0f ? 1.0f : P.ai_urgency;
+
+    uint16_t car_phi = (uint16_t)(M16(P.m + 0xa94u) + 0x8000u);
+    uint16_t phi_0 = road_phi_ahead(0.0f);
+    float look_m = v * (0.36f - 0.06f * urg);
+    if (look_m < 12.0f) look_m = 12.0f;
+    if (look_m > 38.0f) look_m = 38.0f;
+    uint16_t phi_ahead = road_phi_ahead(look_m * 1000.0f);
+
+    float psi_road = phi_diff_rad(phi_0, car_phi);     /* + = pointing LEFT of road, - = RIGHT */
+    float curve_lead = phi_diff_rad(phi_0, phi_ahead); /* + = LEFT curve ahead, - = RIGHT curve */
+
+    /* Stanley speed-invariant lateral convergence angle (+ = steer RIGHT toward +sx) */
+    float err_m = (P.ai_target_sx - sx) * 0.001f;
+    float ky = 1.45f + 2.35f * urg;
+    float delta_lat = atan2f(ky * err_m, v > 18.0f ? v : 18.0f);
+    float max_cut = 0.10f + 0.15f * urg; /* ~5.7 deg smooth cruise, ~14.3 deg emergency dodge */
+    if (delta_lat > max_cut) delta_lat = max_cut;
+    if (delta_lat < -max_cut) delta_lat = -max_cut;
+
+    /* Last-resort guardrail cushion ONLY inside 950 mm of wall (never fights cruise lines) */
+    if (sx_max > sx_min + 2200.0f) {
+      float dl = sx - sx_min, dr = sx_max - sx;
+      if (dl < 950.0f) delta_lat += 0.16f * (1.0f - (dl > 0.0f ? dl : 0.0f) / 950.0f);
+      if (dr < 950.0f) delta_lat -= 0.16f * (1.0f - (dr > 0.0f ? dr : 0.0f) / 950.0f);
     }
+
+    /* Yaw-rate derivative damping relative to road tangent (increases phase margin, kills L/R hunting!) */
+    if (P.ai_psi_ok) {
+      float raw_dpsi = (psi_road - P.ai_prev_psi) * 60.0f;
+      if (raw_dpsi > 4.0f) raw_dpsi = 4.0f;
+      if (raw_dpsi < -4.0f) raw_dpsi = -4.0f;
+      P.ai_dpsi += (raw_dpsi - P.ai_dpsi) * 0.45f;
+    } else {
+      P.ai_dpsi = 0.0f;
+      P.ai_psi_ok = 1;
+    }
+    P.ai_prev_psi = psi_road;
+
+    /* Desired heading relative to local road tangent: follow upcoming curve + lateral cut */
+    float lead_w = 0.90f + 0.10f * urg;
+    float head_err = psi_road - (curve_lead * lead_w - delta_lat);
+    /* Speed-scheduled PD gain: crisp in corners, flat & rock-solid at 300-350 km/h */
+    float speed_div = 1.0f + 0.0085f * (v > 35.0f ? (v - 35.0f) : 0.0f) * (1.0f - 0.55f * urg);
+    float kp = (2.55f + 0.35f * urg) / speed_div;
+    float kd = kp * (0.24f - 0.06f * urg);
+    float st = kp * head_err + kd * P.ai_dpsi + P.ai_steer_bias;
+
+    /* Tiny smooth straightaway deadband so micro-discretization noise never scrubs top speed */
+    if (urg < 0.15f && kmh > 200.0f && fabsf(st) < 0.014f) {
+      st *= fabsf(st) / 0.014f;
+    }
+    if (st < -1.0f) st = -1.0f;
+    if (st > 1.0f) st = 1.0f;
+    /* High slew cap only to prevent single-frame discontinuities (zero phase-lag filtering!) */
+    float ds = st - P.ai_steer;
+    float max_ds = 0.16f + 0.18f * urg;
+    if (ds > max_ds) ds = max_ds;
+    if (ds < -max_ds) ds = -max_ds;
+    P.ai_steer += ds;
+    c->steer = P.ai_steer;
+    WF(P.gin, P.ai_steer);
   }
 #ifdef WMMT_EGL
   else if (getenv("WMMT_PILOT") || AUTOP) { /* test: the arcade's own pilot (CMcPilot) steers, flat out (and in a paused versus race) */
@@ -2351,10 +2414,16 @@ void car_sim_free_extras(void) {
   }
 }
 
-void car_set_ai_pilot(int on, float target_sx, float steer_bias) {
+void car_set_ai_pilot(int on, float target_sx, float steer_bias, float urgency) {
   P.ai_on = on != 0;
   P.ai_target_sx = target_sx;
   P.ai_steer_bias = steer_bias;
+  P.ai_urgency = urgency;
+  if (!P.ai_on) {
+    P.ai_steer = 0.0f;
+    P.ai_dpsi = 0.0f;
+    P.ai_psi_ok = 0;
+  }
 }
 
 static uint16_t road_phi_ahead(float ahead_mm) {

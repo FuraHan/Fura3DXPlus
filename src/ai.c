@@ -7,23 +7,23 @@ typedef struct {
   float speed_cap_mps;   /* straight-line target speed (m/s) */
   float lat_g_max;       /* WMMT arcade cornering lateral accel limit (m/s^2) */
   float traffic_margin;  /* extra lateral clearance around traffic (mm) */
-  float wall_margin_mm;  /* minimum distance kept from guardrails (mm) */
+  float wall_margin_mm;  /* minimum emergency distance kept from guardrails (mm) */
   int react_frames;      /* baseline lane re-eval cadence when clear (frames @ 60 Hz) */
-  float block_aggr;      /* 0..1 defensive blocking tendency */
+  float block_aggr;      /* 0..1 defensive blocking / battle pinch tendency */
   float draft_aggr;      /* 0..1 slipstream & slingshot tendency */
-  float apex_bias;       /* 0..1 inside-apex cutting factor */
-  float noise_mm;        /* base line wander amplitude for rough drivers (mm) */
-  float lane_rate;       /* cruise lateral smoothing (0..1 per tick) */
-  float dodge_rate;      /* emergency traffic-dodge lateral gain (0..1 per tick) */
+  float apex_bias;       /* 0..1 inside-apex cutting factor on real corners */
+  float cruise_lat_mps;  /* max lateral lane-change speed on open highway (m/s) */
+  float dodge_lat_mps;   /* max lateral lane-change speed during emergency dodge (m/s) */
 } ai_profile;
 
-/* 5 Story-calibrated difficulty profiles: EASY (winnable) -> ACE (Story Boss / Wangan King pace) */
+/* 5 Story-calibrated difficulty profiles: EASY (winnable) -> ACE (Story Boss / Wangan King pace)
+ * Zero artificial sine-wave wander on any tier: every lane change is purposeful (apex, dodge, draft, pass, or block). */
 static const ai_profile PROFILES[AI_DIFF_COUNT] = {
-  /* EASY   */ {  78.0f, 21.0f, 1150.0f, 1300.0f, 8, 0.05f, 0.35f, 0.25f, 340.0f, 0.13f, 0.34f },
-  /* NORMAL */ {  86.0f, 26.5f,  920.0f, 1150.0f, 5, 0.35f, 0.65f, 0.45f, 220.0f, 0.16f, 0.42f },
-  /* HARD   */ {  95.0f, 32.5f,  740.0f, 1000.0f, 3, 0.65f, 0.85f, 0.65f, 120.0f, 0.19f, 0.50f },
-  /* EXPERT */ { 104.0f, 38.0f,  600.0f,  880.0f, 2, 0.85f, 0.95f, 0.80f,  55.0f, 0.22f, 0.58f },
-  /* ACE    */ { 116.0f, 44.0f,  480.0f,  780.0f, 1, 0.95f, 1.00f, 0.90f,  25.0f, 0.26f, 0.68f },
+  /* EASY   */ {  78.0f, 21.0f, 1150.0f, 1300.0f, 12, 0.05f, 0.35f, 0.28f, 2.2f, 6.2f },
+  /* NORMAL */ {  86.0f, 26.5f,  920.0f, 1150.0f,  9, 0.35f, 0.65f, 0.48f, 2.5f, 7.0f },
+  /* HARD   */ {  96.0f, 32.5f,  740.0f, 1000.0f,  7, 0.65f, 0.85f, 0.68f, 2.8f, 7.8f },
+  /* EXPERT */ { 105.0f, 38.0f,  600.0f,  900.0f,  5, 0.85f, 0.95f, 0.82f, 3.1f, 8.6f },
+  /* ACE    */ { 118.0f, 44.0f,  480.0f,  820.0f,  4, 0.95f, 1.00f, 0.92f, 3.4f, 9.4f },
 };
 
 static const char *const DIFF_NAMES[AI_DIFF_COUNT] = {
@@ -55,6 +55,11 @@ static float clampf(float v, float lo, float hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+static float smoothstepf(float edge0, float edge1, float x) {
+  float t = clampf((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
 static float rand01(unsigned *rng) {
   return (float)(xorshift(rng) & 0xFFFFu) / 65535.0f;
 }
@@ -65,14 +70,13 @@ void ai_reset(ai_slot *a, int seat, int difficulty, int boost_on, unsigned seed)
   a->diff = difficulty < 0 ? 0 : difficulty >= AI_DIFF_COUNT ? AI_DIFF_COUNT - 1 : difficulty;
   a->boost_on = boost_on != 0;
   a->rng = seed ^ (unsigned)(seat * 2654435761u + 0x9E3779B9u);
-  /* Mix extra steps so consecutive seeds produce starkly different bot personalities */
+  /* Mix extra steps so consecutive seeds produce distinct bot personalities */
   xorshift(&a->rng);
   xorshift(&a->rng);
   a->personality = rand01(&a->rng) * 2.0f - 1.0f; /* -1..+1 pace/cornering flair */
-  /* Randomized driver archetypes every race:
-   * - smoothness (0=Rough/Snappy late-braker, 1=Smooth/Silky early-apex)
-   * - aggression (0=Calm/Patient wide-margin, 1=Aggressive tight-slicer & blocker)
-   * Difficulty biases the baseline slightly while keeping full contrast across seats! */
+  /* Randomized human-like VS archetypes every race:
+   * - smoothness (0=Rough/Snappy late-braker & decisive lane snaps, 1=Smooth/Silky early-apex)
+   * - aggression (0=Calm/Patient wide-margin, 1=Aggressive tight-slicer, blocker & side-pincher) */
   float s_raw = rand01(&a->rng);
   float g_raw = rand01(&a->rng);
   if (a->diff == AI_EASY) {
@@ -85,11 +89,9 @@ void ai_reset(ai_slot *a, int seat, int difficulty, int boost_on, unsigned seed)
     a->smoothness = s_raw;
     a->aggression = clampf(0.25f + 0.75f * g_raw, 0.0f, 1.0f);
   } else {
-    /* EXPERT / ACE: full smooth-vs-rough & calm-vs-aggressive contrast at high competence */
     a->smoothness = s_raw;
     a->aggression = clampf(0.35f + 0.65f * g_raw, 0.0f, 1.0f);
   }
-  a->noise_phase = rand01(&a->rng) * 6.2831853f;
 }
 
 /* Project a world position (display units: 1 unit = 0.1 m) into car local frame for oncoming traffic:
@@ -105,26 +107,42 @@ static void project_local_sx(const float body[16], const float other[16], float 
 
 void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
              const car_ai_obs *obs, int n_obs,
-             car_input *in, float *out_sx, float *out_bias) {
+             car_input *in, float *out_sx, float *out_bias, float *out_urgency) {
   memset(in, 0, sizeof *in);
   *out_bias = 0.0f;
+  if (out_urgency) *out_urgency = 0.0f;
   const ai_profile *pr = &PROFILES[a->diff];
 
   float odo = road && road->valid ? road->odo : 0.0f;
   float sx = road && road->valid ? road->sx : 0.0f;
   float sx_min = road && road->valid ? road->sx_min : -4200.0f;
   float sx_max = road && road->valid ? road->sx_max : 4200.0f;
-  /* Rough/aggressive bots run slightly closer to guardrails; calm/smooth bots keep extra buffer */
-  float wall_m = pr->wall_margin_mm * (1.12f - 0.22f * a->aggression + 0.08f * a->smoothness);
+  float road_w = sx_max - sx_min;
+
+  /* Emergency bounds (tight clearance for traffic dodges / hairpins) vs Cruise bounds:
+   * CMcPilot::Drive applies built-in wall repulsion inside 2000 mm of sx_min/sx_max!
+   * Keeping open-highway cruise targets outside ~1950 mm prevents ai.c and CMcPilot from fighting. */
+  float wall_m = pr->wall_margin_mm * (1.10f - 0.18f * a->aggression + 0.08f * a->smoothness);
   float lo = sx_min + wall_m;
   float hi = sx_max - wall_m;
   if (lo > hi) lo = hi = 0.5f * (sx_min + sx_max);
   float mid = 0.5f * (lo + hi);
   float half_w = 0.5f * (hi - lo);
 
+  float cruise_m = wall_m;
+  if (road_w > 5200.0f) {
+    float safe_m = fminf(1950.0f, 0.5f * (road_w - 1400.0f));
+    if (safe_m > cruise_m) cruise_m = safe_m;
+  }
+  float lo_cruise = sx_min + cruise_m;
+  float hi_cruise = sx_max - cruise_m;
+  if (lo_cruise > hi_cruise) lo_cruise = hi_cruise = mid;
+  float half_w_cruise = 0.5f * (hi_cruise - lo_cruise);
+
   /* Countdown / pre-race: hold straight in current lane, rev smoothly near GO */
   if (c->race.play_state != 2 || c->race.countdown > 0.0f) {
-    a->target_sx = a->desired_sx = clampf(sx, lo, hi);
+    a->target_sx = a->desired_sx = clampf(sx, lo_cruise, hi_cruise);
+    a->k_filt = 0.0f;
     *out_sx = a->target_sx;
     in->throttle = c->race.countdown > 0.0f && c->race.countdown < 1.6f ? 0.95f : 0.0f;
     return;
@@ -132,7 +150,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
 
   /* Post-finish coast */
   if (c->race.over) {
-    a->target_sx += (mid - a->target_sx) * 0.06f;
+    a->target_sx += (mid - a->target_sx) * 0.05f;
     *out_sx = a->target_sx;
     in->throttle = 0.0f;
     in->brake = c->speed > 15.0f ? 0.45f : 0.0f;
@@ -144,16 +162,29 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   a->speed_sum += v;
   if (v > a->speed_peak) a->speed_peak = v;
   if (c->effect.spark > 0.1f) a->wall_ticks++;
-  if (c->impact > 6.5f) a->traffic_hits++;
-  a->noise_phase += 0.022f + 0.018f * (1.0f - a->smoothness);
+  /* Edge-triggered impact telemetry (prevents latched c->impact on seats 2P..4P from counting every frame) */
+  if (a->hit_cd > 0) a->hit_cd--;
+  if (c->impact > 6.5f && a->hit_cd == 0) {
+    a->traffic_hits++;
+    a->hit_cd = 30;
+  }
+  /* Steering stability telemetry (mean |steer| and left/right reversal count) */
+  float cur_st = c->steer;
+  a->steer_abs_sum += fabsf(cur_st);
+  if (fabsf(cur_st) > 0.025f) {
+    int dir = cur_st > 0.0f ? 1 : -1;
+    if (a->steer_dir != 0 && dir != a->steer_dir) a->steer_revs++;
+    a->steer_dir = dir;
+  }
+  a->prev_steer = cur_st;
 
-  /* ---- Layer 1: Story-Calibrated Cornering Speed & TRUE Inside-Apex Line ----
+  /* ---- Layer 1: Story-Calibrated Cornering Speed & Smooth Curvature-Proportional Apex ----
    * Curvature sign verified from CMcPilot: k > 0 = LEFT turn (inside apex = -sx / lo),
    * k < 0 = RIGHT turn (inside apex = +sx / hi). */
   float k_near = road && road->valid ? fabsf(road->k_near) : 0.0f;
   float k_mid = road && road->valid ? fabsf(road->k_mid) : 0.0f;
   float k_far = road && road->valid ? fabsf(road->k_far) : 0.0f;
-  /* Rough/aggressive bots brake later (focus on k_near/k_mid); smooth bots anticipate k_far slightly earlier */
+  /* Rough/aggressive bots brake later (focus on k_near/k_mid); smooth bots anticipate k_far earlier */
   float mid_w = 0.78f + 0.14f * a->smoothness;
   float far_w = k_far > 0.0080f ? (0.48f + 0.16f * a->smoothness) : 0.25f;
   float k_eff = fmaxf(k_near, fmaxf(k_mid * mid_w, k_far * far_w));
@@ -165,22 +196,34 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   /* Only trim extreme hairpins (C1 Ginza / Hakone switchbacks, radius < 85 m) */
   if (k_eff > 0.0115f) v_corner *= 0.90f + 0.04f * a->aggression;
 
-  /* Signed dominant curve direction -> TRUE inside apex (LEFT k>0 => -sx; RIGHT k<0 => +sx) */
+  /* Filtered signed curvature -> smooth apex ramp (ZERO binary ±3.2 m jump on gentle sweeps!)
+   * On open straights (|k_filt| < 0.0016), hold our current safe lane instead of pulling to center! */
   float k_signed = 0.0f;
   if (road && road->valid) {
     k_signed = fabsf(road->k_near) >= fabsf(road->k_mid) * 0.85f ? road->k_near : road->k_mid;
   }
-  float apex_sx = mid;
-  if (fabsf(k_signed) > 0.0014f && half_w > 400.0f) {
-    float inside_dir = k_signed > 0.0f ? -1.0f : 1.0f;
-    float apex_k = pr->apex_bias * (0.85f + 0.15f * a->smoothness);
-    apex_sx = clampf(mid + inside_dir * half_w * apex_k, lo, hi);
+  a->k_filt += (k_signed - a->k_filt) * 0.16f;
+  float k_abs = fabsf(a->k_filt);
+  float apex_blend = smoothstepf(0.0016f, 0.0052f, k_abs);
+  float hold_sx = clampf(a->desired_sx, lo_cruise, hi_cruise);
+  float apex_sx = hold_sx;
+  if (apex_blend > 0.01f && half_w_cruise > 300.0f) {
+    float inside_dir = a->k_filt > 0.0f ? -1.0f : 1.0f;
+    /* In tighter corners (k_abs > 0.0055), allow dipping closer to the inside guardrail */
+    float tight = smoothstepf(0.0045f, 0.0085f, k_abs);
+    float apex_lo = lo_cruise + (lo - lo_cruise) * tight;
+    float apex_hi = hi_cruise + (hi - hi_cruise) * tight;
+    float apex_hw = 0.5f * (apex_hi - apex_lo);
+    float apex_k = pr->apex_bias * (0.88f + 0.12f * a->smoothness);
+    float full_apex = clampf(mid + inside_dir * apex_hw * apex_k, apex_lo, apex_hi);
+    apex_sx = hold_sx + (full_apex - hold_sx) * apex_blend;
   }
 
-  /* ---- Layer 2: Native Road-Space Rival Battle Awareness (Zero Curve Error!) ---- */
-  int lead_rival = -1, chase_rival = -1;
+  /* ---- Layer 2: Native Road-Space Human-Like VS Battle Strategy (No Pack Ping-Pong!) ---- */
+  int lead_rival = -1, chase_rival = -1, side_rival = -1;
   float lead_dz = 1e9f, lead_sx = mid;
-  float chase_dz = -1e9f, chase_sx = mid;
+  float chase_dz = -1e9f, chase_sx = mid, chase_v = 0.0f;
+  float side_sx = mid, side_gap = 1e9f;
   float worst_gap = 0.0f; /* negative = trailing behind leader */
   int have_rival = 0;
 
@@ -196,11 +239,19 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
     if (rdz < -2.5f && rdz > chase_dz) {
       chase_dz = rdz;
       chase_sx = obs[i].sx;
+      chase_v = obs[i].speed_mps;
       chase_rival = i;
+    }
+    if (rdz >= -3.8f && rdz <= 3.8f) {
+      float sg = fabsf(obs[i].sx - sx);
+      if (sg < side_gap) {
+        side_gap = sg;
+        side_sx = obs[i].sx;
+        side_rival = i;
+      }
     }
     if (-rdz < worst_gap) worst_gap = -rdz;
   }
-  /* Fallback to vs_gap if obs had no rivals (e.g. single-slot test) */
   for (int i = 0; i < CAR_RIVALS; ++i) {
     if (!c->race.vs_on[i]) continue;
     have_rival = 1;
@@ -208,57 +259,14 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
     if (g < worst_gap) worst_gap = g;
   }
 
-  /* Tactical preference modulated by Aggression vs Calm personality */
-  float eff_draft = clampf(pr->draft_aggr * (0.70f + 0.50f * a->aggression), 0.0f, 1.0f);
-  float eff_block = clampf(pr->block_aggr * (0.35f + 0.90f * a->aggression), 0.0f, 1.0f);
-  float tactical_sx = apex_sx;
-  float tactical_weight = 0.45f;
-  int blocking = 0;
-
-  if (a->overtake_hold > 0) a->overtake_hold--;
-
-  if (lead_rival >= 0 && lead_dz < 55.0f) {
-    float r_sx = clampf(lead_sx, lo, hi);
-    if (lead_dz > 13.0f && eff_draft > 0.15f) {
-      /* Slipstream directly behind rival's bumper */
-      tactical_sx = r_sx;
-      tactical_weight = 0.85f * eff_draft;
-    } else if (lead_dz <= 13.0f) {
-      /* Slingshot pass: commit to wider clear side around rival */
-      if (a->overtake_hold <= 0) {
-        float room_right = hi - r_sx;
-        float room_left = r_sx - lo;
-        a->overtake_side = room_right >= room_left ? 1 : -1;
-        a->overtake_hold = 55;
-      }
-      tactical_sx = clampf(r_sx + (float)a->overtake_side * 2700.0f, lo, hi);
-      tactical_weight = 1.25f;
-    }
-  } else if (chase_rival >= 0 && chase_dz > -26.0f && chase_dz < -3.0f && eff_block > 0.15f) {
-    /* Defensive blocking: aggressive bots actively cover the chasing rival's passing lane */
-    tactical_sx = clampf(chase_sx, lo, hi);
-    tactical_weight = 1.05f * eff_block;
-    blocking = 1;
-  }
-
-  /* Junction branch commitment: cleanly pick left/right branch well clear of the center splitter */
-  if (c->race.jct_state == 1) {
-    if (a->jct_side == 0) a->jct_side = (xorshift(&a->rng) & 1u) ? 1 : -1;
-    tactical_sx = clampf(mid + (float)a->jct_side * half_w * 0.62f, lo, hi);
-    tactical_weight = 2.0f;
-  } else {
-    a->jct_side = 0;
-  }
-
-  /* ---- Layer 3: Curve-Invariant 11-Lane Road-Space Traffic Dodger + Path-Clearance Check ---- */
-  /* Immediate emergency awareness: scan closest traffic threat in our current lane first */
+  /* Scan closest traffic threat in our current lane first so emergency safety always overrides VS moves */
   float cur_lane_ttc = 99.0f;
-  float margin_mm = pr->traffic_margin * (1.25f - 0.45f * a->aggression);
+  float margin_mm = pr->traffic_margin * (1.22f - 0.42f * a->aggression);
   const float MY_HALF_W = 940.0f;
   for (int i = 0; i < n_obs; ++i) {
     if (obs[i].kind != 0) continue;
     float dz = (obs[i].odo - odo) * 0.001f;
-    if (dz < -3.0f || dz > 165.0f) continue;
+    if (dz < -3.0f || dz > 170.0f) continue;
     float danger_mm = MY_HALF_W + obs[i].half_w_mm + margin_mm;
     if (fabsf(sx - obs[i].sx) < danger_mm) {
       float rel_v = fmaxf(v - obs[i].speed_mps, 6.0f);
@@ -266,32 +274,136 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
       if (ttc < cur_lane_ttc) cur_lane_ttc = ttc;
     }
   }
+  int emergency_dodge = (cur_lane_ttc < 1.90f);
 
-  /* Override reaction timer immediately whenever a traffic threat is close (< 2.4 s TTC) */
-  if (cur_lane_ttc < 2.4f) a->react_timer = 0;
+  float eff_draft = clampf(pr->draft_aggr * (0.70f + 0.50f * a->aggression), 0.0f, 1.0f);
+  float eff_block = clampf(pr->block_aggr * (0.35f + 0.90f * a->aggression), 0.0f, 1.0f);
+  float tactical_sx = apex_sx;
+  float tactical_weight = apex_blend > 0.05f ? (0.35f + 0.85f * apex_blend) : 0.25f;
+  int strategic_move = 0; /* 1 when committing to a deliberate VS overtake/block/pinch */
 
-  float best_lane_ttc = 99.0f;
+  if (a->overtake_hold > 0) a->overtake_hold--;
+  if (a->block_hold > 0) a->block_hold--;
+  if (a->block_cd > 0) a->block_cd--;
+  if (a->lane_hold > 0) a->lane_hold--;
+
+  if (emergency_dodge) {
+    a->block_hold = 0;
+  }
+
+  if (lead_rival >= 0 && lead_dz < 55.0f) {
+    float r_sx = clampf(lead_sx, lo_cruise, hi_cruise);
+    if (!a->draft_valid) {
+      a->draft_sx_filt = r_sx;
+      a->draft_valid = 1;
+    } else {
+      a->draft_sx_filt += (r_sx - a->draft_sx_filt) * 0.12f;
+    }
+    if (lead_dz > 14.0f && eff_draft > 0.20f && k_near < 0.0045f) {
+      /* Smooth slipstream: only pull into wake if meaningfully offset (>450 mm) and within 3.5 m;
+       * once tucked behind the rival, hold dead-straight instead of mirroring micro-twitches! */
+      float d_wake = fabsf(a->draft_sx_filt - sx);
+      if (d_wake > 450.0f && d_wake < 3500.0f) {
+        tactical_sx = a->draft_sx_filt;
+        tactical_weight = 0.70f * eff_draft;
+      } else if (d_wake <= 450.0f) {
+        tactical_sx = hold_sx;
+        tactical_weight = 0.55f;
+      }
+    } else if (lead_dz <= 14.0f) {
+      /* Decisive slingshot pass: commit once to the wider clear passing lane */
+      if (a->overtake_hold <= 0) {
+        float room_right = hi_cruise - r_sx;
+        float room_left = r_sx - lo_cruise;
+        a->overtake_side = room_right >= room_left ? 1 : -1;
+        a->overtake_hold = 60;
+      }
+      tactical_sx = clampf(r_sx + (float)a->overtake_side * 2650.0f, lo, hi);
+      tactical_weight = 1.30f;
+      strategic_move = 1;
+    }
+  } else {
+    a->draft_valid = 0;
+    /* Deliberate human-like VS defense: ONE committed block or side-pinch with cooldown (never 60 Hz swerve!) */
+    if (a->block_hold > 0) {
+      if (chase_rival < 0 && side_rival < 0) {
+        a->block_hold = 0;
+      } else {
+        tactical_sx = clampf(a->block_sx, lo_cruise, hi_cruise);
+        tactical_weight = 1.15f * eff_block;
+        strategic_move = 1;
+      }
+    } else if (!emergency_dodge && a->block_cd <= 0 && k_near < 0.0042f && eff_block > 0.22f) {
+      if (chase_rival >= 0 && chase_dz > -22.0f && chase_dz < -3.0f && chase_v >= v - 2.5f && fabsf(chase_sx - sx) < 3400.0f) {
+        /* Commit ONE clean defensive block across the closing rival's passing line */
+        a->block_sx = clampf(chase_sx, lo_cruise, hi_cruise);
+        a->block_hold = 38 + (int)(20.0f * a->aggression);
+        a->block_cd = 105 - (int)(35.0f * a->aggression);
+        tactical_sx = a->block_sx;
+        tactical_weight = 1.15f * eff_block;
+        strategic_move = 1;
+      } else if (side_rival >= 0 && a->diff >= AI_HARD && a->aggression > 0.62f && side_gap < 2550.0f && side_gap > 1650.0f) {
+        /* Aggressive WMMT side-by-side pinch/squeeze when door-to-door on open road */
+        float push_dir = side_sx > sx ? 1.0f : -1.0f;
+        a->block_sx = clampf(sx + push_dir * 650.0f, lo_cruise, hi_cruise);
+        a->block_hold = 24;
+        a->block_cd = 95;
+        tactical_sx = a->block_sx;
+        tactical_weight = 1.05f;
+        strategic_move = 1;
+      }
+    }
+  }
+
+  /* Junction branch commitment: cleanly pick left/right branch well clear of the center splitter */
+  int jct_commit = 0;
+  if (c->race.jct_state == 1) {
+    if (a->jct_side == 0) a->jct_side = (xorshift(&a->rng) & 1u) ? 1 : -1;
+    tactical_sx = clampf(mid + (float)a->jct_side * half_w_cruise * 0.70f, lo_cruise, hi_cruise);
+    tactical_weight = 2.2f;
+    jct_commit = 1;
+    strategic_move = 1;
+  } else {
+    a->jct_side = 0;
+  }
+
+  /* ---- Layer 3: Curve-Invariant 11-Lane + Current-Lane Traffic Dodger with Dwell Hysteresis ---- */
+  if (cur_lane_ttc < 2.3f || jct_commit) {
+    a->react_timer = 0;
+    a->lane_hold = 0;
+  }
+
   int all_lanes_blocked = 1;
-  int emergency_dodge = (cur_lane_ttc < 1.85f);
+  int tight_corner = (k_abs > 0.0050f);
+  float lane_lo = (emergency_dodge || tight_corner) ? lo : lo_cruise;
+  float lane_hi = (emergency_dodge || tight_corner) ? hi : hi_cruise;
 
   if (--a->react_timer <= 0) {
     a->react_timer = pr->react_frames;
+    float cur_cand_sx = clampf(a->desired_sx, lane_lo, lane_hi);
+    float cur_score = -1e9f;
+    int cur_blocked = 1;
     float best_score = -1e9f;
-    float best_sx = mid;
+    float best_sx = cur_cand_sx;
     const int N_LANES = 11;
 
-    for (int li = 0; li < N_LANES; ++li) {
-      float f = N_LANES > 1 ? (float)li / (float)(N_LANES - 1) : 0.5f;
-      float cand_sx = lo + (hi - lo) * f;
+    /* Candidate 0 = stay in our committed lane (cur_cand_sx); candidates 1..N_LANES = full road sweep */
+    for (int li = 0; li <= N_LANES; ++li) {
+      float cand_sx;
+      if (li == 0) {
+        cand_sx = cur_cand_sx;
+      } else {
+        float f = N_LANES > 1 ? (float)(li - 1) / (float)(N_LANES - 1) : 0.5f;
+        cand_sx = lane_lo + (lane_hi - lane_lo) * f;
+      }
       float score = 0.0f;
-      float lane_min_ttc = 99.0f;
       int blocked = 0;
 
       /* Score against ALL highway traffic in exact road-space (odo, sx) */
       for (int i = 0; i < n_obs; ++i) {
         if (obs[i].kind != 0) continue;
-        float dz = (obs[i].odo - odo) * 0.001f; /* meters ahead */
-        if (dz < -6.0f || dz > 175.0f) continue;
+        float dz = (obs[i].odo - odo) * 0.001f;
+        if (dz < -6.0f || dz > 180.0f) continue;
 
         float danger_mm = MY_HALF_W + obs[i].half_w_mm + margin_mm;
         float lat_mm = fabsf(cand_sx - obs[i].sx);
@@ -299,25 +411,22 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
         float clear_dz = fmaxf(dz - obs[i].len_mm * 0.001f, 0.05f);
         float ttc = clear_dz / rel_v;
 
-        /* Direct lane occupancy penalty */
         if (lat_mm < danger_mm) {
-          if (dz > -4.0f && ttc < lane_min_ttc) lane_min_ttc = ttc;
-          if (dz > 0.0f && dz < 25.0f) a->traffic_close++;
+          if (li == 0 && dz > 0.0f && dz < 25.0f) a->traffic_close++;
           float prox = 1.0f - lat_mm / danger_mm;
           if (dz <= 5.5f && dz >= -5.5f) {
-            /* Side-by-side right next to a traffic car: huge repulsion */
             score -= 220.0f * (0.5f + 0.5f * prox);
             blocked = 1;
-          } else if (ttc < 3.2f) {
-            score -= (55.0f / (ttc + 0.14f)) * (0.45f + 0.55f * prox);
-            if (ttc < 1.15f) blocked = 1;
+          } else if (ttc < 3.4f) {
+            score -= (58.0f / (ttc + 0.14f)) * (0.45f + 0.55f * prox);
+            if (ttc < 1.25f) blocked = 1;
           } else {
             score -= (10.0f / (ttc + 0.5f)) * prox;
           }
         }
 
         /* Path-clearance check: penalize crossing through a nearby car between cur_sx and cand_sx */
-        if (dz > -3.5f && dz < 26.0f && ttc < 0.75f) {
+        if (dz > -3.5f && dz < 28.0f && ttc < 0.80f) {
           float seg_lo = fminf(sx, cand_sx) - (MY_HALF_W + obs[i].half_w_mm * 0.85f);
           float seg_hi = fmaxf(sx, cand_sx) + (MY_HALF_W + obs[i].half_w_mm * 0.85f);
           if (obs[i].sx > seg_lo && obs[i].sx < seg_hi && fabsf(sx - obs[i].sx) > danger_mm * 0.7f) {
@@ -326,7 +435,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
         }
       }
 
-      /* Oncoming traffic (Hakone 2-way roads) with FIXED +sx = RIGHT projection */
+      /* Oncoming traffic (Hakone 2-way roads) */
       for (int i = 0; i < c->n_oncomer; ++i) {
         float odz, odx;
         project_local_sx(c->body, c->oncomer[i].body, &odz, &odx);
@@ -343,46 +452,62 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
         }
       }
 
-      /* Respect side-by-side rival racers cleanly (rough/aggressive bots squeeze tighter) */
-      for (int i = 0; i < n_obs; ++i) {
-        if (obs[i].kind != 1 || obs[i].seat == a->seat) continue;
-        float rdz = (obs[i].odo - odo) * 0.001f;
-        if (rdz > -5.5f && rdz < 6.0f) {
-          float r_gap = fabsf(cand_sx - obs[i].sx);
-          float r_lim = 2350.0f - 350.0f * a->aggression;
-          if (r_gap < r_lim) score -= 24.0f * (1.0f - r_gap / r_lim);
+      /* Respect side-by-side rival racers cleanly (unless actively pinching on aggressive block) */
+      if (a->block_hold <= 0) {
+        for (int i = 0; i < n_obs; ++i) {
+          if (obs[i].kind != 1 || obs[i].seat == a->seat) continue;
+          float rdz = (obs[i].odo - odo) * 0.001f;
+          if (rdz > -5.5f && rdz < 6.0f) {
+            float r_gap = fabsf(cand_sx - obs[i].sx);
+            float r_lim = 2350.0f - 350.0f * a->aggression;
+            if (r_gap < r_lim) score -= 24.0f * (1.0f - r_gap / r_lim);
+          }
         }
       }
 
       if (!blocked) all_lanes_blocked = 0;
-      if (lane_min_ttc > best_lane_ttc || best_lane_ttc == 99.0f) {
-        /* track safest available lane's TTC */
-      }
-      if (!blocked && lane_min_ttc < best_lane_ttc) best_lane_ttc = lane_min_ttc;
 
-      /* Tactical goal affinity (true inside apex, slipstream, slingshot, or blocking) */
+      /* Tactical goal affinity (smooth apex, slipstream, slingshot, deliberate block, or junction) */
       float dtact = fabsf(cand_sx - tactical_sx) * 0.001f;
       score -= dtact * 1.45f * tactical_weight;
 
-      /* Smooth drivers prefer holding steady lanes; rough drivers snap lanes more freely */
-      float dcur = fabsf(cand_sx - a->desired_sx) * 0.001f;
-      float hyst = (0.20f + 0.42f * a->smoothness) * (blocking || emergency_dodge ? 0.45f : 1.0f);
+      /* Strong lane-stability bias: prefer holding straight rather than making minor unnecessary lane shifts */
+      float dcur = fabsf(cand_sx - cur_cand_sx) * 0.001f;
+      float hyst = (0.55f + 0.65f * a->smoothness) * (emergency_dodge ? 0.25f : strategic_move ? 0.45f : 1.0f);
       score -= dcur * hyst;
 
+      if (li == 0) {
+        cur_score = score;
+        cur_blocked = blocked;
+      }
       if (score > best_score) {
         best_score = score;
         best_sx = cand_sx;
       }
     }
 
-    /* Rough bots on lower tiers have subtle human-like wander; smooth/high-tier bots stay on rails */
-    float noise_amp = pr->noise_mm * (1.25f - 0.90f * a->smoothness);
-    if (!emergency_dodge && noise_amp > 5.0f) {
-      best_sx = clampf(best_sx + sinf(a->noise_phase) * noise_amp, lo, hi);
+    /* Commit to a new lane ONLY when truly warranted (avoids 60 Hz micro-lane flipping on open straights!) */
+    int want_switch = 0;
+    if (emergency_dodge || cur_blocked || jct_commit) {
+      want_switch = 1;
+    } else if (a->lane_hold <= 0) {
+      float switch_margin = strategic_move ? 0.55f : (apex_blend > 0.25f ? 0.85f : (1.80f + 1.80f * a->smoothness));
+      if (best_score > cur_score + switch_margin && fabsf(best_sx - cur_cand_sx) > 350.0f) {
+        want_switch = 1;
+      }
     }
-    a->desired_sx = best_sx;
+
+    if (want_switch) {
+      a->desired_sx = best_sx;
+      if (!emergency_dodge && !jct_commit) {
+        a->lane_hold = strategic_move ? 12 : (18 + (int)(20.0f * a->smoothness));
+      }
+    } else {
+      a->desired_sx = cur_cand_sx;
+    }
   } else {
     all_lanes_blocked = 0;
+    a->desired_sx = clampf(a->desired_sx, lane_lo, lane_hi);
   }
 
   /* Crash / jam recovery */
@@ -390,29 +515,46 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   else a->stuck_frames = 0;
   if (a->stuck_frames > 30) a->desired_sx = mid;
 
-  /* Dynamic lateral response: silky on clear highway, razor-fast snap when dodging traffic! */
-  float base_rate = pr->lane_rate * (1.28f - 0.42f * a->smoothness);
-  float rate = emergency_dodge ? pr->dodge_rate * (0.90f + 0.25f * a->aggression) : base_rate;
-  if (rate > 0.85f) rate = 0.85f;
-  a->target_sx += (a->desired_sx - a->target_sx) * rate;
-  a->target_sx = clampf(a->target_sx, lo, hi);
+  /* ---- Velocity-Capped Lateral Trajectory Ramp (C1-smooth lane changes, zero overshoot!) ---- */
+  float speed_kmh = v * 3.6f;
+  float hs_damp = 1.0f - 0.28f * clampf((speed_kmh - 240.0f) / 110.0f, 0.0f, 1.0f);
+  float lat_mps;
+  if (emergency_dodge) {
+    lat_mps = pr->dodge_lat_mps * (0.90f + 0.20f * a->aggression);
+  } else if (strategic_move || jct_commit) {
+    lat_mps = (pr->cruise_lat_mps * 1.45f) * (0.85f + 0.25f * (1.0f - a->smoothness));
+  } else {
+    lat_mps = pr->cruise_lat_mps * (1.15f - 0.30f * a->smoothness) * hs_damp;
+  }
+  float max_step_mm = lat_mps * 1000.0f * (1.0f / 60.0f);
+  float err_sx = a->desired_sx - a->target_sx;
+  /* Gentle proportional taper inside last 500 mm so lane arrival settles with zero overshoot */
+  float prop_step = err_sx * (emergency_dodge ? 0.38f : 0.16f);
+  float step_mm = clampf(prop_step, -max_step_mm, max_step_mm);
+  a->target_sx = clampf(a->target_sx + step_mm, lane_lo, lane_hi);
 
-  /* Emergency steer_bias assist when swerving past imminent traffic (< 1.15 s TTC) */
+  /* Smooth emergency-only steer_bias assist when swerving past imminent traffic (< 0.90 s TTC) */
   float bias = 0.0f;
-  if (cur_lane_ttc < 1.15f) {
+  if (cur_lane_ttc < 0.90f) {
     float err_m = (a->desired_sx - sx) * 0.001f;
-    if (fabsf(err_m) > 0.6f) {
-      bias = clampf(err_m * 0.14f, -0.38f, 0.38f); /* +bias = steer RIGHT (+sx), -bias = steer LEFT (-sx) */
+    if (fabsf(err_m) > 0.70f) {
+      float ramp = clampf((0.90f - cur_lane_ttc) / 0.55f, 0.0f, 1.0f);
+      bias = clampf(err_m * 0.09f * ramp, -0.18f, 0.18f);
     }
   }
+
+  /* Compute steering urgency (0 = dead-straight high-speed cruise, 1 = tight corner or emergency dodge)
+   * passed to car.c's CMcPilot steering stabilizer so straightaways hold razor-flat tires! */
+  float urg_dodge = emergency_dodge ? clampf((1.90f - cur_lane_ttc) / 0.90f, 0.45f, 1.0f) : 0.0f;
+  float urg_corner = smoothstepf(0.0012f, 0.0055f, fmaxf(k_near, k_abs));
+  float urg_maneuver = (strategic_move && fabsf(a->desired_sx - sx) > 550.0f) ? 0.55f : 0.0f;
+  float urgency = fmaxf(urg_dodge, fmaxf(urg_corner, urg_maneuver));
+  if (out_urgency) *out_urgency = clampf(urgency, 0.0f, 1.0f);
 
   /* ---- Layer 4: Story-NPC Full-Throttle Drive & Battle Boost ---- */
   float target_v = pr->speed_cap_mps * (0.98f + 0.04f * a->aggression + 0.02f * a->personality);
   if (v_corner < target_v) target_v = v_corner;
 
-  /* Authentic WMMT Battle Pacing:
-   * - Trailing AI pushes harder (never lifts early, uses slipstream/catch-up urgency)
-   * - EXPERT and ACE NEVER ease off when leading -> if you make a mistake, you genuinely lose! */
   if (a->boost_on && have_rival) {
     if (worst_gap < -35.0f) {
       float trail = clampf((-worst_gap - 35.0f) / 160.0f, 0.0f, 1.0f);
@@ -434,12 +576,10 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   float dv = target_v - v;
   if (dv >= -1.2f) {
     in->throttle = 1.0f;
-    /* Only feather throttle slightly on extreme tyre slide in tight corners (smooth bots feather earlier) */
     float slip_lim = 0.34f - 0.06f * a->smoothness;
     if (slip > slip_lim && k_near > 0.0075f) in->throttle = 0.78f;
     in->brake = 0.0f;
   } else if (dv > -4.5f) {
-    /* Brief coast / lift on medium entry (rough bots stay on gas longer then brake sharper) */
     in->throttle = a->smoothness < 0.4f ? 0.35f : 0.15f;
     in->brake = 0.0f;
   } else {
@@ -499,27 +639,26 @@ void ai_pick_car(int seat, int diff, int course, int local_match, unsigned *rng,
     else                        { tot_min = 34; tot_max = 34; jitter = 1; course_weight = 1.00f; }
   }
 
-  int total = tot_min + (tot_max > tot_min ? (int)(xorshift(rng) % (unsigned)(tot_max - tot_min + 1)) : 0);
-  /* Target power fraction blended between 50/50 and course-optimal ratio */
-  float ideal_frac = (float)ideal_pw / 34.0f;
-  float frac = 0.5f + (ideal_frac - 0.5f) * course_weight;
-  int j = jitter > 0 ? (int)(xorshift(rng) % (unsigned)(2 * jitter + 1)) - jitter : 0;
-  if (diff == AI_ACE && (seat & 1) == 0) j = 0; /* ACE cars stay razor-close to meta */
-  int pw = (int)floorf((float)total * frac + 0.5f) + j;
-  int min_pw = local_match ? 14 : (total >= 20 ? 10 : 0);
-  int min_hd = local_match ? 10 : (total >= 20 ? 10 : 0);
-  int max_pw = total > CAR_TUNE_MAX ? CAR_TUNE_MAX : total;
-  if (total - max_pw < min_hd) max_pw = total - min_hd;
+  int span = tot_max - tot_min;
+  int total = tot_min + (span > 0 ? (int)(xorshift(rng) % (unsigned)(span + 1)) : 0);
+  int balanced_pw = total / 2;
+  int target_pw = (int)lroundf((float)balanced_pw * (1.0f - course_weight) + (float)ideal_pw * course_weight);
+  int j = jitter > 0 ? ((int)(xorshift(rng) % (unsigned)(2 * jitter + 1)) - jitter) : 0;
+  int pw = target_pw + j;
+  int min_pw = local_match ? 14 : 0;
+  int max_pw = total < 24 ? total : 24;
   if (max_pw < min_pw) max_pw = min_pw;
   if (pw < min_pw) pw = min_pw;
   if (pw > max_pw) pw = max_pw;
   int hd = total - pw;
-  if (hd > CAR_TUNE_MAX) hd = CAR_TUNE_MAX, pw = total - hd;
   if (hd < 0) hd = 0;
+  if (hd > 24) hd = 24;
+  if (pw + hd > 34) hd = 34 - pw;
 
   *out_maker = mk;
   *out_car = ci;
   *out_color = col;
   *out_power = pw;
   *out_handling = hd;
+  (void)seat;
 }
