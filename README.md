@@ -85,6 +85,20 @@ sdmc:/
 
 ---
 
+## Feature & Fork Porting Documentation
+
+Each custom **Fura3DXPlus** subsystem has its own standalone architecture and porting guide under `docs/` so individual features can be understood or incorporated into other Super3DX+ forks:
+
+| Guide | Covers |
+|---|---|
+| [`docs/LOCAL_MULTIPLAYER.md`](docs/LOCAL_MULTIPLAYER.md) | 2P/3P/4P split-screen architecture (`car_sim_select`, `hud_set_slot`), arcade flow, Switch pad-only & native controller pairing (`hidLaShowControllerSupport`), handheld pacing fixes |
+| [`docs/AI_NPC.md`](docs/AI_NPC.md) | 5-layer tactical AI (`ai.c`), zero-lag Stanley + yaw-rate PD controller (`car.c`), WMMT 3DX+ course HP meta & difficulty accuracy, pack diversity, `NPC VERSUS` |
+| [`docs/CROSSPLATFORM_NET.md`](docs/CROSSPLATFORM_NET.md) | Switch ↔ PC/Android cross-platform LAN & Online over Horizon OS `bsd:u`/`nifm` (without `ldn_mitm`), UPnP `select(0)` & subnet broadcast fixes, `vs_server.py` `PING`/`PONG` sync, `swkbd`/DNS input |
+| [`docs/CUSTOM_ASSETS_AND_SETUP.md`](docs/CUSTOM_ASSETS_AND_SETUP.md) | Unified `setup.py` & shared `output/` layout, default `FDX` + `--icon` custom Switch icon pipeline, `extrapack.py` baked disc art, Switch hardening (`clkrst`, `nxport.h`, `--wrap`), standalone bugfixes (B-398, junction arrows) |
+| [`docs/UI_REFERENCE.md`](docs/UI_REFERENCE.md) & [`docs/SWITCH.md`](docs/SWITCH.md) | Complete menu/UI developer reference and Nintendo Switch build/install guide |
+
+---
+
 ### 📜 Credits & License
 - **Fura3DXPlus:** FuraHan
 - **Nintendo Switch Port (Super3DXPlus-NX / NSwitch3DX+):** Holymagi, FuraHan (dedicated Switch frontend, HD Rumble, `clkrst`, v1.2.1 sync, desktop-build-reusing Switch setup)

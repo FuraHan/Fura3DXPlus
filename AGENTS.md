@@ -28,7 +28,7 @@
 | `platform/switch/` | Nintendo Switch frontend (`main_switch.c`), POSIX/GLES shims (`nxport.h`), `Makefile`, `build_switch.py`, `icon.jpg`, portable `.devkitpro/`. |
 | `platform/sdl2/` | Desktop Linux/Windows/macOS SDL2 frontend (`main_sdl.c`), BGM, movie, wheel helpers. |
 | `tools/` | Asset converters (`menupack.py`, `extrapack.py`), physics recompiler (`recomp/`), setup scripts (`setup_switch.py`). |
-| `docs/` | Developer docs — especially **`docs/UI_REFERENCE.md`**, `docs/ARCHITECTURE.md`, `docs/SWITCH.md`, `docs/CROSSPLATFORM_NET.md`, `docs/TESTING.md`. |
+| `docs/` | Developer & fork porting guides — **`docs/UI_REFERENCE.md`**, `docs/LOCAL_MULTIPLAYER.md`, `docs/AI_NPC.md`, `docs/CROSSPLATFORM_NET.md`, `docs/CUSTOM_ASSETS_AND_SETUP.md`, `docs/ARCHITECTURE.md`, `docs/SWITCH.md`, `docs/TESTING.md`. |
 | `ui-reference/` | Captured 1280×720 UI screenshots (`screenshots/`) + JSON catalogs (`catalog/menu_screens.json`, `ui_design_tokens.json`, `menu_animations.json`). |
 
 ---

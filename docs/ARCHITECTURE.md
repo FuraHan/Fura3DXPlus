@@ -77,6 +77,13 @@ hooks in `src/app.h` rather than assuming a desktop PC keyboard or display:
   region and Gemballa state). Platform builds stage binaries only into `output/<platform>/` (`linux`, `windows`,
   `macos`, `switch/Fura3DXPlus`) without duplicating `output/data/`.
 
+## Custom Feature Guides (For Fork Porting)
+
+- [Local Split-Screen Multiplayer (2P–4P)](LOCAL_MULTIPLAYER.md)
+- [Tactical AI Racers & NPC Versus](AI_NPC.md)
+- [Cross-Platform Online & LAN Versus (Switch ↔ PC)](CROSSPLATFORM_NET.md)
+- [Unified Setup, Custom Assets & Switch Hardening](CUSTOM_ASSETS_AND_SETUP.md)
+
 ## Conventions
 
 - Generated or game-derived files are never committed (see `.gitignore`, `NOTICE.md`).
