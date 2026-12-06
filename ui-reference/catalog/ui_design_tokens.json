@@ -1,0 +1,108 @@
+{
+  "coordinate_systems": {
+    "arcade_anm_space": {
+      "width": 640,
+      "height": 480,
+      "origin": "top-left",
+      "scale_to_layout": 1.6,
+      "notes": "All arcade .anm animations and anm_draw* coordinates use 640x480 space. anm.c scales by SCALE = 1024/640 = 1.6 into layout space."
+    },
+    "layout_ui_space": {
+      "width": 1024,
+      "height": 768,
+      "origin": "top-left",
+      "widescreen_edge": "On 16:9 (e.g. 1280x720 Switch), anm_edge() / hud_wide() adds extra layout px on both left (-edge) and right (1024 + edge). Full 16:9 layout width at 768 height is 1365.33 px (edge = 170.67 px).",
+      "notes": "All hud_ui_* calls, touch/mouse pointer coordinates (menu_touch), and HUD placements use 1024x768 layout points (multiply 640x480 coords by k = 1.6f)."
+    }
+  },
+  "color_palette": {
+    "accent_orange_bar": { "rgba": [1.0, 0.42, 0.05, 1.0], "hex": "#FF6B0D", "usage": "Selected row left accent bar, chip bottom underline, active highlight" },
+    "accent_orange_underline": { "rgba": [1.0, 0.42, 0.05, 0.85], "hex": "#FF6B0D", "usage": "Selected row bottom hairline" },
+    "accent_orange_heading": { "rgba": [1.0, 0.55, 0.15, 1.0], "hex": "#FF8C26", "usage": "Section headings (#HEADER), multi-step left/right triangles, highlighted labels" },
+    "chip_active_fill": { "rgba": [0.35, 0.15, 0.0, 0.9], "hex": "#592600", "usage": "Selected chip / active value box fill" },
+    "chip_inactive_fill": { "rgba": [0.0, 0.0, 0.0, 0.4], "hex": "#000000", "usage": "Unselected ON/OFF chip fill" },
+    "row_even_fill": { "rgba": [0.0, 0.0, 0.0, 0.38], "hex": "#000000", "usage": "Alternating option list row background (even index)" },
+    "row_odd_fill": { "rgba": [0.0, 0.0, 0.0, 0.25], "hex": "#000000", "usage": "Alternating option list row background (odd index)" },
+    "text_primary": { "rgba": [1.0, 1.0, 1.0, 1.0], "hex": "#FFFFFF", "usage": "Row labels, active chip text, titles" },
+    "text_secondary": { "rgba": [0.9, 0.9, 0.9, 1.0], "hex": "#E6E6E6", "usage": "Body paragraphs (Information, Connection details)" },
+    "text_note": { "rgba": [0.85, 0.85, 0.85, 1.0], "hex": "#D9D9D9", "usage": "Bottom description note lines at y=380/394 (640x480)" },
+    "text_dim": { "rgba": [1.0, 1.0, 1.0, 0.45], "hex": "#FFFFFF", "usage": "Inactive chip labels" },
+    "arrow_disabled": { "rgba": [1.0, 0.55, 0.15, 0.25], "hex": "#FF8C26", "usage": "Multi-step arrow when at min or max bound" },
+    "text_shadow": { "rgba": [0.0, 0.0, 0.0, 0.6], "hex": "#000000", "usage": "Automatic drop shadow drawn by hud_ui_text offset by max(1, px * 0.35)" }
+  },
+  "typography": {
+    "renderer": "hud_ui_text(str, x, y, px, r, g, b, a)",
+    "source": "Arcade font 3 packed into data/hud.bin (ASCII 0x20..0x7E) with automatic fallback to built-in 5x7 bitmap font",
+    "scale_sizes": {
+      "fallback_topbar_title": { "px": 4.0, "usage": "Fallback top bar title when menu_extra.bin sprite is missing" },
+      "list_row_label_normal": { "px": 3.0, "usage": "draw_optlist row label when dy > 30" },
+      "list_row_label_compact": { "px": 2.4, "usage": "draw_optlist row label when dy <= 30" },
+      "section_heading": { "px": 2.9, "usage": "#HEADING in draw_portinfo" },
+      "chip_label_normal": { "px": 2.6, "usage": "ON/OFF/value chip text when dy > 30" },
+      "chip_label_compact": { "px": 2.0, "usage": "ON/OFF/value chip text when dy <= 30" },
+      "body_text": { "px": 2.2, "usage": "Body lines in draw_portinfo and connection header" },
+      "footer_note": { "px": 1.7, "usage": "Bottom description note (y=380 and y=394 in 640x480)" }
+    }
+  },
+  "reusable_list_layout_optlist": {
+    "source_file": "src/menu.c",
+    "functions": ["draw_optlist", "optl_step", "optl_pointer", "optl_chip_set"],
+    "constants_640x480": {
+      "OPTL_Y0": 118.0,
+      "OPTL_X_ON": 330.0,
+      "OPTL_GAP": 10.0,
+      "OPTL_DY_default": 28.0,
+      "OPTL_DY_debug": 36.0,
+      "OPTL_MULTI_W": 180.0,
+      "row_label_x": 20.0,
+      "accent_bar_x": 2.0,
+      "accent_bar_w": 4.0,
+      "note_y1": 380.0,
+      "note_y2": 394.0,
+      "chip_w_switch": 70.0,
+      "chip_w_sub": 110.0,
+      "chip_w_res": 112.0
+    },
+    "row_kinds": {
+      "OK_SWITCH": "Boolean ON / OFF two-chip toggle",
+      "OK_PCT": "0%..100% percentage in 10% steps (0..10) with animated left/right arrows",
+      "OK_STEP": "Named multi-step selector (0..max using char *names[]) with animated arrows",
+      "OK_MIP": "4-step texture sharpness (SOFT / NORMAL / SHARP / SHARPER)",
+      "OK_WIN": "WINDOWED / FULLSCREEN two-chip choice",
+      "OK_RES": "Resolution two-chip choice",
+      "OK_AA": "4X / 2X choice",
+      "OK_SUB / OK_PAGE / OK_RUMBLE / OK_NET / OK_INFO / OK_DISPLAY / OK_GFX": "Single 'OPEN >' button navigating to a sub-screen",
+      "OK_ACT": "Single 'RUN' action button"
+    }
+  },
+  "reusable_disc_selector_selmenu": {
+    "source_file": "src/menu.c",
+    "function": "draw_selmenu",
+    "sprite_pack": "tools/extrapack.py -> data/menu_extra.bin (EX_DISC_BASE=116000, EX_TITLE_BASE=116100)",
+    "supported_counts": [2, 3, 4],
+    "disc_diameters_640x480": {
+      "two_or_three_selected": 236.0,
+      "two_or_three_unselected": 118.0,
+      "four_selected": 200.0,
+      "four_unselected": 88.0
+    },
+    "variants": [
+      { "id": 0, "enum": "SELMENU_VS", "count": 2, "items": ["LAN Versus", "Online Versus"] },
+      { "id": 1, "enum": "SELMENU_MAIN", "count": 3, "items": ["PLAY", "SETTINGS", "EXIT"] },
+      { "id": 2, "enum": "SELMENU_SETTINGS", "count": 3, "items": ["GAME", "CONTROLS", "SOUND"] },
+      { "id": 3, "enum": "SELMENU_TUNE", "count": 2, "items": ["STOCK", "FULL TUNED"] },
+      { "id": 4, "enum": "SELMENU_TRANS", "count": 2, "items": ["AT", "MT"] },
+      { "id": 5, "enum": "SELMENU_MODE", "count": 3, "items": ["Solo", "Versus battle", "Car settings"] },
+      { "id": 6, "enum": "SELMENU_CAR", "count": 4, "items": ["Transmission", "Customize", "Meter & BGM", "Delete car"] },
+      { "id": 7, "enum": "SELMENU_DEL", "count": 2, "items": ["Keep", "Delete"] },
+      { "id": 8, "enum": "SELMENU_CUSTOM", "count": 2, "items": ["Dress-up parts", "Paint color"] }
+    ]
+  },
+  "standard_chrome_layers": {
+    "background": "draw_back(ID.bg, clock % 600, fade) + anm_draw(ID.line, clock % anm_frames(ID.line), fade)",
+    "top_bar": "draw_title_bar(bars, k) (uses menu_extra.bin title sprite EX_TITLE+20+k, or draw_topbar(bars, fade, &swap) with T_TOPBAR_MES)",
+    "bottom_bar": "draw_bottom(bars, fade) — automatically renders arcade control hint glyphs based on bottom_kind (BK_HS_GD, BK_HS_BB_GD, BK_BP_GC, etc.) when hud_style() != HUD_STYLE_TOUCH",
+    "touch_overlay_keys": "hud_draw_menu_keys(screen_w, screen_h, m->key_held, show_lr_keys, show_back_key)",
+    "transition_fade": "anm_fill(0, 0, 0, 1.0f - fade) (or white 1,1,1 when returning to title)"
+  }
+}
