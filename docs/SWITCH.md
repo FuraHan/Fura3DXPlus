@@ -173,7 +173,7 @@ saved to `save/bindings`.
   - **LAN** (same Wi-Fi or phone hotspot, using subnet-directed broadcast discovery),
   - **Direct Online** (`HOST ONLINE` via UPnP 15-digit room code), or
   - **Dedicated Relay Server** (`python3 tools/vs_server.py [port]` — works behind CGNAT/mobile hotspots with `PING`/`PONG` clock sync).
-  On `ONLINE VERSUS`, press `X` (or tap the address box) to open the native Switch software keyboard (`swkbd`) for typing IPv4, `host:port`, DNS hostnames, or room codes. All machines must run the same `VS_BUILD`.
+  On `ONLINE VERSUS`, press `X` (or tap the address box) to open the native Switch software keyboard (`swkbd`) for typing IPv4, `host:port`, DNS hostnames, or room codes. All machines must run the same `VS_BUILD`. For porting these Horizon OS networking fixes to other Super3DX+ forks, see [docs/CROSSPLATFORM_NET.md](CROSSPLATFORM_NET.md).
 
 ## 6. Performance, Clocks & Known Limits
 

@@ -1,7 +1,7 @@
 # Versus: hosting and joining
 
 The versus screen has two discs: **LAN** and **ONLINE VERSUS**. Up to 4 players. Everyone needs the same build number (a mismatched player shows
-VERSION MISMATCH and holds the start). The Nintendo Switch, Windows, Linux/Pi, macOS, and Android players all speak the same UDP protocol (`tools/vs_server.py` documents it) with identical deterministic floating-point physics (`-DRC_FPT=double -ffp-contract=off`), so cross-platform LAN and Online races work natively without `ldn_mitm` or Nintendo Switch Online.
+VERSION MISMATCH and holds the start). The Nintendo Switch, Windows, Linux/Pi, macOS, and Android players all speak the same UDP protocol (`tools/vs_server.py` documents it) with identical deterministic floating-point physics (`-DRC_FPT=double -ffp-contract=off`), so cross-platform LAN and Online races work natively without `ldn_mitm` or Nintendo Switch Online (see [CROSSPLATFORM_NET.md](CROSSPLATFORM_NET.md) for Horizon OS details and fork porting steps).
 
 ## LAN
 
