@@ -73,7 +73,12 @@ void ai_reset(ai_slot *a, int seat, int difficulty, int boost_on, unsigned seed)
   /* Mix extra steps so consecutive seeds produce distinct bot personalities */
   xorshift(&a->rng);
   xorshift(&a->rng);
-  a->personality = rand01(&a->rng) * 2.0f - 1.0f; /* -1..+1 pace/cornering flair */
+  a->personality = rand01(&a->rng) * 2.0f - 1.0f;  /* -1..+1 straightaway/overall pace flair */
+  a->corner_flair = rand01(&a->rng) * 2.0f - 1.0f; /* -1..+1 independent cornering bravery vs caution */
+  /* Stagger preferred open-highway lanes across seats so cars fan out instead of forming a conga line */
+  static const float SEAT_LANE[4] = { -0.55f, 0.55f, -0.15f, 0.25f };
+  a->pref_lane = clampf(SEAT_LANE[seat & 3] + (rand01(&a->rng) - 0.5f) * 0.55f, -0.82f, 0.82f);
+  a->overtake_pref = (xorshift(&a->rng) & 1u) ? 1 : -1;
   /* Randomized human-like VS archetypes every race:
    * - smoothness (0=Rough/Snappy late-braker & decisive lane snaps, 1=Smooth/Silky early-apex)
    * - aggression (0=Calm/Patient wide-margin, 1=Aggressive tight-slicer, blocker & side-pincher) */
@@ -92,6 +97,8 @@ void ai_reset(ai_slot *a, int seat, int difficulty, int boost_on, unsigned seed)
     a->smoothness = s_raw;
     a->aggression = clampf(0.35f + 0.65f * g_raw, 0.0f, 1.0f);
   }
+  /* Impatient/aggressive bots pull out to race side-by-side earlier; patient bots draft closer before slingshot */
+  a->pass_dist_m = 13.0f + 7.5f * a->aggression + 3.5f * rand01(&a->rng);
 }
 
 /* Project a world position (display units: 1 unit = 0.1 m) into car local frame for oncoming traffic:
@@ -189,15 +196,18 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   float far_w = k_far > 0.0080f ? (0.48f + 0.16f * a->smoothness) : 0.25f;
   float k_eff = fmaxf(k_near, fmaxf(k_mid * mid_w, k_far * far_w));
 
-  /* Effective lateral grip: Story-NPC WMMT physics (~3.0-4.4 G) with personality variation */
-  float style_grip = 1.0f + 0.05f * a->aggression + 0.03f * a->personality;
+  /* Effective lateral grip: Story-NPC WMMT physics (~3.0-4.4 G) with independent cornering flair
+   * so drivers of the same tier naturally excel on different corners & straights instead of cloning each other! */
+  float flair_k = a->diff >= AI_EXPERT ? 0.055f : 0.075f;
+  float style_grip = 1.0f + 0.05f * a->aggression + flair_k * a->corner_flair;
   float lat_g = pr->lat_g_max * style_grip;
   float v_corner = k_eff > 0.0006f ? sqrtf(lat_g / k_eff) : 140.0f;
   /* Only trim extreme hairpins (C1 Ginza / Hakone switchbacks, radius < 85 m) */
   if (k_eff > 0.0115f) v_corner *= 0.90f + 0.04f * a->aggression;
 
   /* Filtered signed curvature -> smooth apex ramp (ZERO binary ±3.2 m jump on gentle sweeps!)
-   * On open straights (|k_filt| < 0.0016), hold our current safe lane instead of pulling to center! */
+   * On open straights (|k_filt| < 0.0016), settle cleanly toward each driver's preferred highway lane
+   * instead of stacking all 4 cars single-file down the center! */
   float k_signed = 0.0f;
   if (road && road->valid) {
     k_signed = fabsf(road->k_near) >= fabsf(road->k_mid) * 0.85f ? road->k_near : road->k_mid;
@@ -206,7 +216,8 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   float k_abs = fabsf(a->k_filt);
   float apex_blend = smoothstepf(0.0016f, 0.0052f, k_abs);
   float hold_sx = clampf(a->desired_sx, lo_cruise, hi_cruise);
-  float apex_sx = hold_sx;
+  float pref_sx = clampf(mid + a->pref_lane * half_w_cruise, lo_cruise, hi_cruise);
+  float apex_sx = apex_blend < 0.15f ? pref_sx : hold_sx;
   if (apex_blend > 0.01f && half_w_cruise > 300.0f) {
     float inside_dir = a->k_filt > 0.0f ? -1.0f : 1.0f;
     /* In tighter corners (k_abs > 0.0055), allow dipping closer to the inside guardrail */
@@ -214,7 +225,8 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
     float apex_lo = lo_cruise + (lo - lo_cruise) * tight;
     float apex_hi = hi_cruise + (hi - hi_cruise) * tight;
     float apex_hw = 0.5f * (apex_hi - apex_lo);
-    float apex_k = pr->apex_bias * (0.88f + 0.12f * a->smoothness);
+    /* Drivers vary slightly in how aggressively they clip the inner curb vs carry wider exit speed */
+    float apex_k = clampf(pr->apex_bias * (0.82f + 0.14f * a->smoothness + 0.10f * a->corner_flair), 0.15f, 0.96f);
     float full_apex = clampf(mid + inside_dir * apex_hw * apex_k, apex_lo, apex_hi);
     apex_sx = hold_sx + (full_apex - hold_sx) * apex_blend;
   }
@@ -299,23 +311,25 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
     } else {
       a->draft_sx_filt += (r_sx - a->draft_sx_filt) * 0.12f;
     }
-    if (lead_dz > 14.0f && eff_draft > 0.20f && k_near < 0.0045f) {
-      /* Smooth slipstream: only pull into wake if meaningfully offset (>450 mm) and within 3.5 m;
-       * once tucked behind the rival, hold dead-straight instead of mirroring micro-twitches! */
+    if (lead_dz > a->pass_dist_m && eff_draft > 0.25f && k_near < 0.0045f) {
+      /* Smooth slipstream: only pull into wake if reasonably aligned (< 2.8 m off-line);
+       * drivers far in another lane keep their own fast line instead of everyone queueing single-file! */
       float d_wake = fabsf(a->draft_sx_filt - sx);
-      if (d_wake > 450.0f && d_wake < 3500.0f) {
+      if (d_wake > 450.0f && d_wake < 2800.0f) {
         tactical_sx = a->draft_sx_filt;
-        tactical_weight = 0.70f * eff_draft;
+        tactical_weight = 0.62f * eff_draft;
       } else if (d_wake <= 450.0f) {
         tactical_sx = hold_sx;
         tactical_weight = 0.55f;
       }
-    } else if (lead_dz <= 14.0f) {
-      /* Decisive slingshot pass: commit once to the wider clear passing lane */
+    } else if (lead_dz <= a->pass_dist_m) {
+      /* Decisive slingshot pass: commit once; when both sides have room, use driver's natural overtake bias
+       * so trailing rivals split left AND right around a leader instead of copying the same gap! */
       if (a->overtake_hold <= 0) {
         float room_right = hi_cruise - r_sx;
         float room_left = r_sx - lo_cruise;
-        a->overtake_side = room_right >= room_left ? 1 : -1;
+        if (room_right > 2500.0f && room_left > 2500.0f) a->overtake_side = a->overtake_pref;
+        else a->overtake_side = room_right >= room_left ? 1 : -1;
         a->overtake_hold = 60;
       }
       tactical_sx = clampf(r_sx + (float)a->overtake_side * 2650.0f, lo, hi);
@@ -551,16 +565,19 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   float urgency = fmaxf(urg_dodge, fmaxf(urg_corner, urg_maneuver));
   if (out_urgency) *out_urgency = clampf(urgency, 0.0f, 1.0f);
 
-  /* ---- Layer 4: Story-NPC Full-Throttle Drive & Battle Boost ---- */
-  float target_v = pr->speed_cap_mps * (0.98f + 0.04f * a->aggression + 0.02f * a->personality);
+  /* ---- Layer 4: Story-NPC Full-Throttle Drive & Organic Battle Boost ---- */
+  float pace_span = a->diff >= AI_EXPERT ? 0.025f : 0.036f;
+  float target_v = pr->speed_cap_mps * (0.98f + 0.035f * a->aggression + pace_span * a->personality);
   if (v_corner < target_v) target_v = v_corner;
 
+  /* Looser Arcade Versus Boost (kicks in past 65 m behind) so natural 20-70 m gaps & breakaways develop
+   * instead of welding all 4 cars bumper-to-bumper into a single clump! */
   if (a->boost_on && have_rival) {
-    if (worst_gap < -35.0f) {
-      float trail = clampf((-worst_gap - 35.0f) / 160.0f, 0.0f, 1.0f);
-      float boost_k = a->diff <= AI_NORMAL ? 0.09f : a->diff == AI_HARD ? 0.08f : 0.07f;
+    if (worst_gap < -65.0f) {
+      float trail = clampf((-worst_gap - 65.0f) / 190.0f, 0.0f, 1.0f);
+      float boost_k = a->diff <= AI_NORMAL ? 0.075f : a->diff == AI_HARD ? 0.068f : 0.060f;
       target_v *= 1.0f + trail * boost_k;
-    } else if (a->diff <= AI_NORMAL && lead_rival < 0 && chase_rival >= 0 && chase_dz < -130.0f) {
+    } else if (a->diff <= AI_NORMAL && lead_rival < 0 && chase_rival >= 0 && chase_dz < -150.0f) {
       target_v *= 0.96f;
     }
   }
@@ -592,7 +609,44 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   *out_bias = bias;
 }
 
-void ai_pick_car(int seat, int diff, int course, int local_match, unsigned *rng,
+/* Course-meta ideal Power step (14=680, 15=700, 16=720, 17=740, 18=760, 19=780, 20=800, 24=825 MAX in 3DX+)
+ * Adapted directly from WMMT6 course HP meta to WMMT 3DX+'s 825 HP (34-point Full Tune) scale:
+ *   C1 (ramps 0..3):                 700-720 HP (pw 15..16)
+ *   New Belt Line — Ariake (ramp 4): 760 HP     (pw 18)
+ *   New Belt Line — Kiba   (ramp 5): 825 HP max (pw 24, WMMT6 840 HP)
+ *   Wangan (ramps 6..9):             825 HP max (pw 24, WMMT6 840 HP)
+ *   Yokohane (ramps 10..13):         825 HP max (pw 24, WMMT6 840 HP)
+ *   Osaka (ramp 14):                 760 HP     (pw 18)
+ *   Hakone Outward/Up (ramp 15):     760 HP     (pw 18)
+ *   Hakone Homeward/Down (ramp 16):  740 HP     (pw 17)
+ *   Nagoya (ramp 17):                800 HP     (pw 20)
+ *   Fukuoka (ramps 18..21):          740 HP     (pw 17) */
+static int ai_course_ideal_pw(int course, int ramp, unsigned *rng) {
+  if (ramp >= 0) {
+    if (ramp <= 3) return 15 + (int)(xorshift(rng) & 1u); /* C1: 700-720 HP */
+    if (ramp == 4) return 18;                             /* New Belt In - Ariake: 760 HP */
+    if (ramp == 5) return 24;                             /* New Belt Out - Kiba: 825 HP (max) */
+    if (ramp >= 6 && ramp <= 13) return 24;               /* Wangan & Yokohane: 825 HP (max) */
+    if (ramp == 14) return 18;                            /* Osaka: 760 HP */
+    if (ramp == 15) return 18;                            /* Hakone Outward (Up): 760 HP */
+    if (ramp == 16) return 17;                            /* Hakone Homeward (Down): 740 HP */
+    if (ramp == 17) return 20;                            /* Nagoya: 800 HP */
+    if (ramp >= 18 && ramp <= 21) return 17;              /* Fukuoka: 740 HP */
+  }
+  /* Course-ID fallback when ramp is unknown (-1) */
+  if (course == 0 || course == 1) return 15 + (int)(xorshift(rng) & 1u); /* C1: 700-720 HP */
+  if (course == 2) return 18;                                            /* New Belt Ariake: 760 HP */
+  if (course == 3) return 24;                                            /* New Belt Kiba: 825 HP */
+  if (course == 4 || course == 5 || course == 12 || course == 13) return 24; /* Wangan / Yokohane: 825 HP */
+  if (course == 6) return 20;                                            /* Nagoya: 800 HP */
+  if (course == 7) return 18;                                            /* Osaka: 760 HP */
+  if (course == 8) return 17;                                            /* Fukuoka: 740 HP */
+  if (course == 15) return 17;                                           /* Hakone Down: 740 HP */
+  if (course == 9 || course == 14) return 18;                            /* Hakone Up: 760 HP */
+  return 17;
+}
+
+void ai_pick_car(int seat, int diff, int course, int ramp, int local_match, unsigned *rng,
                  unsigned long long *used_mask,
                  int *out_maker, int *out_car, int *out_color,
                  int *out_power, int *out_handling) {
@@ -613,38 +667,36 @@ void ai_pick_car(int seat, int diff, int course, int local_match, unsigned *rng,
   const cardb_car *car = &CARDB_CARS[mk][ci];
   int col = car->ncolors > 0 ? (int)(xorshift(rng) % (unsigned)car->ncolors) : 0;
 
-  /* Difficulty-ranged tuning (wider variance on lower difficulties, tighter & more course-optimal on higher):
-   * - Local Match (local_match=1): minimum Power tune = 14 (680 HP floor, matching original Full-Tune feel!),
-   *   scaling smoothly from EASY (28..30 total, 680-720 HP) up to ACE (34 total, razor-precise course meta).
-   * - NPC Versus (local_match=0): full range from EASY (6..12, ~400-520 HP) to ACE (34, 820 HP) so stock garage cars can race EASY. */
-  int city = car_course_city(course);
-  int ideal_pw = 17; /* balanced default (C1 / Tokyo) */
-  if (city == CAR_HAKONE) ideal_pw = 15;
-  else if (course == 4 || course == 5) ideal_pw = 22; /* Wangan / Yokohane 820 HP */
-  else if (city == CAR_OSAKA || city == CAR_NAGOYA) ideal_pw = 19;
+  /* Difficulty-scaled tuning accuracy around the exact 3DX+ course HP meta (overshoot OR undershoot!):
+   * - ACE:    razor-precise course HP meta (±0; C1 naturally splits 700/720 HP)
+   * - EXPERT: ±1 step around course meta
+   * - HARD:   ±2 steps over/under course meta
+   * - NORMAL: ±3 steps over/under course meta
+   * - EASY:   ±5 steps over/under course meta (loose — can over-power C1 or under-power Wangan!)
+   * In Local Match (local_match=1), enforces 680 HP floor (pw >= 14, like original Full Tune). */
+  int ideal_pw = ai_course_ideal_pw(course, ramp, rng);
 
-  int tot_min, tot_max, jitter;
-  float course_weight;
+  int tot_min, tot_max, err_range;
   if (local_match) {
-    if (diff <= AI_EASY)        { tot_min = 28; tot_max = 30; jitter = 2; course_weight = 0.0f; }
-    else if (diff == AI_NORMAL) { tot_min = 29; tot_max = 32; jitter = 2; course_weight = 0.25f; }
-    else if (diff == AI_HARD)   { tot_min = 31; tot_max = 33; jitter = 2; course_weight = 0.55f; }
-    else if (diff == AI_EXPERT) { tot_min = 32; tot_max = 34; jitter = 1; course_weight = 0.85f; }
-    else                        { tot_min = 34; tot_max = 34; jitter = 1; course_weight = 1.00f; }
+    if (diff <= AI_EASY)        { tot_min = 28; tot_max = 31; err_range = 5; }
+    else if (diff == AI_NORMAL) { tot_min = 29; tot_max = 33; err_range = 3; }
+    else if (diff == AI_HARD)   { tot_min = 31; tot_max = 34; err_range = 2; }
+    else if (diff == AI_EXPERT) { tot_min = 33; tot_max = 34; err_range = 1; }
+    else                        { tot_min = 34; tot_max = 34; err_range = 0; }
   } else {
-    if (diff <= AI_EASY)        { tot_min =  6; tot_max = 12; jitter = 3; course_weight = 0.0f; }
-    else if (diff == AI_NORMAL) { tot_min = 16; tot_max = 22; jitter = 2; course_weight = 0.25f; }
-    else if (diff == AI_HARD)   { tot_min = 24; tot_max = 30; jitter = 2; course_weight = 0.55f; }
-    else if (diff == AI_EXPERT) { tot_min = 31; tot_max = 34; jitter = 1; course_weight = 0.85f; }
-    else                        { tot_min = 34; tot_max = 34; jitter = 1; course_weight = 1.00f; }
+    if (diff <= AI_EASY)        { tot_min =  8; tot_max = 16; err_range = 5; }
+    else if (diff == AI_NORMAL) { tot_min = 18; tot_max = 26; err_range = 3; }
+    else if (diff == AI_HARD)   { tot_min = 26; tot_max = 32; err_range = 2; }
+    else if (diff == AI_EXPERT) { tot_min = 31; tot_max = 34; err_range = 1; }
+    else                        { tot_min = 34; tot_max = 34; err_range = 0; }
   }
 
   int span = tot_max - tot_min;
   int total = tot_min + (span > 0 ? (int)(xorshift(rng) % (unsigned)(span + 1)) : 0);
-  int balanced_pw = total / 2;
-  int target_pw = (int)lroundf((float)balanced_pw * (1.0f - course_weight) + (float)ideal_pw * course_weight);
-  int j = jitter > 0 ? ((int)(xorshift(rng) % (unsigned)(2 * jitter + 1)) - jitter) : 0;
-  int pw = target_pw + j;
+  /* Scale ideal_pw proportionally when total < 34 (low-tier NPC VS), then apply symmetric ±err_range */
+  int scaled_pw = total >= 33 ? ideal_pw : (int)lroundf((float)ideal_pw * ((float)total / 34.0f));
+  int err = err_range > 0 ? ((int)(xorshift(rng) % (unsigned)(2 * err_range + 1)) - err_range) : 0;
+  int pw = scaled_pw + err;
   int min_pw = local_match ? 14 : 0;
   int max_pw = total < 24 ? total : 24;
   if (max_pw < min_pw) max_pw = min_pw;

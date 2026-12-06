@@ -5379,7 +5379,7 @@ static void menu_frame(float dt, double frame_start) {
       menu_local_init_seat(&G.local_menu[p], p, G.local_n);
       if (G.local_cpu[p]) {
         int mk, ci, col, pw, hd;
-        ai_pick_car(p, G.local_cpu_diff[p], 0, 1, &rng, &used, &mk, &ci, &col, &pw, &hd);
+        ai_pick_car(p, G.local_cpu_diff[p], 0, -1, 1, &rng, &used, &mk, &ci, &col, &pw, &hd);
         G.local_menu[p].maker = mk;
         G.local_menu[p].car = ci;
         G.local_menu[p].color = col;
@@ -5416,7 +5416,7 @@ static void menu_frame(float dt, double frame_start) {
       G.local_cpu_diff[p] = G.menu.npc_diff;
       menu_local_init_seat(&G.local_menu[p], p, G.local_n);
       int mk, ci, col, pw, hd;
-      ai_pick_car(p, G.local_cpu_diff[p], 0, 0, &rng, &used, &mk, &ci, &col, &pw, &hd);
+      ai_pick_car(p, G.local_cpu_diff[p], 0, -1, 0, &rng, &used, &mk, &ci, &col, &pw, &hd);
       G.local_menu[p].maker = mk;
       G.local_menu[p].car = ci;
       G.local_menu[p].color = col;
@@ -6347,7 +6347,7 @@ static void local_enter_tune(void) {
     if (G.local_cpu[p]) {
       /* Compute difficulty-ranged & course-aware power/handling while keeping chosen car/color */
       int dmk, dci, dcol, pw, hd;
-      ai_pick_car(p, G.local_cpu_diff[p], G.local_course, !G.local_npc_mode, &rng, NULL, &dmk, &dci, &dcol, &pw, &hd);
+      ai_pick_car(p, G.local_cpu_diff[p], G.local_course, G.local_ramp, !G.local_npc_mode, &rng, NULL, &dmk, &dci, &dcol, &pw, &hd);
       G.local_power[p] = pw;
       G.local_handling[p] = hd;
       /* Populate menu_state tune arrays so MENU_SETTING displays the CPU's exact Power/Handling bars & HP! */
@@ -6837,7 +6837,7 @@ static void local_race_frame(float dt) {
         for (int p = 1; p < G.local_n; ++p) {
           menu_local_init_seat(&G.local_menu[p], p, G.local_n);
           int mk, ci, col, pw, hd;
-          ai_pick_car(p, G.local_cpu_diff[p], 0, 0, &rng, &used, &mk, &ci, &col, &pw, &hd);
+          ai_pick_car(p, G.local_cpu_diff[p], 0, -1, 0, &rng, &used, &mk, &ci, &col, &pw, &hd);
           G.local_menu[p].maker = mk; G.local_menu[p].car = ci; G.local_menu[p].color = col;
           G.local_power[p] = pw; G.local_handling[p] = hd;
           G.local_menu[p].local_done = 1;
@@ -6849,7 +6849,7 @@ static void local_race_frame(float dt) {
           menu_local_init_seat(&G.local_menu[p], p, G.local_n);
           if (G.local_cpu[p]) {
             int mk, ci, col, pw, hd;
-            ai_pick_car(p, G.local_cpu_diff[p], 0, 1, &rng, &used, &mk, &ci, &col, &pw, &hd);
+            ai_pick_car(p, G.local_cpu_diff[p], 0, -1, 1, &rng, &used, &mk, &ci, &col, &pw, &hd);
             G.local_menu[p].maker = mk; G.local_menu[p].car = ci; G.local_menu[p].color = col;
             G.local_menu[p].manual = 0;
             G.local_power[p] = pw; G.local_handling[p] = hd;
@@ -7338,7 +7338,7 @@ static void local_test_check(void) {
       }
       if (G.local_cpu[p]) {
         int mk, ci, col, pw, hd;
-        ai_pick_car(p, G.local_cpu_diff[p], G.local_course, !npc, &rng, &used, &mk, &ci, &col, &pw, &hd);
+        ai_pick_car(p, G.local_cpu_diff[p], G.local_course, G.local_ramp, !npc, &rng, &used, &mk, &ci, &col, &pw, &hd);
         G.local_menu[p].maker = mk; G.local_menu[p].car = ci; G.local_menu[p].color = col;
         G.local_power[p] = pw; G.local_handling[p] = hd;
       } else if (!npc) {

@@ -30,6 +30,10 @@ typedef struct {
   int stuck_frames;    /* consecutive low-speed recovery frames */
   int hit_cd;          /* cooldown frames for rising-edge impact telemetry */
   float personality;   /* -1..+1 pace variation */
+  float corner_flair;  /* -1..+1 cornering grip vs straight-line commitment */
+  float pref_lane;     /* -0.85..+0.85 preferred open-highway cruising lane */
+  float pass_dist_m;   /* 13..24 m slipstream pull-out distance (impatient vs patient) */
+  int overtake_pref;   /* -1 or +1 natural passing-side bias when both sides are open */
   float smoothness;    /* 0..1: 0 = rough/snappy/late-braking, 1 = smooth/silky/steady */
   float aggression;    /* 0..1: 0 = calm/patient/wide-margin, 1 = aggressive/tight-slicer/blocker */
   /* Telemetry counters for verification */
@@ -58,10 +62,11 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
              const car_ai_obs *obs, int n_obs,
              car_input *in, float *out_sx, float *out_bias, float *out_urgency);
 
-/* Pick a random standard car (excluding hidden/secret cars) and difficulty-scaled
+/* Pick a random standard car (excluding hidden/secret cars) and course-meta / difficulty-scaled
  * power/handling tune (used_mask prevents duplicate models across CPU seats).
+ * `ramp` (0..MENU_VS_RAMPS-1, or -1 if unknown) distinguishes New Belt Ariake vs Kiba & Hakone Up vs Down.
  * When local_match != 0, enforces at least 14 power tune (680 HP minimum, like original). */
-void ai_pick_car(int seat, int diff, int course, int local_match, unsigned *rng,
+void ai_pick_car(int seat, int diff, int course, int ramp, int local_match, unsigned *rng,
                  unsigned long long *used_mask,
                  int *out_maker, int *out_car, int *out_color,
                  int *out_power, int *out_handling);

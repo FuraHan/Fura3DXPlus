@@ -351,7 +351,10 @@ def build_nro(opt="-O3", jobs=None):
 
     elf_path = os.path.join(OUT_DIR, "Fura3DXPlus.elf")
     nacp_path = os.path.join(OUT_DIR, "Fura3DXPlus.nacp")
-    icon_path = os.path.join(OUT_DIR, "icon.jpg")
+    custom_icon = os.environ.get("FURA_SWITCH_ICON") or os.path.join(SDCARD_DIR, "custom_icon.jpg")
+    icon_path = custom_icon if os.path.isfile(custom_icon) else os.path.join(SWITCH_DIR, "icon.jpg")
+    if not os.path.isfile(icon_path):
+        icon_path = os.path.join(OUT_DIR, "icon.jpg")
     nro_path = os.path.join(SWITCH_DIR, NRO_NAME)
 
     ldflags = (
@@ -384,8 +387,9 @@ def build_nro(opt="-O3", jobs=None):
     say("linking", elf_path, "...")
     run([gxx] + objs + ldflags + libs + ["-o", elf_path], cwd=ROOT, env=env)
 
-    say("creating NACP metadata and icon...")
-    make_icon_jpg(icon_path, dkp)
+    say("creating NACP metadata and icon (%s)..." % icon_path)
+    if not os.path.isfile(icon_path):
+        make_icon_jpg(icon_path, dkp)
     run([nacptool, "--create", APP_TITLE, APP_AUTHOR, APP_VERSION, nacp_path, "--titleid=" + APP_TITLEID], cwd=ROOT, env=env)
 
     say("building", nro_path, "...")

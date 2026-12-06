@@ -278,7 +278,7 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
     return 0
 
 
-def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False):
+def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None):
     """Compile and stage each selected platform into output/<platform>/ without duplicating output/data/."""
     if not jobs:
         jobs = os.cpu_count() or 2
@@ -296,7 +296,7 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False):
         say("\n>>> Building target: %s" % t)
         t0 = time.time()
         if t == "switch":
-            B.switch_build()
+            B.switch_build(icon_arg)
         else:
             B.build_exe(t, None, opt, jobs)
             B.package(t)
@@ -364,12 +364,15 @@ def interactive_main(args):
         say("  Shared data : output/data/  [NOT BUILT YET]")
     built_list = [k for k, v in pstat.items() if v]
     say("  Built plats : %s" % (", ".join(built_list) if built_list else "(none yet)"))
+    custom_icon = os.path.join(OUTPUT_DIR, "switch", "custom_icon.jpg")
+    say("  Switch icon : %s" % ("CUSTOM (output/switch/custom_icon.jpg)" if os.path.isfile(custom_icon) else "DEFAULT (black FDX on white)"))
     say("")
     say("  What would you like to do?")
     say("    1) Convert / update game data ONLY   (output/data/ + generated C sources)")
     say("    2) Build platform output(s) ONLY     (reuses output/data/, fast!)")
     say("    3) Do BOTH                           (data + selected platform output(s))")
     say("    4) Check / install required tools    (Python venv, Zig, SDL2, ffmpeg, devkitPro)")
+    say("    5) Set / reset custom Switch icon    (optional PNG/JPG, or 'default' for FDX)")
     say("    q) Quit")
 
     choice = ask("\nChoice [2]: " if ready else "\nChoice [3]: ", "2" if ready else "3").strip().lower()
@@ -381,18 +384,37 @@ def interactive_main(args):
         if not ready:
             say("\n[NOTE] output/data/ is not present yet. You can still compile binaries if generated C headers exist.")
         plats = prompt_platforms()
-        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes)
+        icon = args.icon
+        if "switch" in plats and not icon:
+            say("\nCustom Switch icon (enter image path, 'default' to reset to black FDX, or press Enter to keep current):")
+            ans_ic = ask("> ").strip()
+            if ans_ic:
+                icon = ans_ic
+        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon)
     if choice == "3":
         plats = prompt_platforms()
+        icon = args.icon
+        if "switch" in plats and not icon:
+            say("\nCustom Switch icon (enter image path, 'default' to reset to black FDX, or press Enter to keep current):")
+            ans_ic = ask("> ").strip()
+            if ans_ic:
+                icon = ans_ic
         rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
         if rc != 0:
             return rc
-        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes)
+        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon)
     if choice == "4":
         plats = prompt_platforms()
         ensure_data_tools(auto_yes=args.auto_yes)
         ensure_platform_tools(plats, auto_yes=args.auto_yes)
         B.doctor()
+        return 0
+    if choice == "5":
+        say("\nEnter path to a custom Switch icon (PNG/JPG/WEBP, auto-converted to 256x256 baseline RGB JPEG),")
+        say("or type 'default' to revert to the black FDX on white default (q to cancel):")
+        ans_ic = ask("> ").strip()
+        if ans_ic and ans_ic.lower() != "q":
+            B.install_switch_icon(ans_ic)
         return 0
     say("Unknown choice: %s" % choice)
     return 1
@@ -436,10 +458,14 @@ def main():
     ap.add_argument("-O", dest="opt", default="-O2", help="Compiler optimization flag (default: -O2)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 2, help="Parallel compile jobs")
     ap.add_argument("-y", "--yes", dest="auto_yes", action="store_true", help="Auto-confirm tool download prompts")
+    ap.add_argument("--icon", metavar="IMAGE_PATH", help="Optional custom Switch icon image (PNG/JPG/WEBP -> 256x256 baseline JPEG), or 'default'")
     args = ap.parse_args()
 
     try:
         if not args.mode:
+            if args.icon:
+                B.install_switch_icon(args.icon)
+                sys.exit(0)
             sys.exit(interactive_main(args))
         if args.mode == "tools":
             plats = parse_platforms_arg(args.platforms)
@@ -451,13 +477,13 @@ def main():
             sys.exit(run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes))
         if args.mode == "build":
             plats = parse_platforms_arg(args.platforms)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon))
         if args.mode == "both":
             plats = parse_platforms_arg(args.platforms)
             rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
             if rc != 0:
                 sys.exit(rc)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon))
     except KeyboardInterrupt:
         sys.exit("\nStopped. Nothing is broken: run setup again whenever you like.")
 

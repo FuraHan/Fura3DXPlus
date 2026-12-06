@@ -14,7 +14,7 @@
   - `output/save/` — Shared desktop save folder
   - `output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/` — Per-platform binaries & launchers referencing `output/data/`
 - **Switch Title ID (NACP):** `0100F4A03D000000` (`PresenceGroupId` / `SaveDataOwnerId` / `LocalCommunicationId0`; `AddOnContentBaseId` = `0100F4A03D001000`)
-- **Switch Icon:** `platform/switch/icon.jpg` — must stay **256×256, 8-bit RGB, non-progressive baseline JFIF JPEG** (< 128 KB) for Horizon OS & Sphaira forwarder compatibility.
+- **Switch Icon:** Default tracked `platform/switch/icon.jpg` is trademark-free black `"FDX"` on white; optional user custom icons are stored gitignored in `output/switch/custom_icon.jpg` via `setup.py --icon <image|default>` or `build.py switch --icon <image|default>`. Both must stay **256×256, 8-bit RGB, non-progressive baseline JFIF JPEG** (< 128 KB) for Horizon OS & Sphaira forwarder compatibility.
 - **SD Card Path:** `sdmc:/switch/Fura3DXPlus/` (isolated from legacy `super3dx*` directories).
 
 ---

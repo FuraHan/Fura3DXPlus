@@ -1193,19 +1193,70 @@ def msys2_path(path):
     return p
 
 
-def switch_build():
+def switch_icon_path():
+    """Return active Switch icon path: custom icon in output/switch/custom_icon.jpg if present, else default FDX icon."""
+    custom = os.path.join(OUTPUT_DIR, "switch", "custom_icon.jpg")
+    if os.path.isfile(custom):
+        return custom
+    return os.path.join(ROOT, "platform", "switch", "icon.jpg")
+
+
+def install_switch_icon(src_path):
+    """Install a custom Switch icon (any PNG/JPG/WEBP) into output/switch/custom_icon.jpg
+    converted to Horizon OS / Sphaira-safe 256x256 8-bit RGB non-progressive baseline JFIF JPEG.
+    Pass 'default' or 'reset' to revert to the tracked black FDX on white default."""
+    dst = os.path.join(OUTPUT_DIR, "switch", "custom_icon.jpg")
+    if not src_path:
+        return switch_icon_path()
+    norm = src_path.strip().strip('"').strip("'")
+    if norm.lower() in ("default", "reset", "none"):
+        if os.path.isfile(dst):
+            os.remove(dst)
+        say("Switch icon reset to default (black FDX on white).")
+        return os.path.join(ROOT, "platform", "switch", "icon.jpg")
+    norm = os.path.abspath(os.path.expanduser(norm))
+    if not os.path.isfile(norm):
+        die("custom icon file not found: %s" % norm)
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try:
+        from PIL import Image
+    except ImportError:
+        ensure_modules()
+        from PIL import Image
+    im = Image.open(norm)
+    if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+        bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+        im = Image.alpha_composite(bg, im.convert("RGBA")).convert("RGB")
+    else:
+        im = im.convert("RGB")
+    w, h = im.size
+    if w != h:
+        side = min(w, h)
+        im = im.crop(((w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2))
+    if im.size != (256, 256):
+        im = im.resize((256, 256), Image.LANCZOS)
+    im.save(dst, format="JPEG", quality=92, subsampling=0, progressive=False, optimize=False)
+    say("Custom Switch icon installed -> %s (256x256 baseline RGB JPEG, %.1f KB)" % (dst, os.path.getsize(dst) / 1024.0))
+    return dst
+
+
+def switch_build(icon_arg=None):
     """Build the Switch NRO with devkitPro's make or the portable Linux builder (see docs/SWITCH.md)."""
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
             die("missing %s: run `python build.py data <arcade root>` first" % f)
 
+    if icon_arg:
+        install_switch_icon(icon_arg)
+    icon_path = switch_icon_path()
+    say("Switch icon: %s" % icon_path)
+
     bash = msys2_bash() if os.name == "nt" else None
     local_dkp = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
     if bash:
-        # devkit-env.sh inside this shell sets DEVKITPRO and puts the
-        # devkitA64 tools on PATH, so no Windows-side env vars are needed.
         project = msys2_path(ROOT)
-        run([bash, "--login", "-c", 'cd "%s" && make -C platform/switch' % project], cwd=ROOT)
+        icon_msys = msys2_path(icon_path)
+        run([bash, "--login", "-c", 'cd "%s" && make -C platform/switch ICON="%s"' % (project, icon_msys)], cwd=ROOT)
     elif which("make") and (os.environ.get("DEVKITPRO") or os.path.isdir(os.path.join(local_dkp, "libnx"))):
         env = dict(os.environ)
         if not env.get("DEVKITPRO"):
@@ -1218,10 +1269,10 @@ def switch_build():
                 + os.pathsep
                 + env.get("PATH", "")
             )
-        run(["make", "-C", os.path.join(ROOT, "platform", "switch")], cwd=ROOT, env=env)
+        run(["make", "-C", os.path.join(ROOT, "platform", "switch"), "ICON=" + icon_path], cwd=ROOT, env=env)
     elif platform.system() == "Linux" and platform.machine() in ("x86_64", "AMD64"):
-        # Fall back to the self-contained portable devkitPro builder on Linux x86_64.
-        run([sys.executable, os.path.join(ROOT, "platform", "switch", "build_switch.py"), "build"], cwd=ROOT)
+        env = dict(os.environ, FURA_SWITCH_ICON=icon_path)
+        run([sys.executable, os.path.join(ROOT, "platform", "switch", "build_switch.py"), "build"], cwd=ROOT, env=env)
     else:
         if not which("make"):
             die("make not found: use devkitPro's MSYS2 shell, or build on Linux/macOS (see docs/SWITCH.md)")
@@ -1258,6 +1309,7 @@ def main():
     ap.add_argument("-y", "--yes", dest="auto_yes", action="store_true", help="switch-setup: auto-accept prompts to install missing tools")
     ap.add_argument("--gemballa", metavar="JAPAN_DUMP", help="the Export version with the Gemballa cars from this Japan dump (data, all, gensrc, refresh; "
                     "wizard: answers its question, 'none' for none). tools/gemballa.py")
+    ap.add_argument("--icon", metavar="IMAGE_PATH", help="switch: optional custom icon image (converted to 256x256 baseline JPEG), or 'default'")
     a = ap.parse_args()
     if a.gemballa and a.cmd != "wizard":
         why = gemballa.problem(a.gemballa)
@@ -1293,7 +1345,7 @@ def main():
         _guided(a.cmd, a.jobs, a.arcade, a.auto_yes)
         return
     if a.cmd == "switch":
-        switch_build()
+        switch_build(a.icon)
         return
     if a.cmd == "refresh":
         if not a.arcade:
