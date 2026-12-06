@@ -17,9 +17,9 @@ Read **[`AGENTS.md`](AGENTS.md)** for full project instructions, build commands,
   - `src/hud.h` & `src/hud.c` — Race HUD + immediate-mode `hud_ui_*` widget primitives & font renderer
   - `src/anm.h` & `src/anm.c` — Arcade `.anm` 2D sprite animation engine (`640×480` → `1024×768` at `1.6x`)
   - `tools/extrapack.py` — Custom baked disc icons & top-bar headlines (`data/menu_extra.bin`)
-- **Fast Verification Workflow:**
-  1. Build Linux binary: `python3 build.py exe --target linux`
+- **Fast Verification Workflow (Unified `output/` Layout):**
+  1. Build Linux & Switch outputs (reusing shared `output/data/`):
+     `python3 setup.py --mode build --platforms linux,switch`
   2. Capture any screen headlessly:
-     `SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_GOTO=<id> MT3DX_SHOT=16 MT3DX_SHOT_DIR=/tmp/shots MT3DX_AUTOQUIT=18 ./build/linux/Fura3DXPlus Fura3DXPlus-Export/data --save /tmp/test_save --size 1280x720`
-  3. Build Switch NRO (`0100F4A03D000000`, `platform/switch/icon.jpg`):
-     `python3 build.py switch && cp -p platform/switch/Fura3DXPlus.nro output-switch/switch/Fura3DXPlus/Fura3DXPlus.nro`
+     `SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_GOTO=<id> MT3DX_SHOT=16 MT3DX_SHOT_DIR=/tmp/shots MT3DX_AUTOQUIT=18 ./output/linux/Fura3DXPlus output/data --save /tmp/test_save --size 1280x720`
+  3. Always follow the **Multi-Platform Adaptation Rules** in `AGENTS.md` (`app_pad_only`, `app_pad_pair_row`, multi-pad `app_input_p`/`app_axis_p`/`app_rumble_p`, always-available 1P pause) when adding features so PC, Nintendo Switch, and future handheld/console targets all work seamlessly.

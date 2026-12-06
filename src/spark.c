@@ -446,36 +446,42 @@ void spark_draw_tracks(const mat4 *proj, const mat4 *view, render_params *rp) {
  * the arcade's own setup and update leave (run under Unicorn: tools-wsl/jct/emu_jct*.py). ---- */
 #define JCT_PLATE_H 85.0f
 #define JCT_ARROW 70.0f
-static struct {
+#define JCT_SLOTS 4
+typedef struct {
   int prev, state[2], count[2], type[2];
   float p[2][3], d[2][3]; /* each board's two ends: setup (type, P, D): the left's are the left point and the span's, the right's the span's and the right point */
-} J;
+} jct_slot_t;
+static jct_slot_t J[JCT_SLOTS];
 
-void junction_reset(void) { memset(&J, 0, sizeof J); }
+void junction_reset(void) { memset(J, 0, sizeof J); }
 
 /* one arcade frame: the junction's state (0 none, 1 deciding, 2 left chosen, 3 right chosen) and its areas and lines from the arcade */
-void junction_step(const car_race *r, int on) {
+void junction_step_slot(int slot, const car_race *r, int on) {
+  if (slot < 0 || slot >= JCT_SLOTS) return;
+  jct_slot_t *j = &J[slot];
   int s = on ? r->jct_state : 0;
-  if (s != J.prev) {
-    J.prev = s;
+  if (s != j->prev) {
+    j->prev = s;
     if (s == 1) {
       const short *row = hud_jct_dest(r->jct_area[0], r->jct_area[1]);
-      J.type[0] = row[2], J.type[1] = row[4];
-      memcpy(J.p[0], r->jct_line[0], sizeof J.p[0]);
-      memcpy(J.d[0], r->jct_line[2], sizeof J.d[0]);
-      memcpy(J.p[1], r->jct_line[2], sizeof J.p[1]);
-      memcpy(J.d[1], r->jct_line[1], sizeof J.d[1]);
-      J.state[0] = J.state[1] = 1;
+      j->type[0] = row[2], j->type[1] = row[4];
+      memcpy(j->p[0], r->jct_line[0], sizeof j->p[0]);
+      memcpy(j->d[0], r->jct_line[2], sizeof j->d[0]);
+      memcpy(j->p[1], r->jct_line[2], sizeof j->p[1]);
+      memcpy(j->d[1], r->jct_line[1], sizeof j->d[1]);
+      j->state[0] = j->state[1] = 1;
     } else if (s == 2 || s == 3) {
-      J.state[0] = s == 2 ? 2 : 3;
-      J.state[1] = s == 2 ? 3 : 2;
+      j->state[0] = s == 2 ? 2 : 3;
+      j->state[1] = s == 2 ? 3 : 2;
     } else {
-      J.state[0] = J.state[1] = 0;
+      j->state[0] = j->state[1] = 0;
     }
-    J.count[0] = J.count[1] = 0;
+    j->count[0] = j->count[1] = 0;
   }
-  for (int k = 0; k < 2; ++k) J.count[k] += J.state[k] != 0 && !(J.state[k] > 1 && J.count[k] >= 60);
+  for (int k = 0; k < 2; ++k) j->count[k] += j->state[k] != 0 && !(j->state[k] > 1 && j->count[k] >= 60);
 }
+
+void junction_step(const car_race *r, int on) { junction_step_slot(0, r, on); }
 
 /* the cell of each picture: {uL, uR, vTop, vBot} (clCourseJunction::setup and ::update under Unicorn) */
 static void junction_cell(int side, int state, int type, float plate[4], float arrow[4]) {
@@ -489,28 +495,30 @@ static void junction_cell(int side, int state, int type, float plate[4], float a
   memcpy(arrow, ARROW[side][type & 1][dim], 4 * sizeof(float));
 }
 
-void junction_draw(const mat4 *proj, const mat4 *view, render_params *rp) {
+void junction_draw_slot(int slot, const mat4 *proj, const mat4 *view, render_params *rp) {
   static int tex_frame = -2, tex_arrow[2];
   if (tex_frame == -2) {
     tex_frame = anm_sprite(JID(1385));
     tex_arrow[0] = anm_sprite(JID(2005));
     tex_arrow[1] = anm_sprite(JID(2006));
   }
-  if (!J.state[0] && !J.state[1]) return;
+  if (slot < 0 || slot >= JCT_SLOTS) return;
+  const jct_slot_t *j = &J[slot];
+  if (!j->state[0] && !j->state[1]) return;
   const float *m = view->m;
   for (int k = 0; k < 2; ++k) {
-    if (!J.state[k] || (J.state[k] > 1 && J.count[k] >= 60)) continue;
-    float level = J.state[k] == 1 ? 0.75f + 0.25f * sinf(6.2831853f * (float)(J.count[k] % 30 + 1) / 30.0f) : 1.0f - (float)J.count[k] / 60.0f;
+    if (!j->state[k] || (j->state[k] > 1 && j->count[k] >= 60)) continue;
+    float level = j->state[k] == 1 ? 0.75f + 0.25f * sinf(6.2831853f * (float)(j->count[k] % 30 + 1) / 30.0f) : 1.0f - (float)j->count[k] / 60.0f;
     if (level <= 0.0f) continue;
     unsigned char c = (unsigned char)(255.0f * (level > 1.0f ? 1.0f : level) + 0.5f);
     float pc[4], ac[4];
-    junction_cell(k, J.state[k], J.type[k], pc, ac);
-    const float *P = J.p[k], *D = J.d[k];
+    junction_cell(k, j->state[k], j->type[k], pc, ac);
+    const float *P = j->p[k], *D = j->d[k];
     /* the frame: P and D, up by the plate's height; the arrow: the middle's span 70 across along the line, centred up the plate */
     float dir[3] = { P[0] - D[0], P[1] - D[1], P[2] - D[2] }, len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (len < 1e-3f) continue;
     float mid[3] = { 0.5f * (P[0] + D[0]), 0.5f * (P[1] + D[1]), 0.5f * (P[2] + D[2]) }, u[3];
-    for (int j = 0; j < 3; ++j) u[j] = dir[j] / len * 0.5f * JCT_ARROW;
+    for (int i = 0; i < 3; ++i) u[i] = dir[i] / len * 0.5f * JCT_ARROW;
     float wp[2][4][3] = {
       { { P[0], P[1] + JCT_PLATE_H, P[2] }, { D[0], D[1] + JCT_PLATE_H, D[2] }, { D[0], D[1], D[2] }, { P[0], P[1], P[2] } },
       { { mid[0] + u[0], mid[1] + u[1] + 0.5f * JCT_PLATE_H + 0.5f * JCT_ARROW, mid[2] + u[2] },
@@ -526,7 +534,7 @@ void junction_draw(const mat4 *proj, const mat4 *view, render_params *rp) {
       static const int UCOL[4] = { 0, 1, 1, 0 }, VROW[4] = { 0, 0, 1, 1 };
       for (int i = 0; i < 4; ++i) {
         const float *p = wp[q][i];
-        for (int j = 0; j < 3; ++j) v[i].pos[j] = m[j] * p[0] + m[4 + j] * p[1] + m[8 + j] * p[2] + m[12 + j];
+        for (int n = 0; n < 3; ++n) v[i].pos[n] = m[n] * p[0] + m[4 + n] * p[1] + m[8 + n] * p[2] + m[12 + n];
         v[i].uv[0] = cell[q][UCOL[i]], v[i].uv[1] = 1.0f - cell[q][2 + VROW[i]]; /* (the arcade's pictures are bottom up) */
         v[i].rgba[0] = v[i].rgba[1] = v[i].rgba[2] = c, v[i].rgba[3] = 255;
       }
@@ -534,3 +542,5 @@ void junction_draw(const mat4 *proj, const mat4 *view, render_params *rp) {
     }
   }
 }
+
+void junction_draw(const mat4 *proj, const mat4 *view, render_params *rp) { junction_draw_slot(0, proj, view, rp); }

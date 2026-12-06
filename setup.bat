@@ -1,20 +1,14 @@
 @echo off
-rem Double-click this to set up Fura3DXPlus: finds (or installs) Python, then runs build.py.
+rem Unified Fura3DXPlus setup & builder (Windows)
+rem Finds (or installs) Python 3, then launches setup.py (Data only / Platform build(s) only / Both / Tools).
 cd /d "%~dp0"
 title Fura3DXPlus Setup
 
-if not exist "build.py" (
-  echo [ERROR] build.py not found! Make sure you downloaded and extracted the full repository.
+if not exist "setup.py" (
+  echo [ERROR] setup.py not found! Make sure you downloaded and extracted the full repository.
   echo.
   pause
   exit /b 1
-)
-
-rem Quick reminder if required arcade dump assets aren't present yet
-if not exist "data\menu.bin" (
-  echo [NOTE] data\menu.bin not found yet.
-  echo        You will need your own WMMT 3DX+ arcade dump to extract required assets.
-  echo.
 )
 
 set "PY="
@@ -49,9 +43,8 @@ if not defined PY (
 )
 
 :run
-rem updater-safe: from here the rest of this file is read as one block, so the setup can replace this file while it runs.
 (
-  if "%~1"=="" (%PY% build.py wizard) else (%PY% build.py %*)
+  %PY% setup.py %*
   echo.
   pause
   exit /b

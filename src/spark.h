@@ -32,9 +32,12 @@ void spark_draw_backfire(const mat4 *proj, const mat4 *view, render_params *rp);
  * (the sparks, the smoke, the backfire: shift[k], the car's place drawn less its place in the step) is drawn moved with it, and a tyre mark's newest section only that far
  * on its way. alpha 1 (or shift NULL): as it was. */
 void spark_blend(const float (*shift)[3], float alpha);
-/* The route console's walls at a junction (clCourseJunctionManager): none up (a new race), one arcade frame of them from the race's junction state (on: a versus racing), and drawn, as the sparks */
+/* The route console's walls at a junction (clCourseJunctionManager): none up (a new race), one arcade frame of them from the race's junction state (on: a versus/free-drive racing), and drawn, as the sparks.
+ * Slot variants (0..3) support split-screen Local Multiplayer independently per viewport. */
 void junction_reset(void);
 void junction_step(const car_race *r, int on);
 void junction_draw(const mat4 *proj, const mat4 *view, render_params *rp);
+void junction_step_slot(int slot, const car_race *r, int on);
+void junction_draw_slot(int slot, const mat4 *proj, const mat4 *view, render_params *rp);
 
 #endif

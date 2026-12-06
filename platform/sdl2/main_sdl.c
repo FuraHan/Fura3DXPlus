@@ -1397,16 +1397,32 @@ int main(int argc, char **argv) {
     else if (argv[i][0] != '-') data = argv[i];
     else { fprintf(stderr, "unknown option %s\n", argv[i]); return 2; }
   }
-  /* Started with nothing (a double-click on the exe): the data and the saves are the folders next to the program. */
+  /* Started with nothing (a double-click on the exe): check ./data next to the program, then ../data (unified output/<platform>/ layout). */
   static char base_data[1024], base_save[1024];
   char *base = SDL_GetBasePath();
   if (!data && base) {
+    char probe[1100];
     snprintf(base_data, sizeof base_data, "%sdata", base);
-    data = base_data;
-  }
-  if (!save && base && data == base_data) {
-    snprintf(base_save, sizeof base_save, "%ssave", base);
-    save = base_save;
+    snprintf(probe, sizeof probe, "%s/menu.bin", base_data);
+    FILE *f = fopen(probe, "rb");
+    if (f) {
+      fclose(f);
+      data = base_data;
+      if (!save) { snprintf(base_save, sizeof base_save, "%ssave", base); save = base_save; }
+    } else {
+      snprintf(base_data, sizeof base_data, "%s../data", base);
+      snprintf(probe, sizeof probe, "%s/menu.bin", base_data);
+      f = fopen(probe, "rb");
+      if (f) {
+        fclose(f);
+        data = base_data;
+        if (!save) { snprintf(base_save, sizeof base_save, "%s../save", base); save = base_save; }
+      } else {
+        snprintf(base_data, sizeof base_data, "%sdata", base);
+        data = base_data;
+        if (!save) { snprintf(base_save, sizeof base_save, "%ssave", base); save = base_save; }
+      }
+    }
   }
   if (base) SDL_free(base);
   if (!data) {

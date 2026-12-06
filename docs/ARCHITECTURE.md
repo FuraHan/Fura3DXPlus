@@ -59,6 +59,24 @@ turn the implicit boundary into an explicit small interface and add `platform/sd
 That interface is deliberately about a dozen functions. If it grows past what the Android and SDL2 backends need, it is
 too big.
 
+## Platform capability adaptation (PC, handheld/console, and future targets)
+
+Shared engine code in `src/` must remain platform-neutral and adapt its UI and behavior through explicit capability
+hooks in `src/app.h` rather than assuming a desktop PC keyboard or display:
+
+- **Input capabilities:** Desktop frontends (`platform/sdl2/main_sdl.c`) expose keyboard + controller options
+  (`KB + PAD`, `KB ONLY`, `PAD ONLY`). Console and handheld frontends (`platform/switch/main_switch.c` and future
+  portable/console ports) call `app_pad_only(1)` to lock P1 to Pad 1, hide keyboard-only UI rows, and route physical
+  controller slots `0..3` directly to `1P..4P` via `app_input_p`, `app_axis_p`, and `app_rumble_p`.
+- **Native system controller pairing:** Frontends whose OS provides a controller grip/order pairing applet (such as
+  Nintendo Switch `hidLaShowControllerSupport`) call `app_pad_pair_row(1)` and poll `app_pad_pair_req(&min, &max)` on
+  the main loop thread, automatically surfacing `PAIR CONTROLLERS` in Local Multiplayer Setup and Options.
+- **Window / display capabilities:** Registered the same way (`app_window_row`, `app_aspect_row`, `app_pc_row`,
+  `app_frame_lock_row`, `app_firewall_row`, `app_loader_row`).
+- **Unified output layout (`output/`):** Data conversion runs once into `output/data/` (`build-info.json` tracks
+  region and Gemballa state). Platform builds stage binaries only into `output/<platform>/` (`linux`, `windows`,
+  `macos`, `switch/Fura3DXPlus`) without duplicating `output/data/`.
+
 ## Conventions
 
 - Generated or game-derived files are never committed (see `.gitignore`, `NOTICE.md`).

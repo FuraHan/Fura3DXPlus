@@ -1,11 +1,11 @@
 # Fura3DXPlus — Nintendo Switch port
 
 `platform/switch/` builds `Fura3DXPlus.nro`, a Nintendo Switch homebrew port of
-upstream **Super3DX+ v1.1.2** using **devkitA64 + libnx + switch-sdl2 + switch-mesa**.
-It includes a dedicated Switch frontend (`main_switch.c`), native Switch HD Rumble,
-official Horizon OS DVFS clock boost via `clkrst` (`sys-clk` compatible), physical
-Switch button labels, and POSIX/GLES shims (`nxport.h`, `include/sys/mman.h`) so
-upstream `src/` files stay unmodified.
+**Fura3DXPlus** (synced with **Super3DX+ v1.2.1**) using **devkitA64 + libnx + switch-sdl2 + switch-mesa**.
+It includes a dedicated Switch frontend (`main_switch.c`), pad-only Local Split-Screen Multiplayer
+(1P–4P controllers + CPU racers), native Switch Controller Support pairing applet (`hidLaShowControllerSupport`),
+per-player HD Rumble, official Horizon OS DVFS clock boost via `clkrst` (`sys-clk` compatible), physical
+Switch button labels, and POSIX/GLES shims (`nxport.h`, `include/sys/mman.h`).
 
 > Status: **tested on Switch hardware with the Export (English) build.** The
 > Japan (JPN) build has not been tried on Switch; use it at your own risk and
@@ -57,24 +57,19 @@ PowerShell):
 
 ## 3. Build
 
-### Option A — Guided Setup (Recommended: reuses an already-built desktop port)
+### Option A — Unified Setup (Recommended: Linux, Windows & macOS)
 
-Just like upstream's Android and Raspberry Pi setups, run the main desktop setup
-first (`./setup.sh` on Linux/macOS or `setup.bat` on Windows) so your converted
-`Fura3DXPlus-Export/` (or `Fura3DXPlus-Japan/`) build already exists, then run:
+Run the unified setup command (`./setup.sh` on Linux/macOS, `setup.bat` on Windows, or `python3 setup.py`):
 
 ```bash
-./setup-switch.sh
-# or point directly at an existing build from another folder (e.g. a Linux build):
-./setup-switch.sh /path/to/Fura3DXPlus-Export
+./setup.sh                                      # Interactive menu (Data only / Build platform(s) / Both / Tools)
+python3 setup.py --mode build --platforms switch # Build Switch NRO only (reuses shared output/data/)
+./setup-switch.sh                               # Shortcut for the Switch build command above
 ```
 
-On Windows, double-click `setup-switch.bat` (or drag & drop your `Fura3DXPlus-Export`
-folder onto it). Pass `-y` / `--yes` to auto-accept installation prompts. It reuses
-your already-converted `data/`, checks for and offers to install any missing build tools
-(`.super3dx/venv`, portable Zig, and devkitPro / Switch portlibs), regenerates only the
-fast C headers + synchronized `phys.img` when needed, builds `Fura3DXPlus.nro`, and
-stages `output-switch/switch/Fura3DXPlus/` ready to copy to your SD card.
+Shared converted game data is generated **once** in `output/data/` and is **never duplicated** inside platform folders.
+The Switch binary is staged to `output/switch/Fura3DXPlus/Fura3DXPlus.nro`. Copy `Fura3DXPlus.nro` and `output/data/`
+into `sdmc:/switch/Fura3DXPlus/` on your Switch SD card.
 
 ### Option B — Direct NRO Compile
 

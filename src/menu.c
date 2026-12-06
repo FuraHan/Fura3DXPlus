@@ -2415,12 +2415,14 @@ static void optl_arrow(float tx, float y, float s, int dir, float a, float k) {
 }
 
 /* the game options' first list: a page for each kind of setting (GAMEPLAY, DISPLAY, GRAPHICS: page_rows, one screen), then the screens of their own */
+static int OPT_PAIR_ID = 1;
 static int option_rows(menu_state *m, orow r[16]) {
   int n = 0;
   r[n++] = (orow){ "GAMEPLAY", "THE TIME LIMIT, THE MILEAGE SCREEN, THE CAMERA AND THE ROTARY BUZZER", OK_PAGE, NULL, MENU_PAGE_GAMEPLAY };
   r[n++] = (orow){ "DISPLAY", "THE WINDOW, THE ASPECT RATIO, THE FRAME RATE AND THE BLACK LEVEL", OK_PAGE, NULL, MENU_PAGE_DISPLAY };
   r[n++] = (orow){ "GRAPHICS", "TEXTURES, DRAW DISTANCE, REFLECTIONS, LIGHT TRAILS AND THE 3D'S QUALITY", OK_PAGE, NULL, MENU_PAGE_GRAPHICS };
   r[n++] = (orow){ "VIBRATION", "CONTROLLER RUMBLE: WALL HITS, EXPANSION JOINTS AND TIRE SLIP", OK_RUMBLE, NULL };
+  if (m->pad_pair_row) r[n++] = (orow){ "PAIR CONTROLLERS", "OPEN THE SYSTEM CONTROLLER PAIRING AND GRIP ORDER SCREEN (1P - 4P)", OK_ACT, &OPT_PAIR_ID };
   r[n++] = (orow){ "NETWORK OPTIONS", "TOOLS FOR FIXING VERSUS CONNECTION PROBLEMS", OK_NET, NULL };
   r[n++] = (orow){ "DEBUG OPTIONS", "ADDITIONAL INFORMATION READOUTS", OK_SUB, NULL };
   r[n++] = (orow){ "INFORMATION", "ABOUT THIS PORT", OK_INFO, NULL };
@@ -2841,6 +2843,7 @@ static void draw_net(const menu_state *m, int clock, int bars, float screen_w, f
 
 /* ---- Local split-screen multiplayer setup lobby (MENU_LOCAL_SETUP) ---- */
 static int LOCAL_START_ID = 1;
+static int LOCAL_PAIR_ID = 2;
 static int local_setup_rows(menu_state *m, orow r[12]) {
   static const char *const PL[3] = { "2P", "3P", "4P" };
   static const char *const HUM[5] = { "0 (ALL CPU)", "1 HUMAN", "2 HUMANS", "3 HUMANS", "4 HUMANS" };
@@ -2853,15 +2856,19 @@ static int local_setup_rows(menu_state *m, orow r[12]) {
   int max_h = m->local_players + 2;
   if (m->local_humans > max_h) m->local_humans = max_h;
   if (m->local_humans < 0) m->local_humans = 0;
+  if (m->pad_only) m->local_p1_input = 2; /* console/handheld: P1 is always Pad 1 */
   int n = 0;
   r[n++] = (orow){ "PLAYERS", "2P SIDE-BY-SIDE, 3P BLUR-STYLE (2 TOP + 1 BOTTOM), OR 4P 2X2 GRID", OK_STEP, &m->local_players, 2, PL };
   r[n++] = (orow){ "HUMAN PLAYERS", "HOW MANY SEATS ARE HUMAN. REMAINING SEATS ARE CONTROLLED BY CPU RACERS", OK_STEP, &m->local_humans, max_h, HUM };
   r[n++] = (orow){ "CPU DIFFICULTY", "DRIVING SKILL AND TUNE LEVEL OF CPU SEATS (EASY ~440HP TO ACE 820HP)", OK_STEP, &m->local_ai_diff, 4, DIFF };
   r[n++] = (orow){ "VERSUS BOOST", "ARCADE KEEPS BATTLES CLOSE WITH GENTLE CATCH-UP. OFF IS PURE RAW PACE", OK_STEP, &m->local_ai_boost, 1, BST };
   r[n++] = (orow){ "VIEW MODE", "SPLIT ALL SHOWS CPU SCREENS TOO. AUTO USES FULL-SCREEN WHEN 1 HUMAN PLAYS", OK_STEP, &m->local_cpu_view, 1, VW };
-  r[n++] = (orow){ "P1 INPUT", "KB + PAD SHARES PAD 1 WITH KEYBOARD. KB ONLY ASSIGNS PAD 1 TO PLAYER 2", OK_STEP, &m->local_p1_input, 2, P1 };
+  if (!m->pad_only)
+    r[n++] = (orow){ "P1 INPUT", "KB + PAD SHARES PAD 1 WITH KEYBOARD. KB ONLY ASSIGNS PAD 1 TO PLAYER 2", OK_STEP, &m->local_p1_input, 2, P1 };
   r[n++] = (orow){ "DISTANCE", "LENGTH OF THE LOCAL VERSUS RACE (UP TO 50 KM)", OK_STEP, &m->local_km, 7, KM };
   r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR RANDOM TIME OF DAY FOR THE RACE", OK_STEP, &m->local_time, 2, TM };
+  if (m->pad_pair_row)
+    r[n++] = (orow){ "PAIR CONTROLLERS", "OPEN THE SYSTEM CONTROLLER PAIRING AND GRIP ORDER SCREEN", OK_ACT, &LOCAL_PAIR_ID };
   r[n++] = (orow){ "START LOCAL MULTIPLAYER", "BEGIN CAR SELECT, MAP VOTE, AND FULL-TUNE SETUP", OK_ACT, &LOCAL_START_ID };
   return n;
 }
@@ -2871,7 +2878,10 @@ static void local_setup_enter(menu_state *m) {
   go(m, MENU_LOCAL_SETUP);
   m->bars = 1;
   m->local_start_req = 0;
-  if (m->local_row < 0 || m->local_row >= 9) m->local_row = 0;
+  if (m->pad_only) m->local_p1_input = 2;
+  orow r[12];
+  int n = local_setup_rows(m, r);
+  if (m->local_row < 0 || m->local_row >= n) m->local_row = 0;
 }
 
 static void local_setup_step(menu_state *m, const menu_in *in) {
@@ -2884,7 +2894,17 @@ static void local_setup_step(menu_state *m, const menu_in *in) {
   int n = local_setup_rows(m, r);
   if (optl_step(m, r, n, &m->local_row, in)) {
     snd_menu(SND_SELECT);
-    if (m->local_row >= 0 && m->local_row < n && r[m->local_row].kind == OK_ACT) m->local_start_req = 1;
+    if (m->local_row >= 0 && m->local_row < n && r[m->local_row].kind == OK_ACT) {
+      if (r[m->local_row].v == &LOCAL_PAIR_ID) {
+        int npl = m->local_players + 2;
+        m->pad_pair_min = m->local_humans > 0 ? m->local_humans : 1;
+        if (m->pad_pair_min > npl) m->pad_pair_min = npl;
+        m->pad_pair_max = npl;
+        m->pad_pair_req = 1;
+      } else {
+        m->local_start_req = 1;
+      }
+    }
   }
 }
 
@@ -2918,16 +2938,17 @@ static void draw_local_setup(const menu_state *m, int clock, int bars, float scr
     if (is_cpu) {
       snprintf(line, sizeof line, "%dP  CPU (%s)", i + 1, DIFF[d]);
     } else {
-      int slot = m->local_p1_input == 1 ? i - 1 : i;
+      int p1_mode = m->pad_only ? 2 : m->local_p1_input;
+      int slot = p1_mode == 1 ? i - 1 : i;
       const char *pad = (slot >= 0 && slot < 4 && m->local_pad_names[slot][0]) ? m->local_pad_names[slot] : NULL;
       if (i == 0) {
-        if (m->local_p1_input == 0) snprintf(line, sizeof line, "1P  KEYBOARD%s%s", pad ? " + " : "", pad ? pad : "");
-        else if (m->local_p1_input == 1) snprintf(line, sizeof line, "1P  KEYBOARD");
+        if (p1_mode == 0) snprintf(line, sizeof line, "1P  KEYBOARD%s%s", pad ? " + " : "", pad ? pad : "");
+        else if (p1_mode == 1) snprintf(line, sizeof line, "1P  KEYBOARD");
         else snprintf(line, sizeof line, "1P  %s", pad ? pad : "NO CONTROLLER CONNECTED");
       } else {
         snprintf(line, sizeof line, "%dP  %s", i + 1, pad ? pad : "NO CONTROLLER CONNECTED");
       }
-      ready = (i == 0 && m->local_p1_input != 2) || pad != NULL;
+      ready = (i == 0 && p1_mode != 2) || pad != NULL;
     }
     hud_ui_text(line, 20.0f * k, (y + 13.0f + 11.5f * (float)i) * k, 1.7f,
                 is_cpu ? 0.35f : ready ? PCOL[i][0] : 0.65f,
@@ -3022,6 +3043,11 @@ static void option_step(menu_state *m, const menu_in *in) {
     int kind = m->focus >= 0 && m->focus < n ? r[m->focus].kind : OK_SUB;
     if (kind == OK_INFO) portinfo_enter(m);
     else if (kind == OK_RUMBLE) rumble_enter(m);
+    else if (kind == OK_ACT) {
+      m->pad_pair_min = 1;
+      m->pad_pair_max = 4;
+      m->pad_pair_req = 1;
+    }
     else if (kind == OK_PAGE) graphics_enter(m, r[m->focus].max);
     else if (kind == OK_NET) net_enter(m);
     else hudopt_enter(m);

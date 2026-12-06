@@ -1555,6 +1555,11 @@ static int local_vs_all_last = 0;
 
 void hud_set_local_vs(int on) { local_vs_all_last = on != 0; }
 
+static struct { int prev, counter, boards, t, ft, side; } jct_hud[4] = {
+  { 0, 0, 0, 0, -1, 0 }, { 0, 0, 0, 0, -1, 0 }, { 0, 0, 0, 0, -1, 0 }, { 0, 0, 0, 0, -1, 0 }
+};
+static int jct_snd_tick[2] = { -1000, -1000 };
+
 void hud_reset_alarms(void) {
   for (int i = 0; i < 4; ++i) {
     last_t0[i] = -1;
@@ -1562,9 +1567,12 @@ void hud_reset_alarms(void) {
     remain_t0[i] = -1;
     remain_km[i] = 0;
     remain_prev[i] = -1.0f;
+    jct_hud[i].prev = jct_hud[i].counter = jct_hud[i].boards = jct_hud[i].t = jct_hud[i].side = 0;
+    jct_hud[i].ft = -1;
   }
   vs_alarm_snd_tick = -1000;
   remain_snd_tick = -1000;
+  jct_snd_tick[0] = jct_snd_tick[1] = -1000;
 }
 
 static void draw_vs_last(const car_state *car, int story) {
@@ -1704,7 +1712,7 @@ const short *hud_jct_dest(int from, int to) {
 }
 
 static void draw_junction(const car_state *car) {
-  static int a_msg = -2, a_sel, a_flash, prev, counter, boards, t, ft = -1, side;
+  static int a_msg = -2, a_sel, a_flash;
   if (a_msg == -2) {
     a_msg = anm_find("cons_g_bunki_mes_select");
     a_sel = anm_find("cons_g_bunki_select");
@@ -1713,38 +1721,46 @@ static void draw_junction(const car_state *car) {
   const car_race *r = &car->race;
   int s = r->play_state == 2 && r->countdown <= 0.0f ? r->jct_state : 0;
   if (a_msg < 0 || a_sel < 0) return;
-  if (s != prev) {
-    prev = s;
+  int sl = meter_slot_cur & 3;
+  int tick = (int)car->lamp_tick;
+  if (s != jct_hud[sl].prev) {
+    jct_hud[sl].prev = s;
     if (s == 1) {
-      counter = 80, boards = 0, t = 0, ft = -1;
-      snd_menu(SND_TIME_EXTEND);
+      jct_hud[sl].counter = 80, jct_hud[sl].boards = 0, jct_hud[sl].t = 0, jct_hud[sl].ft = -1;
+      if (tick - jct_snd_tick[0] >= 120 || tick < jct_snd_tick[0]) {
+        jct_snd_tick[0] = tick;
+        snd_menu(SND_TIME_EXTEND);
+      }
     } else if (s == 2 || s == 3) {
-      side = s == 3;
-      t = 0, counter = 75, boards = 2;
-      ft = 0;
-      snd_effect("turning5", 1.0f);
-    } else if (!counter) {
-      boards = 0;
+      jct_hud[sl].side = s == 3;
+      jct_hud[sl].t = 0, jct_hud[sl].counter = 75, jct_hud[sl].boards = 2;
+      jct_hud[sl].ft = 0;
+      if (tick - jct_snd_tick[1] >= 120 || tick < jct_snd_tick[1]) {
+        jct_snd_tick[1] = tick;
+        snd_effect("turning5", 1.0f);
+      }
+    } else if (!jct_hud[sl].counter) {
+      jct_hud[sl].boards = 0;
     }
   }
   int shown = 0;
   if (s == 1) {
-    if (counter > 0 && (counter -= hud_ticks) <= 0) counter = 0, boards = 1, t = 0;
-    shown = boards == 1 ? 1 : 2;
-  } else if (counter > 0) {
-    if ((counter -= hud_ticks) <= 0) counter = 0, boards = 0;
-    shown = boards == 2 ? 3 : 0;
+    if (jct_hud[sl].counter > 0 && (jct_hud[sl].counter -= hud_ticks) <= 0) jct_hud[sl].counter = 0, jct_hud[sl].boards = 1, jct_hud[sl].t = 0;
+    shown = jct_hud[sl].boards == 1 ? 1 : 2;
+  } else if (jct_hud[sl].counter > 0) {
+    if ((jct_hud[sl].counter -= hud_ticks) <= 0) jct_hud[sl].counter = 0, jct_hud[sl].boards = 0;
+    shown = jct_hud[sl].boards == 2 ? 3 : 0;
   }
-  if (ft >= 0 && (ft += hud_ticks) > 95) ft = -1;
-  if (ft >= 0 && a_flash >= 0) { /* (the edges' flare across the whole window: a wide one is stretched from the 4:3 layout's middle out to its sides) */
+  if (jct_hud[sl].ft >= 0 && (jct_hud[sl].ft += hud_ticks) > 95) jct_hud[sl].ft = -1;
+  if (jct_hud[sl].ft >= 0 && a_flash >= 0) { /* (the edges' flare across the whole window: a wide one is stretched from the 4:3 layout's middle out to its sides) */
     float sx = (1024.0f + 2.0f * EDGE) / 1024.0f;
-    anm_draw_xy(a_flash, (side ? 101 : 1) + (ft < 94 ? ft : 94), 1, 320.0f * (1.0f - sx), 0, sx, 1, NULL, 0);
+    anm_draw_xy(a_flash, (jct_hud[sl].side ? 101 : 1) + (jct_hud[sl].ft < 94 ? jct_hud[sl].ft : 94), 1, 320.0f * (1.0f - sx), 0, sx, 1, NULL, 0);
   }
   if (!shown) return;
   if (shown == 2) { /* (the message) */
     anm_swap mes = { anm_sprite(T_JCT_MES), uv(UV_JCT_CHOOSE) };
-    anm_draw_ex(a_msg, t % 60, 1, 0, 0, &mes, 1);
-    t += hud_ticks;
+    anm_draw_ex(a_msg, jct_hud[sl].t % 60, 1, 0, 0, &mes, 1);
+    jct_hud[sl].t += hud_ticks;
     return;
   }
   const short *row = NULL;
@@ -1755,9 +1771,9 @@ static void draw_junction(const car_state *car) {
   anm_swap sw[4] = { { anm_sprite(T_JCT_L), uv(row[2] < 1 ? 248 : 249) }, { anm_sprite(T_JCT_R), uv(row[4] == 2 ? 250 : 251) },
                      { anm_sprite(T_JCT_NAME_L), uv(row[3]) }, { anm_sprite(T_JCT_NAME_R), uv(row[5]) } };
   int f;
-  if (shown == 1) f = t < 60 ? t : 60; /* (frames 0..59 bring the boards in, 60 holds; the chosen board's flash is from 61, the right one's from 161: not looped through) */
-  else f = (side ? 160 : 60) + (t < 15 ? t : 14);
-  t += hud_ticks;
+  if (shown == 1) f = jct_hud[sl].t < 60 ? jct_hud[sl].t : 60; /* (frames 0..59 bring the boards in, 60 holds; the chosen board's flash is from 61, the right one's from 161: not looped through) */
+  else f = (jct_hud[sl].side ? 160 : 60) + (jct_hud[sl].t < 15 ? jct_hud[sl].t : 14);
+  jct_hud[sl].t += hud_ticks;
   anm_draw_ex(a_sel, f, 1, 0, 0, sw, 4);
 }
 /* the speed camera's flash (clOrvis: a clSpriteAnime of cons_g__flash_orvis.anm, its anime 0x23; clOrvis::awake plays its 20 frames

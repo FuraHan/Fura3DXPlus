@@ -531,8 +531,11 @@ static void rx_reset(void) {
   an_on = e ? atoi(e) != 0 : 1;
 }
 
+static int car_multi_sim(void);
+
 /* after the arcade frame: this car's velocity from its position, and whether it changed like a hit with a close car */
 static void rx_detect(void) {
+  if (car_multi_sim()) return; /* local lockstep split-screen has 0 ms latency; single-instance statics collide across sims */
   float pm[3] = { MF(P.m + 0x408u), MF(P.m + 0x40cu), MF(P.m + 0x410u) };
   int ok = rx_have_pm;
   float v[3] = { (pm[0] - rx_pm[0]) * 60.0f, (pm[1] - rx_pm[1]) * 60.0f, (pm[2] - rx_pm[2]) * 60.0f };
@@ -606,6 +609,7 @@ static void rx_apply(int pcb, uint32_t e, uint32_t rp, uint32_t count, uint32_t 
 }
 
 static void lx_override(void) {
+  if (car_multi_sim()) return; /* local lockstep split-screen: packets are exact same-frame, no network lag compensation */
   uint32_t ncnt = M32(LX_NCNT);
   lx_hook_cnt = ncnt;
   for (int i = 0; i < CAR_LINK_MACHINES; ++i) {
@@ -670,6 +674,7 @@ static void lx_override(void) {
 
 /* after the arcade frame: what Compensate made of each other machine, and what the packet it started from said */
 static void lx_record(void) {
+  if (car_multi_sim()) return;
   rx_detect();
   uint32_t ncnt = lx_hook_cnt;
   for (int i = 0; i < CAR_LINK_MACHINES; ++i) {
@@ -728,6 +733,7 @@ static void sp_reset(void) {
 }
 #define AN_DEG (360.0f / 65536.0f)
 static void sp_look(int pcb, const unsigned char *packet, uint32_t count) {
+  if (car_multi_sim()) return;
   float pos[3], vel[3];
   int16_t e16[3];
   memcpy(pos, packet + LX_POS, sizeof pos);
@@ -880,6 +886,7 @@ static void bb_line(const char *tag, int k) {
 }
 
 static void bb_step(const car_state *c) {
+  if (car_multi_sim() && !getenv("MT3DX_BBTEST")) return; /* single-instance camera blackbox collides across split-screen sims and stalls Switch SD I/O */
   if (c->race.play_state != 2 || c->race.countdown > 0.0f) {
     BB.n = 0;
     return;
@@ -1418,7 +1425,7 @@ static void read_race(car_race *r) {
   }
   P.jct_prev = r->jct_state;
   memcpy(r->jct_line, P.jct_saved, sizeof r->jct_line);
-  { /* (the versus' junction vote, yt::CBranch: its state 1 not yet, 2 crossed, 3 decided; decided early, with no vote, when the goal is at the junction) */
+  if (!car_multi_sim()) { /* (the versus' junction vote, yt::CBranch: its state 1 not yet, 2 crossed, 3 decided; decided early, with no vote, when the goal is at the junction) */
     static uint32_t was;
     uint32_t now = M32(0x9813a90u) | (uint32_t)M8(0x9813a88u) << 8; /* (the Export's addresses: CBranch's state and early flag) */
     if (now != was && M32(0x98138f0u)) fprintf(stderr, "junction vote: state %u%s\n", now & 0xffu, now >> 8 ? " (decided early)" : "");
@@ -1509,7 +1516,7 @@ static void read_race(car_race *r) {
       if (gone && lx) W8(lx + 8u, 0); /* (a machine that left: off the road for the game too, out of the ranking) */
       r->vs_on[i] = lx && i < P.vs_race && !gone;
       if (!r->vs_on[i]) continue;
-      { /* (measuring: a rival that goes off the road and on again changes the ranking and the last stretch's call with it) */
+      if (!car_multi_sim()) { /* (measuring: a rival that goes off the road and on again changes the ranking and the last stretch's call with it) */
         static int was_on[CAR_RIVALS] = { -1, -1, -1 }, flips[CAR_RIVALS];
         int on = M8(lx + 8u) != 0;
         if (was_on[i] >= 0 && on != was_on[i] && flips[i]++ < 40) NETLOG("versus rival %d on the road: %d -> %d (its odometer %.0f m, mine %.0f m)\n", i, was_on[i], on, (double)(MF(M32(lx + 0x240u) + 0x30u) * 0.001f), (double)(odo * 0.001f));
@@ -1605,7 +1612,7 @@ static void read_traffic(car_state *c) {
     car_traffic *t = &c->traffic[c->n_traffic++];
     t->model = P.traffic_model[i];
     memcpy(t->body, VA(P.disp + 4), sizeof t->body);
-    if (!P.vs_race) continue;
+    if (!P.vs_race || car_multi_sim()) continue;
     const float sx = t->body[12], sz = t->body[14];
     float ox = sx, oz = sz;
     if (tseen >> i & 1u) {
@@ -1639,7 +1646,7 @@ static void read_traffic(car_state *c) {
     T[i].src[0] = sx, T[i].src[1] = sz, T[i].out[0] = ox, T[i].out[1] = oz;
     tnow |= 1u << i;
   }
-  if (P.vs_race) {
+  if (P.vs_race && !car_multi_sim()) {
     tseen = tnow;
     if (++steps >= 600) {
       if (jumps || shown_jumps) NETLOG("versus traffic: %d source jumps, %d drawn jumps (over 3 m in a step) in 600 steps; the largest source jump %.1f m\n", jumps, shown_jumps, (double)jmax * 0.1);
@@ -1717,7 +1724,7 @@ static void read_rival(car_state *c) {
       c->rival_brake[i] = M8(P.disp + 0x144);
       c->rival_spot[i] = M8(P.disp + 0x146) == 1;
       if (P.vs_race && i < P.vs_n) c->rival_spot[i] = !net_flash_of(P.vs[i].pcb); /* (a machine's own headlights as it sends them: the rival code shows them always) */
-      if (P.vs_race && i < P.vs_n) { /* (measuring: the shown car's step against the last one's: a jerk of more than 0.6 m is a jump the player sees) */
+      if (P.vs_race && i < P.vs_n && !car_multi_sim()) { /* (measuring: the shown car's step against the last one's: a jerk of more than 0.6 m is a jump the player sees) */
         static float rp_[CAR_RIVALS][3], rd_[CAR_RIVALS][3];
         static int rok[CAR_RIVALS], rlog_, rjumps[CAR_RIVALS], rsteps, rtotal;
         static float rmax[CAR_RIVALS];
@@ -2334,6 +2341,7 @@ void car_sim_select(int slot) {
 }
 
 int car_sim_active(void) { return SIM_CUR; }
+static int car_multi_sim(void) { return SIM_SLOTS[1].inited != 0; }
 
 void car_sim_free_extras(void) {
   car_sim_select(0);

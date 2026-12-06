@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+"""Unified cross-platform setup & builder for Fura3DXPlus (Linux / Windows / macOS / Nintendo Switch).
+
+Produces ONE shared converted game data folder (`output/data/`) and per-platform binaries
+(`output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/`)
+WITHOUT duplicating `data/` inside each platform folder.
+
+Interactive usage:
+    ./setup.sh              (Linux / macOS)
+    setup.bat               (Windows)
+    python3 setup.py        (any OS)
+
+Direct CLI usage:
+    python3 setup.py --mode data [ARCADE_DUMP] [--gemballa JP_DUMP|none] [--full] [--no-media]
+    python3 setup.py --mode build --platforms linux,switch [-O -O2] [-j 8] [-y]
+    python3 setup.py --mode both [ARCADE_DUMP] --platforms linux,switch [--gemballa JP_DUMP|none]
+    python3 setup.py --mode tools [--platforms windows,switch] [-y]
+"""
+import argparse
+import hashlib
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+OUTPUT_DIR = os.path.join(ROOT, "output")
+DATA_DIR = os.path.join(OUTPUT_DIR, "data")
+SAVE_DIR = os.path.join(OUTPUT_DIR, "save")
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import build as B  # noqa: E402
+from setupkit import ask, yes, step, run_logged, explain_failure, find_game, game_from, browse_folder  # noqa: E402
+import gemballa  # noqa: E402
+
+BUILD_PY_SUBCMDS = {
+    "wizard", "update", "pi", "android", "switch", "switch-setup",
+    "gensrc", "refresh", "doctor", "setup-zig", "setup-sdl2",
+    "data", "exe", "package", "all",
+}
+
+
+def host_platform():
+    if os.name == "nt":
+        return "windows"
+    if platform.system() == "Darwin":
+        return "macos"
+    return "linux"
+
+
+def say(*args):
+    print(*args, flush=True)
+
+
+def available_platforms():
+    hp = host_platform()
+    if hp == "linux":
+        return ["linux", "windows", "switch"]
+    if hp == "windows":
+        return ["windows", "switch"]
+    return ["macos", "switch"]
+
+
+def data_status():
+    menu_bin = os.path.join(DATA_DIR, "menu.bin")
+    phys_img = os.path.join(DATA_DIR, "phys.img")
+    info = B.read_info(DATA_DIR) or {}
+    ready = os.path.isfile(menu_bin) and os.path.isfile(phys_img)
+    return ready, info
+
+
+def platform_status():
+    checks = {
+        "linux": os.path.join(OUTPUT_DIR, "linux", "Fura3DXPlus"),
+        "windows": os.path.join(OUTPUT_DIR, "windows", "Fura3DXPlus.exe"),
+        "macos": os.path.join(OUTPUT_DIR, "macos", "Fura3DXPlus.app", "Contents", "MacOS", "Fura3DXPlus"),
+        "switch": os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus", "Fura3DXPlus.nro"),
+    }
+    return {k: os.path.isfile(v) for k, v in checks.items()}
+
+
+def _confirm(question, default=True, auto_yes=False):
+    if auto_yes:
+        say("%s [%s] y (--yes)" % (question, "Y/n" if default else "y/N"))
+        return True
+    return yes(question, default=default)
+
+
+def ensure_data_tools(auto_yes=False):
+    """Ensure Python venv modules + ffmpeg are ready for data conversion."""
+    B.ensure_modules()
+    ff = B.find_ffmpeg()
+    if not ff and os.name == "nt":
+        say("\nffmpeg (converts arcade sound and movies) was not found.")
+        if B.which("winget") and _confirm("Install ffmpeg now with winget?", True, auto_yes):
+            subprocess.run(["winget", "install", "--id", "Gyan.FFmpeg", "-e", "--accept-package-agreements", "--accept-source-agreements"])
+            ff = B.find_ffmpeg()
+        if not ff and _confirm("Download a portable copy of ffmpeg into .super3dx/? (~200 MB)", True, auto_yes):
+            ff = B.setup_ffmpeg()
+    if not ff:
+        say("\n[MISSING] ffmpeg is required for audio/movie conversion.")
+        if os.name == "nt":
+            say("  Install with: winget install Gyan.FFmpeg")
+        elif platform.system() == "Darwin":
+            say("  Install with: brew install ffmpeg")
+        else:
+            say("  Install with: sudo apt install ffmpeg   (or pacman -S ffmpeg)")
+        return False
+    os.environ["FFMPEG"] = ff
+    say("ffmpeg: " + ff)
+    return True
+
+
+def ensure_platform_tools(targets, auto_yes=False):
+    """Ensure compilers, SDL2, and Switch devkitPro are installed for all requested target platforms."""
+    hp = host_platform()
+    ok = True
+    for t in targets:
+        if t == "windows":
+            if not (B.find_zig() or B.which("x86_64-w64-mingw32-gcc-posix", "x86_64-w64-mingw32-gcc")):
+                if _confirm("Download portable Zig compiler for Windows target?", True, auto_yes):
+                    B.setup_zig()
+                else:
+                    ok = False
+            else:
+                say("[windows] C compiler: found")
+            if not B.sdl2_mingw():
+                if _confirm("Download SDL2 + ANGLE libraries for Windows target?", True, auto_yes):
+                    B.setup_sdl2()
+                else:
+                    ok = False
+            else:
+                say("[windows] SDL2 + ANGLE: found")
+        elif t == "linux":
+            if hp != "linux":
+                say("[linux] Native Linux builds require a Linux host.")
+                ok = False
+                continue
+            missing = []
+            if not B.which("gcc", "clang", "cc"):
+                missing.append("gcc/clang")
+            has_sdl = bool(B.which("sdl2-config")) or (
+                bool(B.which("pkg-config")) and subprocess.run([B.which("pkg-config"), "--exists", "sdl2"]).returncode == 0
+            )
+            if not has_sdl:
+                missing.append("SDL2 dev files")
+            if missing:
+                say("[linux] Missing: %s" % ", ".join(missing))
+                say("  Ubuntu/Debian: sudo apt install build-essential libsdl2-dev libegl1-mesa-dev libgles2-mesa-dev")
+                say("  Arch/CachyOS : sudo pacman -S base-devel sdl2 mesa")
+                ok = False
+            else:
+                say("[linux] C compiler + SDL2: found")
+        elif t == "macos":
+            if hp != "macos":
+                say("[macos] macOS builds require a Mac.")
+                ok = False
+                continue
+            missing = []
+            if not B.which("clang", "cc"):
+                missing.append("Xcode command line tools (xcode-select --install)")
+            if not (B.which("sdl2-config") or (B.which("pkg-config") and subprocess.run([B.which("pkg-config"), "--exists", "sdl2"]).returncode == 0)):
+                missing.append("SDL2 (brew install sdl2)")
+            if missing:
+                say("[macos] Missing: %s" % ", ".join(missing))
+                ok = False
+            else:
+                say("[macos] Clang + SDL2: found")
+        elif t == "switch":
+            local_dkp = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
+            has_dkp = bool(os.environ.get("DEVKITPRO")) or os.path.isdir(os.path.join(local_dkp, "libnx")) or (os.name == "nt" and B.msys2_bash())
+            if has_dkp:
+                say("[switch] devkitPro / libnx: found")
+            elif hp == "linux" and platform.machine() in ("x86_64", "AMD64"):
+                if _confirm("Download portable devkitPro + libnx + switch-sdl2 + switch-mesa into platform/switch/.devkitpro/?", True, auto_yes):
+                    B.run([sys.executable, os.path.join(ROOT, "platform", "switch", "build_switch.py"), "setup-dkp"], cwd=ROOT)
+                else:
+                    ok = False
+            elif os.name == "nt":
+                say("[switch] devkitPro MSYS2 was not found at C:\\devkitPro.")
+                say("  Install devkitPro Updater (https://github.com/devkitPro/installer/releases), select 'Nintendo Switch Development',")
+                say("  then in devkitPro MSYS2 run: dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib")
+                ok = False
+            else:
+                say("[switch] Set DEVKITPRO and install switch-dev, switch-sdl2, switch-mesa, switch-zlib (see docs/SWITCH.md).")
+                ok = False
+    return ok
+
+
+def prompt_arcade_dump(given_folder=None):
+    game = game_from(given_folder) if given_folder else None
+    if not game and not given_folder:
+        for g in B.last_game()[:1]:
+            say("Last arcade dump used here:\n    " + g)
+            if yes("Use it again?"):
+                game = find_game(g)
+    while not game:
+        if given_folder:
+            say("\nNo `main` file and `data/` folder found in: %s" % given_folder)
+        say("\nEnter the path to your WMMT 3DX+ arcade dump (Enter to browse, q to quit):")
+        ans = ask("> ")
+        if ans.lower() == "q":
+            return None
+        given_folder = ans or browse_folder()
+        if not given_folder:
+            continue
+        game = game_from(given_folder)
+    return game
+
+
+def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False, auto_yes=False):
+    """Convert or incrementally update the single shared output/data/ folder + generated C sources."""
+    say("\n--- Step: Game Data & Generated Sources (output/data/) ---")
+    if not ensure_data_tools(auto_yes=auto_yes):
+        return 1
+
+    game = prompt_arcade_dump(arcade_arg)
+    if not game:
+        return 1
+
+    md5 = hashlib.md5(open(os.path.join(game, "main"), "rb").read()).hexdigest()
+    region = B.KNOWN.get(md5, "Custom")
+    say("Game dump: %s (%s)" % (game, region))
+
+    ready, info = data_status()
+    jp = B.ask_gemballa(info if info and info.get("main_md5") == md5 else None, gem_arg) if region == "Export" else None
+    if jp:
+        os.environ["SUPER3DX_GEMBALLA"] = jp
+    else:
+        os.environ.pop("SUPER3DX_GEMBALLA", None)
+
+    redo = B.steps_to_redo(info) if (ready and not full and info and info.get("main_md5") == md5) else None
+    gem_change = redo is not None and bool(jp) != bool(B.gemballa_of(info))
+    if gem_change:
+        redo = [s for s in B.STEP_ONLY if s in redo or s in B.GEM_STEPS]
+
+    t0 = time.time()
+    os.makedirs(DATA_DIR, exist_ok=True)
+    os.makedirs(SAVE_DIR, exist_ok=True)
+    log = os.path.join(ROOT, "build", "logs", "setup-data-%s.txt" % time.strftime("%Y%m%d-%H%M%S"))
+    say("(Log: %s)\n" % os.path.relpath(log, ROOT))
+
+    if redo is not None:
+        if not redo:
+            say("output/data/ is already up to date — regenerating C sources & phys.img only.")
+        else:
+            say("Incremental data update — redoing quick steps: %s" % ", ".join(redo))
+        # Always run gensrc (--phys) so src/*db.h, src/phys/phys_rc.c and output/data/phys.img stay synchronized
+        cmd_gen = [sys.executable, os.path.join(ROOT, "tools", "pipeline.py"), "gen", game, "--phys"]
+        rc = run_logged(cmd_gen, log)
+        if rc:
+            explain_failure(log, rc)
+            return rc
+        for s in redo:
+            if s not in B.GEN_STEPS:
+                rc = run_logged([sys.executable, os.path.join(ROOT, "tools", "pipeline.py"), "convert", game, "--only", s], log)
+                if rc:
+                    explain_failure(log, rc)
+                    return rc
+        if region == "Export" and not jp:
+            B.drop_gemballa(DATA_DIR)
+    else:
+        say("Running full arcade data conversion into %s (this takes a while on first run)..." % DATA_DIR)
+        cmd = [sys.executable, os.path.join(ROOT, "build.py"), "data", game]
+        if no_media:
+            cmd.append("--no-media")
+        rc = run_logged(cmd, log)
+        if rc:
+            explain_failure(log, rc)
+            return rc
+
+    B.write_info(DATA_DIR, md5, region, game)
+    say("\nData ready in %s (%.1f min)." % (DATA_DIR, (time.time() - t0) / 60.0))
+    return 0
+
+
+def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False):
+    """Compile and stage each selected platform into output/<platform>/ without duplicating output/data/."""
+    if not jobs:
+        jobs = os.cpu_count() or 2
+    missing_gen = [f for f in B.GENERATED if not os.path.isfile(os.path.join(ROOT, f))]
+    if missing_gen:
+        say("\n[ERROR] Missing generated C sources (%s)." % ", ".join(missing_gen))
+        say("Run Data conversion first (Mode 1 or Mode 3) so generated headers & phys_rc.c exist.")
+        return 1
+
+    say("\n--- Step: Build Platform Outputs (%s) ---" % ", ".join(targets))
+    if not ensure_platform_tools(targets, auto_yes=auto_yes):
+        return 1
+
+    for t in targets:
+        say("\n>>> Building target: %s" % t)
+        t0 = time.time()
+        if t == "switch":
+            B.switch_build()
+        else:
+            B.build_exe(t, None, opt, jobs)
+            B.package(t)
+        say("<<< %s finished in %.1f s" % (t, time.time() - t0))
+
+    say("\n============================================================")
+    say("All requested platform builds are ready under: %s" % OUTPUT_DIR)
+    say("  Shared data : %s" % DATA_DIR)
+    say("  Shared save : %s" % SAVE_DIR)
+    for t in targets:
+        if t == "switch":
+            say("  switch      : %s" % os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus", "Fura3DXPlus.nro"))
+        else:
+            say("  %-11s : %s" % (t, os.path.join(OUTPUT_DIR, t)))
+    say("============================================================")
+    return 0
+
+
+def prompt_platforms():
+    avail = available_platforms()
+    hp = host_platform()
+    say("\nSelect platform(s) to build (no duplicate data/ will be copied into them):")
+    say("  1) Current OS only (%s)" % hp)
+    idx = 2
+    mapping = {"1": [hp]}
+    for p in avail:
+        label = {
+            "linux": "Linux          -> output/linux/",
+            "windows": "Windows        -> output/windows/" + (" (cross-compile via Zig)" if hp != "windows" else ""),
+            "macos": "macOS          -> output/macos/",
+            "switch": "Nintendo Switch -> output/switch/Fura3DXPlus/Fura3DXPlus.nro",
+        }[p]
+        say("  %d) %s" % (idx, label))
+        mapping[str(idx)] = [p]
+        idx += 1
+    say("  %d) ALL available (%s)" % (idx, ", ".join(avail)))
+    mapping[str(idx)] = list(avail)
+    say("  (Tip: enter multiple numbers separated by commas, e.g. 2,4)")
+
+    ans = ask("Choice [1]: ", "1")
+    chosen = []
+    for part in ans.split(","):
+        k = part.strip().lower()
+        if k in mapping:
+            for p in mapping[k]:
+                if p not in chosen:
+                    chosen.append(p)
+        elif k in avail and k not in chosen:
+            chosen.append(k)
+    return chosen or [hp]
+
+
+def interactive_main(args):
+    ready, info = data_status()
+    pstat = platform_status()
+    say("")
+    say("============================================================")
+    say("  Fura3DXPlus Unified Setup (Linux / Windows / macOS / Switch)")
+    say("============================================================")
+    if ready:
+        gem = " + Gemballa" if B.gemballa_of(info) else ""
+        say("  Shared data : output/data/  [READY — %s%s, built %s]" % (
+            info.get("region", "converted"), gem, info.get("built", "unknown")))
+    else:
+        say("  Shared data : output/data/  [NOT BUILT YET]")
+    built_list = [k for k, v in pstat.items() if v]
+    say("  Built plats : %s" % (", ".join(built_list) if built_list else "(none yet)"))
+    say("")
+    say("  What would you like to do?")
+    say("    1) Convert / update game data ONLY   (output/data/ + generated C sources)")
+    say("    2) Build platform output(s) ONLY     (reuses output/data/, fast!)")
+    say("    3) Do BOTH                           (data + selected platform output(s))")
+    say("    4) Check / install required tools    (Python venv, Zig, SDL2, ffmpeg, devkitPro)")
+    say("    q) Quit")
+
+    choice = ask("\nChoice [2]: " if ready else "\nChoice [3]: ", "2" if ready else "3").strip().lower()
+    if choice == "q":
+        return 0
+    if choice == "1":
+        return run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
+    if choice == "2":
+        if not ready:
+            say("\n[NOTE] output/data/ is not present yet. You can still compile binaries if generated C headers exist.")
+        plats = prompt_platforms()
+        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes)
+    if choice == "3":
+        plats = prompt_platforms()
+        rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
+        if rc != 0:
+            return rc
+        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes)
+    if choice == "4":
+        plats = prompt_platforms()
+        ensure_data_tools(auto_yes=args.auto_yes)
+        ensure_platform_tools(plats, auto_yes=args.auto_yes)
+        B.doctor()
+        return 0
+    say("Unknown choice: %s" % choice)
+    return 1
+
+
+def parse_platforms_arg(raw):
+    avail = available_platforms()
+    if not raw or raw.lower() == "host":
+        return [host_platform()]
+    if raw.lower() == "all":
+        return avail
+    out = []
+    for p in raw.split(","):
+        p = p.strip().lower()
+        if p == "host":
+            p = host_platform()
+        if p in ("linux", "windows", "macos", "switch") and p not in out:
+            out.append(p)
+    return out or [host_platform()]
+
+
+def main():
+    os.environ["PYTHONUTF8"] = "1"
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
+
+    # Backward compatibility: forward bare build.py subcommands (e.g. `./setup.sh doctor`, `./setup.sh exe --target linux`)
+    if len(sys.argv) > 1 and sys.argv[1] in BUILD_PY_SUBCMDS:
+        sys.exit(subprocess.call([sys.executable, os.path.join(ROOT, "build.py")] + sys.argv[1:]))
+
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("arcade", nargs="?", help="Optional path to WMMT 3DX+ arcade dump folder (with main and data/)")
+    ap.add_argument("--mode", choices=["data", "build", "both", "tools"], help="Non-interactive action mode")
+    ap.add_argument("--platforms", default="host", help="Comma-separated targets: host, linux, windows, macos, switch, all")
+    ap.add_argument("--gemballa", metavar="JAPAN_DUMP", help="Path to Japan dump for Gemballa cars, or 'none'")
+    ap.add_argument("--full", action="store_true", help="Force full data reconversion")
+    ap.add_argument("--no-media", action="store_true", help="Skip audio/movie conversion during data build")
+    ap.add_argument("-O", dest="opt", default="-O2", help="Compiler optimization flag (default: -O2)")
+    ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 2, help="Parallel compile jobs")
+    ap.add_argument("-y", "--yes", dest="auto_yes", action="store_true", help="Auto-confirm tool download prompts")
+    args = ap.parse_args()
+
+    try:
+        if not args.mode:
+            sys.exit(interactive_main(args))
+        if args.mode == "tools":
+            plats = parse_platforms_arg(args.platforms)
+            ensure_data_tools(auto_yes=args.auto_yes)
+            ok = ensure_platform_tools(plats, auto_yes=args.auto_yes)
+            B.doctor()
+            sys.exit(0 if ok else 1)
+        if args.mode == "data":
+            sys.exit(run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes))
+        if args.mode == "build":
+            plats = parse_platforms_arg(args.platforms)
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes))
+        if args.mode == "both":
+            plats = parse_platforms_arg(args.platforms)
+            rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
+            if rc != 0:
+                sys.exit(rc)
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes))
+    except KeyboardInterrupt:
+        sys.exit("\nStopped. Nothing is broken: run setup again whenever you like.")
+
+
+if __name__ == "__main__":
+    main()

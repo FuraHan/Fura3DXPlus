@@ -54,6 +54,7 @@ typedef struct {
   int kind, phase;
   float x, y;
   int code, flags;
+  int player;
 } input_ev;
 
 static struct {
@@ -256,21 +257,21 @@ static double now_s(void) {
   return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
 }
 
-static void push_input(int bkind, int code, int flags) {
+static void push_input_p(int player, int bkind, int code, int flags) {
   SDL_LockMutex(P.mx);
-  if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ 2, bkind, 0, 0, code, flags };
+  if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ 2, bkind, 0, 0, code, flags, player };
   SDL_UnlockMutex(P.mx);
 }
 
 static void push_ev(int kind, int phase, float x, float y) {
   SDL_LockMutex(P.mx);
-  if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ kind, phase, x, y, 0, 0 };
+  if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ kind, phase, x, y, 0, 0, 0 };
   SDL_UnlockMutex(P.mx);
 }
 
-static void push_axis(int axis, int v) {
+static void push_axis_p(int player, int axis, int v) {
   SDL_LockMutex(P.mx);
-  if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ 3, axis, v / 32767.0f, 0, 0, 0 };
+  if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ 3, axis, v / 32767.0f, 0, 0, 0, player };
   SDL_UnlockMutex(P.mx);
 }
 
@@ -401,30 +402,78 @@ static void lv_present(int level, int w, int h, int win_w, int win_h) {
   if (dither) glEnable(GL_DITHER);
 }
 
-/* ---- Controllers, Native Switch HD Rumble & Real Switch Button Mapping ---- */
+/* ---- Controllers, Native Switch HD Rumble, Multi-Pad Local Multi & Native Pairing Applet ---- */
 static SDL_GameController *PAD[8];
-static double PAD_NEXT[BP_COUNT];
-static int PAD_HELD[BP_COUNT];
+static SDL_JoystickID PAD_ID[8] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+static int PAD_SWAP[8];
+static double PAD_NEXT[9][BP_COUNT];
+static int PAD_HELD[9][BP_COUNT];
+
+static int pad_slot_by_id(SDL_JoystickID id) {
+  for (int i = 0; i < 8; ++i)
+    if (PAD[i] && PAD_ID[i] == id) return i;
+  return -1;
+}
+
+static int pad_slot_to_player(int slot) {
+  if (slot < 0 || slot >= 8) return -1;
+  if (!app_local_active()) return 0;
+  /* Switch / handheld is pad-only (no keyboard): physical controller slot 0..3 maps directly to 1P..4P */
+  return slot < 4 ? slot : -1;
+}
+
+#ifdef __SWITCH__
+static const char *nx_slot_name(int slot) {
+  if (slot < 0 || slot >= 4) return NULL;
+  if (slot == 0 && (hidGetNpadStyleSet(HidNpadIdType_Handheld) & HidNpadStyleTag_NpadHandheld))
+    return "HANDHELD";
+  static const HidNpadIdType NPAD_IDS[4] = { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3, HidNpadIdType_No4 };
+  u32 st = hidGetNpadStyleSet(NPAD_IDS[slot]);
+  if (st & HidNpadStyleTag_NpadFullKey) return "PRO CONTROLLER";
+  if (st & HidNpadStyleTag_NpadJoyDual) return "DUAL JOY-CON";
+  if (st & HidNpadStyleTag_NpadJoyLeft) return "JOY-CON (L)";
+  if (st & HidNpadStyleTag_NpadJoyRight) return "JOY-CON (R)";
+  if (st & HidNpadStyleTag_NpadGc) return "GAMECUBE PAD";
+  if (st) return "SWITCH CONTROLLER";
+  return NULL;
+}
+#endif
+
+static void pad_publish_names(void) {
+  for (int i = 0; i < 4; ++i) {
+#ifdef __SWITCH__
+    app_set_pad_info(i, nx_slot_name(i));
+#else
+    const char *nm = PAD[i] ? SDL_GameControllerName(PAD[i]) : NULL;
+    app_set_pad_info(i, nm && *nm ? nm : NULL);
+#endif
+  }
+}
 
 #ifdef __SWITCH__
 static HidVibrationDeviceHandle vib_handheld[2];
-static HidVibrationDeviceHandle vib_fullkey[2];
-static HidVibrationDeviceHandle vib_joydual[2];
-static HidVibrationDeviceHandle vib_joyleft;
-static HidVibrationDeviceHandle vib_joyright;
-static int vib_handheld_ok, vib_fullkey_ok, vib_joydual_ok, vib_joyleft_ok, vib_joyright_ok;
+static HidVibrationDeviceHandle vib_fullkey[4][2];
+static HidVibrationDeviceHandle vib_joydual[4][2];
+static HidVibrationDeviceHandle vib_joyleft[4];
+static HidVibrationDeviceHandle vib_joyright[4];
+static int vib_handheld_ok;
+static int vib_fullkey_ok[4], vib_joydual_ok[4], vib_joyleft_ok[4], vib_joyright_ok[4];
 
 static void nx_rumble_init(void) {
+  static const HidNpadIdType NPAD_IDS[4] = { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3, HidNpadIdType_No4 };
   vib_handheld_ok = R_SUCCEEDED(hidInitializeVibrationDevices(vib_handheld, 2, HidNpadIdType_Handheld, HidNpadStyleTag_NpadHandheld));
-  vib_fullkey_ok = R_SUCCEEDED(hidInitializeVibrationDevices(vib_fullkey, 2, HidNpadIdType_No1, HidNpadStyleTag_NpadFullKey));
-  vib_joydual_ok = R_SUCCEEDED(hidInitializeVibrationDevices(vib_joydual, 2, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyDual));
-  vib_joyleft_ok = R_SUCCEEDED(hidInitializeVibrationDevices(&vib_joyleft, 1, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyLeft));
-  vib_joyright_ok = R_SUCCEEDED(hidInitializeVibrationDevices(&vib_joyright, 1, HidNpadIdType_No1, HidNpadStyleTag_NpadJoyRight));
-  fprintf(stderr, "HD Rumble init: handheld=%d fullkey=%d joydual=%d joyL=%d joyR=%d\n",
-          vib_handheld_ok, vib_fullkey_ok, vib_joydual_ok, vib_joyleft_ok, vib_joyright_ok);
+  for (int p = 0; p < 4; ++p) {
+    vib_fullkey_ok[p] = R_SUCCEEDED(hidInitializeVibrationDevices(vib_fullkey[p], 2, NPAD_IDS[p], HidNpadStyleTag_NpadFullKey));
+    vib_joydual_ok[p] = R_SUCCEEDED(hidInitializeVibrationDevices(vib_joydual[p], 2, NPAD_IDS[p], HidNpadStyleTag_NpadJoyDual));
+    vib_joyleft_ok[p] = R_SUCCEEDED(hidInitializeVibrationDevices(&vib_joyleft[p], 1, NPAD_IDS[p], HidNpadStyleTag_NpadJoyLeft));
+    vib_joyright_ok[p] = R_SUCCEEDED(hidInitializeVibrationDevices(&vib_joyright[p], 1, NPAD_IDS[p], HidNpadStyleTag_NpadJoyRight));
+  }
+  fprintf(stderr, "HD Rumble init: handheld=%d p1(fk=%d jd=%d jl=%d jr=%d)\n",
+          vib_handheld_ok, vib_fullkey_ok[0], vib_joydual_ok[0], vib_joyleft_ok[0], vib_joyright_ok[0]);
 }
 
-static void nx_rumble_send(float lo, float hi) {
+static void nx_rumble_send_p(int p, float lo, float hi) {
+  if (p < 0 || p >= 4) return;
   if (lo < 0.0f) lo = 0.0f;
   if (lo > 1.0f) lo = 1.0f;
   if (hi < 0.0f) hi = 0.0f;
@@ -436,65 +485,73 @@ static void nx_rumble_send(float lo, float hi) {
     .freq_high = 320.0f,
   };
   HidVibrationValue vals[2] = { v, v };
-  if (vib_handheld_ok && (hidGetNpadStyleSet(HidNpadIdType_Handheld) & HidNpadStyleTag_NpadHandheld)) {
+  static const HidNpadIdType NPAD_IDS[4] = { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3, HidNpadIdType_No4 };
+  if (p == 0 && vib_handheld_ok && (hidGetNpadStyleSet(HidNpadIdType_Handheld) & HidNpadStyleTag_NpadHandheld)) {
     hidSendVibrationValues(vib_handheld, vals, 2);
   }
-  u32 p1_style = hidGetNpadStyleSet(HidNpadIdType_No1);
-  if (vib_fullkey_ok && (p1_style & HidNpadStyleTag_NpadFullKey)) {
-    hidSendVibrationValues(vib_fullkey, vals, 2);
+  u32 st = hidGetNpadStyleSet(NPAD_IDS[p]);
+  if (vib_fullkey_ok[p] && (st & HidNpadStyleTag_NpadFullKey)) {
+    hidSendVibrationValues(vib_fullkey[p], vals, 2);
   }
-  if (vib_joydual_ok && (p1_style & HidNpadStyleTag_NpadJoyDual)) {
-    hidSendVibrationValues(vib_joydual, vals, 2);
+  if (vib_joydual_ok[p] && (st & HidNpadStyleTag_NpadJoyDual)) {
+    hidSendVibrationValues(vib_joydual[p], vals, 2);
   }
-  if (vib_joyleft_ok && (p1_style & HidNpadStyleTag_NpadJoyLeft)) {
-    hidSendVibrationValue(vib_joyleft, &v);
+  if (vib_joyleft_ok[p] && (st & HidNpadStyleTag_NpadJoyLeft)) {
+    hidSendVibrationValue(vib_joyleft[p], &v);
   }
-  if (vib_joyright_ok && (p1_style & HidNpadStyleTag_NpadJoyRight)) {
-    hidSendVibrationValue(vib_joyright, &v);
+  if (vib_joyright_ok[p] && (st & HidNpadStyleTag_NpadJoyRight)) {
+    hidSendVibrationValue(vib_joyright[p], &v);
   }
 }
 
 static void nx_rumble_stop(void) {
-  nx_rumble_send(0.0f, 0.0f);
+  for (int p = 0; p < 4; ++p) nx_rumble_send_p(p, 0.0f, 0.0f);
 }
 #endif
 
 static void pad_rumble_frame(void) {
-  static Uint16 sent_low, sent_high;
-  static Uint32 sent_at;
-  float lo, hi;
-  app_rumble(&lo, &hi);
-  Uint16 l = (Uint16)(lo * 65535.0f), h = (Uint16)(hi * 65535.0f);
+  static Uint16 sent_low[4], sent_high[4];
+  static Uint32 sent_at[4];
   Uint32 now = SDL_GetTicks();
-  int changed = abs((int)l - (int)sent_low) > 1500 || abs((int)h - (int)sent_high) > 1500 || ((l == 0) != (sent_low == 0)) || ((h == 0) != (sent_high == 0));
-  if (!changed && !((l || h) && now - sent_at >= 80)) return;
+  int n_pl = app_local_active() ? 4 : 1;
+  for (int p = 0; p < 4; ++p) {
+    float lo = 0.0f, hi = 0.0f;
+    if (p < n_pl) app_rumble_p(p, &lo, &hi);
+    Uint16 l = (Uint16)(lo * 65535.0f), h = (Uint16)(hi * 65535.0f);
+    int changed = abs((int)l - (int)sent_low[p]) > 1500 || abs((int)h - (int)sent_high[p]) > 1500
+               || ((l == 0) != (sent_low[p] == 0)) || ((h == 0) != (sent_high[p] == 0));
+    if (!changed && !((l || h) && now - sent_at[p] >= 80)) continue;
 #ifdef __SWITCH__
-  nx_rumble_send(lo, hi);
+    nx_rumble_send_p(p, lo, hi);
 #else
-  for (int i = 0; i < 8; ++i)
-    if (PAD[i]) SDL_GameControllerRumble(PAD[i], l, h, l || h ? 120 : 0);
+    if (PAD[p]) SDL_GameControllerRumble(PAD[p], l, h, l || h ? 120 : 0);
 #endif
-  sent_low = l, sent_high = h, sent_at = now;
+    sent_low[p] = l, sent_high[p] = h, sent_at[p] = now;
+  }
 }
 
 static void pad_open(int index) {
   if (!SDL_IsGameController(index)) return;
+  SDL_JoystickID dev_id = SDL_JoystickGetDeviceInstanceID(index);
   for (int i = 0; i < 8; ++i) {
-    if (PAD[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(PAD[i])) == SDL_JoystickGetDeviceInstanceID(index))
-      return; /* already open */
+    if (PAD[i] && PAD_ID[i] == dev_id) return; /* already open */
   }
   for (int i = 0; i < 8; ++i) {
     if (!PAD[i]) {
       PAD[i] = SDL_GameControllerOpen(index);
       if (PAD[i]) {
+        PAD_ID[i] = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(PAD[i]));
         /* In switch-sdl2's joystick driver, raw button 0 is always HidNpadButton_A (physical Switch A, East)
          * and raw button 1 is always HidNpadButton_B (physical Switch B, South).
          * Check which raw button SDL_CONTROLLER_BUTTON_A is bound to so physical Switch A is ALWAYS BP_A! */
+        PAD_SWAP[i] = 0;
         SDL_GameControllerButtonBind bind_a = SDL_GameControllerGetBindForButton(PAD[i], SDL_CONTROLLER_BUTTON_A);
         if (bind_a.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON && bind_a.value.button == 1) {
+          PAD_SWAP[i] = 1;
           P.swap_ab_xy = 1;
         }
-        fprintf(stderr, "pad %d: %s (swap_ab_xy=%d)\n", i, SDL_GameControllerName(PAD[i]), P.swap_ab_xy);
+        fprintf(stderr, "pad %d: %s (id=%d swap_ab_xy=%d)\n", i, SDL_GameControllerName(PAD[i]), (int)PAD_ID[i], PAD_SWAP[i]);
+        pad_publish_names();
       }
       return;
     }
@@ -503,30 +560,42 @@ static void pad_open(int index) {
 
 static void pad_close(SDL_JoystickID id) {
   for (int i = 0; i < 8; ++i)
-    if (PAD[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(PAD[i])) == id) {
+    if (PAD[i] && PAD_ID[i] == id) {
       SDL_GameControllerClose(PAD[i]);
       PAD[i] = NULL;
+      PAD_ID[i] = -1;
+      PAD_SWAP[i] = 0;
+      memset(PAD_HELD[i], 0, sizeof PAD_HELD[i]);
+      pad_publish_names();
     }
 }
 
-static void pad_input(int code, int down) {
-  if (code < 0 || code >= BP_COUNT || PAD_HELD[code] == down) return;
-  PAD_HELD[code] = down;
-  if (down) PAD_NEXT[code] = now_s() + 0.4;
-  push_input(BIND_PAD, code, down);
+static void pad_input_slot(int slot, int code, int down) {
+  if (slot < 0 || slot >= 9 || code < 0 || code >= BP_COUNT || PAD_HELD[slot][code] == down) return;
+  PAD_HELD[slot][code] = down;
+  if (down) PAD_NEXT[slot][code] = now_s() + 0.4;
+  int pl = slot == 8 ? 0 : pad_slot_to_player(slot);
+  if (pl >= 0) push_input_p(pl, BIND_PAD, code, down);
 }
 
 static void pad_repeat(void) {
   double t = now_s();
-  for (int c = 0; c < BP_COUNT; ++c)
-    if (PAD_HELD[c] && t >= PAD_NEXT[c]) {
-      push_input(BIND_PAD, c, 1 | 2);
-      PAD_NEXT[c] = t + 0.12;
-    }
+  for (int s = 0; s < 9; ++s) {
+    if (s < 8 && !PAD[s]) continue;
+    int pl = s == 8 ? 0 : pad_slot_to_player(s);
+    if (pl < 0) continue;
+    for (int c = 0; c < BP_COUNT; ++c)
+      if (PAD_HELD[s][c] && t >= PAD_NEXT[s][c]) {
+        push_input_p(pl, BIND_PAD, c, 1 | 2);
+        PAD_NEXT[s][c] = t + 0.12;
+      }
+  }
 }
 
-static void pad_button(int button, int down) {
-  if (P.swap_ab_xy) {
+static void pad_button_id(SDL_JoystickID id, int button, int down) {
+  int slot = pad_slot_by_id(id);
+  if (slot < 0) return;
+  if (PAD_SWAP[slot]) {
     if (button == SDL_CONTROLLER_BUTTON_A) button = SDL_CONTROLLER_BUTTON_B;
     else if (button == SDL_CONTROLLER_BUTTON_B) button = SDL_CONTROLLER_BUTTON_A;
     else if (button == SDL_CONTROLLER_BUTTON_X) button = SDL_CONTROLLER_BUTTON_Y;
@@ -550,35 +619,97 @@ static void pad_button(int button, int down) {
   };
   if (button < 0 || button >= SDL_CONTROLLER_BUTTON_MAX || button == SDL_CONTROLLER_BUTTON_GUIDE) return;
   if (CODE[button] == 0 && button != SDL_CONTROLLER_BUTTON_A) return;
-  pad_input(CODE[button], down);
+  pad_input_slot(slot, CODE[button], down);
 }
 
-static void pad_axis_input(int code, int v, int on, int off) {
-  pad_input(code, PAD_HELD[code] ? v > off : v > on);
+static void pad_axis_input(int slot, int code, int v, int on, int off) {
+  pad_input_slot(slot, code, PAD_HELD[slot][code] ? v > off : v > on);
 }
 
-static void wheel_axis_sink(int axis, int v) { push_axis(axis, v); }
-static void wheel_button_sink(int code, int down) { pad_input(code, down); }
+static void wheel_axis_sink(int axis, int v) { push_axis_p(0, axis, v); }
+static void wheel_button_sink(int code, int down) { pad_input_slot(8, code, down); }
 
-static void pad_axis(int axis, int v) {
-  push_axis(axis, v);
+static void pad_axis_id(SDL_JoystickID id, int axis, int v) {
+  int slot = pad_slot_by_id(id);
+  if (slot < 0) return;
+  int pl = pad_slot_to_player(slot);
+  if (pl >= 0) push_axis_p(pl, axis, v);
   switch (axis) {
   case SDL_CONTROLLER_AXIS_LEFTX:
-    pad_axis_input(BP_STICK_LEFT, -v, 14000, 8000);
-    pad_axis_input(BP_STICK_RIGHT, v, 14000, 8000);
+    pad_axis_input(slot, BP_STICK_LEFT, -v, 14000, 8000);
+    pad_axis_input(slot, BP_STICK_RIGHT, v, 14000, 8000);
     return;
   case SDL_CONTROLLER_AXIS_LEFTY:
-    pad_axis_input(BP_STICK_UP, -v, 14000, 8000);
-    pad_axis_input(BP_STICK_DOWN, v, 14000, 8000);
+    pad_axis_input(slot, BP_STICK_UP, -v, 14000, 8000);
+    pad_axis_input(slot, BP_STICK_DOWN, v, 14000, 8000);
     return;
   case SDL_CONTROLLER_AXIS_TRIGGERRIGHT:
-    pad_axis_input(BP_RT, v, 16000, 8000);
+    pad_axis_input(slot, BP_RT, v, 16000, 8000);
     return;
   case SDL_CONTROLLER_AXIS_TRIGGERLEFT:
-    pad_axis_input(BP_LT, v, 16000, 8000);
+    pad_axis_input(slot, BP_LT, v, 16000, 8000);
     return;
   }
 }
+
+#ifdef __SWITCH__
+/* Launch the official Horizon OS Controller Support applet ("Change Grip/Order") for 1P-4P pairing */
+static void nx_show_controller_support(int min_p, int max_p) {
+  if (min_p < 1) min_p = 1;
+  if (min_p > 4) min_p = 4;
+  if (max_p < min_p) max_p = min_p;
+  if (max_p < 2) max_p = 4; /* always show the multi-controller grip/order UI so the user can pair pads */
+  if (max_p > 4) max_p = 4;
+
+  nx_rumble_stop();
+  if (P.audio) SDL_PauseAudioDevice(P.audio, 1);
+
+  HidLaControllerSupportArg arg;
+  hidLaCreateControllerSupportArg(&arg);
+  arg.hdr.player_count_min = (s8)min_p;
+  arg.hdr.player_count_max = (s8)max_p;
+  arg.hdr.enable_take_over_connection = 1;
+  arg.hdr.enable_left_justify = 1;
+  arg.hdr.enable_permit_joy_dual = 1;
+  arg.hdr.enable_single_mode = 0;
+  arg.hdr.enable_identification_color = 1;
+  static const HidLaControllerSupportArgColor COLS[4] = {
+    { 255,  89,  89, 255 }, /* 1P Red */
+    {  89, 166, 255, 255 }, /* 2P Blue */
+    {  89, 230, 115, 255 }, /* 3P Green */
+    { 255, 217,  64, 255 }, /* 4P Yellow */
+  };
+  static const char *const LABS[4] = { "1P", "2P", "3P", "4P" };
+  static const HidNpadIdType IDS[4] = { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3, HidNpadIdType_No4 };
+  arg.enable_explain_text = 1;
+  for (int i = 0; i < 4; ++i) {
+    arg.identification_color[i] = COLS[i];
+    hidLaSetExplainText(&arg, LABS[i], IDS[i]);
+  }
+
+  HidLaControllerSupportResultInfo res;
+  memset(&res, 0, sizeof res);
+  Result rc = hidLaShowControllerSupport(&res, &arg);
+  fprintf(stderr, "controller support applet: rc=0x%08x players=%d selected=0x%x\n",
+          (unsigned)rc, (int)res.player_count, (unsigned)res.selected_id);
+
+  /* Clear held buttons and stale events, then refresh SDL gamepads & HD rumble handles */
+  memset(PAD_HELD, 0, sizeof PAD_HELD);
+  SDL_LockMutex(P.mx);
+  P.n_ev = 0;
+  SDL_UnlockMutex(P.mx);
+  SDL_PumpEvents();
+  SDL_Event drop;
+  while (SDL_PollEvent(&drop)) {
+    if (drop.type == SDL_CONTROLLERDEVICEADDED) pad_open(drop.cdevice.which);
+    else if (drop.type == SDL_CONTROLLERDEVICEREMOVED) pad_close(drop.cdevice.which);
+  }
+  for (int i = 0; i < SDL_NumJoysticks(); ++i) pad_open(i);
+  nx_rumble_init();
+  pad_publish_names();
+  if (P.audio) SDL_PauseAudioDevice(P.audio, 0);
+}
+#endif
 
 static void fit_window(int ww, int wh, int *fw, int *fh) {
   *fw = ww > 1 ? ww : 1;
@@ -761,11 +892,11 @@ static void poll_events(int *left_down, int *finger_down) {
     case SDL_CONTROLLERBUTTONDOWN:
     case SDL_CONTROLLERBUTTONUP:
       if (e.cbutton.which != wheel_instance())
-        pad_button(e.cbutton.button, e.type == SDL_CONTROLLERBUTTONDOWN);
+        pad_button_id(e.cbutton.which, e.cbutton.button, e.type == SDL_CONTROLLERBUTTONDOWN);
       break;
     case SDL_CONTROLLERAXISMOTION:
       if (e.caxis.which != wheel_instance())
-        pad_axis(e.caxis.axis, e.caxis.value);
+        pad_axis_id(e.caxis.which, e.caxis.axis, e.caxis.value);
       break;
     case SDL_JOYDEVICEADDED:
     case SDL_JOYDEVICEREMOVED:
@@ -816,7 +947,7 @@ static void poll_events(int *left_down, int *finger_down) {
     case SDL_KEYUP: {
       int down = e.type == SDL_KEYDOWN, sym = (int)e.key.keysym.sym;
       if (down && sym == SDLK_ESCAPE && !app_bind_capturing()) P.quit = 1;
-      push_input(BIND_KEY, sym, down | (e.key.repeat ? 2 : 0));
+      push_input_p(0, BIND_KEY, sym, down | (e.key.repeat ? 2 : 0));
       break;
     }
     }
@@ -1055,6 +1186,11 @@ int main(int argc, char **argv) {
     P.fail = 1;
   } else {
     app_console();
+    app_pad_only(1);
+#ifdef __SWITCH__
+    app_pad_pair_row(1);
+#endif
+    pad_publish_names();
     app_display_hz(60.0f);
     app_resize(fb_w, fb_h);
     bgm_init(P.data_dir);
@@ -1065,6 +1201,7 @@ int main(int argc, char **argv) {
   int movie = -1;
   int left_down = 0;
   int finger_down = 0;
+  unsigned pad_poll_tick = 0;
 
   while (!P.quit && !P.fail
 #ifdef __SWITCH__
@@ -1095,12 +1232,26 @@ int main(int argc, char **argv) {
 
     for (int i = 0; i < n; ++i) {
       if (ev[i].kind == 1) app_press_start();
-      else if (ev[i].kind == 3) app_axis(ev[i].phase, ev[i].x);
+      else if (ev[i].kind == 3) app_axis_p(ev[i].player, ev[i].phase, ev[i].x);
       else if (ev[i].kind == 4) app_readout(-1);
       else if (ev[i].kind == 5) app_phys(-1);
       else if (ev[i].kind == 6) app_tune(-1);
-      else if (ev[i].kind == 2) app_input(ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1);
+      else if (ev[i].kind == 2) app_input_p(ev[i].player, ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1);
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
+    }
+
+    /* Periodically refresh live Switch controller names (e.g. handheld <-> detached Joy-Con / Pro) */
+    if ((++pad_poll_tick & 31u) == 0u) pad_publish_names();
+
+    /* Native Switch Controller Pairing & Grip/Order Applet requested from Local Multi Setup or Options */
+    {
+      int pair_min = 1, pair_max = 4;
+      if (app_pad_pair_req(&pair_min, &pair_max)) {
+#ifdef __SWITCH__
+        nx_show_controller_support(pair_min, pair_max);
+        last = now_s();
+#endif
+      }
     }
 
     double now = now_s();

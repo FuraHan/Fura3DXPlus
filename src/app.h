@@ -43,6 +43,12 @@ void app_rumble_p(int player, float *low, float *high);
 int app_p1_input_mode(void);
 int app_local_active(void);
 void app_set_pad_info(int slot, const char *name);
+/* Platform capability adaptation: console/handheld platforms without a keyboard call app_pad_only(1)
+ * so Local Multi locks P1 to Pad 1 and hides the PC keyboard toggle. Platforms with a native OS
+ * controller pairing UI (e.g. Nintendo Switch) call app_pad_pair_row(1) and poll app_pad_pair_req(). */
+void app_pad_only(int on);
+void app_pad_pair_row(int on);
+int app_pad_pair_req(int *min_players, int *max_players);
 /* The input readout (steering, gas and brake bars, the raw axes) over the race: on, off or (-1) switched. */
 void app_readout(int on);
 void app_phys(int on); /* the physics panel on, off or (-1) flipped (F4) */

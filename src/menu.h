@@ -577,6 +577,11 @@ typedef struct {
   int npc_row;           /* focused row on MENU_NPC_VS */
   int npc_start_req;     /* set to 1 when START is pressed on MENU_NPC_VS */
   char local_pad_names[4][48]; /* connected SDL controller names for slots 0..3 */
+  int pad_only;          /* 1: console/handheld build with no keyboard (locks P1 to Pad 1, hides P1 INPUT) */
+  int pad_pair_row;      /* 1: platform exposes a native OS controller pairing UI (e.g. Switch hidLa) */
+  int pad_pair_req;      /* 1 when PAIR CONTROLLERS is activated; consumed once by app_pad_pair_req() */
+  int pad_pair_min;      /* requested min players (1..4) for native controller pairing screen */
+  int pad_pair_max;      /* requested max players (1..4) for native controller pairing screen */
   int local_mp;          /* 1: this menu_state is running inside a split-viewport local MP seat */
   int local_seat;        /* 0..3 */
   int local_done;        /* 1: seat finished car+trans select, waiting for others */

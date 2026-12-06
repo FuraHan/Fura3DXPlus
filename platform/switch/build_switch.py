@@ -26,11 +26,11 @@ ROOT = os.path.dirname(os.path.dirname(SWITCH_DIR))
 LOCAL_DKP_ROOT = os.path.join(SWITCH_DIR, ".devkitpro")
 LOCAL_DKP = os.path.join(LOCAL_DKP_ROOT, "opt", "devkitpro")
 OUT_DIR = os.path.join(SWITCH_DIR, "out")
-SDCARD_DIR = os.path.join(ROOT, "output-switch")
+SDCARD_DIR = os.path.join(ROOT, "output", "switch")
 NRO_NAME = "Fura3DXPlus.nro"
 APP_TITLE = "Fura3DXPlus"
 APP_AUTHOR = "FuraHan"
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.2.1"
 APP_TITLEID = "0100F4A03D000000"
 
 DKP_LINUX_BASE = "https://pkg.devkitpro.org/packages/linux/x86_64"
@@ -76,6 +76,7 @@ SRCS = [
     "src/vs_host.c",
     "src/nat.c",
     "src/title.c",
+    "src/ai.c",
     "src/phys/rc_runtime.c",
 ]
 GENERATED = ["src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"]
@@ -399,20 +400,30 @@ def package_sdcard():
     if not os.path.isfile(nro_path):
         nro_path = build_nro()
 
-    app_dir = os.path.join(SDCARD_DIR, "switch", "Fura3DXPlus")
-    save_dir = os.path.join(app_dir, "save")
-    os.makedirs(save_dir, exist_ok=True)
+    app_dir = os.path.join(SDCARD_DIR, "Fura3DXPlus")
+    os.makedirs(app_dir, exist_ok=True)
     dst_nro = os.path.join(app_dir, NRO_NAME)
     shutil.copy2(nro_path, dst_nro)
+    with open(os.path.join(app_dir, "README.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "Fura3DXPlus — Nintendo Switch Release\n"
+            "=====================================\n"
+            "Shared converted game data lives once at: output/data/\n\n"
+            "To install on your Switch SD card (sdmc:/):\n"
+            "  1. Copy Fura3DXPlus.nro   -> sdmc:/switch/Fura3DXPlus/Fura3DXPlus.nro\n"
+            "  2. Copy output/data/      -> sdmc:/switch/Fura3DXPlus/data/\n"
+            "  3. Launch via Title Takeover / Sphaira (Full RAM mode)!\n"
+        )
 
     say("")
     say("======================================================================")
-    say("Switch SD card package ready:")
-    say("  NRO binary: %s" % dst_nro)
+    say("Switch output ready (no duplicate data/ inside):")
+    say("  NRO binary : %s" % dst_nro)
+    say("  Shared data: %s" % os.path.join(ROOT, "output", "data"))
     say("")
     say("To install on your Switch SD card (sdmc:/):")
     say("  1. Copy %s -> sdmc:/switch/Fura3DXPlus/%s" % (dst_nro, NRO_NAME))
-    say("  2. Copy your converted data/ folder -> sdmc:/switch/Fura3DXPlus/data/")
+    say("  2. Copy output/data/ -> sdmc:/switch/Fura3DXPlus/data/")
     say("  3. Launch via Title Takeover / Sphaira (Full RAM mode)!")
     say("======================================================================")
 

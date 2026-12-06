@@ -2545,8 +2545,23 @@ void app_rumble_p(int player, float *low, float *high) {
   if (player == 0) app_rumble(low, high);
 }
 
-int app_p1_input_mode(void) { return G.menu.local_p1_input; }
+int app_p1_input_mode(void) { return G.menu.pad_only ? APP_P1_PAD_ONLY : G.menu.local_p1_input; }
 int app_local_active(void) { return G.local_phase != 0; }
+
+void app_pad_only(int on) {
+  G.menu.pad_only = on != 0;
+  if (on) G.menu.local_p1_input = APP_P1_PAD_ONLY;
+}
+
+void app_pad_pair_row(int on) { G.menu.pad_pair_row = on != 0; }
+
+int app_pad_pair_req(int *min_players, int *max_players) {
+  if (!G.menu.pad_pair_req) return 0;
+  G.menu.pad_pair_req = 0;
+  if (min_players) *min_players = G.menu.pad_pair_min > 0 ? G.menu.pad_pair_min : 1;
+  if (max_players) *max_players = G.menu.pad_pair_max > 0 ? G.menu.pad_pair_max : 4;
+  return 1;
+}
 
 void app_set_pad_info(int slot, const char *name) {
   if (slot < 0 || slot >= 4) return;
@@ -2624,12 +2639,13 @@ void app_input_p(int player, int kind, int code, int down, int repeat) {
   for (int i = 0; i < G.local_n; ++i) all_cpu &= G.local_cpu[i] != 0;
   int race = bind_lookup(BIND_RACE, kind, code);
   int menu = bind_lookup(BIND_MENU, kind, code);
-  int is_pause = (race >= 0 && RACE_KEY[race] == APP_KEY_PAUSE);
-  /* Allow Pause (keyboard P or any controller START) even on All-CPU or PAD_ONLY, and from any connected seat 0..3 */
-  if (G.local_phase == 4 && is_pause && down && !repeat && player >= 0 && player < 4) {
+  int is_pause = (race >= 0 && RACE_KEY[race] == APP_KEY_PAUSE) || (kind == BIND_PAD && code == BP_START);
+  /* Pause (keyboard P or any controller START/+) is ALWAYS available during a race, including Full-CPU and PAD_ONLY */
+  if (G.local_phase == 4 && is_pause && down && !repeat) {
+    int by = (player >= 0 && player < 4) ? player + 1 : 1;
     if (!G.local_paused) {
       G.local_paused = 1;
-      G.local_pause_by = player + 1;
+      G.local_pause_by = by;
       menu_pause_open_local(&G.menu, 0, G.local_pause_by);
       snd_quiet();
     } else if (!G.menu.pause.deciding) {
@@ -2646,7 +2662,7 @@ void app_input_p(int player, int kind, int code, int down, int repeat) {
     return;
   }
   if (player < 0 || player >= G.local_n) return;
-  if (player == 0 && kind == BIND_KEY && G.menu.local_p1_input == APP_P1_PAD_ONLY && !all_cpu) return;
+  if (player == 0 && kind == BIND_KEY && app_p1_input_mode() == APP_P1_PAD_ONLY && !all_cpu) return;
   /* Always track physical held pedals/steering so key releases during pause or menu transitions never stick */
   if (race >= 0 && !repeat) {
     static const unsigned HELD[] = { HUD_KB_LEFT, HUD_KB_RIGHT, HUD_KB_ACCEL, HUD_KB_BRAKE };
@@ -6471,6 +6487,7 @@ static void local_race_start(void) {
   hud_set_slot(0);
   hud_set_local_vs(1);
   hud_reset_alarms();
+  junction_reset();
   for (int p = 0; p < G.local_n; ++p) G.local_menu[p].finish = 0;
   for (int id = 2625; id <= 2631; ++id) anm_warm_sprite(anm_sprite(id), 1);
 
@@ -6484,8 +6501,14 @@ static void local_race_start(void) {
   memcpy(G.rp.grade, MAP_GRADE[G.track_city][z], sizeof G.rp.grade);
   G.rp.wet = 0.0f;
   const int s = G.menu.view_far >= 0 && G.menu.view_far < MENU_FAR_STEPS ? G.menu.view_far : 0;
-  for (int i = 0; i < 3; ++i) G.rp.range[i] = G.range_base[i] * MENU_FAR_K[s];
-  G.view_far = 20000.0f * MENU_FAR_K[s];
+  float split_scale = 1.0f;
+#ifdef __SWITCH__
+  /* In 3P/4P split-screen on Switch each viewport is a quarter-screen panel; tightening far range keeps GPU pacing steady. */
+  if (!G.local_full_1p && G.local_n >= 4) split_scale = 0.68f;
+  else if (!G.local_full_1p && G.local_n == 3) split_scale = 0.75f;
+#endif
+  for (int i = 0; i < 3; ++i) G.rp.range[i] = G.range_base[i] * MENU_FAR_K[s] * split_scale;
+  G.view_far = 20000.0f * MENU_FAR_K[s] * (split_scale < 1.0f ? 0.75f : 1.0f);
   snd_set_car(specs[0].type, specs[0].power);
   snd_set_rev_tone(G.menu.rev_tone_on);
   snd_car_mute(0);
@@ -6844,10 +6867,32 @@ static void local_race_frame(float dt) {
     }
   }
 
-  int steps = arcade_steps(dt);
-  if (steps < 1 || G.race_frames < 2) steps = 1;
-  if (steps > 3) steps = 3;
-  if (G.local_paused || G.local_phase == 5) steps = 0;
+  /* Drift-free clamped fractional accumulator for Local Multi / NPC Versus:
+   * - Avoids integer rounding jitter around 25 ms (67% slowdown vs 133% speed-up) on 60 Hz VSync handhelds/consoles.
+   * - Caps catch-up at 2 steps and drops excess debt after any heavy frame so the race never speeds up beyond 100%. */
+  static float local_acc = 0.0f;
+  int steps;
+  if (G.local_paused || G.local_phase == 5) {
+    local_acc = 0.0f;
+    steps = 0;
+  } else if (G.race_frames < 2) {
+    local_acc = 0.0f;
+    steps = 1;
+  } else {
+    float cdt = dt < 0.0f ? 0.0f : dt > 0.05f ? 0.05f : dt;
+    int fast = disp_dt < 0.9f / 60.0f;
+    local_acc += cdt * 60.0f;
+    steps = (int)(local_acc + 0.15f);
+    if (steps < 1 && !fast) steps = 1;
+    if (steps > 2) {
+      steps = 2;
+      local_acc = 0.0f;
+    } else {
+      local_acc -= (float)steps;
+      if (local_acc < -0.5f) local_acc = -0.5f;
+      if (local_acc > 1.25f) local_acc = 1.25f;
+    }
+  }
 
   /* Optional headless pause test hook: MT3DX_PAUSE_TEST=<1..4> pauses as that player after 60 ticks */
   if (getenv("MT3DX_PAUSE_TEST") && !G.local_paused && G.local_phase == 4 && G.race_frames >= 60) {
@@ -6946,6 +6991,7 @@ static void local_race_frame(float dt) {
       car_autopilot(0);
       car_update(&G.local_car[p], &in);
       G.local_car[p].lamp_tick++;
+      junction_step_slot(p, &G.local_car[p].race, G.local_car[p].race.play_state == 2 && G.local_car[p].race.countdown <= 0.0f);
       haptic_set_levels(G.menu.rum);
       if (!G.local_cpu[p])
         haptic_step_p(p, &G.local_car[p], G.local_car[p].race.play_state == 2 && G.local_car[p].race.countdown <= 0.0f && !G.local_car[p].race.over);
@@ -7126,6 +7172,7 @@ static void local_race_frame(float dt) {
     lights_draw_spots(&proj, &view, spot, ns, G.track_zone == 1, &G.rp);
     lights_draw(&proj, &view, G.track_zone == 1, G.rp.time, &G.rp);
     lights_draw_goal(&proj, &view, &c->race, G.rp.time, &G.rp);
+    junction_draw_slot(p, &proj, &view, &G.rp);
     render_blend_pass(0);
 
     /* Original full arcade Versus HUD inside EVERY viewport (1P full-screen AND 2P/3P/4P split-screen):
@@ -7721,7 +7768,7 @@ void app_frame(float dt) {
     vs_contact_log();
     /* clCarEffectManager::update's sparks, each car's */
     spark_step(0, G.car.body, &G.car.effect);
-    junction_step(&G.car.race, G.vs_race && G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f);
+    junction_step(&G.car.race, (G.vs_race || G.menu.vs.free) && G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f);
     stagefx_player(car_kmh(&G.car), G.menu.game == MENU_GAME_TA && G.rival < 0 && !G.vs_race && !G.n_ten ? car_course_id(G.race_course) : -1,
                    sqrtf(G.car.effect.vel[0] * G.car.effect.vel[0] + G.car.effect.vel[1] * G.car.effect.vel[1] + G.car.effect.vel[2] * G.car.effect.vel[2])); /* (the speed cameras', the shooting stars' and the Hakone birds' speeds) */
     stagefx_step(G.car.race.play_state == 2, G.car.race.place, G.car.race.place_at, G.car.body + 12); /* (clStageEffectObjectManager::update: the place wakes what goes by) */
@@ -8122,7 +8169,7 @@ void app_frame(float dt) {
   if (!movie && !getenv("WMMT_NO_SPARK")) spark_draw(&proj, &view, &G.rp), spark_draw_backfire(&proj, &view, &G.rp);
   if (!movie) stagefx_draw_fireworks(&proj, &view, G.interp ? G.interp_alpha : 1.0f, &G.rp);
   if (!movie) stagefx_draw_world(&proj, &view, &G.rp);
-  if (!movie && G.vs_race) junction_draw(&proj, &view, &G.rp);
+  if (!movie && (G.vs_race || G.menu.vs.free)) junction_draw(&proj, &view, &G.rp);
   render_blend_pass(0);
   /* the fake bloom (clFlare): the map's flare models blurred and added over the frame, last of the 3D as clGraphicFrame::drawHigh has it */
   if (G.menu.glow_on) render_flare(&G.track, &vp, c->cam_pos, &G.rp); /* (GRAPHICS > NEON GLOW) */

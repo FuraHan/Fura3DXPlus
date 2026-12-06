@@ -8,7 +8,11 @@
 
 - **Name:** `Fura3DXPlus`
 - **Author:** `FuraHan`
-- **Switch NRO Target:** `platform/switch/Fura3DXPlus.nro` (staged to `output-switch/switch/Fura3DXPlus/Fura3DXPlus.nro`)
+- **Switch NRO Target:** `platform/switch/Fura3DXPlus.nro` (staged to `output/switch/Fura3DXPlus/Fura3DXPlus.nro`)
+- **Shared Output Layout (`output/`, gitignored):**
+  - `output/data/` — SINGLE shared converted game data (never duplicated inside platform folders!)
+  - `output/save/` — Shared desktop save folder
+  - `output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/` — Per-platform binaries & launchers referencing `output/data/`
 - **Switch Title ID (NACP):** `0100F4A03D000000` (`PresenceGroupId` / `SaveDataOwnerId` / `LocalCommunicationId0`; `AddOnContentBaseId` = `0100F4A03D001000`)
 - **Switch Icon:** `platform/switch/icon.jpg` — must stay **256×256, 8-bit RGB, non-progressive baseline JFIF JPEG** (< 128 KB) for Horizon OS & Sphaira forwarder compatibility.
 - **SD Card Path:** `sdmc:/switch/Fura3DXPlus/` (isolated from legacy `super3dx*` directories).
@@ -31,11 +35,19 @@
 
 ## Build & Verification Commands
 
+### Unified Setup (Linux / Windows / macOS / Switch)
+```bash
+./setup.sh                                            # Interactive menu: Data only / Build platform(s) only / Both / Tools
+python3 setup.py --mode build --platforms linux,switch # Fast rebuild of Linux + Switch reusing output/data/
+python3 setup.py --mode data <arcade_dump>            # Convert/update shared output/data/ only
+```
+On Windows, double-click `setup.bat` (same unified menu & CLI).
+
 ### Linux Build (Fast UI / Feature Iteration)
 ```bash
-python3 build.py exe --target linux
+python3 build.py exe --target linux && python3 build.py package --target linux
 ```
-Produces `build/linux/Fura3DXPlus` (incremental compiles take ~2 seconds when `phys_rc.o` is cached).
+Produces `output/linux/Fura3DXPlus` (incremental compiles take ~2 seconds when `phys_rc.o` is cached).
 
 ### Headless Linux UI Screenshot Testing (No Window Popups)
 ```bash
@@ -45,19 +57,34 @@ MT3DX_GOTO=<MENU_ENUM_ID> \
 MT3DX_SHOT=16 \
 MT3DX_SHOT_DIR=/tmp/shots \
 MT3DX_AUTOQUIT=18 \
-./build/linux/Fura3DXPlus Fura3DXPlus-Export/data --save /tmp/test_save --size 1280x720
+./output/linux/Fura3DXPlus output/data --save /tmp/test_save --size 1280x720
 ```
 - Use `MT3DX_SCRIPT="<screen>:<@ACTION|x,y>[+];..."` for multi-step UI navigation (`@LEFT`, `@RIGHT`, `@UP`, `@DOWN`, `@OK`, `@BACK`, `@VIEW`, `@PAUSE`).
-- Always use a temporary copy of `save/` during automated tests so real user saves aren't modified.
+- Always use a temporary copy of `output/save/` during automated tests so real user saves aren't modified.
 
 ### Nintendo Switch `.nro` Build
 ```bash
 python3 build.py switch
-cp -p platform/switch/Fura3DXPlus.nro output-switch/switch/Fura3DXPlus/Fura3DXPlus.nro
 ```
+- Compiles `platform/switch/Fura3DXPlus.nro` and stages `output/switch/Fura3DXPlus/Fura3DXPlus.nro` (without duplicating `output/data/`).
 - Uses the portable devkitPro toolchain in `platform/switch/.devkitpro/` (if `DEVKITPRO` is not set in env).
-- **Important:** Always keep `Fura3DXPlus.nro` and `data/phys.img` from the same `gensrc` build, or races will crash with `rc: bad address`.
+- **Important:** Always keep `Fura3DXPlus.nro` and `output/data/phys.img` from the same `gensrc` build, or races will crash with `rc: bad address`.
 - If the workspace folder path ever changes, delete stale `.d` dependency files (`rm -rf platform/switch/build`) before rebuilding.
+
+---
+
+## Multi-Platform Adaptation Rules (PC vs Handheld / Console / Future Platforms)
+
+Whenever adding or changing menus, controls, multiplayer, or rendering, **adapt cleanly across PC, handheld/console (Switch), and future platforms** using capability flags in `app.h` (never hardcode PC-only assumptions like keyboards in shared `src/`):
+
+1. **Input Capability Flags (`app_pad_only`, `app_pad_pair_row`):**
+   - **PC (`platform/sdl2/main_sdl.c`):** Supports keyboard + multi-pad (`KB + PAD`, `KB ONLY`, `PAD ONLY`).
+   - **Handheld / Console (`platform/switch/main_switch.c` and future console ports):** Must call `app_pad_only(1)` so Local Multi locks P1 to Pad 1, hides PC-only `P1 INPUT` keyboard rows, and maps physical controller slots `0..3` directly to `1P..4P` via `app_input_p` / `app_axis_p` / `app_rumble_p`.
+   - **Native Controller Pairing:** Platforms with a system controller pairing/grip-order UI (e.g., Switch `hidLaShowControllerSupport`) call `app_pad_pair_row(1)` and poll `app_pad_pair_req(&min, &max)` on the main thread; this exposes `PAIR CONTROLLERS` in both **Local Multiplayer Setup** and **Options**.
+2. **Always-Available Pause (Including Full-CPU Mode):**
+   - `1P` / controller `START` (`+`) and keyboard `P` must ALWAYS be able to pause Local Multi races (even when `humans == 0` / Full-CPU) and navigate the Pause menu (`CONTINUE` / `RESTART` / `NEW RACE` / `EXIT`).
+3. **Platform-Aware Split-Screen Pacing & Diagnostics:**
+   - Never assume 16.7 ms locked desktop performance or fast NVMe log writes in multi-viewport Local Multi. Use the drift-free clamped fractional accumulator in `local_race_frame()`, guard single-instance network/camera debug loggers (`car_multi_sim()`) so they never collide across sims or stall SD-card I/O, and scale split-screen draw range appropriately on constrained handheld GPUs (`#ifdef __SWITCH__`).
 
 ---
 
@@ -86,6 +113,6 @@ Before adding or editing any menu, read **[`docs/UI_REFERENCE.md`](docs/UI_REFER
 ## Copyright & Hygiene Rules
 
 Never commit copyrighted arcade data or build artifacts:
-- `data/`, `Super3DXPlus-*/`, `Fura3DXPlus-*/`, `output-switch/`, `build/`, `.super3dx/`, `*.nro`, `*.elf`, `*.nacp`
+- `output/`, `data/`, `Super3DXPlus-*/`, `Fura3DXPlus-*/`, `output-switch/`, `build/`, `.super3dx/`, `*.nro`, `*.elf`, `*.nacp`
 - Generated game-derived sources: `src/*db.h`, `src/spriteids.h`, `src/story*.h`, `src/phys/phys_rc.c`, `src/phys/rc_addr.h`
 - Keep `LICENSE` and `NOTICE.md` intact with upstream attributions to Super3DX+ (`smolderyguest`), Super3DXPlus-NX (`Holymagi`), and Re3DX+ (`Allannn-sudo`).

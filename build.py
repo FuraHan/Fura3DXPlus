@@ -36,6 +36,8 @@ import urllib.request
 import zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+OUTPUT_DIR = os.path.join(ROOT, "output")
+DATA_DIR = os.path.join(OUTPUT_DIR, "data")
 TOOLS = os.path.join(ROOT, ".super3dx")  # downloaded toolchain pieces (git-ignored)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from setupkit import ask, yes, step, run_logged, explain_failure, find_game, game_from, browse_folder, ISSUES  # noqa: E402  (the guided setups' shared helpers)
@@ -397,80 +399,70 @@ def build_exe(target, cc, opt, jobs):
 
 # -------------------------------------------------------------------------------------------------------- package
 def package(target):
+    """Stage the built player for `target` into output/<target>/ without duplicating output/data/."""
     out = os.path.join(ROOT, "build", target)
     exe = os.path.join(out, "Fura3DXPlus.exe" if target == "windows" else "Fura3DXPlus")
     if not os.path.isfile(exe):
         die("no player: python build.py exe --target %s" % target)
-    data = os.path.join(ROOT, "data")
-    if not os.path.isdir(data):
-        die("no data/: python build.py data <arcade root>")
-    pk = os.path.join(out, "package")
-    kept = None  # (the package is made anew each time, but the saves in its save folder are the player's: set aside, and put back at the end)
-    if os.path.isdir(os.path.join(pk, "save")):
-        import tempfile
-        kept = tempfile.mkdtemp(prefix="save-kept-", dir=out)
-        shutil.move(os.path.join(pk, "save"), os.path.join(kept, "save"))
-        say("the saves in", os.path.join(pk, "save"), "are kept")
-    shutil.rmtree(pk, ignore_errors=True)
-    os.makedirs(pk)
-    shutil.copy(exe, pk)
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    os.makedirs(os.path.join(OUTPUT_DIR, "save"), exist_ok=True)
+    pk = os.path.join(OUTPUT_DIR, target)
+    os.makedirs(pk, exist_ok=True)
     if target == "windows":
-        shutil.copy(os.path.join(out, "SDL2.dll"), pk)
+        shutil.copy2(exe, os.path.join(pk, "Fura3DXPlus.exe"))
+        shutil.copy2(os.path.join(out, "SDL2.dll"), os.path.join(pk, "SDL2.dll"))
         for f in ANGLE_DLLS:
-            shutil.copy(os.path.join(out, f), pk)
+            shutil.copy2(os.path.join(out, f), os.path.join(pk, f))
         open(os.path.join(pk, "play.bat"), "w", newline="\r\n").write(
-            '@echo off\nrem Optional: Fura3DXPlus.exe can be double-clicked as it is. This one adds options, e.g. play.bat --size 1600x1200 (the layout is 4:3); saves go to the save folder.\n'
-            'cd /d "%~dp0"\nif not exist save mkdir save\nFura3DXPlus.exe "%~dp0data" --save "%~dp0save" %*\n')
+            '@echo off\nrem Launches Fura3DXPlus using the shared output\\data and output\\save folders.\n'
+            'cd /d "%~dp0"\nif not exist "..\\save" mkdir "..\\save"\n'
+            'Fura3DXPlus.exe "%~dp0..\\data" --save "%~dp0..\\save" %*\n')
+    elif target == "macos":
+        app = os.path.join(pk, "Fura3DXPlus.app", "Contents")
+        os.makedirs(os.path.join(app, "MacOS"), exist_ok=True)
+        os.makedirs(os.path.join(app, "Resources"), exist_ok=True)
+        shutil.copy2(exe, os.path.join(app, "MacOS", "Fura3DXPlus"))
+        os.chmod(os.path.join(app, "MacOS", "Fura3DXPlus"), 0o755)
+        open(os.path.join(app, "MacOS", "Fura3DXPlus-launcher"), "w", newline="\n").write(
+            '#!/bin/sh\n'
+            '# Resolves shared output/data/ (or bundled data/) and stores saves in ~/Library/Application Support/Fura3DXPlus/save.\n'
+            'D="$(cd "$(dirname "$0")" && pwd)"\n'
+            'S="$HOME/Library/Application Support/Fura3DXPlus/save"\n'
+            'mkdir -p "$S"\n'
+            'if [ -f "$D/../Resources/data/menu.bin" ]; then DATA="$D/../Resources/data"\n'
+            'elif [ -f "$D/../../../../data/menu.bin" ]; then DATA="$D/../../../../data"\n'
+            'else DATA="$D/../Resources/data"; fi\n'
+            'exec "$D/Fura3DXPlus" "$DATA" --save "$S" "$@"\n')
+        os.chmod(os.path.join(app, "MacOS", "Fura3DXPlus-launcher"), 0o755)
+        cmd = os.path.join(pk, "play.command")
+        open(cmd, "w", newline="\n").write('#!/bin/sh\nexec "$(dirname "$0")/Fura3DXPlus.app/Contents/MacOS/Fura3DXPlus-launcher" "$@"\n')
+        os.chmod(cmd, 0o755)
+        open(os.path.join(app, "Info.plist"), "w", newline="\n").write(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            '<plist version="1.0"><dict>\n'
+            '  <key>CFBundleName</key><string>Fura3DXPlus</string>\n'
+            '  <key>CFBundleDisplayName</key><string>Fura3DXPlus</string>\n'
+            '  <key>CFBundleIdentifier</key><string>net.fura3dxplus.port</string>\n'
+            '  <key>CFBundleExecutable</key><string>Fura3DXPlus-launcher</string>\n'
+            '  <key>CFBundlePackageType</key><string>APPL</string>\n'
+            '  <key>CFBundleVersion</key><string>1.2.1</string>\n'
+            '  <key>CFBundleShortVersionString</key><string>1.2.1</string>\n'
+            '  <key>NSHighResolutionCapable</key><true/>\n'
+            '  <key>LSMinimumSystemVersion</key><string>10.13</string>\n'
+            '</dict></plist>\n')
     else:
+        shutil.copy2(exe, os.path.join(pk, "Fura3DXPlus"))
+        os.chmod(os.path.join(pk, "Fura3DXPlus"), 0o755)
         p = os.path.join(pk, "play.sh")
-        open(p, "w", newline="\n").write('#!/bin/sh\ncd "$(dirname "$0")"\nmkdir -p save\nexec ./Fura3DXPlus data --save save "$@"\n')
+        open(p, "w", newline="\n").write('#!/bin/sh\ncd "$(dirname "$0")"\nmkdir -p ../save\nexec ./Fura3DXPlus ../data --save ../save "$@"\n')
         os.chmod(p, 0o755)
-        if target == "macos":  # (the .app holds the player and the data, so it can be moved anywhere, into Applications too; its saves are in ~/Library/Application Support/Fura3DXPlus/save)
-            os.remove(p)
-            os.remove(os.path.join(pk, "Fura3DXPlus"))
-            app = os.path.join(pk, "Fura3DXPlus.app", "Contents")
-            os.makedirs(os.path.join(app, "MacOS"))
-            os.makedirs(os.path.join(app, "Resources"))
-            shutil.copy(exe, os.path.join(app, "MacOS", "Fura3DXPlus"))
-            os.chmod(os.path.join(app, "MacOS", "Fura3DXPlus"), 0o755)
-            open(os.path.join(app, "MacOS", "Fura3DXPlus-launcher"), "w", newline="\n").write(
-                '#!/bin/sh\n'
-                '# the player and the data are inside this app: it can be put anywhere. The saves are in ~/Library/Application Support/Fura3DXPlus/save\n'
-                'D="$(cd "$(dirname "$0")" && pwd)"\n'
-                'S="$HOME/Library/Application Support/Fura3DXPlus/save"\n'
-                'mkdir -p "$S"\n'
-                'cd "$D/../Resources"\n'
-                'exec "$D/Fura3DXPlus" data --save "$S" "$@"\n')
-            os.chmod(os.path.join(app, "MacOS", "Fura3DXPlus-launcher"), 0o755)
-            cmd = os.path.join(pk, "play.command")  # (a .command starts in the terminal, the same game and saves)
-            open(cmd, "w", newline="\n").write('#!/bin/sh\nexec "$(dirname "$0")/Fura3DXPlus.app/Contents/MacOS/Fura3DXPlus-launcher" "$@"\n')
-            os.chmod(cmd, 0o755)
-            open(os.path.join(app, "Info.plist"), "w", newline="\n").write(
-                '<?xml version="1.0" encoding="UTF-8"?>\n'
-                '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
-                '<plist version="1.0"><dict>\n'
-                '  <key>CFBundleName</key><string>Fura3DXPlus</string>\n'
-                '  <key>CFBundleDisplayName</key><string>Fura3DXPlus</string>\n'
-                '  <key>CFBundleIdentifier</key><string>net.fura3dxplus.port</string>\n'
-                '  <key>CFBundleExecutable</key><string>Fura3DXPlus-launcher</string>\n'
-                '  <key>CFBundlePackageType</key><string>APPL</string>\n'
-                '  <key>CFBundleVersion</key><string>1.0</string>\n'
-                '  <key>CFBundleShortVersionString</key><string>1.0</string>\n'
-                '  <key>NSHighResolutionCapable</key><true/>\n'
-                '  <key>LSMinimumSystemVersion</key><string>10.13</string>\n'
-                '</dict></plist>\n')
-    say("copying data/ (it is large)...")
-    shutil.copytree(data, os.path.join(pk, "Fura3DXPlus.app", "Contents", "Resources", "data") if target == "macos" else os.path.join(pk, "data"))
-    open(os.path.join(pk, "README.txt"), "w").write(
-        "Fura3DXPlus (see the project's README): the player and the game's data, converted from your own copy of the arcade game.\n"
-        "For personal use: the data is the arcade's, do not share it.\n" +
-        ("macOS: double-click Fura3DXPlus.app (or run play.command in a terminal). The app holds the player and the data, so it can be moved or put in Applications; "
-         "your saves are in ~/Library/Application Support/Fura3DXPlus/save (they stay when the app is replaced). The player links the SDL2 it was built with "
-         "(Homebrew's or your own build), which this Mac has: the app is for this Mac.\n" if target == "macos" else ""))
-    if kept:
-        shutil.move(os.path.join(kept, "save"), os.path.join(pk, "save"))
-        os.rmdir(kept)
-    say("package:", pk, "(zip this folder to move it)")
+    open(os.path.join(pk, "README.txt"), "w", encoding="utf-8", newline="\n").write(
+        "Fura3DXPlus (%s build)\n"
+        "Shared game data lives once at: ../data/\n"
+        "Shared saves live at:           ../save/\n"
+        "For personal use only: never share output/data/.\n" % target)
+    say("staged %s build -> %s (uses shared %s)" % (target, pk, DATA_DIR))
 
 
 # --------------------------------------------------------------------------------------------------------- doctor
@@ -821,12 +813,16 @@ def self_update():
 def last_game():
     """the game folder an earlier build here was made from (build-info.json), if it is still there: the newest of them"""
     found = []
+    candidates = [os.path.join(DATA_DIR, "build-info.json")]
     for pat in ("Fura3DXPlus-*", "Super3DXPlus-*"):
-        for f in glob.glob(os.path.join(ROOT, pat, "build-info.json")):
-            info = read_info(os.path.dirname(f))
-            g = info and info.get("game_dir")
-            if g and os.path.isdir(g) and find_game(g):
-                found.append((info.get("built", ""), g))
+        candidates += glob.glob(os.path.join(ROOT, pat, "build-info.json"))
+    for f in candidates:
+        if not os.path.isfile(f):
+            continue
+        info = read_info(os.path.dirname(f))
+        g = info and info.get("game_dir")
+        if g and os.path.isdir(g) and find_game(g):
+            found.append((info.get("built", ""), g))
     return [g for _, g in sorted(found, reverse=True)]
 
 
@@ -1231,6 +1227,20 @@ def switch_build():
             die("make not found: use devkitPro's MSYS2 shell, or build on Linux/macOS (see docs/SWITCH.md)")
         die("DEVKITPRO is not set: install devkitPro, devkitA64, libnx, switch-sdl2, switch-mesa and switch-zlib (see docs/SWITCH.md)")
     say("Switch build: platform/switch/Fura3DXPlus.nro")
+    # Stage into output/switch/Fura3DXPlus/ without duplicating output/data/
+    sw_dir = os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus")
+    os.makedirs(sw_dir, exist_ok=True)
+    shutil.copy2(os.path.join(ROOT, "platform", "switch", "Fura3DXPlus.nro"), os.path.join(sw_dir, "Fura3DXPlus.nro"))
+    with open(os.path.join(sw_dir, "README.txt"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(
+            "Fura3DXPlus — Nintendo Switch Build\n"
+            "Shared converted game data lives once at: output/data/\n\n"
+            "To install on your Switch SD card:\n"
+            "  1. Copy Fura3DXPlus.nro -> sdmc:/switch/Fura3DXPlus/Fura3DXPlus.nro\n"
+            "  2. Copy output/data/    -> sdmc:/switch/Fura3DXPlus/data/\n"
+            "  3. Launch via Title Takeover / Sphaira (Full RAM mode).\n"
+        )
+    say("staged switch build -> %s (uses shared %s)" % (sw_dir, DATA_DIR))
 
 
 def main():

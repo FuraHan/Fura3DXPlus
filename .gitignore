@@ -1,6 +1,7 @@
 # Nothing taken from the arcade game may be committed: no data, no executable, and nothing generated from them.
 
 # the converted game data and build output
+/output/
 /data/
 /build/
 *.img

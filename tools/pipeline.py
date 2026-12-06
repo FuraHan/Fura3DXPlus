@@ -23,6 +23,8 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.abspath(os.environ.get("FURA_DATA_DIR") or os.path.join(ROOT, "output", "data"))
+DATA_REL = os.path.relpath(DATA_DIR, ROOT).replace("\\", "/")
 PY = sys.executable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gemballa  # noqa: E402  (the export build's Gemballa cars from a Japan dump, issue 79)
@@ -266,15 +268,15 @@ def gen(arcade, phys):
         run("tools/gemballa.py", "patch", "tendb")
     run("tools/namedb.py", main)
     print("3D bits...")
-    os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
+    os.makedirs(DATA_DIR, exist_ok=True)
     run("tools/stage/pack_battle.py", view, "src/battle.h")
     run("tools/stage/pack_tenline.py", d, "src/tenline.h")
     run("tools/stage/pack_backfire.py", view, "src/backfiredb.h")
     if os.path.isdir(os.path.join(d, "menu3d", "course")):
-        run("tools/stage/pack_mini.py", view, "data/minicourse.wpk", "src/minicourse.h")
+        run("tools/stage/pack_mini.py", view, os.path.join(DATA_DIR, "minicourse.wpk"), "src/minicourse.h")
     if os.path.isdir(os.path.join(d, "effect")):
-        run("tools/stage/pack_aura.py", view, "data/aura.wpk")
-        run("tools/stage/pack_stagefx.py", view, "data", "src/stagefxdb.h")  # (the planes, trains, airships and boats going by; data/stagefx/)
+        run("tools/stage/pack_aura.py", view, os.path.join(DATA_DIR, "aura.wpk"))
+        run("tools/stage/pack_stagefx.py", view, DATA_DIR, "src/stagefxdb.h")  # (the planes, trains, airships and boats going by; output/data/stagefx/)
     print("  tools/stage/barricades.py main > tools/stage/barricades.txt")
     with open(os.path.join(ROOT, "tools", "stage", "barricades.txt"), "w", encoding="utf-8", newline="\n") as f:
         sh(PY, "tools/stage/barricades.py", main, env=env, stdout=f)
@@ -282,7 +284,7 @@ def gen(arcade, phys):
         print("the recompiled physics (a few minutes)...")
         rc = os.path.join(ROOT, "tools", "recomp")
         sh(PY, "recomp.py", "../../src/phys/phys_rc.c", *open(os.path.join(rc, "roots.txt")).read().split(), env=env, cwd=rc)
-        sh(PY, "mkimage.py", "../../data/phys.img", env=env, cwd=rc)
+        sh(PY, "mkimage.py", os.path.join(DATA_DIR, "phys.img"), env=env, cwd=rc)
         sh(PY, "mkrcaddr.py", "../../src", "../../src/phys/rc_addr.h", env=env, cwd=rc)
     print("done")
 
@@ -322,7 +324,7 @@ def pack_tokyo(ctx, tod):
               "sk_makerkanban_Yokohane_shibaura yh_makerkanban_Yokohane_haneda yh_makerkanban_Yokohane_shioiri").split()
     other = "c1_otherlight sk_otherlight wg_otherlight yh_otherlight".split()
     if tod == "night":
-        out, suffix = "data/tokyo_night.wpk", "_night"
+        out, suffix = os.path.join(DATA_DIR, "tokyo_night.wpk"), "_night"
         g = ("sk_area01_N sk_area02_N sk_area03_N sk_area04_N sk_area05_N sk_area06_N sk_area07_N sk_area08_N sk_area09_N sk_area10_N sk_area11_N "
              "sk_area12_N sk_area13_N sk_area15_N sk_area16_N sk_area17_N sk_area18_N wg_suimen_ni wg_area01_michi_ni wg_area02_michi_ni "
              "wg_area04_michi_ni wg_area06_michi_ni wg_area09_michi_ni wg_area11_michi_ni wg_area12_michi_ni yh_area01_michi_ni yh_area02_michi_ni "
@@ -337,7 +339,7 @@ def pack_tokyo(ctx, tod):
              "yh_area06_kanban_ni yh_area07_kanban_ni yh_area08_kanban_ni").split()
         sky = "sk_sky1_N sk_sky2_N".split()
     else:
-        out, suffix = "data/tokyo.wpk", ""
+        out, suffix = os.path.join(DATA_DIR, "tokyo.wpk"), ""
         g = ("sk_area01_m sk_area02_m sk_area03_m sk_area04_m sk_area05_m sk_area06_m sk_area07_m sk_area08_m sk_area09_m sk_area10_m sk_area11_m "
              "sk_area12_m sk_area13_m sk_area15_m sk_area16_m sk_area17_m sk_area18_m wg_suimen_m wg_area01_michi_m wg_area02_michi_m "
              "wg_area04_michi_m wg_area06_michi_m wg_area09_michi_m wg_area11_michi_m wg_area12_michi_m yh_area01_michi_m yh_area02_michi_m "
@@ -361,9 +363,9 @@ def pack_tokyo(ctx, tod):
     if fl:
         args += ["--flare"] + [igb(n) for n in fl]
     pack(ctx, out, *args)
-    pack(ctx, "data/arrows%s.wpk" % suffix, "--textures", os.path.join(t, "textures.igb"), "--objects",
+    pack(ctx, os.path.join(DATA_DIR, "arrows%s.wpk" % suffix), "--textures", os.path.join(t, "textures.igb"), "--objects",
          os.path.join(a, "coursearrow", "tk_coursearrow_distribution.igb"))
-    pack(ctx, "data/sky%s.wpk" % suffix, "--textures", os.path.join(t, "textures.igb"), "--chunk", "1000000", "--max-tex", "1024", "--rgba8",
+    pack(ctx, os.path.join(DATA_DIR, "sky%s.wpk" % suffix), "--textures", os.path.join(t, "textures.igb"), "--chunk", "1000000", "--max-tex", "1024", "--rgba8",
          *[igb(n) for n in sky])  # (8 bits a channel: 16 bits banded the gradients, their dither showed)
 
 
@@ -375,26 +377,26 @@ TOKYO_FLARE = set(("sk_ginza_glow sk_edagawa_glow sk_kasumigaseki_glow sk_shibap
 
 
 def pack_traffic(ctx):
-    """the traffic's four models (data/othercar) into data/traffic/<name>.wpk: one chunk each, textures red/blue swapped, lit, each with
+    """the traffic's four models (data/othercar) into output/data/traffic/<name>.wpk: one chunk each, textures red/blue swapped, lit, each with
     its shadow volume and its lamps' glow"""
     d = os.path.join(ctx.d, "othercar")
-    os.makedirs(os.path.join(ROOT, "data", "traffic"), exist_ok=True)
+    os.makedirs(os.path.join(DATA_DIR, "traffic"), exist_ok=True)
     for model, lamp in (("NZE121", "toy_NZE121_Other"), ("KZH100G", "toy_KZH100G_Other"), ("Truck", "truck_other"), ("RC2", "sub_RC2_Other")):
-        pack(ctx, "data/traffic/%s.wpk" % model.lower(), "--chunk", "0", "--lit", "--solid-opaque", os.path.join(d, "LOD_" + model, "body_low.igb"),
+        pack(ctx, os.path.join(DATA_DIR, "traffic", "%s.wpk" % model.lower()), "--chunk", "0", "--lit", "--solid-opaque", os.path.join(d, "LOD_" + model, "body_low.igb"),
              os.path.join(d, "brakelamp", "brakelamp_%s.igb" % lamp), "--shadow", os.path.join(d, "LOD_" + model, "shadow.igb"))
 
 
 def pack_starter(ctx, paint=1):
     """the player's FD3S as car.lua dresses it: the white body with the chosen paint swapped in, sky light baked from the normals"""
     c = os.path.join(ctx.d, "car", "maz_FD3S")
-    pack(ctx, "data/fd3s.wpk", "--chunk", "100000", os.path.join(c, "normal", "body.igb"), os.path.join(c, "tire.igb"), "--shade", "--swap",
+    pack(ctx, os.path.join(DATA_DIR, "fd3s.wpk"), "--chunk", "100000", os.path.join(c, "normal", "body.igb"), os.path.join(c, "tire.igb"), "--shade", "--swap",
          "fd3s_body01_white=" + os.path.join(c, "normal", "color", "fd3s_body01_colA0%d.tga" % paint))
 
 
 def copy_runtime(ctx):
     """plain copies the game reads at run time: the story's in-race lines (every language the dump has), the car configs, the realtime
     movies' tables"""
-    data = os.path.join(ROOT, "data")
+    data = DATA_DIR
     for sub in ("cutin", "carconfig", "rtmovie"):
         os.makedirs(os.path.join(data, sub), exist_ok=True)
     src = os.path.join(ctx.real, "data")
@@ -434,7 +436,7 @@ def copy_wav(a, b):
 
 def prepare_sound(ctx):
     src = os.path.join(ctx.d, "sound")
-    out = os.path.join(ROOT, "data", "sound")
+    out = os.path.join(DATA_DIR, "sound")
     os.makedirs(os.path.join(out, "engine"), exist_ok=True)
     for f in os.listdir(os.path.join(src, "engine")):
         if f.endswith(".wav"):
@@ -460,7 +462,7 @@ def prepare_bgm(ctx, formats=("m4a", "ogg")):
     already encoded kept (a stopped run leaves no half-written track behind)"""
     ff = ffmpeg_exe()
     src = os.path.join(ctx.d, "sound", "bgm")
-    out = os.path.join(ROOT, "data", "sound", "bgm")
+    out = os.path.join(DATA_DIR, "sound", "bgm")
     os.makedirs(out, exist_ok=True)
     for f in BGM:
         for fmt in formats:
@@ -493,14 +495,14 @@ def prepare_movies(ctx, mp4=True, wmv=True):
            "-ar", "44100", "-movflags", "+faststart"]
     for bik, wav, name, label in movie:
         bik_p, wav_p = os.path.join(d, "movie", bik), os.path.join(d, "sound", "bgm", "attract", wav)
-        if mp4 and not os.path.isfile(os.path.join(ROOT, "data", name + ".mp4")):
-            out = os.path.join(ROOT, "data", name + ".mp4")
+        if mp4 and not os.path.isfile(os.path.join(DATA_DIR, name + ".mp4")):
+            out = os.path.join(DATA_DIR, name + ".mp4")
             if label:
                 sh(ff, "-y", "-v", "error", "-i", bik_p, "-i", wav_p, "-loop", "1", "-framerate", "30", "-i", os.path.join(d, "sprite", label),
                    "-filter_complex", _movie_label_filter(True), "-map", "[v]", "-map", "1:a", "-shortest", *enc, out)
             else:
                 sh(ff, "-y", "-v", "error", "-i", bik_p, "-i", wav_p, "-map", "0:v", "-map", "1:a", "-shortest", *enc, out)
-        if wmv and not os.path.isfile(os.path.join(ROOT, "data", name + ".wmv")):
+        if wmv and not os.path.isfile(os.path.join(DATA_DIR, name + ".wmv")):
             quality = os.environ.get("QUALITY", "5")
             with tempfile.TemporaryDirectory() as tmp:
                 frames = os.path.join(tmp, "f")
@@ -512,7 +514,7 @@ def prepare_movies(ctx, mp4=True, wmv=True):
                        _movie_label_filter(False).replace("[2:v]", "[1:v]"), "-map", "[v]", "-q:v", quality, "-pix_fmt", "yuvj420p", os.path.join(frames, "%05d.jpg"))
                 else:
                     sh(ff, "-y", "-v", "error", "-i", bik_p, "-vf", "fps=30", "-q:v", quality, "-pix_fmt", "yuvj420p", os.path.join(frames, "%05d.jpg"))
-                sh(PY, "tools/media/pack_movie.py", "data/%s.wmv" % name, ogg, frames, "30", env=ctx.env)
+                sh(PY, "tools/media/pack_movie.py", os.path.join(DATA_DIR, "%s.wmv" % name), ogg, frames, "30", env=ctx.env)
 
 
 def steps(ctx):
@@ -522,28 +524,28 @@ def steps(ctx):
     st = [("tokyo-day", 1800, lambda: pack_tokyo(ctx, "daytime")), ("tokyo-night", 1800, lambda: pack_tokyo(ctx, "night"))]
     for city in ("oosaka", "hakone", "nagoya", "fukuoka"):
         for tod in ("daytime", "night"):
-            st.append(("%s-%s" % (city, tod), 1800, py("tools/stage/pack_city.py", d, city, tod, "data")))
+            st.append(("%s-%s" % (city, tod), 1800, py("tools/stage/pack_city.py", d, city, tod, DATA_DIR)))
     # (the street and building lights of the other cities, lights_<city>.bin, from each city's scene; Hakone has none: without them Osaka, Nagoya and Fukuoka had no street lights)
     city_lights = (("oosaka", "streetlight_distribution_osaka", "buildinglight_distribution_ok"), ("nagoya", "streetlight_distribution_nk", "buildinglight_distribution_nk"),
                    ("fukuoka", "streetlight_distribution_fk", "buildinglight_distribution_fk"))
-    st += [("lights", 1800, py("tools/stage/pack_lights.py", d, "data"))]
-    st += [("lights-" + c, 1800, py("tools/stage/pack_lights.py", d, "data", c, "effect/%s.igb" % sf, "effect/%s.igb" % bf)) for c, sf, bf in city_lights]
-    st += [("neon", 1800, py("tools/stage/pack_neon.py", d, "data/neon.wpk")),
-           ("cars", 3600, py("tools/stage/pack_cars.py", view, "data/cars"))]
+    st += [("lights", 1800, py("tools/stage/pack_lights.py", d, DATA_DIR))]
+    st += [("lights-" + c, 1800, py("tools/stage/pack_lights.py", d, DATA_DIR, c, "effect/%s.igb" % sf, "effect/%s.igb" % bf)) for c, sf, bf in city_lights]
+    st += [("neon", 1800, py("tools/stage/pack_neon.py", d, os.path.join(DATA_DIR, "neon.wpk"))),
+           ("cars", 3600, py("tools/stage/pack_cars.py", view, os.path.join(DATA_DIR, "cars")))]
     for a in "abc":
-        st.append(("cars-aero-" + a, 3600, py("tools/stage/pack_cars.py", view, "data/cars", "--aero", a)))
-    st += [("wheels", 3600, py("tools/stage/pack_cars.py", view, "data/wheels", "--wheels")),
-           ("characters", 3600, py("tools/stage/pack_cars.py", view, "data/chara", "--chara")),
-           ("vinyl", 3600, py("tools/stage/pack_vinyl.py", view, "data/vinyl")),
+        st.append(("cars-aero-" + a, 3600, py("tools/stage/pack_cars.py", view, os.path.join(DATA_DIR, "cars"), "--aero", a)))
+    st += [("wheels", 3600, py("tools/stage/pack_cars.py", view, os.path.join(DATA_DIR, "wheels"), "--wheels")),
+           ("characters", 3600, py("tools/stage/pack_cars.py", view, os.path.join(DATA_DIR, "chara"), "--chara")),
+           ("vinyl", 3600, py("tools/stage/pack_vinyl.py", view, os.path.join(DATA_DIR, "vinyl"))),
            ("traffic", 1800, lambda: pack_traffic(ctx)),
            ("starter-car", 1800, lambda: pack_starter(ctx)),
-           ("hud", 1800, py("tools/hudpack.py", os.path.join(d, "sprite"), main, "data")),
-           ("minimap", 1800, py("tools/navipack.py", d, main, "data"))]
+           ("hud", 1800, py("tools/hudpack.py", os.path.join(d, "sprite"), main, DATA_DIR)),
+           ("minimap", 1800, py("tools/navipack.py", d, main, DATA_DIR))]
     for pre, city in (("Os", "oosaka"), ("Hk", "hakone"), ("Nk", "nagoya"), ("Fk", "fukuoka")):
-        st.append(("minimap-" + city, 1800, py("tools/navipack.py", d, main, "data", pre + "Navi.igb", "navi_%s.bin" % city)))
+        st.append(("minimap-" + city, 1800, py("tools/navipack.py", d, main, DATA_DIR, pre + "Navi.igb", "navi_%s.bin" % city)))
     st += [("menu-discs", 1800, py("tools/vsdiscs.py", os.path.join(d, "sprite"))),
-           ("menu", 3600, py("tools/menupack.py", view, "data/menu.bin")),
-           ("extras", 600, py("tools/extrapack.py", view, "data/menu_extra.bin")),
+           ("menu", 3600, py("tools/menupack.py", view, os.path.join(DATA_DIR, "menu.bin"))),
+           ("extras", 600, py("tools/extrapack.py", view, os.path.join(DATA_DIR, "menu_extra.bin"))),
            ("runtime-files", 300, lambda: copy_runtime(ctx))]
     if ctx.media:
         st += [("sound", 600, lambda: prepare_sound(ctx)), ("bgm", 3600, lambda: prepare_bgm(ctx)), ("movies", 3600, lambda: prepare_movies(ctx))]
@@ -559,9 +561,9 @@ def convert(arcade, media, only, keep_going):
     view = _view_dir("arcade-view")
     lang = arcade_view(real, view)
     ctx = Ctx(real, view, real, lang, media)
-    os.makedirs(os.path.join(ROOT, "data"), exist_ok=True)
+    os.makedirs(DATA_DIR, exist_ok=True)
     if not gemballa_dump() and gemballa.md5_of(os.path.join(real, "main")) == gemballa.EXPORT_MD5:
-        drop_gemballa(os.path.join(ROOT, "data"))
+        drop_gemballa(DATA_DIR)
     logs = os.path.join(ROOT, "build", "logs")
     os.makedirs(logs, exist_ok=True)
     done, failed = 0, []

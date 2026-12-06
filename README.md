@@ -14,11 +14,11 @@ An unofficial **Nintendo Switch** homebrew port of *Wangan Midnight Maximum Tune
 
 ## Features
 
-- **Up to Date with Super3DX+ v1.1.2:** Includes oncoming-lane traffic, stage effects (speed cameras, factory smoke, city street lights), tail-lamp trails, Free Drive, Time Attack records, `VS_BUILD 173`, and audio/visual refinements.
-- **Native 60 FPS Performance:** Runs via OpenGL ES (`switch-mesa`) with Switch-tuned performance shims, 8 MB physics stack, and safe Horizon OS DVFS clock boost via `clkrst` (`sys-clk` compatible, restored on exit).
-- **Native Switch Controls & HD Rumble:** Physical Switch button labels (`A`/`B`/`X`/`Y`/`ZL`/`ZR`/`L`/`R`/`+`/`-`), rebindable buttons/axes, capacitive touch menu navigation, and native `libnx` HD Rumble.
-- **Complete Game Modes:** Story Mode (with Win Streak, Mileage Tally, and Car Aura), 10 Outrun, Time Attack, Free Drive, and LAN/Online Versus.
-- **Reuses Existing Desktop Builds & Offers Tool Setup:** Run `./setup.sh` / `setup.bat` once for Linux/Windows/macOS, then run `./setup-switch.sh` / `setup-switch.bat` (pass `-y` / `--yes` to auto-accept prompts). It detects and offers to install missing tools (`.super3dx/venv`, Zig, devkitPro / Switch portlibs), reuses your converted `data/`, builds `Fura3DXPlus.nro`, and stages `output-switch/`.
+- **Up to Date with Super3DX+ v1.2.1:** Includes Gemballa Export support, neon night glow, fog/blur/FOV/mirror options, arcade camera shake, oncoming-lane traffic, stage effects, tail-lamp trails, Free Drive, Time Attack records, `VS_BUILD 174`, and audio/visual refinements.
+- **Tactical AI & Local Split-Screen (2P–4P + NPC Versus):** Full single-player NPC Versus and 2P/3P/4P split-screen Local Multiplayer with adjustable CPU difficulty (`EASY`–`ACE`), pure vs arcade boost, full arcade HUD per viewport, and native Switch pad-only multi-controller + OS pairing screen (`PAIR CONTROLLERS`).
+- **Native 60 FPS Performance:** Runs via OpenGL ES (`switch-mesa`) with Switch-tuned performance shims, 8 MB physics stack, drift-free split-screen pacing, and safe Horizon OS DVFS clock boost via `clkrst` (`sys-clk` compatible, restored on exit).
+- **Native Switch Controls & HD Rumble:** Physical Switch button labels (`A`/`B`/`X`/`Y`/`ZL`/`ZR`/`L`/`R`/`+`/`-`), rebindable buttons/axes, capacitive touch menu navigation, and per-player `libnx` HD Rumble.
+- **Unified Cross-Platform Setup & Shared `output/` Layout:** One command (`./setup.sh` on Linux/macOS, `setup.bat` on Windows, or `python3 setup.py`) lets you convert/update `output/data/` once, build any platform (`output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/`) without duplicating `data/`, or do both — with automatic tool installation.
 - **Dynamic SD Card Folders:** `Fura3DXPlus.nro` automatically locates `data/` and `save/` beside itself regardless of folder name (plus scans `sdmc:/switch/*/` as a fallback for emulators like Ryujinx).
 
 ---
@@ -41,27 +41,32 @@ An unofficial **Nintendo Switch** homebrew port of *Wangan Midnight Maximum Tune
 
 ---
 
-## Building from Source
+## Building from Source (Unified Setup)
 
 1. Clone or download this repository.
-2. Build the desktop port first (`./setup.sh` on Linux/macOS or `setup.bat` on Windows) — or locate an already-built `Fura3DXPlus-Export` / `Fura3DXPlus-Japan` folder from another platform.
-3. Run the Switch setup script for your OS:
-   - **Windows:** Double-click **`setup-switch.bat`** (or drag & drop your `Fura3DXPlus-Export` build folder onto the script).
-   - **Linux / macOS:** Run `./setup-switch.sh` (or `./setup-switch.sh /path/to/Fura3DXPlus-Export`).
-4. The script will automatically:
-   - Reuse the already-converted `data/` from your desktop build (no hour-long re-conversion).
-   - Check for and offer to install any missing tools (local Python `.super3dx/venv`, Zig, and devkitPro / Switch portlibs; pass `-y` / `--yes` to auto-accept).
-   - Verify or regenerate matching C headers + synchronized `data/phys.img` (`gensrc`) if needed.
-   - Compile `Fura3DXPlus.nro` and package everything into `output-switch/`.
+2. Run the unified setup command for your OS:
+   - **Linux / macOS:** `./setup.sh`
+   - **Windows:** Double-click **`setup.bat`** (or run `python setup.py`)
+3. Inside the menu (or via CLI flags), choose:
+   - **1) Convert / update game data ONLY** → writes shared `output/data/` + generated C sources once.
+   - **2) Build platform output(s) ONLY** → builds Linux, Windows, macOS, and/or Nintendo Switch `.nro` into `output/<platform>/` without duplicating `output/data/`.
+   - **3) Do BOTH** → converts/updates `output/data/` and builds all chosen platforms.
+   - **4) Check / install required tools** → automatically downloads/checks `.super3dx/venv`, Zig, SDL2, `ffmpeg`, and portable `devkitPro`.
+
+CLI examples:
+```bash
+python3 setup.py --mode build --platforms linux,switch
+python3 setup.py --mode data /path/to/3dxplus_dump --gemballa /path/to/jp_dump
+```
 
 > [!WARNING]
-> Always keep `Fura3DXPlus.nro` and `data/phys.img` from the **exact same build**. Mixing files from different builds will cause `rc: bad address` crashes when entering a race.
+> Always keep `Fura3DXPlus.nro` and `output/data/phys.img` from the **exact same build**. Mixing files from different builds will cause `rc: bad address` crashes when entering a race.
 
 ---
 
 ## Installation on Switch
 
-Copy the contents of `output-switch/` to the root of your Nintendo Switch SD card so the directory structure matches this layout:
+Copy `output/switch/Fura3DXPlus/Fura3DXPlus.nro` and the shared `output/data/` folder to your Nintendo Switch SD card so the layout matches:
 
 ```text
 sdmc:/
