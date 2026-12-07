@@ -11254,8 +11254,21 @@ static void draw_vs(const menu_state *m, int clock, int bars, float screen_w, fl
                       r[0] + 16, r[1] + 20, 2.5f, 1, 1, 1, 0.45f);
       }
     }
-    if (off)
+    if (off) {
       hud_ui_text("THE SAME WI-FI ON EVERY DEVICE", VS_LEFT, 448, 2.0f, 1, 1, 1, 0.6f);
+    } else if (m->vs.hosting) {
+      if (m->vs.addr[0]) {
+        hud_ui_rect(VS_LEFT, 194, 410, 44, 0, 0, 0, 0.45f);
+        float apx = fminf(2.4f, (410.0f - 24.0f) / hud_ui_text_width(m->vs.addr, 1.0f));
+        hud_ui_text(m->vs.addr, VS_LEFT + 12, 207, apx, 1, 1, 1, 0.9f);
+      }
+      if (m->vs.natnote[0]) {
+        hud_ui_rect(VS_LEFT, 250, 410, 44, 0.0f, 0.14f, 0.22f, 0.65f);
+        float zpx = fminf(2.3f, (410.0f - 24.0f) / hud_ui_text_width(m->vs.natnote, 1.0f));
+        hud_ui_text(m->vs.natnote, VS_LEFT + 12, 263, zpx, 0.45f, 0.95f, 1.0f, 0.98f);
+        hud_ui_text("REMOTE PEERS: JOIN VIA ONLINE VERSUS", VS_LEFT, 312, 1.85f, 1, 1, 1, 0.68f);
+      }
+    }
   }
   vs_button(m, VS_CONNECT, r);
   hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_CONNECT));

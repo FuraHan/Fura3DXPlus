@@ -42,6 +42,7 @@ u32 __nx_main_thread_stack_size = 8 * 1024 * 1024;
 #include "movie.h"
 #include "netdiag.h"
 #include "sound.h"
+#include "ztnx_ipc.h"
 #include "wheel.h"
 
 #define LAYOUT_W 1024
@@ -1116,6 +1117,14 @@ int main(int argc, char **argv) {
     } else {
       fprintf(stderr, "net: nifmGetCurrentIpConfigInfo rc=0x%08x (offline/airplane?)\n", (unsigned)ip_rc);
     }
+  }
+  {
+    char zt_ip[16] = "";
+    int zt_up = 0;
+    if (ztnx_get_ipv4(NULL, zt_ip, &zt_up))
+      fprintf(stderr, "net: zerotier-nx connected ipv4=%s direct_peers=%d\n", zt_ip, zt_up);
+    else
+      fprintf(stderr, "net: zerotier-nx not active\n");
   }
   fflush(stderr);
 #endif

@@ -80,6 +80,7 @@ void net_room_code(const char *ip, int port, char out[24]);
 int net_room_parse(const char *text, char ip[16], int *port);
 /* a random number from the system's own source (a player's id, a port) */
 uint32_t net_random32(void);
+void net_set_save_dir(const char *dir);
 void net_scan(double now, int on);
 int net_found_list(net_found *out, int max);
 

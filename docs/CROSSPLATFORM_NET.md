@@ -334,3 +334,35 @@ Extends the `WV\x01` UDP protocol with message types `12..17` (keeping types `1.
   - **Cone NAT ↔ Cone NAT:** Local UDP proxy drops unsolicited inbound packets until an outbound packet is sent → verify `PUNCH`/`PUNCH_ACK` succeeds and 2-instance `MT3DX_VS_AI` race relays **0** race packets through `vs_server.py`.
   - **Symmetric NAT ↔ Symmetric NAT:** Local UDP proxy randomizes source port per destination → verify `1.5 s` fallback to relay and clean `0.0 frames` clock lock.
 - **Real Hardware Test:** Nintendo Switch on a 4G/5G phone hotspot ↔ Linux/Windows PC on home Wi-Fi (zero port forwarding on either router) racing via 6-digit room code with `DRIVER: AI (ACE)`.
+
+---
+
+## 8. Nintendo Switch `zerotier-nx` Companion Integration (Dual-Socket Hosting & Unicast Discovery)
+
+> **Status: Implemented & Verified** — Works with an unmodified [`zerotier-nx`](https://github.com/UnderwaterOverground/zerotier-nx) Atmosphère sysmodule while keeping Fura3DXPlus 100% MIT licensed (zero ZeroTier/BSL/GPL code embedded).
+
+### 8.1 Root Causes Addressed
+
+1. **Wildcard `0.0.0.0` Bind Bypassed `zerotier-nx` (`SetEagerDualUdp(false)`):**
+   - `zerotier-nx`'s Switch `bsd:u` MITM disables eager dual-stack UDP binding on `INADDR_ANY` sockets, so a single host socket bound to `0.0.0.0:27015` never binds inside `zerotier-nx`'s `smoltcp` UDP stack (`ztnx_net_udp_bind` is never called) and incoming ZeroTier packets are dropped.
+   - **Fix ([`src/vs_host.c`](../src/vs_host.c)):** On Switch, `vs_host_open()` queries `ztnx:ctl` for Switch's active ZeroTier IPv4 (`10.147.17.x`) and opens a **second UDP socket `H.zt_fd`** bound explicitly to `<zt_ip>:<port>`. This sets `virtual_only = true` inside `zerotier-nx`'s `VSock::Bind()` and eagerly binds `ztnx_net_udp_bind(port)`. Both `H.fd` (loopback `127.0.0.1` + physical LAN) and `H.zt_fd` (ZeroTier peers) are polled in `vs_host_poll()`, and each `player` records `via_zt` so all replies (`OFFER`, `LOBBY`, `GO`, `RACE`, `PONG`, `CLOSED`) go out the matching socket — allowing **hybrid LAN + ZeroTier lobbies hosted directly from a Switch**.
+2. **Broadcast `DISCOVER` Dropped by `zerotier-nx` (`deliver_udp`):**
+   - `zerotier-nx`'s userspace netstack only delivers UDP packets whose destination IP matches the node's own address (`self.addrs.contains(&d.dst.ip())`), dropping `255.255.255.255` and `10.147.17.255`.
+   - **Fix ([`src/net.c`](../src/net.c)):** `net_scan()` sends **unicast** `DISCOVER` packets to every active ZeroTier leaf peer reported by `ztnx:ctl` (`GetPeers`) on Switch, plus any IPv4 addresses listed (one per line) in an optional cross-platform `<save>/lan_peers.txt` file (checked with `stat()` first on Switch to avoid Horizon OS `ServiceFs` 202 log spam).
+
+### 8.2 Key Files & Drop-In Fork Porting
+
+| File | Role |
+|---|---|
+| [`src/ztnx_ipc.h`](../src/ztnx_ipc.h), [`src/ztnx_ipc.c`](../src/ztnx_ipc.c) | Pure MIT `libnx` IPC client for `"ztnx:ctl"` (uses Atmosphère `HasService` TIPC cmd `65100` first so Switches without `zerotier-nx` never block; calls `serviceDispatchImpl` cmd `0` `GetStatus` and cmd `4` `GetPeers` on short-lived sessions; no-op stubs on non-Switch platforms). |
+| [`src/vs_host.c`](../src/vs_host.c) | Dual-socket `H.fd` (`INADDR_ANY`) + `H.zt_fd` (`<zt_ip>:<port>`) hosting, per-player `via_zt` routing, and `via_zt`-aware `DISCOVER`/`HELLO` checks. |
+| [`src/net.h`](../src/net.h), [`src/net.c`](../src/net.c) | `net_set_save_dir()`, `ztnx_get_peers()` + `<save>/lan_peers.txt` unicast `DISCOVER` scanning. |
+| [`src/app.c`](../src/app.c), [`src/menu.c`](../src/menu.c), [`platform/switch/main_switch.c`](../platform/switch/main_switch.c) | Startup `zerotier-nx` log line, `ZEROTIER: <ip>` in Network Options & `LAN VERSUS` hosting screen, and automatic ZeroTier IP + room-code fallback in `ONLINE VERSUS` when router UPnP fails (CGNAT/hotspot). |
+
+### 8.3 Usage (Switch Hosting Over ZeroTier)
+
+1. Run `zerotier-nx` on Switch and ZeroTier on PC/Android in the same ZeroTier network.
+2. On Switch, open **`LAN VERSUS` → `HOST A GAME`** (fixed port `27015`; Switch displays `ZEROTIER: 10.147.17.X : 27015`) — or **`ONLINE VERSUS` → `HOST ONLINE`** (automatically generates a ZeroTier room code if UPnP fails).
+3. On PC / Android:
+   - **Direct Join:** Open **`ONLINE VERSUS`** → enter `10.147.17.X` (for Switch `LAN VERSUS` host) or the room code / `10.147.17.X:<port>` (for Switch `ONLINE VERSUS` host) → **`CONNECT`**.
+   - **Auto-Discovery in `LAN VERSUS`:** Put `10.147.17.X` on its own line in `output/save/lan_peers.txt` (desktop) or `Android/data/com.furahan.fura3dxplus/files/wmmt/lan_peers.txt` (Android) so `LAN VERSUS` automatically finds the Switch host via unicast `DISCOVER`.

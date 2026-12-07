@@ -10,6 +10,10 @@
 #include "car.h"
 #include "netdiag.h"
 #include "netsock.h"
+#include "ztnx_ipc.h"
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 #ifdef __SWITCH__
 #include <switch.h>
 #elif !defined(_WIN32)
@@ -440,12 +444,55 @@ int net_race_heard(int pcb) {
 /* ---- the LAN's games: a DISCOVER to the Wi-Fi's broadcast address (and the loopback, for a
  * host on this machine: the harness) every SCAN_EVERY s, each host's OFFER kept till it has
  * been quiet SCAN_GONE s */
+static char NET_SAVE_DIR[512];
+
+void net_set_save_dir(const char *dir) {
+  if (!dir) { NET_SAVE_DIR[0] = 0; return; }
+  snprintf(NET_SAVE_DIR, sizeof NET_SAVE_DIR, "%s", dir);
+}
+
+static int net_collect_unicast_peers(uint32_t *out, int max_out) {
+  int n = 0;
+#ifdef __SWITCH__
+  n = ztnx_get_peers(out, max_out);
+#endif
+  if (NET_SAVE_DIR[0] && n < max_out) {
+    char path[600];
+    snprintf(path, sizeof path, "%s/lan_peers.txt", NET_SAVE_DIR);
+#if !defined(_WIN32)
+    struct stat st;
+    if (stat(path, &st) != 0) return n;
+#endif
+    FILE *f = fopen(path, "r");
+    if (f) {
+      char ln[128];
+      while (fgets(ln, sizeof ln, f) && n < max_out) {
+        char *s = ln;
+        while (*s == ' ' || *s == '\t') ++s;
+        if (!*s || *s == '#' || *s == '\r' || *s == '\n') continue;
+        char *e = s;
+        while (*e && *e != ' ' && *e != '\t' && *e != '#' && *e != '\r' && *e != '\n') ++e;
+        *e = 0;
+        struct in_addr ia;
+        if (inet_pton(AF_INET, s, &ia) != 1 || ia.s_addr == 0) continue;
+        int dup = 0;
+        for (int j = 0; j < n; ++j) if (out[j] == ia.s_addr) { dup = 1; break; }
+        if (!dup) out[n++] = ia.s_addr;
+      }
+      fclose(f);
+    }
+  }
+  return n;
+}
+
 static struct {
   net_fd fd;
   double last;
   net_found found[NET_FOUND];
   int n;
   int logged;
+  uint32_t peers[32];
+  int n_peers;
 } S = { .fd = NET_NOFD };
 
 void net_scan(double now, int on) {
@@ -470,6 +517,7 @@ void net_scan(double now, int on) {
     net_fd_nonblock(S.fd);
     S.last = -1e9;
     S.logged = 0;
+    S.n_peers = net_collect_unicast_peers(S.peers, 32);
   }
   unsigned char b[256];
   for (;;) {
@@ -559,6 +607,15 @@ void net_scan(double now, int on) {
         char bs[16] = "";
         inet_ntop(AF_INET, &to.sin_addr, bs, sizeof bs);
         fprintf(stderr, "versus scan: subnet broadcast %s -> %s (errno=%d)\n", bs, r >= 0 ? "ok" : "err", r >= 0 ? 0 : errno);
+      }
+    }
+    for (int j = 0; j < S.n_peers; ++j) {
+      to.sin_addr.s_addr = S.peers[j];
+      net_ssize rp = sendto(S.fd, (const char *)d, sizeof d, 0, (struct sockaddr *)&to, sizeof to);
+      if (!S.logged && p == 0) {
+        char ps[16] = "";
+        inet_ntop(AF_INET, &to.sin_addr, ps, sizeof ps);
+        fprintf(stderr, "versus scan: unicast peer %s -> %s (errno=%d)\n", ps, rp >= 0 ? "ok" : "err", rp >= 0 ? 0 : errno);
       }
     }
     to.sin_addr.s_addr = htonl(INADDR_BROADCAST);

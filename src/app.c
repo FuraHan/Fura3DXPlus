@@ -52,6 +52,7 @@
 #include "netdiag.h"
 #include "net.h"
 #include "vs_host.h"
+#include "ztnx_ipc.h"
 #include "render.h"
 #include "sound.h"
 #include "title.h"
@@ -2217,7 +2218,10 @@ static void save_take(void) {
   if (getenv("MT3DX_RESAVE")) garage_save(); /* test: the garage written back at once (a load-save round trip) */
 }
 
-void app_save_dir(const char *dir) { snprintf(G.save_dir, sizeof G.save_dir, "%s", dir); }
+void app_save_dir(const char *dir) {
+  snprintf(G.save_dir, sizeof G.save_dir, "%s", dir);
+  net_set_save_dir(G.save_dir);
+}
 
 void app_console(void) {
   G.console = 1;
@@ -2309,6 +2313,8 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
    * anisotropic filtering */
   if (G.console) render_aniso(getenv("WMMT_ANISO") ? (float)atoi(getenv("WMMT_ANISO")) : G.aniso); /* (WMMT_ANISO=1: off) */
   snprintf(G.data_dir, sizeof G.data_dir, "%s", data_dir);
+  if (!G.save_dir[0]) snprintf(G.save_dir, sizeof G.save_dir, "%s", data_dir);
+  net_set_save_dir(G.save_dir);
   if (!G.save_dir[0]) snprintf(G.save_dir, sizeof G.save_dir, "%s", data_dir);
   bind_load(G.save_dir); /* the keys and buttons (bind.h), the defaults without a file */
   ffb_load(G.save_dir); /* the wheel's device and forces (ffb.h) */
@@ -4703,16 +4709,24 @@ static void net_info_fill(menu_state *m) {
   log_mask_ip(ip, shown);
   snprintf(m->net_lines[1], sizeof m->net_lines[1], "YOUR ADDRESS: %s", ip[0] ? shown : "UNKNOWN");
   int k = 2; /* (the lines after these two are packed: a line with nothing to say is left out, not shown as "not hosting") */
-  if (m->vs.hosting) snprintf(m->net_lines[k++], sizeof m->net_lines[0], "%s ON UDP PORT %d", m->vs.invite[0] ? "HOSTING ONLINE" : "HOSTING ON THE LAN", vs_host_port());
+  {
+    char zt_ip[16] = "";
+    int zt_up = 0;
+    if (ztnx_get_ipv4(NULL, zt_ip, &zt_up) && zt_ip[0])
+      snprintf(m->net_lines[k++], sizeof m->net_lines[0], "ZEROTIER: %s (%d DIRECT)", zt_ip, zt_up);
+  }
+  if (m->vs.hosting && k < 5) snprintf(m->net_lines[k++], sizeof m->net_lines[0], "%s ON UDP PORT %d", m->vs.invite[0] ? "HOSTING ONLINE" : "HOSTING ON THE LAN", vs_host_port());
   if (net_is_open() && l->connected) {
     double rtt = net_rtt_ms();
-    if (rtt >= 0) snprintf(m->net_lines[k++], sizeof m->net_lines[0], "CONNECTED WITH %d PLAYERS. PING TO HOST: %.0f MS", l->n, rtt);
-    else snprintf(m->net_lines[k++], sizeof m->net_lines[0], "CONNECTED WITH %d PLAYERS. PING NOT MEASURED YET", l->n);
-  } else {
+    if (k < 5) {
+      if (rtt >= 0) snprintf(m->net_lines[k++], sizeof m->net_lines[0], "CONNECTED WITH %d PLAYERS. PING TO HOST: %.0f MS", l->n, rtt);
+      else snprintf(m->net_lines[k++], sizeof m->net_lines[0], "CONNECTED WITH %d PLAYERS. PING NOT MEASURED YET", l->n);
+    }
+  } else if (k < 5) {
     if (vs_last[0]) snprintf(m->net_lines[k++], sizeof m->net_lines[0], "LAST ATTEMPT: %s", vs_last);
     else snprintf(m->net_lines[k++], sizeof m->net_lines[0], "NO HOST OR JOIN ATTEMPT YET");
   }
-  snprintf(m->net_lines[k++], sizeof m->net_lines[0], "%s", stats);
+  if (k < 6) snprintf(m->net_lines[k++], sizeof m->net_lines[0], "%s", stats);
   while (k < 6) m->net_lines[k++][0] = 0; /* (the router's note can name an address: not here) */
 }
 
@@ -4755,6 +4769,13 @@ static void vs_host_start(int online) {
   }
   G.menu.vs.hosting = 1;
   G.menu.vs.state = MENU_VS_CONNECTING;
+  if (!online) {
+    char lip[16] = "", zip[16] = "";
+    nat_local_ip(lip);
+    if (lip[0]) snprintf(G.menu.vs.addr, sizeof G.menu.vs.addr, "LAN: %s : %d", lip, vs_host_port());
+    if (ztnx_get_ipv4(NULL, zip, NULL) && zip[0])
+      snprintf(G.menu.vs.natnote, sizeof G.menu.vs.natnote, "ZEROTIER: %s : %d", zip, vs_host_port());
+  }
   fprintf(stderr, "versus: hosting a game on port %d as %08x\n", vs_host_port(), G.vs_id);
 }
 
@@ -5015,12 +5036,22 @@ static void vs_menu(void) {
   if (vs_host_is_open()) vs_host_poll(now, name);
   if (vs_host_is_open() && m->vs.kind == MENU_VS_NET) { /* (an online game: the room code, and how the router took it) */
     const nat_info *ni = nat_status();
+    char zt_ip[16] = "";
+    int has_zt = ztnx_get_ipv4(NULL, zt_ip, NULL) && zt_ip[0];
     snprintf(m->vs.natnote, sizeof m->vs.natnote, "%s", ni->note);
     if (ni->state == NAT_READY && ni->ip[0]) {
       char code[24];
       net_room_code(ni->ip, ni->port, code);
       snprintf(m->vs.invite, sizeof m->vs.invite, "%.5s-%.5s-%.5s", code, code + 5, code + 10);
       snprintf(m->vs.addr, sizeof m->vs.addr, "%s : %d", ni->ip, ni->port);
+      if (has_zt) snprintf(m->vs.natnote, sizeof m->vs.natnote, "ZEROTIER: %s : %d", zt_ip, vs_host_port());
+    } else if (has_zt && ni->state == NAT_FAILED) {
+      /* Router UPnP unavailable (e.g. CGNAT/hotspot): expose Switch's active zerotier-nx IP + room code! */
+      char code[24];
+      net_room_code(zt_ip, vs_host_port(), code);
+      snprintf(m->vs.invite, sizeof m->vs.invite, "%.5s-%.5s-%.5s", code, code + 5, code + 10);
+      snprintf(m->vs.addr, sizeof m->vs.addr, "%s : %d", zt_ip, vs_host_port());
+      snprintf(m->vs.natnote, sizeof m->vs.natnote, "ZEROTIER READY - JOIN WITH IP OR CODE");
     } else {
       m->vs.invite[0] = m->vs.addr[0] = 0;
       if (ni->state == NAT_FAILED && ni->ip[0]) snprintf(m->vs.addr, sizeof m->vs.addr, "%s : %d", ni->ip, ni->port);

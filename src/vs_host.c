@@ -12,6 +12,7 @@
 #include "car.h"
 #include "net.h"
 #include "netsock.h"
+#include "ztnx_ipc.h"
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
@@ -29,6 +30,7 @@ typedef struct {
 typedef struct {
   uint32_t id;
   addr from;
+  int via_zt; /* 1: arrived on H.zt_fd (Switch zerotier-nx virtual-only UDP socket) */
   int status;
   unsigned char name[NET_NAME];
   unsigned char profile[NET_PROFILE];
@@ -39,9 +41,11 @@ typedef struct {
 
 static struct {
   net_fd fd;
+  net_fd zt_fd; /* Switch zerotier-nx virtual-only socket bound explicitly to ZeroTier IPv4 */
   int open, port;
   uint32_t owner;
   uint32_t self_ip; /* Switch nifm IP (network byte order), in case Horizon OS stamps local traffic with LAN IP instead of 127.0.0.1 */
+  uint32_t zt_ip;   /* Switch zerotier-nx IPv4 (network byte order), 0 when inactive */
   player p[NET_PLAYERS];
   int n;
   int ramp, km, song;
@@ -50,7 +54,7 @@ static struct {
   uint32_t race[RACES], machine[RACES][NET_PLAYERS];
   int machines[RACES];
   int solo; /* (FREE DRIVE: a race of the host's machine alone) */
-} H = { .fd = NET_NOFD };
+} H = { .fd = NET_NOFD, .zt_fd = NET_NOFD };
 
 void vs_host_solo(int on) { H.solo = on != 0; }
 
@@ -64,8 +68,9 @@ static int same(const addr *x, const addr *y) {
   return x->a.sin_addr.s_addr == y->a.sin_addr.s_addr && x->a.sin_port == y->a.sin_port;
 }
 
-static void send_to(const addr *to, const unsigned char *b, int len) {
-  if (net_fd_ok(H.fd)) sendto(H.fd, (const char *)b, len, 0, (const struct sockaddr *)&to->a, sizeof to->a);
+static void send_to(int via_zt, const addr *to, const unsigned char *b, int len) {
+  net_fd s = (via_zt && net_fd_ok(H.zt_fd)) ? H.zt_fd : H.fd;
+  if (net_fd_ok(s)) sendto(s, (const char *)b, len, 0, (const struct sockaddr *)&to->a, sizeof to->a);
 }
 
 static int find(const addr *from) {
@@ -90,7 +95,7 @@ static void lobby_to(int i) {
     memcpy(b + at + 7 + NET_NAME, q->profile, (size_t)q->profile_len);
     at += 7 + NET_NAME + q->profile_len;
   }
-  send_to(&H.p[i].from, b, at);
+  send_to(H.p[i].via_zt, &H.p[i].from, b, at);
 }
 
 static void lobby_all(void) {
@@ -118,16 +123,15 @@ static int loopback_addr(const addr *x) {
 #define TAKEOVER_AFTER 3.0
 #define RACE_PACKET_MAX (5 + CAR_LINK_PACKET + 3) /* race id, pcb and the car link packet, and the sender's round trip and flags */
 
-static void got(const unsigned char *b, int len, const addr *from, double now, const char *name) {
+static void got(const unsigned char *b, int len, const addr *from, int via_zt, double now, const char *name) {
   if (len < 4 || b[0] != 'W' || b[1] != 'V' || b[2] != 1) return;
   const unsigned char *p = b + 4;
   len -= 4;
   int i = find(from);
   switch (b[3]) {
   case DISCOVER: {
-    /* only the home network is told of the game (and a search from the internet, with a forged sender, cannot make this send it a larger
-     * answer than it asked with) */
-    if (!lan_addr(from)) return;
+    /* only the home network (or ZeroTier virtual network) is told of the game */
+    if (!via_zt && !lan_addr(from)) return;
     /* OFFER: u8 players, char name[16], u32 the host's own id (one host by two ways in, once) */
     unsigned char o[4 + 1 + NET_NAME + 4];
     head(o, OFFER);
@@ -135,15 +139,16 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
     memset(o + 5, 0, NET_NAME);
     memcpy(o + 5, name, strlen(name) < NET_NAME ? strlen(name) : NET_NAME);
     put32(o + 5 + NET_NAME, H.owner);
-    net_ssize sr = net_fd_ok(H.fd) ? sendto(H.fd, (const char *)o, sizeof o, 0, (const struct sockaddr *)&from->a, sizeof from->a) : -1;
+    net_fd s = (via_zt && net_fd_ok(H.zt_fd)) ? H.zt_fd : H.fd;
+    net_ssize sr = net_fd_ok(s) ? sendto(s, (const char *)o, sizeof o, 0, (const struct sockaddr *)&from->a, sizeof from->a) : -1;
     if (!loopback_addr(from)) {
       static uint32_t last_disc_ip;
       if (from->a.sin_addr.s_addr != last_disc_ip) {
         last_disc_ip = from->a.sin_addr.s_addr;
         char fip[16] = "";
         inet_ntop(AF_INET, &from->a.sin_addr, fip, sizeof fip);
-        fprintf(stderr, "versus host: DISCOVER from %s:%d -> sent OFFER (%s errno=%d)\n",
-                fip, ntohs(from->a.sin_port), sr >= 0 ? "ok" : "err", sr >= 0 ? 0 : errno);
+        fprintf(stderr, "versus host: DISCOVER from %s:%d%s -> sent OFFER (%s errno=%d)\n",
+                fip, ntohs(from->a.sin_port), via_zt ? " (zt)" : "", sr >= 0 ? "ok" : "err", sr >= 0 ? 0 : errno);
       }
     }
     return;
@@ -159,7 +164,7 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
       if (!mine) continue;
       for (int k = 0; k < H.machines[r]; ++k)
         for (int j = 0; j < H.n; ++j)
-          if (j != i && H.p[j].id == H.machine[r][k]) send_to(&H.p[j].from, b, len + 4);
+          if (j != i && H.p[j].id == H.machine[r][k]) send_to(H.p[j].via_zt, &H.p[j].from, b, len + 4);
     }
     return;
   }
@@ -174,7 +179,7 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
       if (H.p[j].id == id) k = j;
     int changed = 0;
     /* the host's own player comes from this machine only (its id is in every OFFER and lobby packet: no one else can be the host) */
-    if (id == H.owner && !loopback_addr(from)) return;
+    if (id == H.owner && (via_zt || !loopback_addr(from))) return;
     if (k >= 0 && !same(&H.p[k].from, from) && now - H.p[k].seen < TAKEOVER_AFTER) return;
     for (int j = 0; j < H.n; ++j) /* (one socket, one player) */
       if (j != k && same(&H.p[j].from, from)) return;
@@ -187,12 +192,13 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
       H.p[k].id = id;
       H.n++;
       changed = 1;
-      fprintf(stderr, "versus host: %.16s joined (%d players)\n", (const char *)p + 5, H.n);
+      fprintf(stderr, "versus host: %.16s joined%s (%d players)\n", (const char *)p + 5, via_zt ? " via zerotier" : "", H.n);
     }
     player *q = &H.p[k];
     changed |= !same(&q->from, from) || q->status != p[4] || memcmp(q->name, p + 5, NET_NAME) || q->profile_len != n ||
                memcmp(q->profile, p + 6 + NET_NAME, (size_t)n);
     q->from = *from;
+    q->via_zt = via_zt;
     q->status = p[4];
     memcpy(q->name, p + 5, NET_NAME);
     q->profile_len = n;
@@ -230,7 +236,7 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
         at += 6 + NET_NAME + q->profile_len;
       }
       g[at++] = (unsigned char)H.song; /* everyone's BGM (an older client stops at the machines) */
-      for (int t = 0; t < 3; ++t) send_to(&H.p[k].from, g, at); /* said more than once: the first counts */
+      for (int t = 0; t < 3; ++t) send_to(H.p[k].via_zt, &H.p[k].from, g, at); /* said more than once: the first counts */
     }
     return;
   }
@@ -239,7 +245,7 @@ static void got(const unsigned char *b, int len, const addr *from, double now, c
     if (len + 4 > (int)sizeof r || len < 8) return;
     memcpy(r, b, (size_t)(len + 4));
     r[3] = PONG;
-    send_to(from, r, len + 4);
+    send_to(via_zt, from, r, len + 4);
     return;
   }
   case BYE:
@@ -281,11 +287,36 @@ int vs_host_open(uint32_t owner, int online) {
   memset(&H, 0, sizeof H);
   H.port = port;
   H.fd = fd;
+  H.zt_fd = NET_NOFD;
   H.owner = owner;
 #ifdef __SWITCH__
   {
     u32 nip = 0, nmask = 0, ngw = 0, ndns1 = 0, ndns2 = 0;
     if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&nip, &nmask, &ngw, &ndns1, &ndns2))) H.self_ip = nip;
+    /* zerotier-nx sets SetEagerDualUdp(false) on Switch, so wildcard 0.0.0.0 sockets are NOT bound
+     * inside its virtual stack. Bind a second UDP socket explicitly to our ZeroTier IPv4 so
+     * VSock::Bind sets virtual_only=true and eagerly opens ztnx_net_udp_bind(port) for inbound peers! */
+    uint32_t zt_ip = 0;
+    char zt_str[16] = "";
+    if (ztnx_get_ipv4(&zt_ip, zt_str, NULL) && zt_ip != 0) {
+      net_fd zfd = socket(AF_INET, SOCK_DGRAM, 0);
+      if (net_fd_ok(zfd)) {
+        struct sockaddr_in za;
+        memset(&za, 0, sizeof za);
+        za.sin_family = AF_INET;
+        za.sin_port = htons((uint16_t)port);
+        za.sin_addr.s_addr = zt_ip;
+        if (bind(zfd, (struct sockaddr *)&za, sizeof za) == 0) {
+          net_fd_nonblock(zfd);
+          H.zt_fd = zfd;
+          H.zt_ip = zt_ip;
+          fprintf(stderr, "versus host: bound zerotier-nx socket %s:%d -> ok\n", zt_str, port);
+        } else {
+          fprintf(stderr, "versus host: bound zerotier-nx socket %s:%d -> err (errno=%d)\n", zt_str, port, errno);
+          net_fd_close(zfd);
+        }
+      }
+    }
   }
 #endif
   H.km = 13;
@@ -299,26 +330,34 @@ void vs_host_close(void) {
   head(b, CLOSED);
   put32(b + 4, H.owner);
   for (int i = 0; H.open && i < H.n; ++i)
-    for (int t = 0; H.p[i].id != H.owner && t < 3; ++t) send_to(&H.p[i].from, b, sizeof b);
+    for (int t = 0; H.p[i].id != H.owner && t < 3; ++t) send_to(H.p[i].via_zt, &H.p[i].from, b, sizeof b);
   if (net_fd_ok(H.fd)) net_fd_close(H.fd);
+  if (net_fd_ok(H.zt_fd)) net_fd_close(H.zt_fd);
   memset(&H, 0, sizeof H);
   H.fd = NET_NOFD;
+  H.zt_fd = NET_NOFD;
 }
 
 int vs_host_is_open(void) { return H.open; }
 int vs_host_port(void) { return H.open ? H.port : 0; }
 
-void vs_host_poll(double now, const char *name) {
-  if (!H.open) return;
+static void poll_fd(net_fd s, int via_zt, double now, const char *name) {
+  if (!net_fd_ok(s)) return;
   unsigned char b[2048];
   for (;;) {
     addr from;
     memset(&from, 0, sizeof from);
     net_len al = sizeof from.a;
-    net_ssize n = recvfrom(H.fd, (char *)b, sizeof b, 0, (struct sockaddr *)&from.a, &al);
+    net_ssize n = recvfrom(s, (char *)b, sizeof b, 0, (struct sockaddr *)&from.a, &al);
     if (n <= 0) break;
-    got(b, (int)n, &from, now, name);
+    got(b, (int)n, &from, via_zt, now, name);
   }
+}
+
+void vs_host_poll(double now, const char *name) {
+  if (!H.open) return;
+  poll_fd(H.fd, 0, now, name);
+  poll_fd(H.zt_fd, 1, now, name);
   int dropped = 0;
   for (int i = H.n - 1; i >= 0; --i)
     if (now - H.p[i].seen > (H.p[i].status == 1 ? (H.p[i].raced ? TIMEOUT_RACED : TIMEOUT_RACING) : TIMEOUT)) {
