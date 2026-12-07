@@ -369,12 +369,19 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
     }
   }
 
-  /* Junction branch commitment: cleanly pick left/right branch well clear of the center splitter */
+  /* Junction branch commitment: cleanly pick left/right branch during vote (state 1) AND hold
+   * the decided branch side through states 2 (LEFT) / 3 (RIGHT) until clear of the fork divider! */
   int jct_commit = 0;
   if (c->race.jct_state == 1) {
     if (a->jct_side == 0) a->jct_side = (xorshift(&a->rng) & 1u) ? 1 : -1;
-    tactical_sx = clampf(mid + (float)a->jct_side * half_w_cruise * 0.70f, lo_cruise, hi_cruise);
-    tactical_weight = 2.2f;
+    tactical_sx = clampf(mid + (float)a->jct_side * half_w_cruise * 0.72f, lo_cruise, hi_cruise);
+    tactical_weight = 2.4f;
+    jct_commit = 1;
+    strategic_move = 1;
+  } else if (c->race.jct_state == 2 || c->race.jct_state == 3) {
+    a->jct_side = (c->race.jct_state == 2) ? -1 : 1;
+    tactical_sx = clampf(mid + (float)a->jct_side * half_w_cruise * 0.78f, lo, hi);
+    tactical_weight = 3.4f;
     jct_commit = 1;
     strategic_move = 1;
   } else {
@@ -431,6 +438,10 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
           if (dz <= 5.5f && dz >= -5.5f) {
             score -= 220.0f * (0.5f + 0.5f * prox);
             blocked = 1;
+          } else if (clear_dz < 8.5f && dz > -2.5f) {
+            /* Traffic car right ahead of our nose (even if speed-matched at ~100 km/h): mark blocked! */
+            score -= (140.0f / (clear_dz * 0.18f + 0.45f)) * (0.55f + 0.45f * prox);
+            blocked = 1;
           } else if (ttc < 3.4f) {
             score -= (58.0f / (ttc + 0.14f)) * (0.45f + 0.55f * prox);
             if (ttc < 1.25f) blocked = 1;
@@ -479,6 +490,15 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
         }
       }
 
+      /* Keep clear of the concrete fork splitter once a junction branch is decided (state 2=L, 3=R) */
+      if ((c->race.jct_state == 2 || c->race.jct_state == 3) && a->jct_side != 0) {
+        float side_pos = (cand_sx - mid) * (float)a->jct_side;
+        if (side_pos < 950.0f) {
+          score -= side_pos < 0.0f ? 260.0f : (950.0f - side_pos) * 0.14f;
+          if (side_pos < 250.0f) blocked = 1;
+        }
+      }
+
       if (!blocked) all_lanes_blocked = 0;
 
       /* Tactical goal affinity (smooth apex, slipstream, slingshot, deliberate block, or junction) */
@@ -524,16 +544,118 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
     a->desired_sx = clampf(a->desired_sx, lane_lo, lane_hi);
   }
 
-  /* Crash / jam recovery */
-  if (v < 12.0f && a->ticks > 100) a->stuck_frames++;
-  else a->stuck_frames = 0;
-  if (a->stuck_frames > 30) a->desired_sx = mid;
+  /* ---- Stuck Awareness & Unstuck Escape (Traffic-Car Pins + Fork Divider / Wall Wedges) ---- */
+  if (road && road->valid && a->last_odo > 1.0f && odo >= a->last_odo - 5000.0f && odo < a->last_odo + 20000.0f) {
+    float raw_prog = (odo - a->last_odo) * 0.001f * 60.0f;
+    if (raw_prog < 0.0f) raw_prog = 0.0f;
+    a->prog_mps += (raw_prog - a->prog_mps) * 0.25f;
+  } else {
+    a->prog_mps = v;
+  }
+  if (road && road->valid) a->last_odo = odo;
+
+  if (a->escape_cool > 0) {
+    if (--a->escape_cool == 0) a->escape_tries = 0;
+  }
+
+  float expected_v = fminf(pr->speed_cap_mps, v_corner);
+  int pin_obs = -1;
+  float pin_clear_dz = 99.0f;
+  for (int i = 0; i < n_obs; ++i) {
+    if (obs[i].kind != 0) continue;
+    float dz = (obs[i].odo - odo) * 0.001f;
+    if (dz < -1.0f || dz > 14.5f) continue;
+    float clear_dz = dz - obs[i].len_mm * 0.001f;
+    if (clear_dz > 7.5f) continue;
+    if (fabsf(sx - obs[i].sx) < MY_HALF_W + obs[i].half_w_mm + 450.0f &&
+        v < obs[i].speed_mps + 12.0f && v < expected_v * 0.76f && v < 48.0f) {
+      if (clear_dz < pin_clear_dz) {
+        pin_clear_dz = clear_dz;
+        pin_obs = i;
+      }
+    }
+  }
+
+  int severe_stall = (a->ticks > 110) && ((v < 11.0f) || (a->prog_mps < 9.0f && expected_v > 28.0f));
+  int wall_wedge = (a->ticks > 110) &&
+                   (((c->effect.spark > 0.08f || c->wall_hit > 0.05f) && v < expected_v * 0.70f && v < 54.0f) ||
+                    (v < 22.0f && expected_v > 34.0f) ||
+                    (a->prog_mps < 15.0f && expected_v > 34.0f));
+
+  if (a->escape_frames <= 0) {
+    if (severe_stall) a->stuck_frames += 2;
+    else if (a->ticks > 110 && (pin_obs >= 0 || wall_wedge)) a->stuck_frames += 1;
+    else if (a->stuck_frames > 0) a->stuck_frames = a->stuck_frames > 2 ? a->stuck_frames - 2 : 0;
+
+    if (a->stuck_frames >= 20) {
+      /* Score left (-1) vs right (+1) escape corridors avoiding guardrails, dividers, and side traffic */
+      float score_l = (sx - sx_min) * 0.001f;
+      float score_r = (sx_max - sx) * 0.001f;
+      if (pin_obs >= 0) {
+        score_l = ((obs[pin_obs].sx - obs[pin_obs].half_w_mm) - (sx_min + 550.0f)) * 0.001f;
+        score_r = ((sx_max - 550.0f) - (obs[pin_obs].sx + obs[pin_obs].half_w_mm)) * 0.001f;
+      }
+      for (int i = 0; i < n_obs; ++i) {
+        if (obs[i].kind != 0 || i == pin_obs) continue;
+        float dz = (obs[i].odo - odo) * 0.001f;
+        if (dz < -6.0f || dz > 22.0f) continue;
+        if (obs[i].sx < sx - 400.0f) score_l -= 2.8f;
+        if (obs[i].sx > sx + 400.0f) score_r -= 2.8f;
+      }
+      if ((c->race.jct_state == 2 || c->race.jct_state == 3) && a->jct_side != 0) {
+        if (a->jct_side < 0) score_l += 5.0f;
+        else score_r += 5.0f;
+      }
+      int dir;
+      if (sx - sx_min < 2000.0f) dir = 1;
+      else if (sx_max - sx < 2000.0f) dir = -1;
+      else if (fabsf(score_r - score_l) < 1.2f && a->escape_tries > 0 && a->escape_dir != 0) dir = -a->escape_dir;
+      else dir = (score_r >= score_l) ? 1 : -1;
+
+      float esc_sx;
+      if (pin_obs >= 0) {
+        esc_sx = obs[pin_obs].sx + (float)dir * (MY_HALF_W + obs[pin_obs].half_w_mm + 950.0f);
+      } else {
+        esc_sx = mid + (float)dir * half_w * 0.52f;
+        if (fabsf(esc_sx - sx) < 1800.0f) esc_sx = sx + (float)dir * 2400.0f;
+      }
+      a->escape_dir = dir;
+      a->escape_sx = clampf(esc_sx, lo, hi);
+      a->escape_kind = (pin_obs >= 0) ? 1 : 2;
+      a->escape_frames = 54;
+      a->escape_brake = (pin_obs >= 0 && pin_clear_dz < 4.5f) ? 15 : (v < 24.0f ? 10 : 12);
+      if (a->escape_tries > 0) a->escape_brake += 4;
+      a->escape_tries++;
+      a->escape_cool = 180;
+      a->escape_count++;
+      a->stuck_frames = 0;
+      a->block_hold = 0;
+      a->lane_hold = 0;
+    }
+  }
+
+  int escaping = 0;
+  if (a->escape_frames > 0) {
+    a->escape_frames--;
+    a->escape_sx = clampf(a->escape_sx, lo, hi);
+    /* Early exit once cleanly detached from traffic/divider and accelerating freely */
+    if (a->escape_brake <= 0 && a->escape_frames < 36 && pin_obs < 0 &&
+        c->effect.spark < 0.05f && fabsf(sx - a->escape_sx) < 750.0f &&
+        v > 38.0f && cur_lane_ttc > 1.8f) {
+      a->escape_frames = 0;
+    } else {
+      escaping = 1;
+      a->desired_sx = a->escape_sx;
+    }
+  }
 
   /* ---- Velocity-Capped Lateral Trajectory Ramp (C1-smooth lane changes, zero overshoot!) ---- */
   float speed_kmh = v * 3.6f;
   float hs_damp = 1.0f - 0.28f * clampf((speed_kmh - 240.0f) / 110.0f, 0.0f, 1.0f);
   float lat_mps;
-  if (emergency_dodge) {
+  if (escaping) {
+    lat_mps = pr->dodge_lat_mps * 1.45f;
+  } else if (emergency_dodge) {
     lat_mps = pr->dodge_lat_mps * (0.90f + 0.20f * a->aggression);
   } else if (strategic_move || jct_commit) {
     lat_mps = (pr->cruise_lat_mps * 1.45f) * (0.85f + 0.25f * (1.0f - a->smoothness));
@@ -543,13 +665,17 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   float max_step_mm = lat_mps * 1000.0f * (1.0f / 60.0f);
   float err_sx = a->desired_sx - a->target_sx;
   /* Gentle proportional taper inside last 500 mm so lane arrival settles with zero overshoot */
-  float prop_step = err_sx * (emergency_dodge ? 0.38f : 0.16f);
+  float prop_step = err_sx * (escaping ? 0.48f : emergency_dodge ? 0.38f : 0.16f);
   float step_mm = clampf(prop_step, -max_step_mm, max_step_mm);
-  a->target_sx = clampf(a->target_sx + step_mm, lane_lo, lane_hi);
+  a->target_sx = clampf(a->target_sx + step_mm, escaping ? lo : lane_lo, escaping ? hi : lane_hi);
 
-  /* Smooth emergency-only steer_bias assist when swerving past imminent traffic (< 0.90 s TTC) */
+  /* Smooth emergency-only steer_bias assist when swerving past imminent traffic (< 0.90 s TTC)
+   * or actively pulling out of a traffic-car pin / divider wedge */
   float bias = 0.0f;
-  if (cur_lane_ttc < 0.90f) {
+  if (escaping) {
+    float err_m = (a->escape_sx - sx) * 0.001f;
+    if (fabsf(err_m) > 0.35f) bias = clampf(err_m * 0.16f, -0.36f, 0.36f);
+  } else if (cur_lane_ttc < 0.90f) {
     float err_m = (a->desired_sx - sx) * 0.001f;
     if (fabsf(err_m) > 0.70f) {
       float ramp = clampf((0.90f - cur_lane_ttc) / 0.55f, 0.0f, 1.0f);
@@ -559,7 +685,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
 
   /* Compute steering urgency (0 = dead-straight high-speed cruise, 1 = tight corner or emergency dodge)
    * passed to car.c's CMcPilot steering stabilizer so straightaways hold razor-flat tires! */
-  float urg_dodge = emergency_dodge ? clampf((1.90f - cur_lane_ttc) / 0.90f, 0.45f, 1.0f) : 0.0f;
+  float urg_dodge = escaping ? 1.0f : (emergency_dodge ? clampf((1.90f - cur_lane_ttc) / 0.90f, 0.45f, 1.0f) : 0.0f);
   float urg_corner = smoothstepf(0.0012f, 0.0055f, fmaxf(k_near, k_abs));
   float urg_maneuver = (strategic_move && fabsf(a->desired_sx - sx) > 550.0f) ? 0.55f : 0.0f;
   float urgency = fmaxf(urg_dodge, fmaxf(urg_corner, urg_maneuver));
@@ -583,26 +709,44 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
   }
 
   /* Only brake for traffic if EVERY lane is truly walled off right ahead */
-  if (all_lanes_blocked && cur_lane_ttc < 1.15f) {
-    float safe_v = 24.0f + 22.0f * clampf(cur_lane_ttc, 0.0f, 1.0f);
+  if (all_lanes_blocked && cur_lane_ttc < 1.35f) {
+    float safe_v = 26.0f + 24.0f * clampf(cur_lane_ttc, 0.0f, 1.0f);
     if (safe_v < target_v) target_v = safe_v;
   }
 
-  /* Story-NPC 100% full-throttle control: hold full gas whenever at or below target_v! */
-  float slip = fabsf(c->phys.slip_body);
-  float dv = target_v - v;
-  if (dv >= -1.2f) {
-    in->throttle = 1.0f;
-    float slip_lim = 0.34f - 0.06f * a->smoothness;
-    if (slip > slip_lim && k_near > 0.0075f) in->throttle = 0.78f;
-    in->brake = 0.0f;
-  } else if (dv > -4.5f) {
-    in->throttle = a->smoothness < 0.4f ? 0.35f : 0.15f;
-    in->brake = 0.0f;
+  /* Story-NPC 100% full-throttle control: hold full gas whenever at or below target_v,
+   * except during the brief unhook pulse at the start of a stuck escape! */
+  if (escaping && a->escape_brake > 0) {
+    a->escape_brake--;
+    if (a->escape_kind == 1 && v > 18.0f) {
+      /* Pinned on a traffic car's rear bumper: briefly tap brake to create separation and swing out */
+      in->throttle = 0.0f;
+      in->brake = 0.42f;
+    } else if (v < 16.0f) {
+      /* Nearly stopped against a divider/wall: ease throttle so front wheels can turn off the snag */
+      in->throttle = 0.55f;
+      in->brake = 0.0f;
+    } else {
+      /* Wall/divider scrape at medium speed: lift & light brake to break guardrail friction */
+      in->throttle = 0.0f;
+      in->brake = 0.32f;
+    }
   } else {
-    in->throttle = 0.0f;
-    float brk_gain = 0.085f + 0.035f * (1.0f - a->smoothness);
-    in->brake = clampf((-dv - 3.5f) * brk_gain, 0.0f, 0.95f);
+    float slip = fabsf(c->phys.slip_body);
+    float dv = target_v - v;
+    if (dv >= -1.2f) {
+      in->throttle = 1.0f;
+      float slip_lim = 0.34f - 0.06f * a->smoothness;
+      if (slip > slip_lim && k_near > 0.0075f) in->throttle = 0.78f;
+      in->brake = 0.0f;
+    } else if (dv > -4.5f) {
+      in->throttle = a->smoothness < 0.4f ? 0.35f : 0.15f;
+      in->brake = 0.0f;
+    } else {
+      in->throttle = 0.0f;
+      float brk_gain = 0.085f + 0.035f * (1.0f - a->smoothness);
+      in->brake = clampf((-dv - 3.5f) * brk_gain, 0.0f, 0.95f);
+    }
   }
 
   *out_sx = a->target_sx;

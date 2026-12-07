@@ -7361,13 +7361,13 @@ static void local_race_frame(float dt) {
     if (getenv("MT3DX_AI_LOG") && G.race_frames > 0 && G.race_frames % 300 == 0) {
       for (int p = 0; p < G.local_n; ++p)
         if (G.local_cpu[p] && G.local_ai[p].ticks > 0)
-          fprintf(stderr, "ai_bench t=%ds seat=%dP diff=%s style=%s avg=%.1f peak=%.1f cur=%.1f rem=%.0fm rank=%d hits=%d wall=%d st=%.3f revs=%d\n",
+          fprintf(stderr, "ai_bench t=%ds seat=%dP diff=%s style=%s avg=%.1f peak=%.1f cur=%.1f rem=%.0fm rank=%d hits=%d wall=%d esc=%d st=%.3f revs=%d\n",
                   G.race_frames / 60, p + 1, ai_diff_name(G.local_ai[p].diff), ai_style_name(&G.local_ai[p]),
                   (double)(G.local_ai[p].speed_sum / (float)G.local_ai[p].ticks) * 3.6,
                   (double)G.local_ai[p].speed_peak * 3.6,
                   (double)fabsf(car_kmh(&G.local_car[p])), (double)G.local_car[p].race.remain,
                   G.local_car[p].race.vs_place > 0 ? G.local_car[p].race.vs_place : G.local_car[p].race.vs_rank + 1,
-                  G.local_ai[p].traffic_hits, G.local_ai[p].wall_ticks,
+                  G.local_ai[p].traffic_hits, G.local_ai[p].wall_ticks, G.local_ai[p].escape_count,
                   (double)(G.local_ai[p].steer_abs_sum / (float)G.local_ai[p].ticks), G.local_ai[p].steer_revs);
     }
     /* Local Match / NPC Versus race sound cues (countdown 3-2-1-GO, timer ticks, TIME EXTEND, route signs) */
@@ -7859,6 +7859,7 @@ void app_frame(float dt) {
         (net_host_closed() ||
          (G.car.race.state == CAR_RACE_RUN && G.car.race.countdown <= 0.0f && net_silence(now_ms() * 1e-3) > VS_GONE_RACE))) {
       G.vs_closed = 1;
+      for (int i = 0; i < G.n_rival; ++i) car_link_drop(G.rival_pcb[i]); /* prevent junction deadlock during the 3s closed notice */
       fprintf(stderr, "versus: the host %s\n", net_host_closed() ? "closed the game" : "went quiet");
     }
   }
@@ -8190,11 +8191,11 @@ void app_frame(float dt) {
       car_update(&G.car, &ai_in);
       car_set_ai_pilot(0, 0.0f, 0.0f, 0.0f);
       if (G.vs_ai.ticks > 0 && G.vs_ai.ticks % 300 == 0) {
-        fprintf(stderr, "vs_ai t=%ds pcb=%d diff=%s avg=%.1f peak=%.1f cur=%.1f rem=%.0fm rtt=%.0fms st=%.3f\n",
+        fprintf(stderr, "vs_ai t=%ds pcb=%d diff=%s avg=%.1f peak=%.1f cur=%.1f rem=%.0fm rtt=%.0fms esc=%d st=%.3f\n",
                 G.vs_ai.ticks / 60, G.vs_go.pcb, ai_diff_name(G.vs_ai.diff),
                 (double)(G.vs_ai.speed_sum / (float)G.vs_ai.ticks) * 3.6,
                 (double)G.vs_ai.speed_peak * 3.6, (double)fabsf(car_kmh(&G.car)),
-                (double)G.car.race.remain, net_rtt_ms(),
+                (double)G.car.race.remain, net_rtt_ms(), G.vs_ai.escape_count,
                 (double)(G.vs_ai.steer_abs_sum / (float)G.vs_ai.ticks));
       }
     } else {

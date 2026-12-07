@@ -366,3 +366,38 @@ Extends the `WV\x01` UDP protocol with message types `12..17` (keeping types `1.
 3. On PC / Android:
    - **Direct Join:** Open **`ONLINE VERSUS`** → enter `10.147.17.X` (for Switch `LAN VERSUS` host) or the room code / `10.147.17.X:<port>` (for Switch `ONLINE VERSUS` host) → **`CONNECT`**.
    - **Auto-Discovery in `LAN VERSUS`:** Put `10.147.17.X` on its own line in `output/save/lan_peers.txt` (desktop) or `Android/data/com.furahan.fura3dxplus/files/wmmt/lan_peers.txt` (Android) so `LAN VERSUS` automatically finds the Switch host via unicast `DISCOVER`.
+
+---
+
+## 9. Versus Route-Pick Junction Disconnect Fix (`yt::CBranch` Deadlock)
+
+> **Status: Implemented & Verified** — Fixes the legacy arcade/Super3DX+ crash/disconnect that occurred when any player left or went silent right before or during a highway junction route pick (e.g., Osaka Tonbori's first fork).
+
+### 9.1 Root Cause
+
+1. **Rejected Synthetic Packets in `link_gone_step()` (`src/car.c`):**
+   - `CLinx::ReqRecv()` (`0x89eefe8`) verifies `M32(pkt + 0) == SLxPacket::GetSum(pkt)` (the signed-byte sum over bytes `[4..0x277]`) before copying `rc_link_rx[pcb]` into `LX_PCB_ARRAY`.
+   - `link_gone_step()` mutated dropped peers' packets (`LX_COUNT`, `LX_POS`, `LX_VEL`, `+0x74` finished flag) without recomputing `+0x00` checksum, causing `CLinx::ReqRecv()` to reject every synthetic packet.
+2. **Stalled `yt::CBranch::Exec()` State Machine (`0x8996568`):**
+   - Each machine's `SLxPacket` carries `SLxPacketBranch` (`+0x3c`, 32 bytes: `float odo[4]`, `float side[4]`) and `branch_state` (`+0x60`: `1` = waiting, `2` = crossed vote line, `3` = decided).
+   - Once the remaining players cross the vote line (`BRANCH_STATE == 2`), `CBranch::Exec()` loops over every rival in `LX_PCB_ARRAY` and **waits forever** if any rival still has `e + 0x60 == 1` (or stays stuck in State 3 if a rival left while in State 2).
+   - Because `CAreaProcessorJunction::DecideBranch()` is never called, driving across the physical fork ~1.5–2.5 s later causes `CAreaProcessorJunction::MoveToNext()` to advance into an unpopulated `NULL` area (`versus junction: state 0 (areas 0 0), 0.00 km to the goal` → crash/disconnect).
+   - Even for abrupt silent disconnects (without `BYE`), the 5.0 s `TIMEOUT_RACED` / `VS_GONE_RACE` timer is longer than the ~2 s between the vote line and the fork.
+
+### 9.2 Implemented Fix & Fork Porting Steps
+
+1. **Checksum & Neutral Vote State (`src/car.c`):**
+   - Add `lx_packet_sum()` matching `SLxPacket::GetSum()` and write `W32(rp, lx_packet_sum(VA(rp)))` in `link_gone_step()`.
+   - Set `rp + 0x60` and `e + 0x60` (`LX_BRANCH_STATE`) to `0` (neutral: neither `1` nor `2`) for dropped peers.
+2. **Pre-`CBranch::Exec()` Unbiased Consensus Guard (`link_branch_guard()` in `src/car.c`):**
+   - Called right before `call(f_8983f64, 1, P.gin_ptr)` in `car_update()` using `RCA(...)`-relative addresses (`BRANCH_PROC`, `BRANCH_STATE`, `BRANCH_EARLY`, `LX_N_OTHERS`) so both Japan and Export dumps work.
+   - Immediately clears `CLxRival + 8` (`on the road`) for dropped peers so `CBranch` records `odo = 0` for them.
+   - Tracks per-peer `LX_COUNT` liveness (`peer_stall_frames[pcb]`) and how long `CBranch` has waited in State 2/3 (`branch_wait_frames`).
+   - When `BRANCH_STATE == 2`, any peer that is dropped (`link_gone`) OR silent during a vote (`branch_wait_frames >= 35 && peer_stall_frames[pcb] >= 25`, or emergency `>= 75` frames) is excluded from blocking the vote: its `e + 0x3c` (`SLxPacketBranch`) is filled with the **exact mean of all active machines** (so `Accumulate()` + `Divide(n_others + 1)` yields the exact unbiased active mean on every surviving machine) and its `e + 0x60` is set to `0`.
+   - When `BRANCH_STATE == 3`, any dropped/silent peer stuck at `e + 0x60 == 2` is also cleared to `0` so `CBranch` resets cleanly to State 1 for subsequent junctions.
+3. **Reliable Clean Leaves & Host-Closed Safety (`src/net.c`, `src/app.c`):**
+   - `net_close()` transmits `BYE` 3× (matching `GO` and `CLOSED`) so UDP packet loss does not delay `car_link_drop()`.
+   - When `G.vs_closed` triggers (host closed or went quiet), `src/app.c` immediately calls `car_link_drop()` on rivals so clients never deadlock at a junction during the 3-second notice banner.
+
+### 9.3 Verification
+Verified via automated 3-instance headless Linux Versus tests on **Osaka - Tonbori (`ramp 14`, 5 km)** for both **abrupt silent drop (`SIGKILL`)** and **clean leave (`SIGTERM` / `BYE`)** immediately before the opening junction: both surviving machines reached identical branch consensus (`state 2 → 3 → 1`), cleared the fork cleanly at `4.60 km` remaining (zero `0.00 km` crashes), and raced on smoothly.

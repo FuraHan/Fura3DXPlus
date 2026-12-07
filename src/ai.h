@@ -27,7 +27,16 @@ typedef struct {
   int block_cd;        /* cooldown frames before next block/pinch move */
   float block_sx;      /* latched target lane during committed block/pinch (mm) */
   int jct_side;        /* -1 left, +1 right, 0 undecided */
-  int stuck_frames;    /* consecutive low-speed recovery frames */
+  int stuck_frames;    /* consecutive traffic-pin / divider-wedge / low-speed stall frames */
+  int escape_frames;   /* active unstuck escape maneuver frames remaining */
+  int escape_brake;    /* initial lift/brake pulse frames to unhook from bumper or divider */
+  int escape_dir;      /* -1 left, +1 right chosen escape direction */
+  int escape_kind;     /* 1 = traffic-car pin, 2 = divider / wall / low-speed wedge */
+  int escape_tries;    /* consecutive escapes without sustained clearance (flips side on retry) */
+  int escape_cool;     /* cooldown frames since last escape started */
+  float escape_sx;     /* latched lateral escape target (mm) */
+  float last_odo;      /* previous frame road odometer (mm) for true forward-progress stall check */
+  float prog_mps;      /* low-pass filtered true forward road progress (m/s) */
   int hit_cd;          /* cooldown frames for rising-edge impact telemetry */
   float personality;   /* -1..+1 pace variation */
   float corner_flair;  /* -1..+1 cornering grip vs straight-line commitment */
@@ -40,6 +49,7 @@ typedef struct {
   int wall_ticks;
   int traffic_hits;
   int traffic_close;
+  int escape_count;
   float speed_sum;
   float speed_peak;
   float steer_abs_sum;

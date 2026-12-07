@@ -69,6 +69,18 @@ Every AI driver rolls fresh randomized human-like traits at `ai_reset()` each ra
 - **Zero artificial wander:** All unprovoked sine-wave straightaway sway is removed — lateral movement only occurs for apexing corners, dodging traffic, drafting/overtaking, or deliberate strategic blocking/pinching.
 - **Natural Pack Diversity:** Tightened slipstream lock width (`2.8 m`) and a looser `ARCADE` Versus Boost kick-in (`65 m` behind leader instead of `35 m`) allow authentic 20–70 m battles and breakaways instead of rubber-banding all 4 cars into one clump.
 
+### 3.1 Junction Divider Protection & Stuck-Escape Maneuvers
+
+To prevent bots from getting trapped behind ~100 km/h highway traffic or wedged against concrete junction splitters:
+
+- **Decided-Branch Divider Protection:** `ai_step()` holds `a->jct_side` not only during the junction vote (`jct_state == 1`) but through the entire physical fork (`jct_state == 2` LEFT / `jct_state == 3` RIGHT), heavily penalizing lane candidates near or across the center fork nose until `jct_state == 0`.
+- **Close-Range Traffic Blocking:** Any candidate lane with a traffic car within `clear_dz < 8.5 m` ahead is unconditionally marked `blocked = 1` (even when speed-matched at ~100 km/h) so bots switch lanes proactively rather than gluing to a slow bumper.
+- **Multi-Cause Stuck Detector (`a->stuck_frames`):** After launch (`ticks > 110`), tracks three distinct stuck signatures:
+  1. **Traffic-car bumper pin:** Traffic car directly ahead (`clear_dz < 7.5 m`, laterally overlapping) while depressed near/below traffic speed (`v < obs.speed + 12 m/s`, `v < 0.76 * expected_v`, `< 172 km/h`).
+  2. **Divider / guardrail wedge:** Sustained wall scrape (`spark > 0.08` or `wall_hit > 0.05`) at depressed speed, or low speed (`v < 22 m/s`) outside tight hairpins.
+  3. **True forward-progress stall:** Filtered road-odometer progress `prog_mps < 15 m/s` (catches geometry/divider snags even if wheel speed is non-zero).
+- **Decisive Unstuck Escape (`a->escape_frames`, telemetry `esc=`):** Triggers within `0.17–0.33 s` (`stuck_frames >= 20`), scores left vs. right corridors (respecting decided `jct_side`, guardrails, and side traffic, flipping side on retry), executes a brief `10–19` frame lift/brake separation pulse (`escape_brake`) to unhook from the rear bumper or divider friction, then steers hard (`urgency = 1.0`, elevated `lat_mps`, proportional `steer_bias` up to `±0.36`) at full throttle into the clear lane — exiting early as soon as the car is clear and accelerating.
+
 ---
 
 ## 4. WMMT 3DX+ Course HP Meta & Difficulty Tuning Accuracy

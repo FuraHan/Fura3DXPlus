@@ -390,8 +390,20 @@ void car_set_timer_off(int off) { timer_off = off != 0; }
 int car_timer_off(void) { return timer_off; }
 static unsigned link_gone;
 static uint32_t gone_cnt[CAR_LINK_MACHINES];
+static uint32_t branch_prev_state;
+static int branch_wait_frames;
+static unsigned branch_warned_mask;
+static uint32_t peer_last_cnt[CAR_LINK_MACHINES];
+static int peer_stall_frames[CAR_LINK_MACHINES];
+static int peer_cnt_seen[CAR_LINK_MACHINES];
 void car_set_versus(int pcb, const car_link_car *others, int n, int ramp, float km, unsigned seed, const car_link_io *io) {
   link_gone = 0;
+  branch_prev_state = 0;
+  branch_wait_frames = 0;
+  branch_warned_mask = 0;
+  memset(peer_last_cnt, 0, sizeof peer_last_cnt);
+  memset(peer_stall_frames, 0, sizeof peer_stall_frames);
+  memset(peer_cnt_seen, 0, sizeof peer_cnt_seen);
   lx_reset();
   P.vs_on = io != NULL; /* (n 0: FREE DRIVE, a versus of this machine alone: the arcade's CSeq runs its traffic and junction votes for one) */
   P.vs_pcb = pcb;
@@ -436,11 +448,25 @@ static void link_send(void) { if (P.vs_io.send) P.vs_io.send(VA(rc_link_tx), CAR
  * for the packet's position as it is and for the straight formula with the real age. Logged every 2 s of a race. */
 #define LX_PCB_ARRAY RCA(98033e0)
 #define LX_PCB_STEP 0x2bcu
+#define LX_N_OTHERS (LX_PCB_ARRAY - 0x1cu)
 #define LX_NCNT RCA(98033a0)
 #define LX_POS 0x220u /* in the packet and in CLinx::LxPcb's copy of it */
 #define LX_VEL 0x258u
 #define LX_ACC 0x264u
 #define LX_COUNT 0x34u
+#define LX_BRANCH_DATA 0x3cu  /* SLxPacketBranch: float odo[4], float side[4] (32 bytes) */
+#define LX_BRANCH_STATE 0x60u /* yt::CBranch vote state in SLxPacket (1 waiting, 2 crossed, 3 decided) */
+#define BRANCH_PROC (RCA(98028e4) + 0x0cu)  /* yt::CAreaProcessorJunction* (0x98138f0 on Export) */
+#define BRANCH_EARLY (RCA(9802a78) + 0x10u) /* yt::CBranch early-decide flag (0x9813a88 on Export) */
+#define BRANCH_STATE (RCA(9802a78) + 0x18u) /* yt::CBranch local vote state (0x9813a90 on Export) */
+
+/* SLxPacket::GetSum (0x89f3998): signed-byte sum over bytes [4 .. CAR_LINK_PACKET-1].
+ * CLinx::ReqRecv rejects any packet in rc_link_rx whose +0 checksum does not match. */
+static uint32_t lx_packet_sum(const unsigned char *pkt) {
+  uint32_t sum = 0;
+  for (int i = 4; i < CAR_LINK_PACKET; ++i) sum += (uint32_t)(int32_t)(int8_t)pkt[i];
+  return sum;
+}
 
 /* a machine that left: its packets stand in the buffer parked far out of reach, the counter running on (no car on the road, nothing to hit) */
 static void link_gone_step(void) {
@@ -452,10 +478,128 @@ static void link_gone_step(void) {
     static const float far_away[3] = { 0.0f, -2.0e7f, 0.0f }, still[3] = { 0, 0, 0 };
     memcpy(VA(rp + LX_POS), far_away, sizeof far_away);
     memcpy(VA(rp + LX_VEL), still, sizeof still);
+    W32(rp + LX_BRANCH_STATE, 0u); /* neutral CBranch vote state: never stalls State 2 (==1) or State 3 (==2) */
     W8(rp + 0x74u, 1); /* (and finished: CState::Ck_GoalWait_2_Goal waits for every machine's flag at +0x74 of its packet, which the one that left never sets) */
+    W32(rp, lx_packet_sum(VA(rp))); /* valid checksum so CLinx::ReqRecv accepts the synthetic packet */
     for (int i = 0; i < CAR_LINK_MACHINES; ++i) { /* (GetRecv() is the CLxPcb entry itself, which entry by its +0x284 pcb: the game reads the flag there) */
       uint32_t e = LX_PCB_ARRAY + LX_PCB_STEP * (uint32_t)i;
-      if ((int)M32(e + 0x284u) == k) W8(e + 0x74u, 1);
+      if ((int)M32(e + 0x284u) == k) {
+        W8(e + 0x74u, 1);
+        W32(e + LX_BRANCH_STATE, 0u);
+      }
+    }
+  }
+}
+
+static int car_multi_sim(void);
+
+/* Guard yt::CBranch::Exec() against deadlocking at a route-pick junction when a machine has left
+ * or gone silent right before/at the vote line. Without this, CBranch stays stuck in State 2 waiting
+ * for the gone machine's packet+0x60 != 1, CAreaProcessorJunction::DecideBranch is never called, and
+ * crossing the fork hits MoveToNext -> NULL ("areas 0 0, 0.00 km" / crash). */
+static void link_branch_guard(void) {
+  if (!P.vs_race || !rc_link_tx) return;
+  if (!M32(BRANCH_PROC)) return;
+  int n_others = (int)M32(LX_N_OTHERS);
+  if (n_others <= 0) return;
+  if (n_others > CAR_LINK_MACHINES - 1) n_others = CAR_LINK_MACHINES - 1;
+
+  int multi = car_multi_sim();
+  for (int i = 0; i < n_others; ++i) {
+    uint32_t e = LX_PCB_ARRAY + LX_PCB_STEP * (uint32_t)i;
+    int pcb = (int)M32(e + 0x284u);
+    if (pcb < 0 || pcb >= CAR_LINK_MACHINES) continue;
+    if (link_gone >> pcb & 1u) {
+      peer_stall_frames[pcb] = 9999;
+      uint32_t lx = M32(LX_RIVALS + 4u * (uint32_t)i);
+      if (lx) W8(lx + 8u, 0); /* ensure CBranch sees dropped car off the road (odo = 0) */
+    } else {
+      uint32_t cnt = M32(e + LX_COUNT);
+      if (!peer_cnt_seen[pcb] || cnt != peer_last_cnt[pcb]) {
+        peer_cnt_seen[pcb] = 1;
+        peer_last_cnt[pcb] = cnt;
+        peer_stall_frames[pcb] = 0;
+      } else if (peer_stall_frames[pcb] < 9999) {
+        peer_stall_frames[pcb]++;
+      }
+    }
+  }
+
+  uint32_t bstate = M32(BRANCH_STATE);
+  if (bstate != branch_prev_state) {
+    branch_prev_state = bstate;
+    branch_wait_frames = 0;
+    branch_warned_mask = 0;
+  } else if (bstate == 2u || bstate == 3u) {
+    branch_wait_frames++;
+  } else {
+    branch_wait_frames = 0;
+  }
+
+  if (bstate == 2u) {
+    int excl[CAR_LINK_MACHINES] = { 0 };
+    int any_excl = 0;
+    for (int i = 0; i < n_others; ++i) {
+      uint32_t e = LX_PCB_ARRAY + LX_PCB_STEP * (uint32_t)i;
+      int pcb = (int)M32(e + 0x284u);
+      if (pcb < 0 || pcb >= CAR_LINK_MACHINES) continue;
+      int gone = (link_gone >> pcb & 1u) != 0;
+      int silent_timeout = !multi && ((branch_wait_frames >= 35 && peer_stall_frames[pcb] >= 25) || branch_wait_frames >= 75);
+      if (gone || (silent_timeout && M32(e + LX_BRANCH_STATE) == 1u)) {
+        excl[i] = 1;
+        any_excl = 1;
+        if (!gone && !(branch_warned_mask >> pcb & 1u)) {
+          branch_warned_mask |= 1u << pcb;
+          fprintf(stderr, "versus junction: peer pcb %d silent during vote (wait=%d, stall=%d) - deciding without it\n",
+                  pcb, branch_wait_frames, peer_stall_frames[pcb]);
+        }
+      }
+    }
+    if (any_excl) {
+      /* Fill each excluded slot's SLxPacketBranch (+0x3c, 8 floats) with the exact mean of all
+       * active machines so CBranch's Accumulate + Divide(n_others + 1) produces the exact unbiased
+       * active average on every remaining machine. */
+      float avg[8];
+      memcpy(avg, VA(rc_link_tx + LX_BRANCH_DATA), sizeof avg);
+      int active_n = 1;
+      for (int i = 0; i < n_others; ++i) {
+        if (excl[i]) continue;
+        uint32_t e = LX_PCB_ARRAY + LX_PCB_STEP * (uint32_t)i;
+        if (M32(e + LX_BRANCH_STATE) == 1u) continue;
+        float v[8];
+        memcpy(v, VA(e + LX_BRANCH_DATA), sizeof v);
+        for (int j = 0; j < 8; ++j) avg[j] += v[j];
+        active_n++;
+      }
+      if (active_n > 1) {
+        float inv = 1.0f / (float)active_n;
+        for (int j = 0; j < 8; ++j) avg[j] *= inv;
+      }
+      for (int i = 0; i < n_others; ++i) {
+        if (!excl[i]) continue;
+        uint32_t e = LX_PCB_ARRAY + LX_PCB_STEP * (uint32_t)i;
+        int pcb = (int)M32(e + 0x284u);
+        memcpy(VA(e + LX_BRANCH_DATA), avg, sizeof avg);
+        W32(e + LX_BRANCH_STATE, 0u);
+        if (rc_link_rx && pcb >= 0 && pcb < CAR_LINK_MACHINES && (link_gone >> pcb & 1u)) {
+          uint32_t rp = rc_link_rx + LINK_BUF * (uint32_t)pcb;
+          memcpy(VA(rp + LX_BRANCH_DATA), avg, sizeof avg);
+          W32(rp + LX_BRANCH_STATE, 0u);
+          W32(rp, lx_packet_sum(VA(rp)));
+        }
+      }
+    }
+  } else if (bstate == 3u) {
+    /* Ensure CBranch cleanly resets from State 3 back to State 1 even if a peer dropped in State 2 */
+    for (int i = 0; i < n_others; ++i) {
+      uint32_t e = LX_PCB_ARRAY + LX_PCB_STEP * (uint32_t)i;
+      int pcb = (int)M32(e + 0x284u);
+      if (pcb < 0 || pcb >= CAR_LINK_MACHINES) continue;
+      int gone = (link_gone >> pcb & 1u) != 0;
+      int silent_timeout = !multi && ((branch_wait_frames >= 45 && peer_stall_frames[pcb] >= 25) || branch_wait_frames >= 90);
+      if ((gone || silent_timeout) && M32(e + LX_BRANCH_STATE) == 2u) {
+        W32(e + LX_BRANCH_STATE, 0u);
+      }
     }
   }
 }
@@ -532,8 +676,6 @@ static void rx_reset(void) {
   e = getenv("MT3DX_ANG");
   an_on = e ? atoi(e) != 0 : 1;
 }
-
-static int car_multi_sim(void);
 
 /* after the arcade frame: this car's velocity from its position, and whether it changed like a hit with a close car */
 static void rx_detect(void) {
@@ -1429,8 +1571,8 @@ static void read_race(car_race *r) {
   memcpy(r->jct_line, P.jct_saved, sizeof r->jct_line);
   if (!car_multi_sim()) { /* (the versus' junction vote, yt::CBranch: its state 1 not yet, 2 crossed, 3 decided; decided early, with no vote, when the goal is at the junction) */
     static uint32_t was;
-    uint32_t now = M32(0x9813a90u) | (uint32_t)M8(0x9813a88u) << 8; /* (the Export's addresses: CBranch's state and early flag) */
-    if (now != was && M32(0x98138f0u)) fprintf(stderr, "junction vote: state %u%s\n", now & 0xffu, now >> 8 ? " (decided early)" : "");
+    uint32_t now = M32(BRANCH_STATE) | (uint32_t)M8(BRANCH_EARLY) << 8;
+    if (now != was && M32(BRANCH_PROC)) fprintf(stderr, "junction vote: state %u%s\n", now & 0xffu, now >> 8 ? " (decided early)" : "");
     was = now;
   }
   r->countdown = MF(P.info_race);
@@ -2188,6 +2330,8 @@ void car_update(car_state *c, const car_input *in) {
   if (AUTOP) WF(P.gin + 4, c->speed < AUTOP_V ? 1.0f : 0.0f), WF(P.gin + 8, 0.0f); /* (held at the speed it had) */
   else WF(P.gin + 4, in->throttle), WF(P.gin + 8, in->brake);
   W32(P.gin + 0x14, P.manual ? (uint32_t)P.lever : 0xffffffffu);
+  /* Prevent CBranch route-pick deadlocks when any rival left or went silent at a junction */
+  link_branch_guard();
   /* the arcade frame: the traffic's AI and life, the car, what everything hit, the
    * checkpoints and the time, the sounds' cues */
   call(f_8983f64, 1, P.gin_ptr);
@@ -2329,6 +2473,12 @@ typedef struct {
   float autop_v;
   unsigned link_gone;
   uint32_t gone_cnt[CAR_LINK_MACHINES];
+  uint32_t branch_prev_state;
+  int branch_wait_frames;
+  unsigned branch_warned_mask;
+  uint32_t peer_last_cnt[CAR_LINK_MACHINES];
+  int peer_stall_frames[CAR_LINK_MACHINES];
+  int peer_cnt_seen[CAR_LINK_MACHINES];
   int phys_have;
   int16_t an_prev[CAR_LINK_MACHINES][3];
   uint32_t an_prev_cnt[CAR_LINK_MACHINES];
@@ -2354,6 +2504,12 @@ static void car_sim_save_cur(void) {
   s->autop_v = AUTOP_V;
   s->link_gone = link_gone;
   memcpy(s->gone_cnt, gone_cnt, sizeof gone_cnt);
+  s->branch_prev_state = branch_prev_state;
+  s->branch_wait_frames = branch_wait_frames;
+  s->branch_warned_mask = branch_warned_mask;
+  memcpy(s->peer_last_cnt, peer_last_cnt, sizeof peer_last_cnt);
+  memcpy(s->peer_stall_frames, peer_stall_frames, sizeof peer_stall_frames);
+  memcpy(s->peer_cnt_seen, peer_cnt_seen, sizeof peer_cnt_seen);
   s->phys_have = phys_have;
   memcpy(s->an_prev, an_prev, sizeof an_prev);
   memcpy(s->an_prev_cnt, an_prev_cnt, sizeof an_prev_cnt);
@@ -2391,6 +2547,12 @@ void car_sim_select(int slot) {
   AUTOP_V = s->autop_v;
   link_gone = s->link_gone;
   memcpy(gone_cnt, s->gone_cnt, sizeof gone_cnt);
+  branch_prev_state = s->branch_prev_state;
+  branch_wait_frames = s->branch_wait_frames;
+  branch_warned_mask = s->branch_warned_mask;
+  memcpy(peer_last_cnt, s->peer_last_cnt, sizeof peer_last_cnt);
+  memcpy(peer_stall_frames, s->peer_stall_frames, sizeof peer_stall_frames);
+  memcpy(peer_cnt_seen, s->peer_cnt_seen, sizeof peer_cnt_seen);
   phys_have = s->phys_have;
   memcpy(an_prev, s->an_prev, sizeof an_prev);
   memcpy(an_prev_cnt, s->an_prev_cnt, sizeof an_prev_cnt);

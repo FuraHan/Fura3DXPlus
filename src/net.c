@@ -244,7 +244,7 @@ void net_close(void) {
   unsigned char b[8];
   head(b, BYE);
   put32(b + 4, N.id);
-  tx(b, sizeof b);
+  for (int t = 0; t < 3; ++t) tx(b, sizeof b); /* said more than once so UDP loss does not stall rival drop */
   if (net_fd_ok(N.fd)) net_fd_close(N.fd);
   memset(&N, 0, sizeof N);
   N.fd = NET_NOFD;
