@@ -67,5 +67,6 @@ __pycache__/
 /Fura3DXPlus-*.apk
 /android-icon.*
 
-# local loose reference/icon source files not part of the repo
-/スピキにっこり基本涙ωワ.png
+# local loose reference/icon source files and captured UI screenshots not part of the repo
+/*.png
+/ui-reference/screenshots/
