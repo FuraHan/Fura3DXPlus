@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Unified cross-platform setup & builder for Fura3DXPlus (Linux / Windows / macOS / Nintendo Switch).
+"""Unified cross-platform setup & builder for Fura3DXPlus (Linux / Windows / macOS / Nintendo Switch / Android).
 
 Produces ONE shared converted game data folder (`output/data/`) and per-platform binaries
-(`output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/`)
-WITHOUT duplicating `data/` inside each platform folder.
+(`output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/`, `output/android/`)
+WITHOUT duplicating `data/` inside desktop/Switch platform folders.
 
 Interactive usage:
     ./setup.sh              (Linux / macOS)
@@ -12,9 +12,9 @@ Interactive usage:
 
 Direct CLI usage:
     python3 setup.py --mode data [ARCADE_DUMP] [--gemballa JP_DUMP|none] [--full] [--no-media]
-    python3 setup.py --mode build --platforms linux,switch [-O -O2] [-j 8] [-y]
-    python3 setup.py --mode both [ARCADE_DUMP] --platforms linux,switch [--gemballa JP_DUMP|none]
-    python3 setup.py --mode tools [--platforms windows,switch] [-y]
+    python3 setup.py --mode build --platforms linux,switch,android [--embed|--no-embed] [-O -O2] [-j 8] [-y]
+    python3 setup.py --mode both [ARCADE_DUMP] --platforms linux,switch,android [--gemballa JP_DUMP|none]
+    python3 setup.py --mode tools [--platforms windows,switch,android] [-y]
 """
 import argparse
 import hashlib
@@ -59,10 +59,10 @@ def say(*args):
 def available_platforms():
     hp = host_platform()
     if hp == "linux":
-        return ["linux", "windows", "switch"]
+        return ["linux", "windows", "switch", "android"]
     if hp == "windows":
-        return ["windows", "switch"]
-    return ["macos", "switch"]
+        return ["windows", "switch", "android"]
+    return ["macos", "switch", "android"]
 
 
 def data_status():
@@ -79,6 +79,7 @@ def platform_status():
         "windows": os.path.join(OUTPUT_DIR, "windows", "Fura3DXPlus.exe"),
         "macos": os.path.join(OUTPUT_DIR, "macos", "Fura3DXPlus.app", "Contents", "MacOS", "Fura3DXPlus"),
         "switch": os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus", "Fura3DXPlus.nro"),
+        "android": os.path.join(OUTPUT_DIR, "android", "Fura3DXPlus.apk"),
     }
     return {k: os.path.isfile(v) for k, v in checks.items()}
 
@@ -188,6 +189,17 @@ def ensure_platform_tools(targets, auto_yes=False):
             else:
                 say("[switch] Set DEVKITPRO and install switch-dev, switch-sdl2, switch-mesa, switch-zlib (see docs/SWITCH.md).")
                 ok = False
+        elif t == "android":
+            sdk = B.find_android_sdk()
+            jdk = B.find_jdk()
+            if sdk and jdk:
+                say("[android] SDK (%s) + JDK (%s): found" % (sdk, jdk))
+            else:
+                if not sdk:
+                    say("[android] Missing Android SDK (build-tools 35+, platform, NDK) — set ANDROID_HOME or install to ~/Android/Sdk.")
+                if not jdk:
+                    say("[android] Missing JDK (javac + keytool) — set JAVA_HOME or install OpenJDK 17+.")
+                ok = False
     return ok
 
 
@@ -278,7 +290,7 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
     return 0
 
 
-def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None):
+def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None, embed=True, novk=False):
     """Compile and stage each selected platform into output/<platform>/ without duplicating output/data/."""
     if not jobs:
         jobs = os.cpu_count() or 2
@@ -297,6 +309,8 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
         t0 = time.time()
         if t == "switch":
             B.switch_build(icon_arg)
+        elif t == "android":
+            B.android_build(embed=embed, icon_arg=icon_arg, novk=novk)
         else:
             B.build_exe(t, None, opt, jobs)
             B.package(t)
@@ -309,6 +323,8 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
     for t in targets:
         if t == "switch":
             say("  switch      : %s" % os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus", "Fura3DXPlus.nro"))
+        elif t == "android":
+            say("  android     : %s" % os.path.join(OUTPUT_DIR, "android", "Fura3DXPlus.apk" if embed else "Fura3DXPlus-noembed.apk"))
         else:
             say("  %-11s : %s" % (t, os.path.join(OUTPUT_DIR, t)))
     say("============================================================")
@@ -328,6 +344,7 @@ def prompt_platforms():
             "windows": "Windows        -> output/windows/" + (" (cross-compile via Zig)" if hp != "windows" else ""),
             "macos": "macOS          -> output/macos/",
             "switch": "Nintendo Switch -> output/switch/Fura3DXPlus/Fura3DXPlus.nro",
+            "android": "Android APK     -> output/android/Fura3DXPlus.apk (arm64-v8a Vulkan)",
         }[p]
         say("  %d) %s" % (idx, label))
         mapping[str(idx)] = [p]
@@ -354,7 +371,7 @@ def interactive_main(args):
     pstat = platform_status()
     say("")
     say("============================================================")
-    say("  Fura3DXPlus Unified Setup (Linux / Windows / macOS / Switch)")
+    say("  Fura3DXPlus Unified Setup (Linux / Windows / macOS / Switch / Android)")
     say("============================================================")
     if ready:
         gem = " + Gemballa" if B.gemballa_of(info) else ""
@@ -390,7 +407,7 @@ def interactive_main(args):
             ans_ic = ask("> ").strip()
             if ans_ic:
                 icon = ans_ic
-        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon)
+        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk)
     if choice == "3":
         plats = prompt_platforms()
         icon = args.icon
@@ -402,7 +419,7 @@ def interactive_main(args):
         rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
         if rc != 0:
             return rc
-        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon)
+        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk)
     if choice == "4":
         plats = prompt_platforms()
         ensure_data_tools(auto_yes=args.auto_yes)
@@ -431,7 +448,7 @@ def parse_platforms_arg(raw):
         p = p.strip().lower()
         if p == "host":
             p = host_platform()
-        if p in ("linux", "windows", "macos", "switch") and p not in out:
+        if p in ("linux", "windows", "macos", "switch", "android") and p not in out:
             out.append(p)
     return out or [host_platform()]
 
@@ -451,7 +468,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("arcade", nargs="?", help="Optional path to WMMT 3DX+ arcade dump folder (with main and data/)")
     ap.add_argument("--mode", choices=["data", "build", "both", "tools"], help="Non-interactive action mode")
-    ap.add_argument("--platforms", default="host", help="Comma-separated targets: host, linux, windows, macos, switch, all")
+    ap.add_argument("--platforms", default="host", help="Comma-separated targets: host, linux, windows, macos, switch, android, all")
+    ap.add_argument("--embed", action="store_true", help="Android: embed output/data/ inside standalone APK (default)")
+    ap.add_argument("--no-embed", action="store_true", help="Android: lightweight APK without embedded data (push via adb)")
+    ap.add_argument("--novk", action="store_true", help="Android: OpenGL ES 3 instead of Vulkan")
     ap.add_argument("--gemballa", metavar="JAPAN_DUMP", help="Path to Japan dump for Gemballa cars, or 'none'")
     ap.add_argument("--full", action="store_true", help="Force full data reconversion")
     ap.add_argument("--no-media", action="store_true", help="Skip audio/movie conversion during data build")
@@ -477,13 +497,13 @@ def main():
             sys.exit(run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes))
         if args.mode == "build":
             plats = parse_platforms_arg(args.platforms)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk))
         if args.mode == "both":
             plats = parse_platforms_arg(args.platforms)
             rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
             if rc != 0:
                 sys.exit(rc)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk))
     except KeyboardInterrupt:
         sys.exit("\nStopped. Nothing is broken: run setup again whenever you like.")
 

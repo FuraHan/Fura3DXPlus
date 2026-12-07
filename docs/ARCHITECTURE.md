@@ -80,6 +80,7 @@ hooks in `src/app.h` rather than assuming a desktop PC keyboard or display:
 ## Custom Feature Guides (For Fork Porting)
 
 - [Local Split-Screen Multiplayer (2P–4P)](LOCAL_MULTIPLAYER.md)
+- [Android Support & Tabletop Face-to-Face Split-Screen](ANDROID.md)
 - [Tactical AI Racers & NPC Versus](AI_NPC.md)
 - [Cross-Platform Online & LAN Versus (Switch ↔ PC)](CROSSPLATFORM_NET.md)
 - [Unified Setup, Custom Assets & Switch Hardening](CUSTOM_ASSETS_AND_SETUP.md)

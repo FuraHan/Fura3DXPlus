@@ -44,6 +44,13 @@ typedef struct {
   int phys;    /* the physics panel: slip, grip in use, g-g plot (hud.c draw_phys; F4) */
   /* the steering filter's tuning panel (F5): open, and its settings (0 direct, 1 filtered; smoothing 0..10), filt_dirty once a click changed them */
   int tune_open, filt_on, filt_smooth, filt_counter, filt_dirty; /* (the two in half steps, 0..20) */
+  /* Per-seat touch isolation & split-screen options (used by Local Multiplayer & Android Tabletop): */
+  void *shift_id[2];
+  int shift_flash[2];
+  int hide_touch_keys; /* 1 on CPU split-screen viewports: render full gauges without touch buttons */
+  int hide_pause_key;  /* 1 in Tabletop split-screen: shared center || Pause button replaces per-seat pause */
+  int auto_gas;        /* 1 when TOUCH GAS: AUTO is enabled: full throttle unless braking */
+  int local_split;     /* 1 on split-screen viewports (suppresses redundant per-viewport FPS readout) */
 } hud_state;
 
 enum { HUD_KB_LEFT = 1, HUD_KB_RIGHT = 2, HUD_KB_ACCEL = 4, HUD_KB_BRAKE = 8 };

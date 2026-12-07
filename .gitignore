@@ -6,6 +6,7 @@
 /build/
 *.img
 *.apk
+*.keystore
 *.tar
 
 # Switch build output and anything staged for copying to the SD card.

@@ -47,6 +47,7 @@ void app_set_pad_info(int slot, const char *name);
  * so Local Multi locks P1 to Pad 1 and hides the PC keyboard toggle. Platforms with a native OS
  * controller pairing UI (e.g. Nintendo Switch) call app_pad_pair_row(1) and poll app_pad_pair_req(). */
 void app_pad_only(int on);
+void app_tabletop_default(int on);
 void app_pad_pair_row(int on);
 int app_pad_pair_req(int *min_players, int *max_players);
 /* Native OS software keyboard hook for ONLINE VERSUS address/hostname/room-code input (e.g. Switch swkbd),

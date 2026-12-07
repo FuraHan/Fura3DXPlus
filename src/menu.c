@@ -2844,12 +2844,14 @@ static void draw_net(const menu_state *m, int clock, int bars, float screen_w, f
 /* ---- Local split-screen multiplayer setup lobby (MENU_LOCAL_SETUP) ---- */
 static int LOCAL_START_ID = 1;
 static int LOCAL_PAIR_ID = 2;
-static int local_setup_rows(menu_state *m, orow r[12]) {
+static int local_setup_rows(menu_state *m, orow r[14]) {
   static const char *const PL[3] = { "2P", "3P", "4P" };
   static const char *const HUM[5] = { "0 (ALL CPU)", "1 HUMAN", "2 HUMANS", "3 HUMANS", "4 HUMANS" };
   static const char *const DIFF[5] = { "EASY", "NORMAL", "HARD", "EXPERT", "ACE" };
   static const char *const BST[2] = { "OFF (PURE)", "ARCADE" };
   static const char *const VW[2] = { "SPLIT ALL", "AUTO (1P FULL)" };
+  static const char *const LAY[2] = { "STANDARD", "TABLETOP" };
+  static const char *const GAS[2] = { "MANUAL", "AUTO" };
   static const char *const P1[3] = { "KB + PAD", "KB ONLY", "PAD ONLY" };
   static const char *const KM[8] = { "3 KM", "5 KM", "10 KM", "15 KM", "20 KM", "30 KM", "40 KM", "50 KM" };
   static const char *const TM[3] = { "MORNING", "NIGHT", "RANDOM" };
@@ -2863,6 +2865,8 @@ static int local_setup_rows(menu_state *m, orow r[12]) {
   r[n++] = (orow){ "CPU DIFFICULTY", "DRIVING SKILL AND TUNE LEVEL OF CPU SEATS (EASY ~440HP TO ACE 820HP)", OK_STEP, &m->local_ai_diff, 4, DIFF };
   r[n++] = (orow){ "VERSUS BOOST", "ARCADE KEEPS BATTLES CLOSE WITH GENTLE CATCH-UP. OFF IS PURE RAW PACE", OK_STEP, &m->local_ai_boost, 1, BST };
   r[n++] = (orow){ "VIEW MODE", "SPLIT ALL SHOWS CPU SCREENS TOO. AUTO USES FULL-SCREEN WHEN 1 HUMAN PLAYS", OK_STEP, &m->local_cpu_view, 1, VW };
+  r[n++] = (orow){ "SCREEN LAYOUT", "STANDARD FACES ONE SIDE. TABLETOP FACES OPPOSITE ENDS (2P VERTICAL, 3P/4P 180 DEG)", OK_STEP, &m->local_tabletop, 1, LAY };
+  r[n++] = (orow){ "TOUCH GAS", "AUTO HOLDS FULL THROTTLE ON TOUCH CONTROLS UNLESS BRAKING (GREAT FOR PHONES)", OK_STEP, &m->local_auto_gas, 1, GAS };
   if (!m->pad_only)
     r[n++] = (orow){ "P1 INPUT", "KB + PAD SHARES PAD 1 WITH KEYBOARD. KB ONLY ASSIGNS PAD 1 TO PLAYER 2", OK_STEP, &m->local_p1_input, 2, P1 };
   r[n++] = (orow){ "DISTANCE", "LENGTH OF THE LOCAL VERSUS RACE (UP TO 50 KM)", OK_STEP, &m->local_km, 7, KM };
@@ -2872,14 +2876,14 @@ static int local_setup_rows(menu_state *m, orow r[12]) {
   r[n++] = (orow){ "START LOCAL MULTIPLAYER", "BEGIN CAR SELECT, MAP VOTE, AND FULL-TUNE SETUP", OK_ACT, &LOCAL_START_ID };
   return n;
 }
-#define LOCAL_DY 20.5f
+#define LOCAL_DY 18.0f
 
 static void local_setup_enter(menu_state *m) {
   go(m, MENU_LOCAL_SETUP);
   m->bars = 1;
   m->local_start_req = 0;
   if (m->pad_only) m->local_p1_input = 2;
-  orow r[12];
+  orow r[14];
   int n = local_setup_rows(m, r);
   if (m->local_row < 0 || m->local_row >= n) m->local_row = 0;
 }
@@ -2890,7 +2894,7 @@ static void local_setup_step(menu_state *m, const menu_in *in) {
     selmenu_enter(m, SELMENU_PLAY_TYPE, 1);
     return;
   }
-  orow r[12];
+  orow r[14];
   int n = local_setup_rows(m, r);
   if (optl_step(m, r, n, &m->local_row, in)) {
     snd_menu(SND_SELECT);
@@ -2920,16 +2924,17 @@ static void draw_local_setup(const menu_state *m, int clock, int bars, float scr
     hud_ui_text("LOCAL MULTIPLAYER", 24.0f * k, 22.0f * k, 4.0f, 1, 1, 1, 1);
     hud_ui_end();
   }
-  orow r[12];
+  orow r[14];
   int n = local_setup_rows((menu_state *)m, r);
   draw_optlist(m, r, n, m->local_row, LOCAL_DY, screen_w, screen_h);
   /* Controllers & CPU seat status block below the rows */
   hud_ui_begin(screen_w, screen_h);
-  float y = OPTL_Y0 + LOCAL_DY * (float)n + 8.0f;
-  hud_ui_text("SEATS & CONTROLLERS", 20.0f * k, y * k, 2.0f, 1.0f, 0.55f, 0.15f, 1);
+  float y = OPTL_Y0 + LOCAL_DY * (float)n + 6.0f;
+  hud_ui_text("SEATS & CONTROLLERS", 20.0f * k, y * k, 1.9f, 1.0f, 0.55f, 0.15f, 1);
   int npl = m->local_players + 2;
   int nhum = m->local_humans > npl ? npl : m->local_humans;
   int d = m->local_ai_diff < 0 ? 0 : m->local_ai_diff > 4 ? 4 : m->local_ai_diff;
+  int touch_ready = hud_style() == HUD_STYLE_TOUCH;
   static const float PCOL[4][3] = { { 1.0f, 0.35f, 0.35f }, { 0.35f, 0.65f, 1.0f }, { 0.35f, 0.9f, 0.45f }, { 1.0f, 0.85f, 0.25f } };
   for (int i = 0; i < npl; ++i) {
     char line[96];
@@ -2941,16 +2946,17 @@ static void draw_local_setup(const menu_state *m, int clock, int bars, float scr
       int p1_mode = m->pad_only ? 2 : m->local_p1_input;
       int slot = p1_mode == 1 ? i - 1 : i;
       const char *pad = (slot >= 0 && slot < 4 && m->local_pad_names[slot][0]) ? m->local_pad_names[slot] : NULL;
+      const char *fallback = touch_ready ? "TOUCH CONTROLS" : "NO CONTROLLER CONNECTED";
       if (i == 0) {
         if (p1_mode == 0) snprintf(line, sizeof line, "1P  KEYBOARD%s%s", pad ? " + " : "", pad ? pad : "");
         else if (p1_mode == 1) snprintf(line, sizeof line, "1P  KEYBOARD");
-        else snprintf(line, sizeof line, "1P  %s", pad ? pad : "NO CONTROLLER CONNECTED");
+        else snprintf(line, sizeof line, "1P  %s", pad ? pad : fallback);
       } else {
-        snprintf(line, sizeof line, "%dP  %s", i + 1, pad ? pad : "NO CONTROLLER CONNECTED");
+        snprintf(line, sizeof line, "%dP  %s", i + 1, pad ? pad : fallback);
       }
-      ready = (i == 0 && p1_mode != 2) || pad != NULL;
+      ready = (i == 0 && p1_mode != 2) || pad != NULL || touch_ready;
     }
-    hud_ui_text(line, 20.0f * k, (y + 13.0f + 11.5f * (float)i) * k, 1.7f,
+    hud_ui_text(line, 20.0f * k, (y + 12.0f + 10.5f * (float)i) * k, 1.6f,
                 is_cpu ? 0.35f : ready ? PCOL[i][0] : 0.65f,
                 is_cpu ? 0.90f : ready ? PCOL[i][1] : 0.65f,
                 is_cpu ? 1.00f : ready ? PCOL[i][2] : 0.65f, 1);
@@ -11996,7 +12002,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     return 1;
   }
   if (m->screen == MENU_LOCAL_SETUP) {
-    orow r[12];
+    orow r[14];
     optl_pointer(m, in, r, local_setup_rows((menu_state *)m, r), LOCAL_DY);
     return 1;
   }

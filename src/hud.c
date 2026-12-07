@@ -183,27 +183,25 @@ static int steer_touch(hud_state *h, void *id, int phase, float x, float y) {
 
 static int tune_click(hud_state *h, float x, float y);
 
-/* the shift keys lit while a finger is on them, and for a few frames after a quick tap (they act on the touch's start, so a tap is over before a frame is drawn) */
-static void *SHIFT_ID[2];
-static int SHIFT_FLASH[2];
+/* the shift keys lit while a finger is on them, and for a few frames after a quick tap (per-seat in hud_state) */
 #define SHIFT_FLASH_FRAMES 7
 
 void hud_touch(hud_state *h, void *id, int phase, float x, float y) {
   if (h->tune_open && phase == TOUCH_BEGAN && tune_click(h, x, y)) return; /* (the steering filter's panel takes its clicks) */
-  if (STYLE == HUD_STYLE_ARCADE) return; /* (no touch keys on the arcade's screen) */
+  if (STYLE == HUD_STYLE_ARCADE || h->hide_touch_keys) return; /* (no touch keys on the arcade's screen or CPU viewports) */
   rect brake = h->gyro ? key(G_BRAKE, KEY_LEFT) : key(BRAKE, KEY_RIGHT);
   rect up = key(h->gyro ? G_SHIFT_UP : SHIFT_UP, KEY_SHIFT_UP), down = key(h->gyro ? G_SHIFT_DOWN : SHIFT_DOWN, KEY_SHIFT_DOWN);
   rect throttle = key(THROTTLE, KEY_RIGHT), left = key(LEFT, KEY_LEFT), right = key(RIGHT, KEY_LEFT);
   if (phase == TOUCH_BEGAN && keys_pause_only()) {
-    if (inside(key(PAUSE, KEY_TOP), x, y)) h->pause_pressed++;
+    if (!h->hide_pause_key && inside(key(PAUSE, KEY_TOP), x, y)) h->pause_pressed++;
   } else if (phase == TOUCH_BEGAN) {
     if (inside(throttle, x, y)) h->throttle_touch = id;
     else if (inside(brake, x, y)) h->brake_touch = id;
-    else if (inside(up, x, y)) h->shift_up++, SHIFT_ID[0] = id, SHIFT_FLASH[0] = SHIFT_FLASH_FRAMES;
-    else if (inside(down, x, y)) h->shift_down++, SHIFT_ID[1] = id, SHIFT_FLASH[1] = SHIFT_FLASH_FRAMES;
+    else if (inside(up, x, y)) h->shift_up++, h->shift_id[0] = id, h->shift_flash[0] = SHIFT_FLASH_FRAMES;
+    else if (inside(down, x, y)) h->shift_down++, h->shift_id[1] = id, h->shift_flash[1] = SHIFT_FLASH_FRAMES;
     else if (inside(key(CAMERA, KEY_TOP), x, y)) h->camera_pressed++;
     else if (inside(key(TRANS, KEY_TOP), x, y)) h->trans_pressed++;
-    else if (inside(key(PAUSE, KEY_TOP), x, y)) h->pause_pressed++;
+    else if (!h->hide_pause_key && inside(key(PAUSE, KEY_TOP), x, y)) h->pause_pressed++;
     else if (steer_touch(h, id, phase, x, y)) {}
     else if (h->steer_mode == HUD_STEER_KEYS && inside(left, x, y)) h->left_touch = id;
     else if (h->steer_mode == HUD_STEER_KEYS && inside(right, x, y)) h->right_touch = id;
@@ -225,8 +223,8 @@ void hud_touch(hud_state *h, void *id, int phase, float x, float y) {
     if (id == h->right_touch) h->right_touch = 0;
     if (id == h->throttle_touch) h->throttle_touch = 0;
     if (id == h->brake_touch) h->brake_touch = 0;
-    if (id == SHIFT_ID[0]) SHIFT_ID[0] = NULL;
-    if (id == SHIFT_ID[1]) SHIFT_ID[1] = NULL;
+    if (id == h->shift_id[0]) h->shift_id[0] = NULL;
+    if (id == h->shift_id[1]) h->shift_id[1] = NULL;
   }
 }
 
@@ -264,6 +262,9 @@ void hud_input(hud_state *h, car_input *in) {
   }
   if (h->kb & HUD_KB_ACCEL) in->throttle = 1.0f;
   if (h->kb & HUD_KB_BRAKE) in->brake = 1.0f;
+  if (h->auto_gas && in->brake < 0.05f && in->throttle < 1.0f) in->throttle = 1.0f;
+  if (h->shift_flash[0] > 0) h->shift_flash[0]--;
+  if (h->shift_flash[1] > 0) h->shift_flash[1]--;
   in->shift_up = h->shift_up > 0;
   in->shift_down = h->shift_down > 0;
   in->gear = h->gear_set;
@@ -2810,7 +2811,7 @@ static void draw_keys_at(const hud_state *h, float steer, int all_keys) {
     }
     side_proj = key_ortho(h->screen_w, h->screen_h, KEY_RIGHT);
     glUniformMatrix4fv(u_proj, 1, GL_FALSE, side_proj.m);
-    button(THROTTLE, h->throttle_touch != 0);
+    button(THROTTLE, h->throttle_touch != 0 || (h->auto_gas && !h->brake_touch));
     if (!h->gyro) button(brake, h->brake_touch != 0);
     color(1, 1, 1, 0.55f);
     for (int i = 0; i < 6; ++i) fill_rect(THROTTLE.x + 28, THROTTLE.y + 30 + i * 20, THROTTLE.w - 56, 6);
@@ -2818,21 +2819,19 @@ static void draw_keys_at(const hud_state *h, float steer, int all_keys) {
       for (int i = 0; i < 5; ++i) fill_rect(brake.x + 18, brake.y + 28 + i * 20, brake.w - 36, 6);
     /* slider pedals: each one's travel, a bar up its right edge */
     if (h->slide) {
-      pedal_bar(THROTTLE, h->throttle_touch ? h->throttle_v : 0);
+      pedal_bar(THROTTLE, h->throttle_touch ? h->throttle_v : (h->auto_gas && !h->brake_touch ? 1.0f : 0.0f));
       if (!h->gyro) pedal_bar(brake, h->brake_touch ? h->brake_v : 0);
     }
 
     /* shift up / down (each key's own projection: the player places and sizes them apart) */
     side_proj = key_ortho(h->screen_w, h->screen_h, KEY_SHIFT_UP);
     glUniformMatrix4fv(u_proj, 1, GL_FALSE, side_proj.m);
-    button(up, SHIFT_ID[0] != NULL || SHIFT_FLASH[0] > 0);
+    button(up, h->shift_id[0] != NULL || h->shift_flash[0] > 0);
     color(1, 1, 1, 0.92f);
     chevron(up.x + up.w / 2, up.y + up.h / 2 - 4, 22, 0, -1);
-    if (SHIFT_FLASH[0] > 0) SHIFT_FLASH[0]--;
-    if (SHIFT_FLASH[1] > 0) SHIFT_FLASH[1]--;
     side_proj = key_ortho(h->screen_w, h->screen_h, KEY_SHIFT_DOWN);
     glUniformMatrix4fv(u_proj, 1, GL_FALSE, side_proj.m);
-    button(down, SHIFT_ID[1] != NULL || SHIFT_FLASH[1] > 0);
+    button(down, h->shift_id[1] != NULL || h->shift_flash[1] > 0);
     color(1, 1, 1, 0.92f);
     chevron(down.x + down.w / 2, down.y + down.h / 2 + 4, 22, 0, 1);
   }
@@ -2840,16 +2839,18 @@ static void draw_keys_at(const hud_state *h, float steer, int all_keys) {
   /* pause, reset and camera, small, top centre */
   mat4 top_proj = key_ortho(h->screen_w, h->screen_h, KEY_TOP);
   glUniformMatrix4fv(u_proj, 1, GL_FALSE, top_proj.m);
-  button(PAUSE, 0);
+  if (!h->hide_pause_key) button(PAUSE, 0);
   if (all_keys) {
     button(CAMERA, 0);
     button(TRANS, 0);
     color(1, 1, 1, 0.9f);
     ring(CAMERA.x + 24, CAMERA.y + 24, 7, 12);
   }
-  color(1, 1, 1, 0.9f);
-  fill_rect(PAUSE.x + 15, PAUSE.y + 13, 6, 22);
-  fill_rect(PAUSE.x + 27, PAUSE.y + 13, 6, 22);
+  if (!h->hide_pause_key) {
+    color(1, 1, 1, 0.9f);
+    fill_rect(PAUSE.x + 15, PAUSE.y + 13, 6, 22);
+    fill_rect(PAUSE.x + 27, PAUSE.y + 13, 6, 22);
+  }
 }
 
 /* The input readout (a debugging aid while the axes are being set up; hud_state.readout), three steering bars from their middle (orange to the right,
@@ -3073,15 +3074,15 @@ void hud_draw(const hud_state *h, const car_state *car, const car_input *in, flo
   ten_disp_update(&car->race);
   int consoles = ten_level < 0 || ten_disp, all_keys = !keys_pause_only();
 
-  if (STYLE != HUD_STYLE_ARCADE) draw_keys(h, car->steer, all_keys);
+  if (STYLE != HUD_STYLE_ARCADE && !h->hide_touch_keys) draw_keys(h, car->steer, all_keys);
   glUniformMatrix4fv(u_proj, 1, GL_FALSE, proj.m);
 
   /* small fps counter, top-left: at the screen's own edge (a phone's 16:9 has its view key,
-   * bigger, where the layout's 16 is) */
+   * bigger, where the layout's 16 is); suppressed on individual split-screen viewports */
   color(1, 1, 1, 0.6f);
   /* (3 digits: a 120 Hz display's 118 showed as "18"; the 2-digit values keep their places, the third digit comes in to their left) */
-  if (STYLE == HUD_STYLE_ARCADE && h->fps_on) number((int)(fps + 0.5f), 3, 512.0f - 16.0f - 12 * 1.35f, 8.0f, 12, 20); /* (top middle: clear of the consoles) */
-  if (STYLE != HUD_STYLE_ARCADE) {
+  if (!h->local_split && STYLE == HUD_STYLE_ARCADE && h->fps_on) number((int)(fps + 0.5f), 3, 512.0f - 16.0f - 12 * 1.35f, 8.0f, 12, 20); /* (top middle: clear of the consoles) */
+  if (!h->local_split && STYLE != HUD_STYLE_ARCADE) {
     /* and clear of the top keys wherever the KEY LAYOUT put them: under them if they cover it */
     rect top = key(group_rect(KEY_TOP, h->gyro), KEY_TOP);
     float fx = 16 - EDGE, fy = 16;
@@ -3824,13 +3825,20 @@ static void hud_wide_layout(float edge, float key_k) {
     PILL_UP = MAP_UP = 0;
     return;
   }
-  HUD_K = 1.1f, SHIFT_K = 1.4f, TA_Y = 26;
-  CLUSTER_X = 948 + edge;
-  SHIFT_X = 62 - edge;
+  /* For narrow split-screen viewports (edge < 0, e.g. phone 2P tabletop), scale gauges & consoles cleanly to fit */
+  float nk = edge < -1.0f ? (1024.0f + 2.0f * edge) / 1024.0f : 1.0f;
+  if (nk < 0.72f) nk = 0.72f;
+  HUD_K = 1.1f * nk, SHIFT_K = 1.4f * nk, TA_Y = 26;
+  CLUSTER_X = 1024.0f + edge - 76.0f * nk;
+  SHIFT_X = 62.0f * nk - edge;
   SHIFT_Y = 530 - 0.5f * (768 - 604) * (key_k - 1); /* between the map and the bigger ◀ ▶ */
   TA_X = -edge;
   if (edge > 0) {
     PAUSE.x = 386, RESET.x = 454, CAMERA.x = 250, TRANS.x = 318;
+  } else if (edge < -1.0f) {
+    /* Narrow split-screen viewport: place top keys comfortably centered, clear of rank & edge */
+    CAMERA.x = 396, TRANS.x = 456, PAUSE.x = 516, RESET.x = 576;
+    CLUSTER_Y = 286, INFO_Y = 505, PILL_UP = MAP_UP = 0;
   } else { /* (a window made 4:3 again: what hud_lift moved goes back) */
     PAUSE.x = 236, RESET.x = 296, CAMERA.x = 116, TRANS.x = 176;
     CLUSTER_Y = 286, INFO_Y = 505, PILL_UP = MAP_UP = 0;

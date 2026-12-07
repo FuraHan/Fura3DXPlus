@@ -1300,6 +1300,73 @@ def switch_build(icon_arg=None):
     say("staged switch build -> %s (uses shared %s)" % (sw_dir, DATA_DIR))
 
 
+def find_android_sdk():
+    """Find an Android SDK containing build-tools, platforms, and ndk."""
+    cands = [
+        os.environ.get("ANDROID_HOME"),
+        os.environ.get("ANDROID_SDK_ROOT"),
+        os.path.expanduser("~/Android/Sdk"),
+        os.path.expanduser("~/Library/Android/sdk"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk") if os.name == "nt" else None,
+        os.path.join(ROOT, ".super3dx", "android", "sdk"),
+    ]
+    for c in cands:
+        if not c or not os.path.isdir(c):
+            continue
+        if all(os.path.isdir(os.path.join(c, sub)) and os.listdir(os.path.join(c, sub)) for sub in ("build-tools", "platforms", "ndk")):
+            return c
+    return None
+
+
+def find_jdk():
+    """Find a JDK containing javac and keytool."""
+    cands = [os.environ.get("JAVA_HOME")]
+    jc = shutil.which("javac")
+    if jc:
+        cands.append(os.path.dirname(os.path.dirname(os.path.realpath(jc))))
+    cands.append(os.path.join(ROOT, ".super3dx", "android", "jdk"))
+    ext = ".exe" if os.name == "nt" else ""
+    for c in cands:
+        if not c:
+            continue
+        if os.path.isfile(os.path.join(c, "bin", "javac" + ext)) and os.path.isfile(os.path.join(c, "bin", "keytool" + ext)):
+            return c
+    return None
+
+
+def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None):
+    """Build arm64-v8a Android APK (Vulkan + GLES3) into output/android/Fura3DXPlus.apk."""
+    sdk = find_android_sdk()
+    jdk = find_jdk()
+    if not sdk:
+        die("Android SDK (with build-tools 35+, a platform, and an NDK) not found.\n"
+            "  Set ANDROID_HOME or install Android Studio SDK into ~/Android/Sdk (see docs/ANDROID.md).")
+    if not jdk:
+        die("JDK (javac + keytool) not found. Set JAVA_HOME or install OpenJDK 17+.")
+    if embed and not os.path.isfile(os.path.join(DATA_DIR, "menu.bin")):
+        die("output/data/ is not built yet — run data conversion first, or pass --no-embed for a lightweight APK.")
+    out_dir = os.path.join(OUTPUT_DIR, "android")
+    os.makedirs(out_dir, exist_ok=True)
+    out_apk = os.path.join(out_dir, "Fura3DXPlus.apk" if embed else "Fura3DXPlus-noembed.apk")
+    cmd = [
+        sys.executable, os.path.join(ROOT, "platform", "android", "build_apk.py"),
+        "--sdk", sdk, "--jdk", jdk, "--out", out_apk,
+        "--pkg", pkg or "com.furahan.fura3dxplus",
+        "--label", label or "Fura3DXPlus",
+    ]
+    if embed:
+        cmd += ["--embed", DATA_DIR]
+    if novk:
+        cmd.append("--novk")
+    if icon_arg and icon_arg.strip().lower() != "default":
+        cmd += ["--icon", icon_arg]
+    elif icon_arg and icon_arg.strip().lower() == "default":
+        cmd += ["--icon", os.path.join(ROOT, "platform", "switch", "icon.jpg")]
+    run(cmd)
+    say("staged android build -> %s" % out_apk)
+    return out_apk
+
+
 def main():
     os.environ["PYTHONUTF8"] = "1"  # every Python tool this starts reads and writes UTF-8 (the Windows default, cp1252, cannot hold the Japanese text)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1315,7 +1382,9 @@ def main():
     ap.add_argument("-y", "--yes", dest="auto_yes", action="store_true", help="switch-setup: auto-accept prompts to install missing tools")
     ap.add_argument("--gemballa", metavar="JAPAN_DUMP", help="the Export version with the Gemballa cars from this Japan dump (data, all, gensrc, refresh; "
                     "wizard: answers its question, 'none' for none). tools/gemballa.py")
-    ap.add_argument("--icon", metavar="IMAGE_PATH", help="switch: optional custom icon image (converted to 256x256 baseline JPEG), or 'default'")
+    ap.add_argument("--icon", metavar="IMAGE_PATH", help="switch/android: optional custom icon image, or 'default'")
+    ap.add_argument("--no-embed", action="store_true", help="android: build lightweight APK without embedding output/data/ (push via adb)")
+    ap.add_argument("--novk", action="store_true", help="android: use OpenGL ES 3 instead of Vulkan")
     a = ap.parse_args()
     if a.gemballa and a.cmd != "wizard":
         why = gemballa.problem(a.gemballa)
@@ -1347,8 +1416,11 @@ def main():
             die("gensrc needs the arcade dump folder")
         pipeline("gen", a.arcade, "--phys")
         return
-    if a.cmd in ("pi", "android", "switch-setup"):
+    if a.cmd in ("pi", "switch-setup"):
         _guided(a.cmd, a.jobs, a.arcade, a.auto_yes)
+        return
+    if a.cmd == "android":
+        android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk)
         return
     if a.cmd == "switch":
         switch_build(a.icon)

@@ -2473,6 +2473,22 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
   return 0;
 }
 
+static void split_viewport_ex(int n, int p, int tabletop, int fb_w, int fb_h, int *vx, int *vy, int *vw, int *vh, int *rot_deg);
+static float local_key_k(int rw, int rh, int n_players);
+
+/* Multi-touch pointer routing table for Local Multiplayer split-screen (up to 16 simultaneous fingers). */
+static struct { void *id; int seat; } LOCAL_PTR[16];
+
+static int local_ptr_find(void *id) {
+  for (int i = 0; i < 16; ++i)
+    if (LOCAL_PTR[i].id == id) return i;
+  return -1;
+}
+
+static void local_ptr_clear(void) {
+  memset(LOCAL_PTR, 0, sizeof LOCAL_PTR);
+}
+
 void app_touch(void *id, int phase, float x, float y) {
   if (!G.in_menu && G.menu.ending == 2) { /* the ending: a tap skips to its logo */
     if (phase == TOUCH_BEGAN) G.menu.ending_skip |= G.menu.ending_t < MENU_ENDING_SKIP;
@@ -2480,6 +2496,88 @@ void app_touch(void *id, int phase, float x, float y) {
   }
   if (G.local_phase != 0 && (G.local_paused || G.local_phase == 5)) {
     menu_touch(&G.menu, id, phase, x, y);
+    return;
+  }
+  if (G.local_phase >= 1 && G.local_phase <= 4 && !G.local_paused && !G.local_full_1p) {
+    /* Convert global layout coords (x from -G.edge..1024+G.edge, y from 0..768) to top-left screen pixels */
+    float px = (x + G.edge) * (float)G.fb_h / 768.0f;
+    float py = y * (float)G.fb_h / 768.0f;
+    /* Tabletop shared center || Pause button during race */
+    if (G.local_phase == 4 && G.menu.local_tabletop && phase == TOUCH_BEGAN) {
+      float mdim = (float)(G.fb_w < G.fb_h ? G.fb_w : G.fb_h);
+      float btn = mdim * 0.068f;
+      if (btn < 40.0f) btn = 40.0f;
+      if (btn > 58.0f) btn = 58.0f;
+      if (fabsf(px - 0.5f * (float)G.fb_w) <= btn * 0.75f && fabsf(py - 0.5f * (float)G.fb_h) <= btn * 0.75f) {
+        G.local_paused = 1;
+        G.local_pause_by = 1;
+        menu_pause_open_local(&G.menu, 0, 1);
+        snd_quiet();
+        return;
+      }
+    }
+    int slot = local_ptr_find(id);
+    int seat = -1;
+    if (phase == TOUCH_BEGAN) {
+      for (int p = 0; p < G.local_n; ++p) {
+        int vx, vy, vw, vh, rot;
+        split_viewport_ex(G.local_n, p, G.menu.local_tabletop, G.fb_w, G.fb_h, &vx, &vy, &vw, &vh, &rot);
+        int ty0 = G.fb_h - (vy + vh);
+        if (px >= (float)vx && px < (float)(vx + vw) && py >= (float)ty0 && py < (float)(ty0 + vh)) {
+          seat = p;
+          break;
+        }
+      }
+      if (seat < 0) return;
+      if (slot < 0) {
+        for (int i = 0; i < 16; ++i)
+          if (!LOCAL_PTR[i].id) { slot = i; break; }
+      }
+      if (slot >= 0) LOCAL_PTR[slot].id = id, LOCAL_PTR[slot].seat = seat;
+    } else {
+      if (slot < 0) return;
+      seat = LOCAL_PTR[slot].seat;
+      if (phase == TOUCH_ENDED) LOCAL_PTR[slot].id = NULL;
+    }
+    if (seat < 0 || seat >= G.local_n) return;
+    if (G.local_cpu[seat]) return;
+    int vx, vy, vw, vh, rot;
+    split_viewport_ex(G.local_n, seat, G.menu.local_tabletop, G.fb_w, G.fb_h, &vx, &vy, &vw, &vh, &rot);
+    int ty0 = G.fb_h - (vy + vh);
+    float nx = (px - (float)vx) / (float)vw;
+    float ny = (py - (float)ty0) / (float)vh;
+    float su = nx, sv = ny;
+    if (rot == 180) { su = 1.0f - nx; sv = 1.0f - ny; }
+    else if (rot == 90) { su = 1.0f - ny; sv = nx; }
+    else if (rot == -90) { su = ny; sv = 1.0f - nx; }
+    int rw = (rot == 90 || rot == -90) ? vh : vw;
+    int rh = (rot == 90 || rot == -90) ? vw : vh;
+    float orig_edge = G.edge;
+    if (G.local_phase == 4) {
+      float v_edge = ((float)rw * 768.0f / (float)rh - 1024.0f) * 0.5f;
+      if (v_edge > -1.0f && v_edge < 1.0f) v_edge = 0.0f;
+      float lx = -v_edge + su * (1024.0f + 2.0f * v_edge);
+      float ly = sv * 768.0f;
+      hud_wide(v_edge, local_key_k(rw, rh, G.local_n));
+      hud_touch(&G.local_hud[seat], id, phase, lx, ly);
+      hud_wide(orig_edge, orig_edge > 0 ? 1.2f : 1.0f);
+    } else {
+      int mv_w = rw, mv_h = rh;
+      float ly_px = sv * (float)rh;
+      if (rw * 3 < rh * 4) {
+        mv_h = (rw * 3) / 4;
+        ly_px -= 0.5f * (float)(rh - mv_h);
+      }
+      float v_edge = ((float)mv_w * 768.0f / (float)mv_h - 1024.0f) * 0.5f;
+      if (v_edge < 1.0f) v_edge = 0.0f;
+      float lx = -v_edge + su * (1024.0f + 2.0f * v_edge);
+      float ly = (ly_px / (float)mv_h) * 768.0f;
+      menu_wide(v_edge);
+      hud_wide(v_edge, 1.0f);
+      menu_touch(&G.local_menu[seat], id, phase, lx, ly);
+      menu_wide(orig_edge);
+      hud_wide(orig_edge, orig_edge > 0 ? 1.2f : 1.0f);
+    }
     return;
   }
   if (G.in_menu || G.paused || (G.menu.finish && phase == TOUCH_BEGAN))
@@ -2556,6 +2654,10 @@ int app_local_active(void) { return G.local_phase != 0; }
 void app_pad_only(int on) {
   G.menu.pad_only = on != 0;
   if (on) G.menu.local_p1_input = APP_P1_PAD_ONLY;
+}
+
+void app_tabletop_default(int on) {
+  G.menu.local_tabletop = on != 0;
 }
 
 void app_pad_pair_row(int on) { G.menu.pad_pair_row = on != 0; }
@@ -5160,37 +5262,53 @@ static int sides_blit(GLint screen, int xl, int xr) {
 }
 #endif
 
+static int sides_ensure_prog(void) {
+  if (SIDES.prog) return 1;
+  static const char *vs =
+    "attribute vec2 aPos; attribute vec2 aUV; attribute float aShade; varying vec2 vUV; varying float vShade;\n"
+    "void main() { vUV = aUV; vShade = aShade; gl_Position = vec4(aPos, 0.0, 1.0); }\n";
+  /* a little soft up and down, so a line of text across the column doesn't streak */
+  static const char *fs =
+    "precision highp float; uniform sampler2D uTex; uniform float uDy; varying vec2 vUV; varying float vShade;\n"
+    "void main() {\n"
+    "  vec2 d = vec2(0.0, uDy);\n"
+    "  vec3 c = texture2D(uTex, vUV).rgb * 0.4 + (texture2D(uTex, vUV + d).rgb + texture2D(uTex, vUV - d).rgb) * 0.2\n"
+    "         + (texture2D(uTex, vUV + 2.0 * d).rgb + texture2D(uTex, vUV - 2.0 * d).rgb) * 0.1;\n"
+    "  gl_FragColor = vec4(c * vShade, 1.0);\n"
+    "}\n";
+  const char *attribs[] = { "aPos", "aUV", "aShade" };
+  SIDES.prog = gl_compile_program(vs, fs, attribs, 3);
+  if (!SIDES.prog) return 0;
+  SIDES.u_tex = glGetUniformLocation(SIDES.prog, "uTex");
+  SIDES.u_dy = glGetUniformLocation(SIDES.prog, "uDy");
+  return 1;
+}
+
 static void wide_sides(void) {
   int x0 = (int)(G.edge * (float)G.fb_h / 768.0f + 0.5f); /* the layout's x 0 on the screen */
   if (SIDES.off || x0 < 2 || 2 * x0 + 4 > G.fb_w) return;
   if (!SIDES.prog) {
-    static const char *vs =
-      "attribute vec2 aPos; attribute vec2 aUV; attribute float aShade; varying vec2 vUV; varying float vShade;\n"
-      "void main() { vUV = aUV; vShade = aShade; gl_Position = vec4(aPos, 0.0, 1.0); }\n";
-    /* a little soft up and down, so a line of text across the column doesn't streak */
-    static const char *fs =
-      "precision highp float; uniform sampler2D uTex; uniform float uDy; varying vec2 vUV; varying float vShade;\n"
-      "void main() {\n"
-      "  vec2 d = vec2(0.0, uDy);\n"
-      "  vec3 c = texture2D(uTex, vUV).rgb * 0.4 + (texture2D(uTex, vUV + d).rgb + texture2D(uTex, vUV - d).rgb) * 0.2\n"
-      "         + (texture2D(uTex, vUV + 2.0 * d).rgb + texture2D(uTex, vUV - 2.0 * d).rgb) * 0.1;\n"
-      "  gl_FragColor = vec4(c * vShade, 1.0);\n"
-      "}\n";
-    const char *attribs[] = { "aPos", "aUV", "aShade" };
 #ifdef __ANDROID__
     SIDES.blit = (blit_fn)eglGetProcAddress("glBlitFramebuffer");
-    SIDES.prog = SIDES.blit ? gl_compile_program(vs, fs, attribs, 3) : 0;
-#else
-    SIDES.prog = gl_compile_program(vs, fs, attribs, 3);
-#endif
-    if (!SIDES.prog) {
+    if (!SIDES.blit || !sides_ensure_prog()) {
       fprintf(stderr, "wide menu sides: no blit or program, black bars\n");
       SIDES.off = 1;
       return;
     }
-    SIDES.u_tex = glGetUniformLocation(SIDES.prog, "uTex");
-    SIDES.u_dy = glGetUniformLocation(SIDES.prog, "uDy");
+#else
+    if (!sides_ensure_prog()) {
+      fprintf(stderr, "wide menu sides: no program, black bars\n");
+      SIDES.off = 1;
+      return;
+    }
+#endif
   }
+#ifdef __ANDROID__
+  if (!SIDES.blit) {
+    SIDES.blit = (blit_fn)eglGetProcAddress("glBlitFramebuffer");
+    if (!SIDES.blit) { SIDES.off = 1; return; }
+  }
+#endif
   GLint screen = 0;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &screen);
   int xl = x0 + 1, xr = G.fb_w - x0 - 2; /* a pixel in from the 4:3's edges */
@@ -6324,23 +6442,146 @@ static const float LOCAL_PCOL[4][3] = {
 };
 static const int LOCAL_KM_VAL[8] = { 3, 5, 10, 15, 20, 30, 40, 50 };
 
-static void split_viewport(int n, int p, int fb_w, int fb_h, int *vx, int *vy, int *vw, int *vh) {
+static float local_key_k(int rw, int rh, int n_players) {
+  float v_edge = ((float)rw * 768.0f / (float)rh - 1024.0f) * 0.5f;
+  float total_w = 1024.0f + 2.0f * v_edge;
+  float k = total_w < 880.0f ? total_w / 820.0f : (n_players >= 3 ? 1.15f : 1.05f);
+  if (k < 0.78f) k = 0.78f;
+  if (k > 1.25f) k = 1.25f;
+  return k;
+}
+
+static void split_viewport_ex(int n, int p, int tabletop, int fb_w, int fb_h, int *vx, int *vy, int *vw, int *vh, int *rot_deg) {
   int hw = fb_w / 2, hh = fb_h / 2;
+  *rot_deg = 0;
   if (n <= 2) {
-    *vx = p == 0 ? 0 : hw;
-    *vy = 0;
-    *vw = p == 0 ? hw : fb_w - hw;
-    *vh = fb_h;
+    if (tabletop) {
+      /* 2P Tabletop: side-by-side vertical face-to-face!
+       * When the tablet/phone is rotated 90 deg portrait, 1P (right half, +90 CCW) is upright at the bottom
+       * and 2P (left half, -90 CW) is inverted at the top, with both horizons meeting at the center divider. */
+      if (p == 0) { *vx = hw; *vy = 0; *vw = fb_w - hw; *vh = fb_h; *rot_deg = 90; }
+      else        { *vx = 0;  *vy = 0; *vw = hw;        *vh = fb_h; *rot_deg = -90; }
+    } else {
+      *vx = p == 0 ? 0 : hw;
+      *vy = 0;
+      *vw = p == 0 ? hw : fb_w - hw;
+      *vh = fb_h;
+    }
   } else if (n == 3) {
-    if (p == 0) { *vx = 0; *vy = hh; *vw = hw; *vh = fb_h - hh; }
-    else if (p == 1) { *vx = hw; *vy = hh; *vw = fb_w - hw; *vh = fb_h - hh; }
-    else { *vx = (fb_w - hw) / 2; *vy = 0; *vw = hw; *vh = hh; }
+    if (tabletop) {
+      /* 3P Tabletop: 1P & 2P upright on bottom row, 3P rotated 180 deg centered on top row */
+      if (p == 0)      { *vx = 0;               *vy = 0;  *vw = hw;        *vh = hh;        *rot_deg = 0; }
+      else if (p == 1) { *vx = hw;              *vy = 0;  *vw = fb_w - hw; *vh = hh;        *rot_deg = 0; }
+      else             { *vx = (fb_w - hw) / 2; *vy = hh; *vw = hw;        *vh = fb_h - hh; *rot_deg = 180; }
+    } else {
+      if (p == 0)      { *vx = 0;               *vy = hh; *vw = hw;        *vh = fb_h - hh; }
+      else if (p == 1) { *vx = hw;              *vy = hh; *vw = fb_w - hw; *vh = fb_h - hh; }
+      else             { *vx = (fb_w - hw) / 2; *vy = 0;  *vw = hw;        *vh = hh; }
+    }
   } else {
-    if (p == 0) { *vx = 0; *vy = hh; *vw = hw; *vh = fb_h - hh; }
-    else if (p == 1) { *vx = hw; *vy = hh; *vw = fb_w - hw; *vh = fb_h - hh; }
-    else if (p == 2) { *vx = 0; *vy = 0; *vw = hw; *vh = hh; }
-    else { *vx = hw; *vy = 0; *vw = fb_w - hw; *vh = hh; }
+    if (tabletop) {
+      /* 4P Tabletop: 1P & 2P upright on bottom row, 3P & 4P rotated 180 deg on top row */
+      if (p == 0)      { *vx = 0;  *vy = 0;  *vw = hw;        *vh = hh;        *rot_deg = 0; }
+      else if (p == 1) { *vx = hw; *vy = 0;  *vw = fb_w - hw; *vh = hh;        *rot_deg = 0; }
+      else if (p == 2) { *vx = 0;  *vy = hh; *vw = hw;        *vh = fb_h - hh; *rot_deg = 180; }
+      else             { *vx = hw; *vy = hh; *vw = fb_w - hw; *vh = fb_h - hh; *rot_deg = 180; }
+    } else {
+      if (p == 0)      { *vx = 0;  *vy = hh; *vw = hw;        *vh = fb_h - hh; }
+      else if (p == 1) { *vx = hw; *vy = hh; *vw = fb_w - hw; *vh = fb_h - hh; }
+      else if (p == 2) { *vx = 0;  *vy = 0;  *vw = hw;        *vh = hh; }
+      else             { *vx = hw; *vy = 0;  *vw = fb_w - hw; *vh = hh; }
+    }
   }
+}
+
+/* Per-seat offscreen FBOs for rotated Tabletop split-screen viewports (zero new shaders: reuses SIDES.prog).
+ * Separate FBO per rotated seat avoids Vulkan read-after-write hazards within a single command buffer. */
+#ifndef GL_DEPTH24_STENCIL8_LOCAL
+#define GL_DEPTH24_STENCIL8_LOCAL 0x88F0
+#endif
+static struct { GLuint fbo, tex, ds; int w, h; } LOCAL_VP[4];
+
+static int local_vp_begin(int seat, int rw, int rh) {
+  if (seat < 0 || seat >= 4 || rw < 8 || rh < 8) return 0;
+  if (!sides_ensure_prog()) return 0;
+  if (LOCAL_VP[seat].w != rw || LOCAL_VP[seat].h != rh || !LOCAL_VP[seat].fbo) {
+    if (!LOCAL_VP[seat].fbo) {
+      glGenTextures(1, &LOCAL_VP[seat].tex);
+      glGenRenderbuffers(1, &LOCAL_VP[seat].ds);
+      glGenFramebuffers(1, &LOCAL_VP[seat].fbo);
+    }
+    glBindTexture(GL_TEXTURE_2D, LOCAL_VP[seat].tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, rw, rh, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindRenderbuffer(GL_RENDERBUFFER, LOCAL_VP[seat].ds);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8_LOCAL, rw, rh);
+    glBindFramebuffer(GL_FRAMEBUFFER, LOCAL_VP[seat].fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, LOCAL_VP[seat].tex, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, LOCAL_VP[seat].ds);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, LOCAL_VP[seat].ds);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+      /* Fallback to 16-bit depth if DEPTH24_STENCIL8 is unsupported on a minimal GLES2 driver */
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, 0);
+      glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, rw, rh);
+      glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, LOCAL_VP[seat].ds);
+      if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return 0;
+      }
+    }
+    LOCAL_VP[seat].w = rw;
+    LOCAL_VP[seat].h = rh;
+  } else {
+    glBindFramebuffer(GL_FRAMEBUFFER, LOCAL_VP[seat].fbo);
+  }
+  glDisable(GL_SCISSOR_TEST);
+  glViewport(0, 0, rw, rh);
+  return 1;
+}
+
+static void local_vp_blit(int seat, GLint screen_fb, int vx, int vy, int vw, int vh, int rot_deg) {
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)screen_fb);
+  glViewport(vx, vy, vw, vh);
+  glEnable(GL_SCISSOR_TEST);
+  glScissor(vx, vy, vw, vh);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_BLEND);
+  glUseProgram(SIDES.prog);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, LOCAL_VP[seat].tex);
+  glUniform1i(SIDES.u_tex, 0);
+  glUniform1f(SIDES.u_dy, 0.0f);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  glEnableVertexAttribArray(0);
+  glEnableVertexAttribArray(1);
+  glEnableVertexAttribArray(2);
+  /* Proper non-mirrored rotation UV mapping (offscreen FBO texture has GL bottom-left origin on both GL & vkgl) */
+  float u_bl = 0, v_bl = 0, u_br = 1, v_br = 0, u_tl = 0, v_tl = 1, u_tr = 1, v_tr = 1;
+  if (rot_deg == 180) {
+    u_bl = 1; v_bl = 1; u_br = 0; v_br = 1; u_tl = 1; v_tl = 0; u_tr = 0; v_tr = 0;
+  } else if (rot_deg == 90) {
+    u_bl = 0; v_bl = 1; u_br = 0; v_br = 0; u_tl = 1; v_tl = 1; u_tr = 1; v_tr = 0;
+  } else if (rot_deg == -90) {
+    u_bl = 1; v_bl = 0; u_br = 1; v_br = 1; u_tl = 0; v_tl = 0; u_tr = 0; v_tr = 1;
+  }
+  const float q[20] = {
+    -1.0f, -1.0f, u_bl, v_bl, 1.0f,
+     1.0f, -1.0f, u_br, v_br, 1.0f,
+    -1.0f,  1.0f, u_tl, v_tl, 1.0f,
+     1.0f,  1.0f, u_tr, v_tr, 1.0f,
+  };
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 20, q);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, q + 2);
+  glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, 20, q + 4);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glDisableVertexAttribArray(2);
+  glDisableVertexAttribArray(1);
+  glDisable(GL_SCISSOR_TEST);
 }
 
 static void local_link_send(const unsigned char *packet, int len, void *ctx) {
@@ -6369,6 +6610,7 @@ static void local_mp_exit(void) {
   hud_set_vs(NULL, 0);
   haptic_reset_all();
   snd_quiet();
+  local_ptr_clear();
   memset(G.local_kb, 0, sizeof G.local_kb);
   G.local_phase = 0;
   G.local_paused = 0;
@@ -6472,6 +6714,16 @@ static void local_race_start(void) {
     G.local_cam[p] = 0;
     G.local_kb[p] = 0;
     hud_init(&G.local_hud[p], G.hud.screen_w, G.hud.screen_h);
+    G.local_hud[p].steer_mode = (!G.local_full_1p && G.hud.steer_mode == HUD_STEER_GYRO) ? HUD_STEER_KEYS : G.hud.steer_mode;
+    G.local_hud[p].gyro = G.local_hud[p].steer_mode == HUD_STEER_GYRO;
+    G.local_hud[p].full = G.hud.full;
+    G.local_hud[p].key_alpha = G.hud.key_alpha;
+    G.local_hud[p].slide = G.hud.slide;
+    G.local_hud[p].center_tach = G.hud.center_tach;
+    G.local_hud[p].hide_touch_keys = G.local_cpu[p] != 0;
+    G.local_hud[p].hide_pause_key = (!G.local_full_1p && G.menu.local_tabletop) ? 1 : 0;
+    G.local_hud[p].auto_gas = (G.menu.local_auto_gas && !G.local_cpu[p]) ? 1 : 0;
+    G.local_hud[p].local_split = G.local_full_1p ? 0 : 1;
     pack_load_now(cols[p]->pack, cols[p]->paint != 0);
     memset(&specs[p], 0, sizeof specs[p]);
     specs[p].type = (unsigned)cols[p]->type;
@@ -6718,14 +6970,26 @@ static void local_menu_frame(float dt, double frame_start) {
     return;
   }
 
+  GLint screen_fb = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &screen_fb);
+
   for (int p = 0; p < G.local_n; ++p) {
-    int vx, vy, vw, vh;
-    split_viewport(G.local_n, p, orig_w, orig_h, &vx, &vy, &vw, &vh);
-    /* For 2P tall side-by-side (vw/vh < 4/3), letterbox the arcade 4:3 menu cleanly in the middle */
-    int mv_x = vx, mv_y = vy, mv_w = vw, mv_h = vh;
-    if (vw * 3 < vh * 4) {
-      mv_h = (vw * 3) / 4;
-      mv_y = vy + (vh - mv_h) / 2;
+    int vx, vy, vw, vh, rot = 0;
+    split_viewport_ex(G.local_n, p, G.menu.local_tabletop, orig_w, orig_h, &vx, &vy, &vw, &vh, &rot);
+    int rw = (rot == 90 || rot == -90) ? vh : vw;
+    int rh = (rot == 90 || rot == -90) ? vw : vh;
+    int use_fbo = rot != 0 && local_vp_begin(p, rw, rh);
+    if (use_fbo) {
+      glClearColor(0, 0, 0, 1);
+      glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
+    int base_x = use_fbo ? 0 : vx, base_y = use_fbo ? 0 : vy;
+    int base_w = use_fbo ? rw : vw, base_h = use_fbo ? rh : vh;
+    /* For tall viewports (base_w/base_h < 4/3), letterbox the arcade 4:3 menu cleanly in the middle */
+    int mv_x = base_x, mv_y = base_y, mv_w = base_w, mv_h = base_h;
+    if (base_w * 3 < base_h * 4) {
+      mv_h = (base_w * 3) / 4;
+      mv_y = base_y + (base_h - mv_h) / 2;
     }
     float v_edge = ((float)mv_w * 768.0f / (float)mv_h - 1024.0f) * 0.5f;
     if (v_edge < 1.0f) v_edge = 0.0f;
@@ -6750,10 +7014,13 @@ static void local_menu_frame(float dt, double frame_start) {
     G.local_menu[p].loading = 0;
     menu_draw(&G.local_menu[p], 1024.0f, 768.0f, has3d ? menu_draw3d : NULL, &scene, mini_draw);
 
-    glViewport(vx, vy, vw, vh);
-    glScissor(vx, vy, vw, vh);
-    local_draw_seat_frame(p, vw, vh);
+    glViewport(base_x, base_y, base_w, base_h);
+    glScissor(base_x, base_y, base_w, base_h);
+    local_draw_seat_frame(p, base_w, base_h);
+
+    if (use_fbo) local_vp_blit(p, screen_fb, vx, vy, vw, vh, rot);
   }
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)screen_fb);
 
   /* Restore full framebuffer state */
   glDisable(GL_SCISSOR_TEST);
@@ -7153,17 +7420,27 @@ static void local_race_frame(float dt) {
 
   int n_views = G.local_full_1p ? 1 : G.local_n;
   float orig_edge = G.edge;
+  GLint screen_fb = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &screen_fb);
   for (int p = 0; p < n_views; ++p) {
-    int vx = 0, vy = 0, vw = G.fb_w, vh = G.fb_h;
-    if (!G.local_full_1p) split_viewport(G.local_n, p, G.fb_w, G.fb_h, &vx, &vy, &vw, &vh);
-    glViewport(vx, vy, vw, vh);
-    if (!G.local_full_1p) { glEnable(GL_SCISSOR_TEST); glScissor(vx, vy, vw, vh); }
+    int vx = 0, vy = 0, vw = G.fb_w, vh = G.fb_h, rot = 0;
+    if (!G.local_full_1p) split_viewport_ex(G.local_n, p, G.menu.local_tabletop, G.fb_w, G.fb_h, &vx, &vy, &vw, &vh, &rot);
+    int rw = (rot == 90 || rot == -90) ? vh : vw;
+    int rh = (rot == 90 || rot == -90) ? vw : vh;
+    int use_fbo = (!G.local_full_1p && rot != 0) && local_vp_begin(p, rw, rh);
+    int rv_w = use_fbo ? rw : vw;
+    int rv_h = use_fbo ? rh : vh;
+    if (!use_fbo) {
+      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)screen_fb);
+      glViewport(vx, vy, vw, vh);
+      if (!G.local_full_1p) { glEnable(GL_SCISSOR_TEST); glScissor(vx, vy, vw, vh); }
+    }
     glClearColor(G.rp.fog_color[0], G.rp.fog_color[1], G.rp.fog_color[2], 1);
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
     const car_state *c = &G.local_car[p];
-    float aspect = (float)vw / (float)vh;
+    float aspect = (float)rv_w / (float)rv_h;
     float ref_aspect = aspect < (4.0f / 3.0f) ? aspect : (4.0f / 3.0f);
     float fovy = 2.0f * atanf(tanf(c->cam_fov * 0.5f) / ref_aspect);
     if (G.local_cam[p] != 0 && G.menu.roof_fov > 0 && G.menu.roof_fov < MENU_ROOF_FOVS)
@@ -7240,10 +7517,10 @@ static void local_race_frame(float dt) {
     /* Original full arcade Versus HUD inside EVERY viewport (1P full-screen AND 2P/3P/4P split-screen):
      * car's own dials, minimap, timer, shift gate, rank & distance left, rival advantage boxes,
      * floating 3D rival markers, countdown 3..2..1..GO, and junction arrows! */
-    float v_edge = ((float)vw * 768.0f / (float)vh - 1024.0f) * 0.5f;
+    float v_edge = ((float)rv_w * 768.0f / (float)rv_h - 1024.0f) * 0.5f;
     if (v_edge > -1.0f && v_edge < 1.0f) v_edge = 0.0f;
     anm_view(v_edge);
-    hud_wide(v_edge, 1.0f);
+    hud_wide(v_edge, G.local_full_1p ? (v_edge > 0 ? 1.2f : 1.0f) : local_key_k(rv_w, rv_h, G.local_n));
     hud_set_slot(p);
     hud_set_tune(G.local_hp[p], car_tune_grade(G.local_power[p], G.local_handling[p]));
     hud_set_class(G.local_npc_mode && p == 0 ? G.menu.class_car[G.menu.maker][menu_slot(&G.menu)] : 0);
@@ -7285,19 +7562,25 @@ static void local_race_frame(float dt) {
       menu_finish_draw(&G.local_menu[p]);
     }
 
-    /* Subtle colored player badge at top-center in split-screen (clear of rank & rival boxes) */
+    /* Subtle colored player badge at top-center in split-screen (offset clear of Tabletop center || Pause button) */
     if (!G.local_full_1p) {
       const float *col = LOCAL_PCOL[p & 3];
       char ptag[16];
       if (G.local_cpu[p]) snprintf(ptag, sizeof ptag, "%dP CPU", p + 1);
       else snprintf(ptag, sizeof ptag, "%dP", p + 1);
       float bw = G.local_cpu[p] ? 68.0f : 38.0f, bh = 20.0f;
-      hud_ui_begin_px((float)vw, (float)vh);
-      hud_ui_rrect(0.5f * ((float)vw - bw), 6.0f, bw, bh, 4.0f, col[0], col[1], col[2], 0.88f);
-      hud_ui_text(ptag, 0.5f * ((float)vw - hud_ui_text_width(ptag, 1.7f)), 10.0f, 1.7f, 1, 1, 1, 1);
+      float bx = 0.5f * ((float)rv_w - bw);
+      if (G.menu.local_tabletop && (G.local_n == 2 || (G.local_n == 3 && p == 2)))
+        bx = 0.5f * (float)rv_w + 44.0f;
+      hud_ui_begin_px((float)rv_w, (float)rv_h);
+      hud_ui_rrect(bx, 6.0f, bw, bh, 4.0f, col[0], col[1], col[2], 0.88f);
+      hud_ui_text(ptag, bx + 0.5f * (bw - hud_ui_text_width(ptag, 1.7f)), 10.0f, 1.7f, 1, 1, 1, 1);
       hud_ui_end();
     }
+
+    if (use_fbo) local_vp_blit(p, screen_fb, vx, vy, vw, vh, rot);
   }
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)screen_fb);
   hud_set_slot(0);
   anm_view(orig_edge);
   hud_wide(orig_edge, orig_edge > 0 ? 1.2f : 1.0f);
@@ -7312,12 +7595,32 @@ static void local_race_frame(float dt) {
       hud_ui_rect(0.5f * fw - 1.5f, 0, 3.0f, fh, 0.05f, 0.05f, 0.08f, 1.0f);
     } else {
       hud_ui_rect(0, 0.5f * fh - 1.5f, fw, 3.0f, 0.05f, 0.05f, 0.08f, 1.0f);
-      hud_ui_rect(0.5f * fw - 1.5f, 0, 3.0f, 0.5f * fh, 0.05f, 0.05f, 0.08f, 1.0f);
-      if (G.local_n == 4) hud_ui_rect(0.5f * fw - 1.5f, 0.5f * fh, 3.0f, 0.5f * fh, 0.05f, 0.05f, 0.08f, 1.0f);
-      else {
+      if (G.local_n == 4) {
+        hud_ui_rect(0.5f * fw - 1.5f, 0, 3.0f, fh, 0.05f, 0.05f, 0.08f, 1.0f);
+      } else if (G.menu.local_tabletop) {
+        /* 3P Tabletop: top single centered viewport, bottom two split at 0.5*fw */
+        hud_ui_rect(0.25f * fw - 1.5f, 0, 3.0f, 0.5f * fh, 0.05f, 0.05f, 0.08f, 1.0f);
+        hud_ui_rect(0.75f * fw - 1.5f, 0, 3.0f, 0.5f * fh, 0.05f, 0.05f, 0.08f, 1.0f);
+        hud_ui_rect(0.5f * fw - 1.5f, 0.5f * fh, 3.0f, 0.5f * fh, 0.05f, 0.05f, 0.08f, 1.0f);
+      } else {
+        /* 3P Standard: top two split at 0.5*fw, bottom single centered viewport */
+        hud_ui_rect(0.5f * fw - 1.5f, 0, 3.0f, 0.5f * fh, 0.05f, 0.05f, 0.08f, 1.0f);
         hud_ui_rect(0.25f * fw - 1.5f, 0.5f * fh, 3.0f, 0.5f * fh, 0.05f, 0.05f, 0.08f, 1.0f);
         hud_ui_rect(0.75f * fw - 1.5f, 0.5f * fh, 3.0f, 0.5f * fh, 0.05f, 0.05f, 0.08f, 1.0f);
       }
+    }
+    /* Shared Tabletop center || Pause button (reachable by all players without stealing corner space) */
+    if (G.menu.local_tabletop && !G.local_paused && G.local_phase == 4) {
+      float mdim = fw < fh ? fw : fh;
+      float btn = mdim * 0.068f;
+      if (btn < 40.0f) btn = 40.0f;
+      if (btn > 58.0f) btn = 58.0f;
+      float bx = 0.5f * (fw - btn), by = 0.5f * (fh - btn);
+      hud_ui_rrect(bx, by, btn, btn, 8.0f, 0.06f, 0.08f, 0.12f, 0.88f);
+      hud_ui_srrect(bx, by, btn, btn, 8.0f, 2.0f, 0.25f, 0.92f, 0.45f, 0.95f);
+      float bar_w = btn * 0.14f, bar_h = btn * 0.48f, gap = btn * 0.14f;
+      hud_ui_rect(0.5f * fw - gap * 0.5f - bar_w, 0.5f * (fh - bar_h), bar_w, bar_h, 1, 1, 1, 0.95f);
+      hud_ui_rect(0.5f * fw + gap * 0.5f, 0.5f * (fh - bar_h), bar_w, bar_h, 1, 1, 1, 0.95f);
     }
     hud_ui_end();
   }
@@ -7348,6 +7651,8 @@ static void local_test_check(void) {
   if (n > 4) n = 4;
   const char *mode = strchr(e, ':') ? strchr(e, ':') + 1 : "race";
   G.menu.local_players = n - 2;
+  if (getenv("MT3DX_LOCAL_TABLETOP")) G.menu.local_tabletop = atoi(getenv("MT3DX_LOCAL_TABLETOP")) != 0;
+  if (getenv("MT3DX_LOCAL_AUTOGAS")) G.menu.local_auto_gas = atoi(getenv("MT3DX_LOCAL_AUTOGAS")) != 0;
   if (!strcmp(mode, "playtype")) {
     menu_local_play_type_open(&G.menu, 1);
     return;

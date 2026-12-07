@@ -563,6 +563,8 @@ typedef struct {
   int local_ai_diff;     /* 0: EASY, 1: NORMAL, 2: HARD, 3: EXPERT, 4: ACE */
   int local_ai_boost;    /* 0: OFF (pure), 1: ARCADE (versus catch-up) */
   int local_cpu_view;    /* 0: SPLIT ALL, 1: AUTO (1P full-screen when <=1 human) */
+  int local_tabletop;    /* 0: STANDARD, 1: TABLETOP (face-to-face: 2P ±90° vertical, 3P/4P top 180°) */
+  int local_auto_gas;    /* 0: MANUAL, 1: AUTO (touch auto-accelerate unless braking) */
   int local_p1_input;    /* APP_P1_KB_PAD, APP_P1_KB_ONLY, APP_P1_PAD_ONLY */
   int local_km;          /* 0: 3 km, 1: 5 km, 2: 10 km, 3: 15 km */
   int local_time;        /* 0: morning, 1: night, 2: random */

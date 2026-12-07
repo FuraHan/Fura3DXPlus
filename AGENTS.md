@@ -12,7 +12,7 @@
 - **Shared Output Layout (`output/`, gitignored):**
   - `output/data/` — SINGLE shared converted game data (never duplicated inside platform folders!)
   - `output/save/` — Shared desktop save folder
-  - `output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/` — Per-platform binaries & launchers referencing `output/data/`
+  - `output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/`, `output/android/` — Per-platform binaries, APKs & launchers referencing `output/data/`
 - **Switch Title ID (NACP):** `0100F4A03D000000` (`PresenceGroupId` / `SaveDataOwnerId` / `LocalCommunicationId0`; `AddOnContentBaseId` = `0100F4A03D001000`)
 - **Switch Icon:** Default tracked `platform/switch/icon.jpg` is trademark-free black `"FDX"` on white; optional user custom icons are stored gitignored in `output/switch/custom_icon.jpg` via `setup.py --icon <image|default>` or `build.py switch --icon <image|default>`. Both must stay **256×256, 8-bit RGB, non-progressive baseline JFIF JPEG** (< 128 KB) for Horizon OS & Sphaira forwarder compatibility.
 - **SD Card Path:** `sdmc:/switch/Fura3DXPlus/` (isolated from legacy `super3dx*` directories).
@@ -26,9 +26,10 @@
 | `src/` | Platform-neutral C engine: `app.c`, `menu.c` / `menu.h` (all 56 menus), `hud.c` / `hud.h` (HUD + `hud_ui_*` primitives), `anm.c` / `anm.h` (2D `.anm` sprite player), `render.c`, `car.c`, `net.c`, `sound.c`, etc. |
 | `src/phys/` | Statically recompiled i386 arcade physics (`phys_rc.c`, `rc_addr.h` generated from dump — never commit). |
 | `platform/switch/` | Nintendo Switch frontend (`main_switch.c`), POSIX/GLES shims (`nxport.h`), `Makefile`, `build_switch.py`, `icon.jpg`, portable `.devkitpro/`. |
+| `platform/android/` | Android `arm64-v8a` frontend (`main_android.c`, `MainActivity.java`), Vulkan-over-GLES translator (`vkgl.c`), APK builder (`build_apk.py`, `AndroidManifest.xml`). |
 | `platform/sdl2/` | Desktop Linux/Windows/macOS SDL2 frontend (`main_sdl.c`), BGM, movie, wheel helpers. |
 | `tools/` | Asset converters (`menupack.py`, `extrapack.py`), physics recompiler (`recomp/`), setup scripts (`setup_switch.py`). |
-| `docs/` | Developer & fork porting guides — **`docs/UI_REFERENCE.md`**, `docs/LOCAL_MULTIPLAYER.md`, `docs/AI_NPC.md`, `docs/CROSSPLATFORM_NET.md`, `docs/CUSTOM_ASSETS_AND_SETUP.md`, `docs/ARCHITECTURE.md`, `docs/SWITCH.md`, `docs/TESTING.md`. |
+| `docs/` | Developer & fork porting guides — **`docs/UI_REFERENCE.md`**, `docs/LOCAL_MULTIPLAYER.md`, `docs/ANDROID.md`, `docs/AI_NPC.md`, `docs/CROSSPLATFORM_NET.md`, `docs/CUSTOM_ASSETS_AND_SETUP.md`, `docs/ARCHITECTURE.md`, `docs/SWITCH.md`, `docs/TESTING.md`. |
 | `ui-reference/` | Captured 1280×720 UI screenshots (`screenshots/`) + JSON catalogs (`catalog/menu_screens.json`, `ui_design_tokens.json`, `menu_animations.json`). |
 
 ---

@@ -51,6 +51,7 @@ In the original arcade cabinet, each seat runs its own i386 `CMachine` physics i
 | **2P** | Left (`640×720`) / Right (`640×720`) | Side-by-side vertical split; `hud_wide_layout()` applies negative-`edge` proportional scaling. |
 | **3P** | Top-Left (`640×360`) / Top-Right (`640×360`) / Bottom-Full (`1280×360`) | Blur-style 3-way layout giving 3P the full bottom half. |
 | **4P** | 2×2 Grid (`640×360` each) | `1P` top-left, `2P` top-right, `3P` bottom-left, `4P` bottom-right. |
+| **Tabletop Mode (`SCREEN LAYOUT: TABLETOP`)** | `2P` vertical `±90°` face-to-face; `3P`/`4P` bottom row `0°`, top row `180°` | Rotated offscreen FBO blit (`SIDES.prog`, zero new shaders) + per-seat resized touch controls, `TOUCH GAS: AUTO`, multi-touch pointer locking, and shared center `||` Pause button — see [`ANDROID.md`](ANDROID.md). |
 | **View Mode = `AUTO (1P FULL)`** | Full-screen `1P` when `local_humans <= 1` | Lets a single human race 1–3 Local Multi CPUs full-screen, or switch to `SPLIT ALL` to watch every seat (including Full-CPU `0 humans` spectator mode). |
 
 ---
