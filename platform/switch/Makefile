@@ -35,14 +35,21 @@ include $(DEVKITPRO)/libnx/switch_rules
 # ----------------------------------------------------------------------------
 # project metadata and sources
 # ----------------------------------------------------------------------------
+ifeq ($(DEBUG_BENCH),1)
+APP_TITLE	:=	Fura3DXPlus-debug
+APP_TITLEID	:=	0100F4A03D00DB00
+TARGET	:=	Fura3DXPlus-debug
+BUILD	:=	build-debug
+DEFINES	+=	-DFURA_SWITCH_DEBUG
+else
 APP_TITLE	:=	Fura3DXPlus
-APP_AUTHOR	:=	FuraHan
-APP_VERSION	:=	1.2.3
 APP_TITLEID	:=	0100F4A03D000000
-NACPFLAGS	+=	--titleid=$(APP_TITLEID)
-
 TARGET	:=	Fura3DXPlus
 BUILD	:=	build
+endif
+APP_AUTHOR	:=	FuraHan
+APP_VERSION	:=	1.2.3
+NACPFLAGS	+=	--titleid=$(APP_TITLEID)
 
 # switch_rules' template discovers .c files only in these directories (not
 # recursively): the shared game, the generated physics, the SDL2 media/wheel

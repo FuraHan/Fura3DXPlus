@@ -159,4 +159,8 @@ void app_suspend(int away);
 void app_memory_warning(void);
 const char *app_error(void);
 
+/* Debug/Benchmark profiler & optional hands-free Switch benchmark runner (Mesa vs deko3d). */
+void app_bench_enable(const char *backend, int auto_run, float seconds_per_scenario);
+void app_bench_flush(void);
+
 #endif

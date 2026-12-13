@@ -446,8 +446,8 @@ def package(target):
             '  <key>CFBundleIdentifier</key><string>net.fura3dxplus.port</string>\n'
             '  <key>CFBundleExecutable</key><string>Fura3DXPlus-launcher</string>\n'
             '  <key>CFBundlePackageType</key><string>APPL</string>\n'
-            '  <key>CFBundleVersion</key><string>1.2.1</string>\n'
-            '  <key>CFBundleShortVersionString</key><string>1.2.1</string>\n'
+            '  <key>CFBundleVersion</key><string>1.2.3</string>\n'
+            '  <key>CFBundleShortVersionString</key><string>1.2.3</string>\n'
             '  <key>NSHighResolutionCapable</key><true/>\n'
             '  <key>LSMinimumSystemVersion</key><string>10.13</string>\n'
             '</dict></plist>\n')
@@ -1254,7 +1254,27 @@ def install_switch_icon(src_path):
     return dst
 
 
-def switch_build(icon_arg=None):
+def make_debug_switch_icon(src_icon):
+    """Create a 180-degree flipped (upside-down) 256x256 baseline RGB JPEG icon for Fura3DXPlus-debug.nro."""
+    dst = os.path.join(OUTPUT_DIR, "switch", "debug_icon.jpg")
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try:
+        from PIL import Image
+    except ImportError:
+        ensure_modules()
+        from PIL import Image
+    im = Image.open(src_icon)
+    if im.mode != "RGB":
+        im = im.convert("RGB")
+    if im.size != (256, 256):
+        im = im.resize((256, 256), Image.LANCZOS)
+    im = im.rotate(180)
+    im.save(dst, format="JPEG", quality=92, subsampling=0, progressive=False, optimize=False)
+    say("Debug Switch icon (180-deg flipped) -> %s (256x256 baseline RGB JPEG, %.1f KB)" % (dst, os.path.getsize(dst) / 1024.0))
+    return dst
+
+
+def switch_build(icon_arg=None, debug=False):
     """Build the Switch NRO with devkitPro's make or the portable Linux builder (see docs/SWITCH.md)."""
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
@@ -1263,14 +1283,20 @@ def switch_build(icon_arg=None):
     if icon_arg:
         install_switch_icon(icon_arg)
     icon_path = switch_icon_path()
+    if debug:
+        icon_path = make_debug_switch_icon(icon_path)
     say("Switch icon: %s" % icon_path)
+
+    nro_name = "Fura3DXPlus-debug.nro" if debug else "Fura3DXPlus.nro"
+    make_extra = ["DEBUG_BENCH=1"] if debug else []
 
     bash = msys2_bash() if os.name == "nt" else None
     local_dkp = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
     if bash:
         project = msys2_path(ROOT)
         icon_msys = msys2_path(icon_path)
-        run([bash, "--login", "-c", 'cd "%s" && make -C platform/switch ICON="%s"' % (project, icon_msys)], cwd=ROOT)
+        extra_str = (" " + " ".join(make_extra)) if make_extra else ""
+        run([bash, "--login", "-c", 'cd "%s" && make -C platform/switch%s ICON="%s"' % (project, extra_str, icon_msys)], cwd=ROOT)
     elif which("make") and (os.environ.get("DEVKITPRO") or os.path.isdir(os.path.join(local_dkp, "libnx"))):
         env = dict(os.environ)
         if not env.get("DEVKITPRO"):
@@ -1283,7 +1309,7 @@ def switch_build(icon_arg=None):
                 + os.pathsep
                 + env.get("PATH", "")
             )
-        run(["make", "-C", os.path.join(ROOT, "platform", "switch"), "ICON=" + icon_path], cwd=ROOT, env=env)
+        run(["make", "-C", os.path.join(ROOT, "platform", "switch")] + make_extra + ["ICON=" + icon_path], cwd=ROOT, env=env)
     elif platform.system() == "Linux" and platform.machine() in ("x86_64", "AMD64"):
         env = dict(os.environ, FURA_SWITCH_ICON=icon_path)
         run([sys.executable, os.path.join(ROOT, "platform", "switch", "build_switch.py"), "build"], cwd=ROOT, env=env)
@@ -1291,21 +1317,27 @@ def switch_build(icon_arg=None):
         if not which("make"):
             die("make not found: use devkitPro's MSYS2 shell, or build on Linux/macOS (see docs/SWITCH.md)")
         die("DEVKITPRO is not set: install devkitPro, devkitA64, libnx, switch-sdl2, switch-mesa and switch-zlib (see docs/SWITCH.md)")
-    say("Switch build: platform/switch/Fura3DXPlus.nro")
+    say("Switch build: platform/switch/%s" % nro_name)
     # Stage into output/switch/Fura3DXPlus/ without duplicating output/data/
     sw_dir = os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus")
     os.makedirs(sw_dir, exist_ok=True)
-    shutil.copy2(os.path.join(ROOT, "platform", "switch", "Fura3DXPlus.nro"), os.path.join(sw_dir, "Fura3DXPlus.nro"))
-    with open(os.path.join(sw_dir, "README.txt"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(
-            "Fura3DXPlus — Nintendo Switch Build\n"
-            "Shared converted game data lives once at: output/data/\n\n"
-            "To install on your Switch SD card:\n"
-            "  1. Copy Fura3DXPlus.nro -> sdmc:/switch/Fura3DXPlus/Fura3DXPlus.nro\n"
-            "  2. Copy output/data/    -> sdmc:/switch/Fura3DXPlus/data/\n"
-            "  3. Launch via Title Takeover / Sphaira (Full RAM mode).\n"
-        )
-    say("staged switch build -> %s (uses shared %s)" % (sw_dir, DATA_DIR))
+    shutil.copy2(os.path.join(ROOT, "platform", "switch", nro_name), os.path.join(sw_dir, nro_name))
+    if debug:
+        bench_flag = os.path.join(sw_dir, "bench.txt")
+        with open(bench_flag, "w", encoding="utf-8", newline="\n") as f:
+            f.write("25\n")
+        say("staged Switch DEBUG build -> %s (with 180-deg flipped icon + bench.txt)" % os.path.join(sw_dir, nro_name))
+    else:
+        with open(os.path.join(sw_dir, "README.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(
+                "Fura3DXPlus — Nintendo Switch Build\n"
+                "Shared converted game data lives once at: output/data/\n\n"
+                "To install on your Switch SD card:\n"
+                "  1. Copy Fura3DXPlus.nro -> sdmc:/switch/Fura3DXPlus/Fura3DXPlus.nro\n"
+                "  2. Copy output/data/    -> sdmc:/switch/Fura3DXPlus/data/\n"
+                "  3. Launch via Title Takeover / Sphaira (Full RAM mode).\n"
+            )
+        say("staged switch build -> %s (uses shared %s)" % (sw_dir, DATA_DIR))
 
 
 def find_android_sdk():
@@ -1393,6 +1425,7 @@ def main():
     ap.add_argument("--icon", metavar="IMAGE_PATH", help="switch/android: optional custom icon image, or 'default'")
     ap.add_argument("--no-embed", action="store_true", help="android: build lightweight APK without embedding output/data/ (push via adb)")
     ap.add_argument("--novk", action="store_true", help="android: use OpenGL ES 3 instead of Vulkan")
+    ap.add_argument("--debug", action="store_true", help="switch: build separate Fura3DXPlus-debug.nro with 180-deg flipped icon and benchmark profiler")
     a = ap.parse_args()
     if a.gemballa and a.cmd != "wizard":
         why = gemballa.problem(a.gemballa)
@@ -1431,7 +1464,7 @@ def main():
         android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk)
         return
     if a.cmd == "switch":
-        switch_build(a.icon)
+        switch_build(a.icon, debug=a.debug)
         return
     if a.cmd == "refresh":
         if not a.arcade:

@@ -473,6 +473,155 @@ static double resident_mb(void) {
   return 0;
 }
 
+/* ---------- Debug / Benchmark Profiler (RAM-buffered, zero SD-card I/O during racing) ---------- */
+#define BENCH_MAX_SAMPLES 8192
+enum { BENCH_SCEN_1P = 0, BENCH_SCEN_LOCAL = 1, BENCH_SCEN_1P_C1_AI = 2, BENCH_SCEN_4P_WANGAN_SPLIT = 3 };
+static const char *const BENCH_SCEN_NAME[4] = { "1p_race", "local_split", "1p_c1_ai", "4p_wangan_split" };
+
+typedef struct {
+  unsigned char scen;
+  unsigned short frame;
+  short steps, fb_w, fb_h;
+  float dt_ms, phys_ms, draw_ms, swap_ms;
+} bench_sample;
+
+static struct {
+  int enabled;
+  int auto_run;
+  int stage;      /* 0: wait boot, 1: 1p_c1_ai, 2: 4p_wangan_split, 3: done */
+  int done_quit;
+  int flushed;
+  int active_scen;
+  float dur_s;
+  float stage_t;
+  unsigned short scen_frame;
+  char backend[24];
+  float ema_dt, ema_phys, ema_draw, ema_swap;
+  int n;
+  bench_sample s[BENCH_MAX_SAMPLES];
+} G_BENCH;
+
+static void bench_record(int scen, float dt_ms, int steps, float phys_ms, float draw_ms, float swap_ms) {
+  if (!G_BENCH.enabled) return;
+  G_BENCH.active_scen = scen;
+  G_BENCH.scen_frame++;
+  if (G_BENCH.ema_dt <= 0.0f) {
+    G_BENCH.ema_dt = dt_ms;
+    G_BENCH.ema_phys = phys_ms;
+    G_BENCH.ema_draw = draw_ms;
+    G_BENCH.ema_swap = swap_ms;
+  } else {
+    const float a = 0.08f;
+    G_BENCH.ema_dt += a * (dt_ms - G_BENCH.ema_dt);
+    G_BENCH.ema_phys += a * (phys_ms - G_BENCH.ema_phys);
+    G_BENCH.ema_draw += a * (draw_ms - G_BENCH.ema_draw);
+    G_BENCH.ema_swap += a * (swap_ms - G_BENCH.ema_swap);
+  }
+  if (G_BENCH.n < BENCH_MAX_SAMPLES) {
+    bench_sample *b = &G_BENCH.s[G_BENCH.n++];
+    b->scen = (unsigned char)scen;
+    b->frame = G_BENCH.scen_frame;
+    b->steps = (short)steps;
+    b->fb_w = (short)G.fb_w;
+    b->fb_h = (short)G.fb_h;
+    b->dt_ms = dt_ms;
+    b->phys_ms = phys_ms;
+    b->draw_ms = draw_ms;
+    b->swap_ms = swap_ms;
+  }
+}
+
+void app_bench_enable(const char *backend, int auto_run, float seconds_per_scenario) {
+  memset(&G_BENCH, 0, sizeof G_BENCH);
+  G_BENCH.enabled = 1;
+  G_BENCH.auto_run = auto_run != 0;
+  G_BENCH.dur_s = seconds_per_scenario > 1.0f ? seconds_per_scenario : 25.0f;
+  snprintf(G_BENCH.backend, sizeof G_BENCH.backend, "%s", (backend && *backend) ? backend : "mesa");
+  fprintf(stderr, "bench: enabled backend=%s auto=%d dur=%.1fs\n", G_BENCH.backend, G_BENCH.auto_run, (double)G_BENCH.dur_s);
+}
+
+static int bench_cmp_f(const void *a, const void *b) {
+  float x = *(const float *)a, y = *(const float *)b;
+  return (x > y) - (x < y);
+}
+
+void app_bench_flush(void) {
+  if (!G_BENCH.enabled || G_BENCH.flushed || G_BENCH.n <= 0) return;
+  G_BENCH.flushed = 1;
+  char csv_path[1200], sum_path[1200];
+  const char *dir = G.save_dir[0] ? G.save_dir : "/tmp";
+  snprintf(csv_path, sizeof csv_path, "%s/bench_%s.csv", dir, G_BENCH.backend);
+  snprintf(sum_path, sizeof sum_path, "%s/bench_summary.txt", dir);
+  FILE *f = fopen(csv_path, "w");
+  if (f) {
+    fprintf(f, "backend,scenario,frame,dt_ms,steps,phys_ms,draw_ms,swap_ms,fb_w,fb_h\n");
+    for (int i = 0; i < G_BENCH.n; ++i) {
+      const bench_sample *b = &G_BENCH.s[i];
+      fprintf(f, "%s,%s,%u,%.3f,%d,%.3f,%.3f,%.3f,%d,%d\n",
+              G_BENCH.backend, BENCH_SCEN_NAME[b->scen & 3], (unsigned)b->frame,
+              (double)b->dt_ms, (int)b->steps, (double)b->phys_ms, (double)b->draw_ms, (double)b->swap_ms,
+              (int)b->fb_w, (int)b->fb_h);
+    }
+    fclose(f);
+    fprintf(stderr, "bench: wrote %d samples to %s\n", G_BENCH.n, csv_path);
+  }
+  FILE *sf = fopen(sum_path, "a");
+  if (sf) {
+    fprintf(sf, "\n=== Fura3DXPlus Benchmark [%s] (%s) ===\n", G_BENCH.backend, PORT_BUILD);
+    static float tmp[BENCH_MAX_SAMPLES];
+    for (int sc = 0; sc < 4; ++sc) {
+      int cnt = 0, slow = 0, w = 0, h = 0;
+      double sum_dt = 0, sum_phys = 0, sum_draw = 0, sum_swap = 0;
+      for (int i = 0; i < G_BENCH.n; ++i) {
+        const bench_sample *b = &G_BENCH.s[i];
+        if (b->scen != sc || b->frame <= 120) continue; /* skip first 2 s warmup */
+        sum_dt += b->dt_ms;
+        sum_phys += b->phys_ms;
+        sum_draw += b->draw_ms;
+        sum_swap += b->swap_ms;
+        if (b->dt_ms > 17.5f) slow++;
+        tmp[cnt++] = b->draw_ms;
+        w = b->fb_w; h = b->fb_h;
+      }
+      if (cnt == 0) continue;
+      qsort(tmp, (size_t)cnt, sizeof(float), bench_cmp_f);
+      float p95_draw = tmp[(int)(cnt * 0.95f) < cnt ? (int)(cnt * 0.95f) : cnt - 1];
+      double avg_dt = sum_dt / cnt;
+      double avg_phys = sum_phys / cnt;
+      double avg_draw = sum_draw / cnt;
+      double avg_swap = sum_swap / cnt;
+      double fps = avg_dt > 0.001 ? 1000.0 / avg_dt : 0.0;
+      fprintf(sf, "  %-16s (%dx%d, %4d frames): %5.1f FPS | dt %5.2f ms | phys %5.2f ms | draw %5.2f ms (p95 %5.2f) | swap %5.2f ms | slow %d (%.1f%%)\n",
+              BENCH_SCEN_NAME[sc], w, h, cnt, fps, avg_dt, avg_phys, avg_draw, (double)p95_draw, avg_swap, slow, 100.0 * slow / cnt);
+    }
+    fclose(sf);
+  }
+}
+
+static void bench_draw_overlay(void) {
+  if (!G_BENCH.enabled) return;
+  char line[128];
+  float fps = G_BENCH.ema_dt > 0.1f ? (1000.0f / G_BENCH.ema_dt) : 0.0f;
+  if (G_BENCH.auto_run && (G_BENCH.stage == 1 || G_BENCH.stage == 2)) {
+    float rem = G_BENCH.dur_s - G_BENCH.stage_t;
+    if (rem < 0.0f) rem = 0.0f;
+    snprintf(line, sizeof line, "BENCH [%s] %s %.0fs | %.1f FPS | phys %.1f | draw %.1f | swap %.1f",
+             G_BENCH.backend, BENCH_SCEN_NAME[G_BENCH.active_scen & 3], (double)rem,
+             (double)fps, (double)G_BENCH.ema_phys, (double)G_BENCH.ema_draw, (double)G_BENCH.ema_swap);
+  } else {
+    snprintf(line, sizeof line, "DEBUG [%s] %.1f FPS | phys %.1fms | draw %.1fms | swap %.1fms",
+             G_BENCH.backend, (double)fps, (double)G_BENCH.ema_phys, (double)G_BENCH.ema_draw, (double)G_BENCH.ema_swap);
+  }
+  const float px = 2.0f;
+  const float tw = hud_ui_text_width(line, px);
+  glDisable(GL_SCISSOR_TEST);
+  glViewport(0, 0, G.fb_w, G.fb_h);
+  hud_ui_begin_px((float)G.fb_w, (float)G.fb_h);
+  hud_ui_rect(8.0f, 8.0f, tw + 16.0f, 24.0f, 0.04f, 0.05f, 0.08f, 0.78f);
+  hud_ui_text(line, 16.0f, 13.0f, px, 0.35f, 1.0f, 0.55f, 1.0f);
+  hud_ui_end();
+}
+
 static void perf_file(void) {
   char path[1200];
   snprintf(path, sizeof path, "%s/perf.log", G.save_dir);
@@ -519,6 +668,7 @@ static void perf_frame(float dt, int steps, double phys, double render, int warm
   if (steps != 1) G.odd_steps++;
   int slow = dt > 1.5f / 60.0f || phys + render > 12.0;
   if (slow) G.slow_frames++;
+  bench_record(BENCH_SCEN_1P, dt * 1e3f, steps, (float)phys, (float)render, (float)G.present_ms);
   /* 1080p at 60 before any effect: over 3 of 120 frames missing their vsync (a
    * chunk's first draw aside) gives up the next of render_hq's costs; 1200 frames without a
    * miss take one back, unless the level above missed again soon after its last return */
@@ -2935,7 +3085,7 @@ static void hud_options(void) {
 
 int app_screen(void) { return G.in_menu ? (int)G.menu.screen : -1; }
 
-int app_exit_requested(void) { return menu_exit_requested(&G.menu); }
+int app_exit_requested(void) { return menu_exit_requested(&G.menu) || G_BENCH.done_quit; }
 
 void app_press_start(void) {
   if (G.in_menu) menu_start(&G.menu);
@@ -7325,6 +7475,7 @@ static void local_race_frame(float dt) {
   }
 
   /* Step all N physics instances in lockstep at 60 Hz (human or Tactical Battle AI per seat!) */
+  double bench_t0 = now_ms();
   car_input in0;
   memset(&in0, 0, sizeof in0);
   int any_cpu = 0;
@@ -7470,6 +7621,7 @@ static void local_race_frame(float dt) {
   }
 
   /* Render Blur-style 2P/3P/4P split-screen viewports */
+  double bench_t1 = now_ms();
   G.rp.time += dt;
   glDisable(GL_SCISSOR_TEST);
   glViewport(0, 0, G.fb_w, G.fb_h);
@@ -7699,6 +7851,13 @@ static void local_race_frame(float dt) {
     menu_wide(orig_edge);
     menu_pause_draw(&G.menu);
   }
+  double bench_t2 = now_ms();
+  if (!G.local_paused && G.local_phase == 4) {
+    int sc = G_BENCH.auto_run
+                 ? (G_BENCH.stage == 1 ? BENCH_SCEN_1P_C1_AI : BENCH_SCEN_4P_WANGAN_SPLIT)
+                 : (G.local_full_1p ? BENCH_SCEN_1P : BENCH_SCEN_LOCAL);
+    bench_record(sc, dt * 1e3f, steps, (float)(bench_t1 - bench_t0), (float)(bench_t2 - bench_t1), (float)G.present_ms);
+  }
 }
 
 static void local_mp_frame(float dt, double frame_start) {
@@ -7819,7 +7978,68 @@ static void local_test_check(void) {
   local_race_start();
 }
 
+static void bench_launch_scenario(int full_1p, int ramp) {
+  G.local_n = 4;
+  G.local_npc_mode = 0;
+  G.local_full_1p = full_1p;
+  G.local_ai_boost = 0;
+  G.local_paused = 0;
+  G.local_phase = 0;
+  unsigned rng = 0x12345678u ^ (unsigned)(ramp * 997);
+  unsigned long long used = 0;
+  if (ramp < 0 || ramp >= MENU_VS_RAMPS) ramp = 0;
+  G.local_ramp = ramp;
+  G.local_course = VS_RAMP_COURSE[ramp];
+  G.local_zone = 0;
+  static const int BDIFF[4] = { AI_HARD, AI_HARD, AI_ACE, AI_ACE };
+  for (int p = 0; p < 4; ++p) {
+    G.local_cpu[p] = 1;
+    G.local_cpu_diff[p] = BDIFF[p];
+    menu_local_init_seat(&G.local_menu[p], p, 4);
+    int mk, ci, col, pw, hd;
+    ai_pick_car(p, G.local_cpu_diff[p], G.local_course, G.local_ramp, 1, &rng, &used, &mk, &ci, &col, &pw, &hd);
+    G.local_menu[p].maker = mk; G.local_menu[p].car = ci; G.local_menu[p].color = col;
+    G.local_power[p] = pw; G.local_handling[p] = hd;
+  }
+  G_BENCH.scen_frame = 0;
+  G_BENCH.stage_t = 0.0f;
+  local_race_start();
+}
+
+static void bench_auto_tick(float dt) {
+  static int env_checked = 0;
+  if (!env_checked) {
+    env_checked = 1;
+    const char *e = getenv("MT3DX_BENCH_AUTO");
+    if (e && *e && !G_BENCH.enabled) {
+      float sec = (float)atof(e);
+      app_bench_enable(getenv("MT3DX_BENCH_BACKEND") ? getenv("MT3DX_BENCH_BACKEND") : "linux", 1, sec > 1.0f ? sec : 5.0f);
+    }
+  }
+  if (!G_BENCH.enabled || !G_BENCH.auto_run) return;
+  if (G_BENCH.stage == 0) {
+    if (!G.in_menu || menu_booting(&G.menu) || G.menu.screen < MENU_SAVE) return;
+    G_BENCH.stage = 1;
+    bench_launch_scenario(1, 0); /* Scenario 1: 1P full-screen view (4 AI cars) on C1 Inbound */
+    return;
+  }
+  if (G_BENCH.stage == 1 || G_BENCH.stage == 2) {
+    if (G.local_phase == 4) G_BENCH.stage_t += dt;
+    if (G_BENCH.stage_t >= G_BENCH.dur_s || G.local_phase == 5) {
+      if (G_BENCH.stage == 1) {
+        G_BENCH.stage = 2;
+        bench_launch_scenario(0, 4); /* Scenario 2: 4P Local Split-Screen (4 Full-CPU) on Wangan */
+      } else {
+        G_BENCH.stage = 3;
+        app_bench_flush();
+        G_BENCH.done_quit = 1;
+      }
+    }
+  }
+}
+
 static void app_frame_body(float dt) {
+  bench_auto_tick(dt);
   net_log_force(G.menu.net_log);
   hud_set_ping(G.menu.net_ping);
   if (G.menu.screen == MENU_NETWORK && G.in_menu && !(G.menu.t % 30)) net_info_fill(&G.menu); /* (the network options' lines, twice a second) */
@@ -8821,6 +9041,7 @@ static void quit_draw(void) {
 
 void app_frame(float dt) {
   app_frame_body(dt);
+  bench_draw_overlay();
   if (app_movie() < 0) quit_draw(); /* (under an attract movie the platform draws it after the movie: app_quit_overlay) */
 }
 

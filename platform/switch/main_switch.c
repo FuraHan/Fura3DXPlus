@@ -1263,6 +1263,34 @@ int main(int argc, char **argv) {
     app_resize(fb_w, fb_h);
     bgm_init(P.data_dir);
     audio_open();
+#ifdef FURA_SWITCH_DEBUG
+    {
+      char bp[1200];
+      int auto_run = 0;
+      float dur = 25.0f;
+      const char *found_bp = NULL;
+      snprintf(bp, sizeof bp, "%s/../bench.txt", P.save_dir);
+      if (file_exists(bp)) found_bp = bp;
+      else {
+        snprintf(bp, sizeof bp, "%s/bench.txt", P.save_dir);
+        if (file_exists(bp)) found_bp = bp;
+      }
+      if (found_bp) {
+        auto_run = 1;
+        FILE *bf = fopen(found_bp, "r");
+        if (bf) {
+          float v = 0.0f;
+          if (fscanf(bf, "%f", &v) == 1 && v >= 3.0f && v <= 300.0f) dur = v;
+          fclose(bf);
+        }
+      }
+#ifdef WMMT_DK
+      app_bench_enable("deko3d", auto_run, dur);
+#else
+      app_bench_enable("mesa", auto_run, dur);
+#endif
+    }
+#endif
   }
 
   double last = 0;
@@ -1380,6 +1408,7 @@ int main(int argc, char **argv) {
     app_frame_done((now_s() - p0) * 1000.0);
   }
 
+  app_bench_flush();
   app_vs_leave();
   wheel_quit();
   movie_stop();

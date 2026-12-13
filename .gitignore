@@ -16,6 +16,7 @@
 *.map
 *.lst
 /platform/switch/build/
+/platform/switch/build-debug/
 /platform/switch/out/
 /platform/switch/.devkitpro/
 /platform/switch/sdcard/
