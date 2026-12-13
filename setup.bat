@@ -12,7 +12,8 @@ if not exist "setup.py" (
 )
 
 set "PY="
-python --version >nul 2>nul && set "PY=python"
+if exist ".super3dx\venv\Scripts\python.exe" set PY=".super3dx\venv\Scripts\python.exe"
+if not defined PY python --version >nul 2>nul && set "PY=python"
 if not defined PY py -3 --version >nul 2>nul && set "PY=py -3"
 if not defined PY if exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" set PY="%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 if defined PY goto run

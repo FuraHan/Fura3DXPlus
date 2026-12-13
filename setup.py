@@ -74,14 +74,18 @@ def data_status():
 
 
 def platform_status():
+    android_dir = os.path.join(OUTPUT_DIR, "android")
     checks = {
-        "linux": os.path.join(OUTPUT_DIR, "linux", "Fura3DXPlus"),
-        "windows": os.path.join(OUTPUT_DIR, "windows", "Fura3DXPlus.exe"),
-        "macos": os.path.join(OUTPUT_DIR, "macos", "Fura3DXPlus.app", "Contents", "MacOS", "Fura3DXPlus"),
-        "switch": os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus", "Fura3DXPlus.nro"),
-        "android": os.path.join(OUTPUT_DIR, "android", "Fura3DXPlus.apk"),
+        "linux": os.path.isfile(os.path.join(OUTPUT_DIR, "linux", "Fura3DXPlus")),
+        "windows": os.path.isfile(os.path.join(OUTPUT_DIR, "windows", "Fura3DXPlus.exe")),
+        "macos": os.path.isfile(os.path.join(OUTPUT_DIR, "macos", "Fura3DXPlus.app", "Contents", "MacOS", "Fura3DXPlus")),
+        "switch": os.path.isfile(os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus", "Fura3DXPlus.nro")),
+        "android": (
+            os.path.isfile(os.path.join(android_dir, "Fura3DXPlus.apk"))
+            or os.path.isfile(os.path.join(android_dir, "Fura3DXPlus-noembed.apk"))
+        ),
     }
-    return {k: os.path.isfile(v) for k, v in checks.items()}
+    return checks
 
 
 def _confirm(question, default=True, auto_yes=False):
@@ -91,9 +95,30 @@ def _confirm(question, default=True, auto_yes=False):
     return yes(question, default=default)
 
 
-def ensure_data_tools(auto_yes=False):
+def _existing_venv_python():
+    """Return the existing .super3dx/venv Python executable if present and we are not already inside it."""
+    if sys.prefix != getattr(sys, "base_prefix", sys.prefix):
+        return None
+    venv = os.path.join(ROOT, ".super3dx", "venv")
+    for d in ("Scripts", "bin"):
+        for n in ("python.exe", "python3.exe", "python", "python3"):
+            cand = os.path.join(venv, d, n)
+            if os.path.isfile(cand):
+                return cand
+    return None
+
+
+def ensure_data_tools(auto_yes=False, need_ffmpeg=True):
     """Ensure Python venv modules + ffmpeg are ready for data conversion."""
+    # If system Python is missing converter packages but .super3dx/venv already exists,
+    # re-exec directly into it to avoid PEP 668 errors and redundant pip calls.
+    if any(not B._has(m) for m in B.REQ_MODULES):
+        vpy = _existing_venv_python()
+        if vpy:
+            sys.exit(subprocess.run([vpy] + sys.argv).returncode)
     B.ensure_modules()
+    if not need_ffmpeg:
+        return True
     ff = B.find_ffmpeg()
     if not ff and os.name == "nt":
         say("\nffmpeg (converts arcade sound and movies) was not found.")
@@ -203,12 +228,12 @@ def ensure_platform_tools(targets, auto_yes=False):
     return ok
 
 
-def prompt_arcade_dump(given_folder=None):
+def prompt_arcade_dump(given_folder=None, auto_yes=False):
     game = game_from(given_folder) if given_folder else None
     if not game and not given_folder:
         for g in B.last_game()[:1]:
             say("Last arcade dump used here:\n    " + g)
-            if yes("Use it again?"):
+            if _confirm("Use it again?", True, auto_yes):
                 game = find_game(g)
     while not game:
         if given_folder:
@@ -227,10 +252,10 @@ def prompt_arcade_dump(given_folder=None):
 def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False, auto_yes=False):
     """Convert or incrementally update the single shared output/data/ folder + generated C sources."""
     say("\n--- Step: Game Data & Generated Sources (output/data/) ---")
-    if not ensure_data_tools(auto_yes=auto_yes):
+    if not ensure_data_tools(auto_yes=auto_yes, need_ffmpeg=not no_media):
         return 1
 
-    game = prompt_arcade_dump(arcade_arg)
+    game = prompt_arcade_dump(arcade_arg, auto_yes=auto_yes)
     if not game:
         return 1
 
@@ -269,7 +294,12 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
             return rc
         for s in redo:
             if s not in B.GEN_STEPS:
-                rc = run_logged([sys.executable, os.path.join(ROOT, "tools", "pipeline.py"), "convert", game, "--only", s], log)
+                if no_media and s == "sound":
+                    continue
+                cmd_conv = [sys.executable, os.path.join(ROOT, "tools", "pipeline.py"), "convert", game, "--only", s]
+                if no_media:
+                    cmd_conv.append("--no-media")
+                rc = run_logged(cmd_conv, log)
                 if rc:
                     explain_failure(log, rc)
                     return rc
@@ -331,29 +361,35 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
     return 0
 
 
-def prompt_platforms():
+def prompt_platforms(purpose="build"):
     avail = available_platforms()
     hp = host_platform()
-    say("\nSelect platform(s) to build (no duplicate data/ will be copied into them):")
-    say("  1) Current OS only (%s)" % hp)
-    idx = 2
-    mapping = {"1": [hp]}
+    if purpose == "tools":
+        say("\nSelect platform(s) to check/install tools for:")
+    else:
+        say("\nSelect platform(s) to build (no duplicate data/ will be copied into them):")
+    idx = 1
+    mapping = {}
     for p in avail:
+        tag = " (this OS)" if p == hp else ""
         label = {
-            "linux": "Linux          -> output/linux/",
-            "windows": "Windows        -> output/windows/" + (" (cross-compile via Zig)" if hp != "windows" else ""),
-            "macos": "macOS          -> output/macos/",
-            "switch": "Nintendo Switch -> output/switch/Fura3DXPlus/Fura3DXPlus.nro",
-            "android": "Android APK     -> output/android/Fura3DXPlus.apk (arm64-v8a Vulkan)",
+            "linux": "Linux%s" % tag + (" -> output/linux/" if purpose == "build" else ""),
+            "windows": "Windows%s" % tag + (" (cross-compile via Zig/MinGW)" if hp != "windows" else "") + (" -> output/windows/" if purpose == "build" else ""),
+            "macos": "macOS%s" % tag + (" -> output/macos/" if purpose == "build" else ""),
+            "switch": "Nintendo Switch" + (" -> output/switch/Fura3DXPlus/Fura3DXPlus.nro" if purpose == "build" else ""),
+            "android": "Android APK" + (" -> output/android/Fura3DXPlus.apk (arm64-v8a Vulkan)" if purpose == "build" else " (SDK + NDK + JDK)"),
         }[p]
         say("  %d) %s" % (idx, label))
         mapping[str(idx)] = [p]
         idx += 1
     say("  %d) ALL available (%s)" % (idx, ", ".join(avail)))
     mapping[str(idx)] = list(avail)
-    say("  (Tip: enter multiple numbers separated by commas, e.g. 2,4)")
+    say("  q) Cancel")
+    say("  (Tip: enter multiple numbers separated by commas, e.g. 1,3)")
 
-    ans = ask("Choice [1]: ", "1")
+    ans = ask("Choice [1]: ", "1").strip()
+    if ans.lower() == "q":
+        return None
     chosen = []
     for part in ans.split(","):
         k = part.strip().lower()
@@ -388,7 +424,7 @@ def interactive_main(args):
     say("    1) Convert / update game data ONLY   (output/data/ + generated C sources)")
     say("    2) Build platform output(s) ONLY     (reuses output/data/, fast!)")
     say("    3) Do BOTH                           (data + selected platform output(s))")
-    say("    4) Check / install required tools    (Python venv, Zig, SDL2, ffmpeg, devkitPro)")
+    say("    4) Check / install required tools    (Python venv, Zig, SDL2, ffmpeg, devkitPro, Android SDK)")
     say("    5) Set / reset custom Switch icon    (optional PNG/JPG, or 'default' for FDX)")
     say("    q) Quit")
 
@@ -400,7 +436,9 @@ def interactive_main(args):
     if choice == "2":
         if not ready:
             say("\n[NOTE] output/data/ is not present yet. You can still compile binaries if generated C headers exist.")
-        plats = prompt_platforms()
+        plats = prompt_platforms("build")
+        if not plats:
+            return 0
         icon = args.icon
         if "switch" in plats and not icon:
             say("\nCustom Switch icon (enter image path, 'default' to reset to black FDX, or press Enter to keep current):")
@@ -409,7 +447,9 @@ def interactive_main(args):
                 icon = ans_ic
         return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk)
     if choice == "3":
-        plats = prompt_platforms()
+        plats = prompt_platforms("build")
+        if not plats:
+            return 0
         icon = args.icon
         if "switch" in plats and not icon:
             say("\nCustom Switch icon (enter image path, 'default' to reset to black FDX, or press Enter to keep current):")
@@ -421,7 +461,9 @@ def interactive_main(args):
             return rc
         return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk)
     if choice == "4":
-        plats = prompt_platforms()
+        plats = prompt_platforms("tools")
+        if not plats:
+            return 0
         ensure_data_tools(auto_yes=args.auto_yes)
         ensure_platform_tools(plats, auto_yes=args.auto_yes)
         B.doctor()
@@ -439,17 +481,26 @@ def interactive_main(args):
 
 def parse_platforms_arg(raw):
     avail = available_platforms()
+    valid = ("linux", "windows", "macos", "switch", "android")
     if not raw or raw.lower() == "host":
         return [host_platform()]
     if raw.lower() == "all":
         return avail
     out = []
+    unknown = []
     for p in raw.split(","):
         p = p.strip().lower()
+        if not p:
+            continue
         if p == "host":
             p = host_platform()
-        if p in ("linux", "windows", "macos", "switch", "android") and p not in out:
-            out.append(p)
+        if p in valid:
+            if p not in out:
+                out.append(p)
+        else:
+            unknown.append(p)
+    if unknown:
+        sys.exit("[ERROR] Unknown platform(s): %s (valid: host, all, %s)" % (", ".join(unknown), ", ".join(valid)))
     return out or [host_platform()]
 
 
@@ -460,6 +511,12 @@ def main():
             stream.reconfigure(errors="replace")
         except Exception:
             pass
+
+    # If .super3dx/venv already exists and we are running under system Python,
+    # re-exec into it up front so interactive menus never restart mid-flow.
+    vpy = _existing_venv_python()
+    if vpy:
+        sys.exit(subprocess.run([vpy] + sys.argv).returncode)
 
     # Backward compatibility: forward bare build.py subcommands (e.g. `./setup.sh doctor`, `./setup.sh exe --target linux`)
     if len(sys.argv) > 1 and sys.argv[1] in BUILD_PY_SUBCMDS:

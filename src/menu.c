@@ -10231,6 +10231,14 @@ static void draw_vs_star(const menu_state *m, void (*draw3d)(void *), void *ctx)
       else if (f < STAR_KETA_A) anm_draw(ID.star_keta_a[d - 1], f, 1);
       else {
         int left = to % 100;
+        anm_swap big = { anm_sprite(T_STAR_L100), anm_sprite(STAR_BIG[carry]) };
+        anm_draw_ex(ID.star_keta_b[left < 3 ? left : 2], f - STAR_KETA_A, 1, 0, 0, &big, 1);
+      }
+    }
+  } else if (d < 0) {
+    star_held(f >= STAR_SUB_LEN ? to : from, 0, 1, 0);
+    if (f >= 0 && f < STAR_SUB_LEN) anm_draw(ID.star_minus[-d - 1], f, 1);
+  } else star_held(from, 0, 1, 0);
   anm_fill(0, 0, 0, 1.0f - a);
 }
 

@@ -10,6 +10,10 @@ if [ ! -f "setup.py" ]; then
   exit 1
 fi
 
+if [ -x ".super3dx/venv/bin/python" ]; then
+  exec .super3dx/venv/bin/python setup.py "$@"
+fi
+
 if command -v python3 >/dev/null 2>&1; then
   exec python3 setup.py "$@"
 fi
