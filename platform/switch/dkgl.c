@@ -480,7 +480,6 @@ static void create_swapchain_images(int w, int h) {
   DkImageLayout fb_lay;
   dkImageLayoutInitialize(&fb_lay, &lm);
   uint32_t fb_sz = ALIGN_UP((uint32_t)dkImageLayoutGetSize(&fb_lay), dkImageLayoutGetAlignment(&fb_lay));
-  fprintf(stderr, "dkgl: sc1 fb_sz=%u align=%u\n", fb_sz, dkImageLayoutGetAlignment(&fb_lay)); fflush(stderr);
 
   DkMemBlockMaker mm;
   dkMemBlockMakerDefaults(&mm, D.dev, ALIGN_UP(fb_sz * FB_N, DK_MEMBLOCK_ALIGNMENT));
@@ -494,7 +493,6 @@ static void create_swapchain_images(int w, int h) {
     dkImageViewDefaults(&D.fb_view[i], &D.fb_img[i]);
     imgs[i] = &D.fb_img[i];
   }
-  fprintf(stderr, "dkgl: sc2 fb_imgs ok\n"); fflush(stderr);
 
   DkImageLayoutMaker dlm;
   dkImageLayoutMakerDefaults(&dlm, D.dev);
@@ -511,15 +509,12 @@ static void create_swapchain_images(int w, int h) {
   if (!D.ds_mem) { fprintf(stderr, "dkgl: ds_mem create failed\n"); fflush(stderr); return; }
   dkImageInitialize(&D.ds_img, &ds_lay, D.ds_mem, 0);
   dkImageViewDefaults(&D.ds_view, &D.ds_img);
-  fprintf(stderr, "dkgl: sc3 ds_img ok, calling dkSwapchainCreate\n"); fflush(stderr);
 
   DkSwapchainMaker sm;
   dkSwapchainMakerDefaults(&sm, D.dev, nwin, imgs, FB_N);
   D.swapchain = dkSwapchainCreate(&sm);
   if (!D.swapchain) { fprintf(stderr, "dkgl: dkSwapchainCreate failed\n"); fflush(stderr); return; }
-  fprintf(stderr, "dkgl: sc4 swapchain ok, acquiring image\n"); fflush(stderr);
   D.swap_slot = dkQueueAcquireImage(D.queue, D.swapchain);
-  fprintf(stderr, "dkgl: sc5 acquired slot=%d\n", D.swap_slot); fflush(stderr);
 }
 
 static void destroy_swapchain_images(void) {
@@ -544,7 +539,6 @@ static void begin_frame_cmdbuf(void) {
 
 int dkgl_create(int w, int h) {
   memset(&D, 0, sizeof D);
-  fprintf(stderr, "dkgl: creating device (%dx%d)\n", w, h); fflush(stderr);
   DkDeviceMaker dm;
   dkDeviceMakerDefaults(&dm);
   dm.cbDebug = dk_debug_cb;
@@ -564,7 +558,6 @@ int dkgl_create(int w, int h) {
   D.cmdbuf = dkCmdBufCreate(&cm);
   if (!D.cmdbuf) { fprintf(stderr, "dkgl: dkCmdBufCreate failed\n"); fflush(stderr); return -1; }
 
-  fprintf(stderr, "dkgl: allocating per-frame rings\n"); fflush(stderr);
   for (int i = 0; i < FB_N; ++i) {
     DkMemBlockMaker mm;
     dkMemBlockMakerDefaults(&mm, D.dev, CMD_MEM_SZ);
@@ -607,7 +600,6 @@ int dkgl_create(int w, int h) {
   D.samp_desc = (DkSamplerDescriptor *)(dcpu + img_desc_sz);
   D.samp_desc_gpu = dgpu + img_desc_sz;
 
-  fprintf(stderr, "dkgl: creating swapchain\n"); fflush(stderr);
   create_swapchain_images(w, h);
   if (!D.swapchain) return -1;
 
@@ -634,9 +626,7 @@ int dkgl_create(int w, int h) {
   }
 
   D.ready = 1;
-  fprintf(stderr, "dkgl: begin_frame_cmdbuf\n"); fflush(stderr);
   begin_frame_cmdbuf();
-  fprintf(stderr, "dkgl: make_white_tex\n"); fflush(stderr);
   make_white_tex();
   fprintf(stderr, "dkgl: initialized deko3d (%dx%d, %d precompiled shaders)\n", w, h, DKGL_N_PROGS);
   fflush(stderr);

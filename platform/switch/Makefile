@@ -35,6 +35,8 @@ include $(DEVKITPRO)/libnx/switch_rules
 # ----------------------------------------------------------------------------
 # project metadata and sources
 # ----------------------------------------------------------------------------
+USE_DEKO3D	?=	1
+
 ifeq ($(USE_DEKO3D),1)
 ifeq ($(DEBUG_BENCH),1)
 APP_TITLE	:=	Fura3DXPlus-dk-debug
@@ -43,10 +45,10 @@ TARGET	:=	Fura3DXPlus-dk-debug
 BUILD	:=	build-dk-debug
 DEFINES	+=	-DFURA_SWITCH_DEBUG
 else
-APP_TITLE	:=	Fura3DXPlus-dk
-APP_TITLEID	:=	0100F4A03D00D000
-TARGET	:=	Fura3DXPlus-dk
-BUILD	:=	build-dk
+APP_TITLE	:=	Fura3DXPlus
+APP_TITLEID	:=	0100F4A03D000000
+TARGET	:=	Fura3DXPlus
+BUILD	:=	build
 endif
 GFX_DEF		:=	-DWMMT_DK
 GFX_LIBS	:=	-lSDL2 -ldeko3d -lz -lnx -lm -lpthread -lstdc++
@@ -59,10 +61,10 @@ TARGET	:=	Fura3DXPlus-debug
 BUILD	:=	build-debug
 DEFINES	+=	-DFURA_SWITCH_DEBUG
 else
-APP_TITLE	:=	Fura3DXPlus
+APP_TITLE	:=	Fura3DXPlus-mesa
 APP_TITLEID	:=	0100F4A03D000000
-TARGET	:=	Fura3DXPlus
-BUILD	:=	build
+TARGET	:=	Fura3DXPlus-mesa
+BUILD	:=	build-mesa
 endif
 GFX_DEF		:=	-DWMMT_EGL
 GFX_LIBS	:=	$(SDL_LIBS) -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lz -lnx -lm -lpthread -lstdc++

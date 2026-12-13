@@ -1274,8 +1274,8 @@ def make_debug_switch_icon(src_icon):
     return dst
 
 
-def switch_build(icon_arg=None, debug=False, deko3d=False):
-    """Build the Switch NRO with devkitPro's make or the portable Linux builder (see docs/SWITCH.md)."""
+def switch_build(icon_arg=None, debug=False, deko3d=True):
+    """Build the Switch NRO (default: native deko3d; pass --mesa for legacy Mesa GLES2 fallback)."""
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
             die("missing %s: run `python build.py data <arcade root>` first" % f)
@@ -1299,14 +1299,12 @@ def switch_build(icon_arg=None, debug=False, deko3d=False):
     if deko3d and debug:
         nro_name = "Fura3DXPlus-dk-debug.nro"
     elif deko3d:
-        nro_name = "Fura3DXPlus-dk.nro"
+        nro_name = "Fura3DXPlus.nro"
     elif debug:
         nro_name = "Fura3DXPlus-debug.nro"
     else:
-        nro_name = "Fura3DXPlus.nro"
-    make_extra = []
-    if deko3d:
-        make_extra.append("USE_DEKO3D=1")
+        nro_name = "Fura3DXPlus-mesa.nro"
+    make_extra = ["USE_DEKO3D=%d" % (1 if deko3d else 0)]
     if debug:
         make_extra.append("DEBUG_BENCH=1")
 
@@ -1445,8 +1443,8 @@ def main():
     ap.add_argument("--icon", metavar="IMAGE_PATH", help="switch/android: optional custom icon image, or 'default'")
     ap.add_argument("--no-embed", action="store_true", help="android: build lightweight APK without embedding output/data/ (push via adb)")
     ap.add_argument("--novk", action="store_true", help="android: use OpenGL ES 3 instead of Vulkan")
-    ap.add_argument("--debug", action="store_true", help="switch: build separate Fura3DXPlus-debug.nro with 180-deg flipped icon and benchmark profiler")
-    ap.add_argument("--deko3d", action="store_true", help="switch: use native Maxwell deko3d (dkgl) graphics backend instead of Mesa GLES2")
+    ap.add_argument("--debug", action="store_true", help="switch: build separate debug/benchmark NRO with 180-deg flipped icon and distinct Title ID")
+    ap.add_argument("--mesa", action="store_true", help="switch: use legacy Mesa GLES2 backend instead of default native deko3d")
     a = ap.parse_args()
     if a.gemballa and a.cmd != "wizard":
         why = gemballa.problem(a.gemballa)
@@ -1485,7 +1483,7 @@ def main():
         android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk)
         return
     if a.cmd == "switch":
-        switch_build(a.icon, debug=a.debug, deko3d=a.deko3d)
+        switch_build(a.icon, debug=a.debug, deko3d=not a.mesa)
         return
     if a.cmd == "refresh":
         if not a.arcade:

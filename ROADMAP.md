@@ -18,7 +18,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 | **Custom Cameras (Hood + Dynamic Chase)** | Experimental | **Very High** | `car_state` already exposes world transform, velocity, `cam_view[16]`, and `cam_shake[9]` — quickest standalone win |
 | **SP / HP Battle & Blur-Style Power-Ups** | Experimental | **High / Med–High** | Pure C ruleset + HUD + 3D pickup rendering (`render.c`) + custom `net.c` packet extension; works in 1P AI, Local Split-Screen, and 2–4P VS |
 | **Big Lobby VS (8–10 Cars)** | Experimental | **Medium** | Arcade cabinet link (`phys_rc.c`) is hardcoded to 4 PCBs (`NET_PLAYERS = 4`); 8–10 cars requires networked ghost/entity interpolation + custom C collision outside the 4-slot link |
-| **Switch `deko3d` Backend (`dkgl`)** | Experimental | **High (Dry-Run Verified)** | 31/31 shaders already compile to `58.8 KB` `.dksh` via `uam` (see [`docs/DEKO3D_SWITCH.md`](docs/DEKO3D_SWITCH.md)); needs ~2.5–3k LOC `dkgl.c` + real-hardware validation |
+| **Switch `deko3d` Backend (`dkgl`)** | Experimental | **Done (Default Backend)** | Implemented & hardware-verified: **7.7× faster 1P draw** (`1.7 ms`), **locked 60 FPS in 4P split-screen** (`59.8 FPS` 1% low vs. `30–42 FPS` Mesa), **-5.1 MB** NRO (see [`docs/DEKO3D_SWITCH.md`](docs/DEKO3D_SWITCH.md)) |
 
 ---
 
@@ -92,10 +92,9 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 - [ ] **Power-Up VS Mode (Blur-Style Arcade Combat)**
   - Road-spline pickup orbs rendered in 3D (`render.c`) + HUD inventory slots (`hud.c`): e.g., Nitro Boost, Shunt/Projectile, Shock/EMP, Shield, Repair.
   - Implemented as an optional VS ruleset / toggleable DLC pack so standard WMMT3DX+ purist VS remains untouched.
-- [ ] **Switch `deko3d` Graphics Backend (`dkgl`)**
-  - Implement `platform/switch/dkgl.c` + `tools/vkglsl.py --dksh` as opt-in `USE_DEKO3D=1` per [`docs/DEKO3D_SWITCH.md`](docs/DEKO3D_SWITCH.md).
-  - Cuts ~10 MB of Mesa from `Fura3DXPlus.nro`, precompiles all 31 shader programs (`58.8 KB`), and reduces CPU draw overhead for 3P/4P split-screen and docked 1080p.
-  - Promote to default Switch backend once verified on real Switch hardware (1P, 4P split-screen, docked/handheld hot-swap, `swkbd` / controller applets).
+- [x] **Switch `deko3d` Graphics Backend (`dkgl`)** *(Completed & promoted to default Switch backend!)*
+  - Implemented `platform/switch/dkgl.c`, `tools/vkglsl.py dksh`, and `USE_DEKO3D ?= 1` (with `--mesa` developer fallback) per [`docs/DEKO3D_SWITCH.md`](docs/DEKO3D_SWITCH.md).
+  - Verified on real Switch hardware: **1P C1 draw `13.2 ms` → `1.7 ms`**, **4P split-screen `30–42 FPS` → locked `60.0 FPS` (`59.8 FPS` 1% low, 0 hitches)**, NRO `15.0 MB` → `9.9 MB`.
 
 ---
 

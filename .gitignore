@@ -17,6 +17,7 @@
 *.lst
 /platform/switch/build/
 /platform/switch/build-debug/
+/platform/switch/build-mesa/
 /platform/switch/build-dk/
 /platform/switch/build-dk-debug/
 /platform/switch/dkgl_dksh.c
