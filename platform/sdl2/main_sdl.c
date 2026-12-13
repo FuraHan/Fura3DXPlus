@@ -27,6 +27,7 @@
 #include <io.h>
 #include <windows.h>
 #include <shellapi.h>
+#include <commdlg.h>
 #endif
 
 #include "app.h"
@@ -764,6 +765,7 @@ static int game(void *arg) {
   app_firewall_row(1); /* (the versus lobby's ALLOW THROUGH FIREWALL) */
 #endif
 #endif
+  app_dlc_pick_row(1); /* native OS file picker for importing .fura-dlc packs on PC */
   bgm_init(P.data_dir);
   audio_open();
   if (P.load_ctx) {
@@ -854,6 +856,55 @@ static int game(void *arg) {
       if (act == 1) firewall_repair();
       if (act == 2) ShellExecuteA(NULL, "open", app_save_folder(), NULL, NULL, SW_SHOWNORMAL); /* (log.txt is in it) */
 #endif
+    }
+    if (app_dlc_pick_req()) {
+      char picked[1024] = { 0 };
+      int ok = 0;
+#ifdef _WIN32
+      HMODULE dlg = LoadLibraryA("comdlg32.dll");
+      if (dlg) {
+        typedef BOOL (WINAPI *gofn_fn)(LPOPENFILENAMEA);
+        gofn_fn fn = (gofn_fn)GetProcAddress(dlg, "GetOpenFileNameA");
+        if (fn) {
+          OPENFILENAMEA ofn;
+          memset(&ofn, 0, sizeof ofn);
+          ofn.lStructSize = sizeof ofn;
+          ofn.lpstrFilter = "Fura3DXPlus DLC (*.fura-dlc;*.zip)\0*.fura-dlc;*.zip\0All Files (*.*)\0*.*\0";
+          ofn.lpstrFile = picked;
+          ofn.nMaxFile = (DWORD)sizeof picked;
+          ofn.lpstrTitle = "Select Fura3DXPlus DLC Pack";
+          ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+          ok = fn(&ofn) != 0;
+        }
+        FreeLibrary(dlg);
+      }
+#elif defined(WMMT_MACOS)
+      FILE *fp = popen("osascript -e 'POSIX path of (choose file with prompt \"Select Fura3DXPlus DLC Pack\")' 2>/dev/null", "r");
+      if (fp) {
+        if (fgets(picked, (int)sizeof picked, fp)) ok = 1;
+        pclose(fp);
+      }
+#else
+      const char *cmds[] = {
+        "zenity --file-selection --title=\"Select Fura3DXPlus DLC Pack\" --file-filter=\"Fura3DXPlus DLC (*.fura-dlc *.zip) | *.fura-dlc *.zip\" --file-filter=\"All files | *\" 2>/dev/null",
+        "kdialog --getopenfilename . \"*.fura-dlc *.zip | Fura3DXPlus DLC\" 2>/dev/null"
+      };
+      for (int ci = 0; ci < 2 && !ok; ++ci) {
+        FILE *fp = popen(cmds[ci], "r");
+        if (fp) {
+          if (fgets(picked, (int)sizeof picked, fp)) ok = 1;
+          int rc = pclose(fp);
+          if (rc == 0 && ok) break;
+          if (rc != 127) { ok = (rc == 0 && picked[0] != 0); break; } /* tool existed (user cancelled) */
+          picked[0] = 0;
+          ok = 0;
+        }
+      }
+#endif
+      size_t plen = strlen(picked);
+      while (plen > 0 && (picked[plen - 1] == '\n' || picked[plen - 1] == '\r')) picked[--plen] = 0;
+      if (ok && plen > 0) app_dlc_import_path(picked);
+      last = now_s();
     }
     P.cursor_hide = app_racing() && !app_panel_open(); /* (the pointer stays for the F4 / F5 panels, which take clicks) */
     pad_rumble_frame();

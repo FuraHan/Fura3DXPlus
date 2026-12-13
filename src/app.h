@@ -163,4 +163,9 @@ const char *app_error(void);
 void app_bench_enable(const char *backend, int auto_run, float seconds_per_scenario);
 void app_bench_flush(void);
 
+/* Cross-platform DLC file picker capability (enabled on desktop PC; omitted on Switch). */
+void app_dlc_pick_row(int on);
+int app_dlc_pick_req(void);
+void app_dlc_import_path(const char *path);
+
 #endif

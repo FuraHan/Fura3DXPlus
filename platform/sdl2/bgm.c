@@ -98,7 +98,7 @@ static int decoder(void *arg) {
     SDL_UnlockMutex(B.m);
     if (!name[0]) continue;
 
-    if (name[0] == '/' || strstr(name, ":/") || strstr(name, ":\\"))
+    if (name[0] == '/' || strchr(name, '/') || strchr(name, '\\'))
       snprintf(path, sizeof path, "%s", name);
     else
       snprintf(path, sizeof path, "%s/sound/bgm/%s.ogg", B.dir, name);

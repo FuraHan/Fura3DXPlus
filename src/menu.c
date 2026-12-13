@@ -3077,18 +3077,22 @@ static void option_step(menu_state *m, const menu_in *in) {
 
 static void dlc_step(menu_state *m, const menu_in *in) {
   int cnt = dlc_count();
-  int rows = cnt + 1; /* packs 0..cnt-1, plus RESCAN row at cnt */
+  int import_row = m->dlc_pick_row ? cnt : -1;
+  int rescan_row = cnt + (m->dlc_pick_row ? 1 : 0);
+  int rows = rescan_row + 1;
   if (m->dlc_row >= rows) m->dlc_row = rows - 1;
   if (m->dlc_row < 0) m->dlc_row = 0;
   if (in->back) {
     snd_menu(SND_CANCEL);
     if (m->dlc_confirm) { m->dlc_confirm = 0; return; }
+    m->dlc_status[0] = 0;
     option_back_to(m, OK_DLC);
     return;
   }
   if (in->dy) {
     m->dlc_row = (m->dlc_row + (in->dy > 0 ? 1 : rows - 1)) % rows;
     m->dlc_confirm = 0;
+    m->dlc_status[0] = 0;
     snd_menu(SND_CURSOR);
     return;
   }
@@ -3118,14 +3122,20 @@ static void dlc_step(menu_state *m, const menu_in *in) {
         int want = in->dx ? (in->dx < 0 ? 1 : 0) : !pk->enabled;
         dlc_set_enabled(m->dlc_row, want);
         m->dlc_confirm = 0;
+        m->dlc_status[0] = 0;
         snd_menu(SND_SELECT);
       }
       return;
     }
-  } else if (in->ok) {
+  } else if (m->dlc_row == import_row && in->ok) {
+    m->dlc_confirm = 0;
+    m->dlc_pick_req = 1;
+    snd_menu(SND_SELECT);
+  } else if (m->dlc_row == rescan_row && in->ok) {
     dlc_scan();
     m->dlc_confirm = 0;
     m->dlc_row = 0;
+    snprintf(m->dlc_status, sizeof m->dlc_status, "RESCANNED DLC FOLDER (%d PACK%s)", dlc_count(), dlc_count() == 1 ? "" : "S");
     snd_menu(SND_SELECT);
   }
 }
@@ -3140,18 +3150,20 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   hud_ui_text("DLC MANAGER", 28.0f * k, 34.0f * k, 3.6f, 1, 1, 1, 1);
 
   int cnt = dlc_count();
-  int rows = cnt + 1;
+  int import_row = m->dlc_pick_row ? cnt : -1;
+  int rescan_row = cnt + (m->dlc_pick_row ? 1 : 0);
+  int rows = rescan_row + 1;
   int sel = m->dlc_row < 0 ? 0 : (m->dlc_row >= rows ? rows - 1 : m->dlc_row);
   int max_vis = 7;
   int start = sel >= max_vis ? sel - max_vis + 1 : 0;
 
   if (cnt == 0) {
-    hud_ui_text("NO DLC PACKS INSTALLED", 24.0f * k, 118.0f * k, 2.8f, 1.0f, 0.7f, 0.25f, 1);
-    hud_ui_text("DROP UNPACKED PACK FOLDERS OR .FURA-DLC ZIPS INTO:", 24.0f * k, 152.0f * k, 1.9f, 0.85f, 0.85f, 0.85f, 1);
-    hud_ui_text(dlc_root_dir(), 24.0f * k, 174.0f * k, 1.8f, 0.55f, 0.9f, 1.0f, 1);
+    hud_ui_text("NO DLC PACKS INSTALLED", 24.0f * k, 114.0f * k, 2.8f, 1.0f, 0.7f, 0.25f, 1);
+    hud_ui_text("DROP UNPACKED PACK FOLDERS OR .FURA-DLC ZIPS INTO:", 24.0f * k, 148.0f * k, 1.9f, 0.85f, 0.85f, 0.85f, 1);
+    hud_ui_text(dlc_root_dir(), 24.0f * k, 170.0f * k, 1.8f, 0.55f, 0.9f, 1.0f, 1);
   }
 
-  float y0 = cnt == 0 ? 235.0f : 104.0f;
+  float y0 = cnt == 0 ? 225.0f : 104.0f;
   float dy = 34.0f;
   for (int vi = 0; vi < max_vis && start + vi < rows; ++vi) {
     int idx = start + vi;
@@ -3171,6 +3183,11 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
                   pk->enabled ? 0.12f : 0.25f, pk->enabled ? 0.42f : 0.12f, pk->enabled ? 0.18f : 0.12f, 0.92f);
       float tw = hud_ui_text_width(st, 2.1f);
       hud_ui_text(st, 558.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.1f, 1, 1, 1, 1);
+    } else if (idx == import_row) {
+      hud_ui_text("IMPORT .FURA-DLC FILE", 32.0f * k, (y - 6.0f) * k, 2.2f, 0.55f, 1.0f, 0.72f, 1);
+      hud_ui_rect(510.0f * k, (y - 11.0f) * k, 96.0f * k, 22.0f * k, 0.12f, 0.36f, 0.22f, 0.92f);
+      float tw = hud_ui_text_width("BROWSE", 2.0f);
+      hud_ui_text("BROWSE", 558.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.0f, 1, 1, 1, 1);
     } else {
       hud_ui_text("RESCAN DLC FOLDER", 32.0f * k, (y - 6.0f) * k, 2.2f, 0.65f, 0.92f, 1.0f, 1);
       hud_ui_rect(510.0f * k, (y - 11.0f) * k, 96.0f * k, 22.0f * k, 0.12f, 0.22f, 0.38f, 0.92f);
@@ -3186,12 +3203,17 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
     snprintf(warn, sizeof warn, "PRESS OK OR VIEW AGAIN TO UNINSTALL '%s' (BACK TO CANCEL)", pk ? pk->name : "");
     hud_ui_rect(20.0f * k, 354.0f * k, 600.0f * k, 34.0f * k, 0.45f, 0.08f, 0.08f, 0.92f);
     hud_ui_text(warn, 28.0f * k, 364.0f * k, 1.8f, 1.0f, 0.92f, 0.85f, 1);
+  } else if (m->dlc_status[0]) {
+    hud_ui_rect(20.0f * k, 354.0f * k, 600.0f * k, 34.0f * k, 0.10f, 0.24f, 0.14f, 0.90f);
+    hud_ui_text(m->dlc_status, 28.0f * k, 364.0f * k, 1.8f, 0.82f, 1.0f, 0.86f, 1);
   } else if (sel < cnt) {
     const dlc_pack *pk = dlc_get(sel);
     char meta[160];
     snprintf(meta, sizeof meta, "V%s BY %s  |  OK/LR: TOGGLE  |  VIEW: UNINSTALL", pk->version, pk->author);
     hud_ui_text(meta, 24.0f * k, 356.0f * k, 1.7f, 1.0f, 0.72f, 0.28f, 1);
     if (pk->desc[0]) hud_ui_text(pk->desc, 24.0f * k, 374.0f * k, 1.7f, 0.85f, 0.85f, 0.85f, 1);
+  } else if (sel == import_row) {
+    hud_ui_text("OPEN SYSTEM FILE PICKER TO INSTALL A .FURA-DLC OR .ZIP PACK", 24.0f * k, 364.0f * k, 1.7f, 0.75f, 0.96f, 0.82f, 1);
   } else {
     char hint[180];
     snprintf(hint, sizeof hint, "SCAN %s FOR NEW UNPACKED FOLDERS OR .FURA-DLC ZIPS", dlc_root_dir());

@@ -2914,6 +2914,28 @@ int app_pad_pair_req(int *min_players, int *max_players) {
   return 1;
 }
 
+void app_dlc_pick_row(int on) { G.menu.dlc_pick_row = on != 0; }
+
+int app_dlc_pick_req(void) {
+  if (!G.menu.dlc_pick_req) return 0;
+  G.menu.dlc_pick_req = 0;
+  return 1;
+}
+
+void app_dlc_import_path(const char *path) {
+  if (!path || !*path) {
+    G.menu.dlc_status[0] = 0;
+    return;
+  }
+  if (dlc_import_file(path) == 0) {
+    snprintf(G.menu.dlc_status, sizeof G.menu.dlc_status, "IMPORTED DLC PACK! (%d INSTALLED)", dlc_count());
+    G.menu.dlc_row = 0;
+    G.menu.dlc_confirm = 0;
+  } else {
+    snprintf(G.menu.dlc_status, sizeof G.menu.dlc_status, "IMPORT FAILED: INVALID .FURA-DLC OR ZIP ARCHIVE");
+  }
+}
+
 static int vs_addr_char_ok(int ch) {
   return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
          ch == '.' || ch == '-' || ch == ':';
@@ -7376,8 +7398,8 @@ static void local_draw_race_cars(int p, const car_state *c, const mat4 *vp, cons
     eye_in(&m, eye_pos, eye);
     if (G.traffic[t->model].n_batch) wpk_draw(&G.traffic[t->model], vp, &m, eye, pass, rp);
   }
-  /* Own car (chase camera only; uses saved garage aero & wheels in NPC Versus!) */
-  if (G.local_cam[p] == 0) {
+  /* Own car (all views except bumper/roof cam; uses saved garage aero & wheels in NPC Versus!) */
+  if (CAM_CYCLE_VIEW[G.local_cam[p] & 3] != CAR_VIEW_ROOF) {
     wpk_scene *model = car_pack(G.local_pack[p]);
     if (model) {
       float range = rp->range[WPK_GROUND];
@@ -7415,7 +7437,7 @@ static void local_draw_shadows(int p, const car_state *c, const mat4 *vp) {
   const wpk_scene *s[2 + CAR_TRAFFIC];
   mat4 mvp[1 + CAR_RIVALS + CAR_TRAFFIC];
   int n = 0;
-  if (G.local_cam[p] == 0) {
+  if (CAM_CYCLE_VIEW[G.local_cam[p] & 3] != CAR_VIEW_ROOF) {
     wpk_scene *m = car_pack(G.local_pack[p]);
     if (m) s[n] = m, shadow_of(vp, c->body, &mvp[n++]);
   }
@@ -7750,7 +7772,7 @@ static void local_race_frame(float dt) {
     float aspect = (float)rv_w / (float)rv_h;
     float ref_aspect = aspect < (4.0f / 3.0f) ? aspect : (4.0f / 3.0f);
     float fovy = 2.0f * atanf(tanf(c->cam_fov * 0.5f) / ref_aspect);
-    if (G.local_cam[p] != 0 && G.menu.roof_fov > 0 && G.menu.roof_fov < MENU_ROOF_FOVS)
+    if (CAM_CYCLE_VIEW[G.local_cam[p] & 3] == CAR_VIEW_ROOF && G.menu.roof_fov > 0 && G.menu.roof_fov < MENU_ROOF_FOVS)
       fovy = MENU_ROOF_FOV[G.menu.roof_fov] * ((float)M_PI / 180.0f);
     mat4 proj = mat4_perspective(fovy, aspect, c->cam_near, G.view_far);
     mat4 view;

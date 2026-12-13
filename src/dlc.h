@@ -42,6 +42,7 @@ const char *dlc_type_name(int type);
 int dlc_is_enabled(const char *id);
 int dlc_set_enabled(int idx, int on);
 int dlc_uninstall(int idx);
+int dlc_import_file(const char *path);
 int dlc_resolve_path(const char *pack_id, const char *rel, char *out, size_t out_sz);
 
 /* Phase 1 BGM DLC hook: writes absolute path of first enabled BGM pack's race track into out (returns 1 if active). */

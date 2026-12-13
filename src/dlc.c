@@ -432,6 +432,19 @@ int dlc_uninstall(int idx) {
   return 0;
 }
 
+int dlc_import_file(const char *path) {
+  if (!path || !*path || !DLC_ROOT[0]) return -1;
+  if (!path_exists(path) || is_dir(path)) return -1;
+  mkdir_p(DLC_ROOT);
+  if (extract_fura_zip(path, DLC_ROOT) != 0) {
+    fprintf(stderr, "dlc: failed to import %s\n", path);
+    return -1;
+  }
+  fprintf(stderr, "dlc: imported %s into %s\n", path, DLC_ROOT);
+  dlc_scan();
+  return 0;
+}
+
 int dlc_resolve_path(const char *pack_id, const char *rel, char *out, size_t out_sz) {
   if (!pack_id || !rel || !safe_rel_path(rel) || !out || out_sz == 0) return 0;
   for (int i = 0; i < N_PACKS; ++i) {

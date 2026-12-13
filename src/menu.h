@@ -591,6 +591,9 @@ typedef struct {
   int pad_pair_req;      /* 1 when PAIR CONTROLLERS is activated; consumed once by app_pad_pair_req() */
   int pad_pair_min;      /* requested min players (1..4) for native controller pairing screen */
   int pad_pair_max;      /* requested max players (1..4) for native controller pairing screen */
+  int dlc_pick_row;      /* 1: platform exposes a native OS file picker for .fura-dlc import (PC) */
+  int dlc_pick_req;      /* 1 when IMPORT .FURA-DLC FILE is activated; consumed once by app_dlc_pick_req() */
+  char dlc_status[96];   /* transient status banner in DLC Manager (import/rescan feedback) */
   int vs_kbd_row;        /* 1: platform provides a native OS software keyboard (e.g. Switch swkbd) */
   int vs_kbd_req;        /* 1 when ONLINE VERSUS keyboard is requested; consumed once by app_vs_kbd_req() */
   int local_mp;          /* 1: this menu_state is running inside a split-viewport local MP seat */
