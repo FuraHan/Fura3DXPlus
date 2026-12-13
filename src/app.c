@@ -1,4 +1,5 @@
 #include "app.h"
+#include "dlc.h"
 #include "bind.h"
 
 #include <ctype.h>
@@ -411,7 +412,29 @@ static struct {
   char vs_left_msg[96];
 } G;
 /* whether the camera the picture is drawn from is the chase one (the view the last arcade step read: G.camera is the player's press, which a frame in two (120 Hz) comes before the step that moves the camera, and the car, its halos and the reflections were drawn for the new view from the old one) */
-#define CAM_CHASE() (G.car.view == CAR_VIEW_BEHIND)
+#define CAM_CHASE() (G.car.view != CAR_VIEW_ROOF)
+/* Map cycle index 0..3 (ARCADE CHASE, DYNAMIC CHASE, HOOD, BUMPER) <-> CAR_VIEW_* */
+static const int CAM_CYCLE_VIEW[4] = { CAR_VIEW_BEHIND, CAR_VIEW_CHASE, CAR_VIEW_HOOD, CAR_VIEW_ROOF };
+static const char *const CAM_CYCLE_NAME[4] = { "ARCADE CHASE", "DYNAMIC CHASE", "HOOD CAM", "BUMPER CAM" };
+static double cam_toast_at = 0.0;
+static int cam_toast_idx = 0;
+static double now_ms(void);
+static void cam_toast_show(int idx) { cam_toast_idx = idx & 3; cam_toast_at = now_ms(); }
+static void cam_toast_draw(void) {
+  if (cam_toast_at <= 0.0) return;
+  double age = now_ms() - cam_toast_at;
+  if (age >= 1200.0) { cam_toast_at = 0.0; return; }
+  float a = age > 900.0 ? (float)((1200.0 - age) / 300.0) : 1.0f;
+  const char *s = CAM_CYCLE_NAME[cam_toast_idx & 3];
+  float px = 2.4f, tw = hud_ui_text_width(s, px);
+  glDisable(GL_SCISSOR_TEST);
+  glViewport(0, 0, G.fb_w, G.fb_h);
+  hud_ui_begin_px((float)G.fb_w, (float)G.fb_h);
+  float bx = 0.5f * ((float)G.fb_w - (tw + 28.0f)), by = 46.0f;
+  hud_ui_rrect(bx, by, tw + 28.0f, 32.0f, 6.0f, 0.05f, 0.06f, 0.10f, 0.80f * a);
+  hud_ui_text(s, bx + 14.0f, by + 7.0f, px, 1.0f, 0.72f, 0.25f, a);
+  hud_ui_end();
+}
 
 static void vs_ip_load(void);
 
@@ -1834,6 +1857,12 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " mirrorfar %d", &bf) == 1 && bf >= 0 && bf < MENU_BMS) G.menu.bm_far = bf;
   int of = 1; /* (SPEED CAMERA FLASH, after it: on unless the file says otherwise) */
   if (n >= 3 && fscanf(f, " orvisflash %d", &of) == 1) G.menu.orvis_on = of != 0;
+  int dc = 0, cf = 1;
+  if (n >= 3 && fscanf(f, " defaultcam %d", &dc) == 1 && dc >= 0 && dc < 4) G.menu.default_cam = dc;
+  if (n >= 3 && fscanf(f, " chasefeel %d", &cf) == 1 && cf >= 0 && cf < 3) G.menu.chase_feel = cf;
+  G.camera = G.menu.default_cam & 3;
+  car_view(CAM_CYCLE_VIEW[G.camera]);
+  car_chase_feel(G.menu.chase_feel);
   fclose(f);
   if (n < 3) return 0;
   G.menu.aa_mode = have_g2 && g2[0] >= 0 && g2[0] <= 2 ? g2[0] : hq[5] ? 2 : 1;
@@ -1852,8 +1881,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[102] = { -1 };
-  int now[102] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[104] = { -1 };
+  int now[104] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1887,6 +1916,7 @@ static void options_save(void) {
   now[94] = G.menu.vol[6];
   now[95] = G.menu.vol[7];
   now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far, now[101] = G.menu.orvis_on;
+  now[102] = G.menu.default_cam, now[103] = G.menu.chase_feel;
   now[12] = G.menu.aa_mode == 2; /* (the option line's 4X, as it was) */
   if (G.options_global && !memcmp(now, last, sizeof now)) return;
   char path[1100];
@@ -1941,6 +1971,8 @@ static void options_save(void) {
   fprintf(f, "glow %d\n", now[99]);
   fprintf(f, "mirrorfar %d\n", now[100]);
   fprintf(f, "orvisflash %d\n", now[101]);
+  fprintf(f, "defaultcam %d\n", now[102]);
+  fprintf(f, "chasefeel %d\n", now[103]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -2513,6 +2545,13 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
   if (G.console) render_aniso(getenv("WMMT_ANISO") ? (float)atoi(getenv("WMMT_ANISO")) : G.aniso); /* (WMMT_ANISO=1: off) */
   snprintf(G.data_dir, sizeof G.data_dir, "%s", data_dir);
   if (!G.save_dir[0]) snprintf(G.save_dir, sizeof G.save_dir, "%s", data_dir);
+  {
+    const char *env_dlc = getenv("MT3DX_DLC_DIR");
+    char dlc_dir[1100];
+    if (env_dlc && *env_dlc) snprintf(dlc_dir, sizeof dlc_dir, "%s", env_dlc);
+    else snprintf(dlc_dir, sizeof dlc_dir, "%s/../dlc", G.data_dir);
+    dlc_init(dlc_dir, G.save_dir);
+  }
   net_set_save_dir(G.save_dir);
   if (!G.save_dir[0]) snprintf(G.save_dir, sizeof G.save_dir, "%s", data_dir);
   bind_load(G.save_dir); /* the keys and buttons (bind.h), the defaults without a file */
@@ -3181,6 +3220,10 @@ const char *app_bgm(void) {
   }
   if (ten_music() && G.menu.ten_set == 5) return NULL; /* (NO BGM picked) */
   if (!G.in_menu && !G.menu.finish && (G.epilogue == 3 || (G.epilogue == 1 && hud_demo_held_last()))) return NULL; /* (the song stops as the movie after the last race is held negated, issue 108) */
+  if (!G.in_menu && !G.menu.finish) {
+    static char dlc_bgm[512];
+    if (dlc_race_bgm_path(dlc_bgm, sizeof dlc_bgm)) return dlc_bgm;
+  }
   if (ten_music() && !G.ten_bgm_off) return TEN_LOOP[ten_row()][0]; /* (the loop it starts on) */
   return !G.in_menu && G.ten_bgm_off && !G.menu.finish ? NULL : menu_bgm(&G.menu, !G.in_menu);
 }
@@ -6972,7 +7015,7 @@ static void local_race_start(void) {
     G.local_pack[p] = cols[p]->pack;
     G.local_paint[p] = cols[p]->paint;
     G.local_hp[p] = car_tune_hp(car->hp, pw);
-    G.local_cam[p] = 0;
+    G.local_cam[p] = G.menu.default_cam & 3;
     G.local_kb[p] = 0;
     hud_init(&G.local_hud[p], G.hud.screen_w, G.hud.screen_h);
     G.local_hud[p].steer_mode = (!G.local_full_1p && G.hud.steer_mode == HUD_STEER_GYRO) ? HUD_STEER_KEYS : G.hud.steer_mode;
@@ -7039,7 +7082,7 @@ static void local_race_start(void) {
       local_mp_exit();
       return;
     }
-    car_view(CAR_VIEW_BEHIND);
+    car_view(CAM_CYCLE_VIEW[G.local_cam[p] & 3]);
   }
   car_sim_select(0);
 
@@ -7505,9 +7548,10 @@ static void local_race_frame(float dt) {
     }
     if (G.local_hud[p].camera_pressed) {
       G.local_hud[p].camera_pressed = 0;
-      G.local_cam[p] ^= 1;
+      G.local_cam[p] = (G.local_cam[p] + 1) & 3;
       car_sim_select(p);
-      car_view(G.local_cam[p] ? CAR_VIEW_ROOF : CAR_VIEW_BEHIND);
+      car_view(CAM_CYCLE_VIEW[G.local_cam[p]]);
+      if (G.local_full_1p || p == 0) cam_toast_show(G.local_cam[p]);
     }
     if (G.local_hud[p].trans_pressed) {
       G.local_hud[p].trans_pressed = 0;
@@ -8340,18 +8384,27 @@ static void app_frame_body(float dt) {
   G.hud.ax_gas = bind_axis_value(BA_GAS, G.hud.ax_raw);
   G.hud.ax_brake = bind_axis_value(BA_BRAKE, G.hud.ax_raw);
   hud_input(&G.hud, &in);
-  { /* test: MT3DX_ROOF=1 starts in the roof view (the first person one) */
+  { /* test: MT3DX_ROOF=1 starts in the roof view; MT3DX_CAM=0..3 starts in ARCADE/DYNAMIC/HOOD/BUMPER */
     static int roof_done;
-    if (getenv("MT3DX_ROOF") && !roof_done && app_racing()) roof_done = 1, G.camera = 1, car_view(CAR_VIEW_ROOF);
+    if (getenv("MT3DX_ROOF") && !roof_done && app_racing()) roof_done = 1, G.camera = 3, car_view(CAR_VIEW_ROOF);
+    const char *cam_env = getenv("MT3DX_CAM");
+    if (cam_env && !roof_done && app_racing()) {
+      int ci = atoi(cam_env) & 3;
+      roof_done = 1;
+      G.camera = ci;
+      car_view(CAM_CYCLE_VIEW[ci]);
+    }
   }
   { /* test: MT3DX_CAMTOGGLE=n presses the camera key at the race's frame n */
     static int tg = -2;
     if (tg == -2) tg = getenv("MT3DX_CAMTOGGLE") ? atoi(getenv("MT3DX_CAMTOGGLE")) : -1;
     if (tg >= 0 && app_racing() && G.race_frames == tg) G.hud.camera_pressed++;
   }
+  car_chase_feel(G.menu.chase_feel);
   if (G.hud.camera_pressed) {
-    G.camera ^= 1;
-    car_view(G.camera ? CAR_VIEW_ROOF : CAR_VIEW_BEHIND);
+    G.camera = (G.camera + 1) & 3;
+    car_view(CAM_CYCLE_VIEW[G.camera]);
+    cam_toast_show(G.camera);
     G.hud.camera_pressed = 0;
   }
   if (G.hud.trans_pressed) {
@@ -9087,6 +9140,7 @@ static void quit_draw(void) {
 
 void app_frame(float dt) {
   app_frame_body(dt);
+  cam_toast_draw();
   bench_draw_overlay();
   if (app_movie() < 0) quit_draw(); /* (under an attract movie the platform draws it after the movie: app_quit_overlay) */
 }

@@ -220,8 +220,14 @@ static struct {
   float ai_target_sx, ai_steer_bias, ai_urgency, ai_steer;
   float ai_prev_psi, ai_dpsi;
   int ai_psi_ok;
+  /* Dynamic Chase Cam spring state (per-sim so 2P-4P split-screen is independent) */
+  float chase_yaw, chase_yaw_v, chase_dist, chase_fov;
+  int chase_init;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
+
+static int chase_feel_mode = 1; /* 0 = TIGHT, 1 = BALANCED, 2 = LOOSE */
+void car_chase_feel(int feel) { chase_feel_mode = feel < 0 ? 0 : feel > 2 ? 2 : feel; }
 
 static uint32_t fbits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
@@ -1565,8 +1571,37 @@ static void view_clean(float V[16], float eye[3]) {
   }
 }
 
+static float cam_wrap_pi(float a) {
+  while (a > 3.14159265f) a -= 6.28318530f;
+  while (a < -3.14159265f) a += 6.28318530f;
+  return a;
+}
+
+static void cam_build_lookat(float V[16], float eye_out[3], const float eye[3], const float at[3], const float up[3]) {
+  float f[3] = { at[0] - eye[0], at[1] - eye[1], at[2] - eye[2] };
+  float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+  if (fl < 1e-5f) { f[0] = 0; f[1] = 0; f[2] = 1; fl = 1; }
+  f[0] /= fl; f[1] /= fl; f[2] /= fl;
+  /* GL camera: +Z points backward (-f), +X = f x up, +Y = s x f */
+  float s[3] = { f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0] };
+  float sl = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+  if (sl < 1e-5f) { s[0] = 1; s[1] = 0; s[2] = 0; sl = 1; }
+  s[0] /= sl; s[1] /= sl; s[2] /= sl;
+  float u[3] = { s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0] };
+  memset(V, 0, 16 * sizeof(float));
+  V[0] = s[0];  V[4] = s[1];  V[8]  = s[2];
+  V[1] = u[0];  V[5] = u[1];  V[9]  = u[2];
+  V[2] = -f[0]; V[6] = -f[1]; V[10] = -f[2];
+  V[12] = -(s[0] * eye[0] + s[1] * eye[1] + s[2] * eye[2]);
+  V[13] = -(u[0] * eye[0] + u[1] * eye[1] + u[2] * eye[2]);
+  V[14] =  (f[0] * eye[0] + f[1] * eye[1] + f[2] * eye[2]);
+  V[15] = 1.0f;
+  eye_out[0] = eye[0]; eye_out[1] = eye[1]; eye_out[2] = eye[2];
+}
+
 static void read_camera(car_state *c) {
-  W32(PLAY_VIEW, (uint32_t)P.view);
+  int phys_view = (P.view == CAR_VIEW_ROOF) ? CAR_VIEW_ROOF : CAR_VIEW_BEHIND;
+  W32(PLAY_VIEW, (uint32_t)phys_view);
   const float s = shake_tenths >= 10 ? 1.0f : shake_tenths / 10.0f;
   for (int i = 0; i < 9; ++i) c->cam_shake[i] = i % 4 == 0 ? 1.0f : 0.0f;
   if (cam_split && P.view == CAR_VIEW_ROOF && M32(STATE) < 4) {
@@ -1586,6 +1621,89 @@ static void read_camera(car_state *c) {
   c->cam_fov = MF(P.cam + 0x40);
   c->cam_near = MF(P.cam + 0x44);
   c->cam_blur = fminf(1.0f, fmaxf(0.0f, MF(P.cam + 0x48)));
+
+  /* Custom camera overrides (Hood Cam & Dynamic/Traditional Chase Cam) during active driving */
+  if ((P.view == CAR_VIEW_HOOD || P.view == CAR_VIEW_CHASE) && M32(STATE) < 4) {
+    const float *B = c->body;
+    const float pos[3] = { B[12], B[13], B[14] };
+    const float upv[3] = { B[4], B[5], B[6] };
+    const float fwd[3] = { B[8], B[9], B[10] };
+    float kmh = car_kmh(c);
+    float sfrac = kmh / 300.0f;
+    if (sfrac < 0.0f) sfrac = 0.0f;
+    if (sfrac > 1.15f) sfrac = 1.15f;
+
+    if (P.view == CAR_VIEW_HOOD) {
+      float eye[3] = {
+        pos[0] + upv[0] * 11.4f + fwd[0] * 4.2f,
+        pos[1] + upv[1] * 11.4f + fwd[1] * 4.2f,
+        pos[2] + upv[2] * 11.4f + fwd[2] * 4.2f
+      };
+      float at[3] = {
+        eye[0] + fwd[0] * 140.0f - upv[0] * 4.8f,
+        eye[1] + fwd[1] * 140.0f - upv[1] * 4.8f,
+        eye[2] + fwd[2] * 140.0f - upv[2] * 4.8f
+      };
+      cam_build_lookat(c->cam_view, c->cam_pos, eye, at, upv);
+      c->cam_fov = 1.16f + 0.11f * sfrac;
+      c->cam_near = 1.5f;
+    } else {
+      /* Dynamic / Traditional Racing Chase Cam: critically-damped spring trailing velocity heading */
+      float car_yaw = atan2f(fwd[0], fwd[2]);
+      float target_yaw = car_yaw;
+      if (c->vel_ok && kmh > 30.0f) {
+        float vh = sqrtf(c->vel[0] * c->vel[0] + c->vel[2] * c->vel[2]);
+        if (vh > 0.5f) {
+          float vyaw = atan2f(c->vel[0], c->vel[2]);
+          float diff = cam_wrap_pi(vyaw - car_yaw);
+          if (fabsf(diff) < 1.2f) { /* ignore reverse */
+            float blend = (kmh - 30.0f) / 60.0f;
+            if (blend > 1.0f) blend = 1.0f;
+            float w = (chase_feel_mode == 0) ? 0.45f : (chase_feel_mode == 2) ? 0.80f : 0.65f;
+            target_yaw = cam_wrap_pi(car_yaw + diff * blend * w);
+          }
+        }
+      }
+      if (!P.chase_init) {
+        P.chase_yaw = car_yaw;
+        P.chase_yaw_v = 0.0f;
+        P.chase_dist = 44.0f;
+        P.chase_fov = 1.14f;
+        P.chase_init = 1;
+      } else {
+        const float dt = 1.0f / 60.0f;
+        const float omega = (chase_feel_mode == 0) ? 10.5f : (chase_feel_mode == 2) ? 4.8f : 7.2f;
+        const float zeta = 0.92f;
+        float err = cam_wrap_pi(target_yaw - P.chase_yaw);
+        P.chase_yaw_v += (omega * omega * err - 2.0f * zeta * omega * P.chase_yaw_v) * dt;
+        P.chase_yaw = cam_wrap_pi(P.chase_yaw + P.chase_yaw_v * dt);
+      }
+      float tdist = 43.5f + 7.5f * sfrac;
+      P.chase_dist += (tdist - P.chase_dist) * 0.08f;
+      float tfov = 1.14f + 0.16f * sfrac;
+      P.chase_fov += (tfov - P.chase_fov) * 0.08f;
+
+      float cfwd[3] = { sinf(P.chase_yaw), fwd[1] * 0.55f, cosf(P.chase_yaw) };
+      float cl = sqrtf(cfwd[0] * cfwd[0] + cfwd[1] * cfwd[1] + cfwd[2] * cfwd[2]);
+      if (cl > 1e-5f) { cfwd[0] /= cl; cfwd[1] /= cl; cfwd[2] /= cl; }
+      float eye[3] = {
+        pos[0] - cfwd[0] * P.chase_dist,
+        pos[1] - cfwd[1] * P.chase_dist + 14.8f,
+        pos[2] - cfwd[2] * P.chase_dist
+      };
+      float at[3] = {
+        pos[0] + fwd[0] * 16.0f,
+        pos[1] + fwd[1] * 16.0f + 8.6f,
+        pos[2] + fwd[2] * 16.0f
+      };
+      const float wup[3] = { 0.0f, 1.0f, 0.0f };
+      cam_build_lookat(c->cam_view, c->cam_pos, eye, at, wup);
+      c->cam_fov = P.chase_fov;
+    }
+  } else if (P.view != CAR_VIEW_CHASE) {
+    P.chase_init = 0;
+  }
+
   /* the back mirror's (clRaceThread::yield: CSeq::GetInfoMirrorCamera, CMachine's
    * GetInfoCarMirror: no sway), only for the view from the roof, the one that shows it */
   c->view = P.view;
@@ -1599,7 +1717,11 @@ static void read_camera(car_state *c) {
   }
 }
 
-void car_view(int view) { P.view = view; }
+void car_view(int view) {
+  if (view < 0 || view >= CAR_VIEW_COUNT) view = CAR_VIEW_BEHIND;
+  if (P.view != view) P.chase_init = 0;
+  P.view = view;
+}
 
 /* SInfoJctBlockDisp, as CSeq::GetInfoJctBlockDisp gets it for clCourseArrow: the two
  * junction blocks (arrow boards closing the branches off the course) to show now. */

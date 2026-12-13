@@ -79,6 +79,7 @@ SRCS = [
     "src/nat.c",
     "src/title.c",
     "src/ai.c",
+    "src/dlc.c",
     "src/phys/rc_runtime.c",
 ]
 GENERATED = ["src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"]

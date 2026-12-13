@@ -37,21 +37,15 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ## Planned Milestones
 
-### Phase 1 (`v1.1.0`) — Experimental Camera Modes & DLC Foundation
+### Phase 1 (`v1.1.0`) — Experimental Camera Modes & DLC Foundation *(Implemented)*
 *Low-risk, high-impact features plus the core package loader that all content DLCs depend on.*
 
-- [ ] **Custom Camera Modes (`src/car.c`, `src/app.c`, `src/menu.c`)**
-  - Add **Hood Cam** (bonnet-mounted view with per-car height/Z anchor and optional subtle shake/FOV scaling).
-  - Add **Traditional / Dynamic Chase Cam** (spring-damped yaw/lag trailing the car's velocity vector instead of rigid chassis lock, naturally showing drift angle).
-  - Cycle via the existing `VIEW` button (`Bumper` → `Hood` → `Arcade Chase` → `Dynamic Chase`) and expose a default camera setting in Options.
-- [ ] **DLC / Content Pack System (`src/dlc.c`, `src/dlc.h`, `src/menu.c`)**
-  - Standardized cross-platform pack directory & archive format (`.fura-dlc` zip or unpacked folder):
-    - PC: `output/dlc/<pack_id>/`
-    - Switch: `sdmc:/switch/Fura3DXPlus/dlc/<pack_id>/`
-    - Android: `<app_files>/dlc/<pack_id>/` (with SAF import helper)
-  - `manifest.json` schema (`id`, `name`, `author`, `version`, `type`, `min_engine_ver`, `assets`).
-  - In-game **DLC Manager** (`draw_optlist()`): inspect installed packs, **Enable / Disable**, and **Uninstall** (with confirmation), persisted in `<save>/dlc_state.json`.
-  - Safe fallback handling if a save slot references a car, route, or story from a disabled/uninstalled DLC.
+- [x] **Custom Camera Modes (`src/car.c`, `src/app.c`, `src/menu.c`)**
+  - Added **Hood Cam** (`CAR_VIEW_HOOD`) and **Dynamic / Traditional Chase Cam** (`CAR_VIEW_CHASE` with velocity-trailing critically-damped spring, drift swing, and speed-scaled FOV).
+  - Cycles via `VIEW` button (`ARCADE CHASE` → `DYNAMIC CHASE` → `HOOD CAM` → `BUMPER CAM`) with a 1.2 s HUD toast, plus `DEFAULT CAMERA` and `CHASE CAM FEEL` (`TIGHT` / `BALANCED` / `LOOSE`) in Options.
+- [x] **DLC / Content Pack System (`src/dlc.c`, `src/dlc.h`, `src/menu.c`, `platform/sdl2/bgm.c`)**
+  - Auto-detects unpacked `dlc/<pack_id>/manifest.json` folders and auto-extracts drop-in `.fura-dlc` ZIP archives via `zlib` across PC (`output/dlc/`), Switch (`sdmc:/switch/Fura3DXPlus/dlc/`), and Android.
+  - In-game **DLC Manager** (`Options → DLC MANAGER >`) with `ON`/`OFF` toggles (`save/dlc_state.cfg`), `RESCAN`, and 2-step `UNINSTALL` confirmation, plus a working **BGM DLC hook** (`type: "bgm"`, `bgm_race`).
 
 ---
 

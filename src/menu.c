@@ -1,4 +1,5 @@
 #include "menu.h"
+#include "dlc.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -2369,9 +2370,9 @@ static void draw_layout(const menu_state *m, int clock, float screen_w, float sc
  * each time (the graphics rows the build offers: Android's, an iPad's resolution). The touch controls are the CONTROLS screen's. ---- */
 static int option_touch(void) { return hud_style() == HUD_STYLE_TOUCH; }
 
-enum { OK_SWITCH, OK_MIP, OK_RES, OK_AA, OK_SUB, OK_INFO, OK_RUMBLE, OK_PCT, OK_WIN, OK_DISPLAY, OK_NET, OK_ACT, OK_GFX, OK_STEP, OK_PAGE /* (a page of the options: max its MENU_PAGE_*) */ };
+enum { OK_SWITCH, OK_MIP, OK_RES, OK_AA, OK_SUB, OK_INFO, OK_RUMBLE, OK_PCT, OK_WIN, OK_DISPLAY, OK_NET, OK_ACT, OK_GFX, OK_STEP, OK_PAGE, OK_DLC /* (a page of the options: max its MENU_PAGE_*) */ };
 #define IS_RES(r) ((r)->kind == OK_RES || (r)->kind == OK_WIN) /* a choice of two, the value the chip (0 the left) */
-#define IS_SUB(r) ((r)->kind == OK_SUB || (r)->kind == OK_INFO || (r)->kind == OK_RUMBLE || (r)->kind == OK_DISPLAY || (r)->kind == OK_NET || (r)->kind == OK_ACT || (r)->kind == OK_GFX || (r)->kind == OK_PAGE) /* a row that is a button to another screen */
+#define IS_SUB(r) ((r)->kind == OK_SUB || (r)->kind == OK_INFO || (r)->kind == OK_RUMBLE || (r)->kind == OK_DISPLAY || (r)->kind == OK_NET || (r)->kind == OK_ACT || (r)->kind == OK_GFX || (r)->kind == OK_PAGE || (r)->kind == OK_DLC) /* a row that is a button to another screen */
 typedef struct { const char *name, *note; int kind; int *v; int max; const char *const *names; } orow; /* (OK_STEP: the value 0..max, named by names) */
 static const char *const AA_NAME[3] = { "OFF", "2X", "4X" };
 static const char *const ANISO_NAME[5] = { "OFF", "2X", "4X", "8X", "16X" };
@@ -2424,12 +2425,15 @@ static int option_rows(menu_state *m, orow r[16]) {
   r[n++] = (orow){ "VIBRATION", "CONTROLLER RUMBLE: WALL HITS, EXPANSION JOINTS AND TIRE SLIP", OK_RUMBLE, NULL };
   if (m->pad_pair_row) r[n++] = (orow){ "PAIR CONTROLLERS", "OPEN THE SYSTEM CONTROLLER PAIRING AND GRIP ORDER SCREEN (1P - 4P)", OK_ACT, &OPT_PAIR_ID };
   r[n++] = (orow){ "NETWORK OPTIONS", "TOOLS FOR FIXING VERSUS CONNECTION PROBLEMS", OK_NET, NULL };
+  r[n++] = (orow){ "DLC MANAGER", "ENABLE, DISABLE, SCAN OR UNINSTALL INSTALLED CONTENT PACKS (.FURA-DLC)", OK_DLC, NULL };
   r[n++] = (orow){ "DEBUG OPTIONS", "ADDITIONAL INFORMATION READOUTS", OK_SUB, NULL };
   r[n++] = (orow){ "INFORMATION", "ABOUT THIS PORT", OK_INFO, NULL };
   return n;
 }
 
 static const char *const ASPECT_NAME[MENU_ASPECTS] = { "FREE", "4:3", "16:9" };
+static const char *const DEFCAM_NAME[4] = { "ARCADE CHASE", "DYNAMIC CHASE", "HOOD", "BUMPER" };
+static const char *const CHASEFEEL_NAME[3] = { "TIGHT", "BALANCED", "LOOSE" };
 
 /* a page of the game options (MENU_GRAPHICS, m->opt_page): GAMEPLAY how the game plays, DISPLAY how the picture reaches the screen, GRAPHICS what costs the GPU */
 static int page_rows(menu_state *m, int page, orow r[16]) {
@@ -2438,6 +2442,8 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     r[n++] = (orow){ "TIME LIMIT", "OFF: THE RACE TIMER STAYS AT 999 AND NEVER RUNS OUT. IN VERSUS THE HOST'S SETTING COUNTS", OK_SWITCH, &m->timer_on };
     r[n++] = (orow){ "MILEAGE SCREEN", "SHOW THE MILEAGE TALLY AFTER A SINGLE PLAYER GAME", OK_SWITCH, &m->milage_on };
     r[n++] = (orow){ "CAMERA SHAKE", "HOW MUCH THE VIEW SHAKES AT SPEED AND ON ROUGH ROAD. 0% KEEPS IT STEADY", OK_PCT, &m->cam_shake };
+    r[n++] = (orow){ "DEFAULT CAMERA", "STARTING CAMERA VIEW FOR RACES (CYCLE IN-RACE WITH VIEW BUTTON)", OK_STEP, &m->default_cam, 3, DEFCAM_NAME };
+    r[n++] = (orow){ "CHASE CAM FEEL", "SPRING STIFFNESS FOR DYNAMIC CHASE CAM: LOOSE SWINGS WIDER IN DRIFTS", OK_STEP, &m->chase_feel, 2, CHASEFEEL_NAME };
     r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER CAMERA", OK_SWITCH, &m->bm_on };
     r[n++] = (orow){ "BUMPER CAMERA FOV", "THE BUMPER CAMERA'S FIELD OF VIEW, IN DEGREES FROM TOP TO BOTTOM.\nARCADE IS THE ORIGINAL; HIGHER SEES MORE", OK_STEP, &m->roof_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
     r[n++] = (orow){ "ROTARY BUZZER", "THE TONE THE MAZDA ROTARY CARS SOUND AT THE REV LIMIT, AS IN THE ARCADE", OK_SWITCH, &m->rev_tone_on };
@@ -2633,6 +2639,13 @@ static void hudopt_enter(menu_state *m) {
 
 static void portinfo_enter(menu_state *m) {
   go(m, MENU_PORTINFO);
+}
+
+static void dlc_enter(menu_state *m) {
+  dlc_scan();
+  go(m, MENU_DLC);
+  m->dlc_row = 0;
+  m->dlc_confirm = 0;
 }
 
 /* the vibration screen (MENU_RUMBLE): each effect's strength in tenths; the controller's rumble is the sum of what they make */
@@ -3057,8 +3070,134 @@ static void option_step(menu_state *m, const menu_in *in) {
     }
     else if (kind == OK_PAGE) graphics_enter(m, r[m->focus].max);
     else if (kind == OK_NET) net_enter(m);
+    else if (kind == OK_DLC) dlc_enter(m);
     else hudopt_enter(m);
   }
+}
+
+static void dlc_step(menu_state *m, const menu_in *in) {
+  int cnt = dlc_count();
+  int rows = cnt + 1; /* packs 0..cnt-1, plus RESCAN row at cnt */
+  if (m->dlc_row >= rows) m->dlc_row = rows - 1;
+  if (m->dlc_row < 0) m->dlc_row = 0;
+  if (in->back) {
+    snd_menu(SND_CANCEL);
+    if (m->dlc_confirm) { m->dlc_confirm = 0; return; }
+    option_back_to(m, OK_DLC);
+    return;
+  }
+  if (in->dy) {
+    m->dlc_row = (m->dlc_row + (in->dy > 0 ? 1 : rows - 1)) % rows;
+    m->dlc_confirm = 0;
+    snd_menu(SND_CURSOR);
+    return;
+  }
+  if (m->dlc_row < cnt) {
+    if (in->view) {
+      if (m->dlc_confirm == m->dlc_row + 1) {
+        dlc_uninstall(m->dlc_row);
+        m->dlc_confirm = 0;
+        if (m->dlc_row > dlc_count()) m->dlc_row = dlc_count();
+        snd_menu(SND_SELECT);
+      } else {
+        m->dlc_confirm = m->dlc_row + 1;
+        snd_menu(SND_CURSOR);
+      }
+      return;
+    }
+    if (in->ok && m->dlc_confirm == m->dlc_row + 1) {
+      dlc_uninstall(m->dlc_row);
+      m->dlc_confirm = 0;
+      if (m->dlc_row > dlc_count()) m->dlc_row = dlc_count();
+      snd_menu(SND_SELECT);
+      return;
+    }
+    if (in->ok || in->dx) {
+      const dlc_pack *pk = dlc_get(m->dlc_row);
+      if (pk) {
+        int want = in->dx ? (in->dx < 0 ? 1 : 0) : !pk->enabled;
+        dlc_set_enabled(m->dlc_row, want);
+        m->dlc_confirm = 0;
+        snd_menu(SND_SELECT);
+      }
+      return;
+    }
+  } else if (in->ok) {
+    dlc_scan();
+    m->dlc_confirm = 0;
+    m->dlc_row = 0;
+    snd_menu(SND_SELECT);
+  }
+}
+
+static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
+  const float k = 1.6f;
+  draw_back(ID.bg, clock % 600, 1);
+  anm_draw(ID.line, clock % anm_frames(ID.line), 1);
+  draw_bottom(bars, 1);
+  draw_topbar(bars, 1, NULL);
+  hud_ui_begin(screen_w, screen_h);
+  hud_ui_text("DLC MANAGER", 28.0f * k, 34.0f * k, 3.6f, 1, 1, 1, 1);
+
+  int cnt = dlc_count();
+  int rows = cnt + 1;
+  int sel = m->dlc_row < 0 ? 0 : (m->dlc_row >= rows ? rows - 1 : m->dlc_row);
+  int max_vis = 7;
+  int start = sel >= max_vis ? sel - max_vis + 1 : 0;
+
+  if (cnt == 0) {
+    hud_ui_text("NO DLC PACKS INSTALLED", 24.0f * k, 118.0f * k, 2.8f, 1.0f, 0.7f, 0.25f, 1);
+    hud_ui_text("DROP UNPACKED PACK FOLDERS OR .FURA-DLC ZIPS INTO:", 24.0f * k, 152.0f * k, 1.9f, 0.85f, 0.85f, 0.85f, 1);
+    hud_ui_text(dlc_root_dir(), 24.0f * k, 174.0f * k, 1.8f, 0.55f, 0.9f, 1.0f, 1);
+  }
+
+  float y0 = cnt == 0 ? 235.0f : 104.0f;
+  float dy = 34.0f;
+  for (int vi = 0; vi < max_vis && start + vi < rows; ++vi) {
+    int idx = start + vi;
+    float y = y0 + vi * dy;
+    int is_sel = (idx == sel);
+    hud_ui_rect(20.0f * k, (y - 14.0f) * k, 600.0f * k, 28.0f * k,
+                is_sel ? 0.28f : 0.05f, is_sel ? 0.14f : 0.06f, is_sel ? 0.04f : 0.09f, is_sel ? 0.92f : 0.65f);
+    if (is_sel) hud_ui_rect(20.0f * k, (y - 14.0f) * k, 4.0f * k, 28.0f * k, 1.0f, 0.50f, 0.08f, 1.0f);
+
+    if (idx < cnt) {
+      const dlc_pack *pk = dlc_get(idx);
+      char lbl[120];
+      snprintf(lbl, sizeof lbl, "[%s] %s", dlc_type_name(pk->type), pk->name);
+      hud_ui_text(lbl, 32.0f * k, (y - 6.0f) * k, 2.2f, 1, 1, 1, is_sel ? 1.0f : 0.82f);
+      const char *st = pk->enabled ? "ON" : "OFF";
+      hud_ui_rect(510.0f * k, (y - 11.0f) * k, 96.0f * k, 22.0f * k,
+                  pk->enabled ? 0.12f : 0.25f, pk->enabled ? 0.42f : 0.12f, pk->enabled ? 0.18f : 0.12f, 0.92f);
+      float tw = hud_ui_text_width(st, 2.1f);
+      hud_ui_text(st, 558.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.1f, 1, 1, 1, 1);
+    } else {
+      hud_ui_text("RESCAN DLC FOLDER", 32.0f * k, (y - 6.0f) * k, 2.2f, 0.65f, 0.92f, 1.0f, 1);
+      hud_ui_rect(510.0f * k, (y - 11.0f) * k, 96.0f * k, 22.0f * k, 0.12f, 0.22f, 0.38f, 0.92f);
+      float tw = hud_ui_text_width("SCAN", 2.1f);
+      hud_ui_text("SCAN", 558.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.1f, 1, 1, 1, 1);
+    }
+  }
+
+  /* Bottom info / confirmation banner */
+  if (m->dlc_confirm > 0 && m->dlc_confirm <= cnt) {
+    const dlc_pack *pk = dlc_get(m->dlc_confirm - 1);
+    char warn[160];
+    snprintf(warn, sizeof warn, "PRESS OK OR VIEW AGAIN TO UNINSTALL '%s' (BACK TO CANCEL)", pk ? pk->name : "");
+    hud_ui_rect(20.0f * k, 354.0f * k, 600.0f * k, 34.0f * k, 0.45f, 0.08f, 0.08f, 0.92f);
+    hud_ui_text(warn, 28.0f * k, 364.0f * k, 1.8f, 1.0f, 0.92f, 0.85f, 1);
+  } else if (sel < cnt) {
+    const dlc_pack *pk = dlc_get(sel);
+    char meta[160];
+    snprintf(meta, sizeof meta, "V%s BY %s  |  OK/LR: TOGGLE  |  VIEW: UNINSTALL", pk->version, pk->author);
+    hud_ui_text(meta, 24.0f * k, 356.0f * k, 1.7f, 1.0f, 0.72f, 0.28f, 1);
+    if (pk->desc[0]) hud_ui_text(pk->desc, 24.0f * k, 374.0f * k, 1.7f, 0.85f, 0.85f, 0.85f, 1);
+  } else {
+    char hint[180];
+    snprintf(hint, sizeof hint, "SCAN %s FOR NEW UNPACKED FOLDERS OR .FURA-DLC ZIPS", dlc_root_dir());
+    hud_ui_text(hint, 24.0f * k, 364.0f * k, 1.7f, 0.85f, 0.85f, 0.85f, 1);
+  }
+  hud_ui_end();
 }
 
 /* ---- the port's information screen (MENU_PORTINFO, the game options' INFORMATION): the credits and notice ---- */
@@ -8341,7 +8480,7 @@ void menu_init(menu_state *m) {
   m->vol[6] = 3; /* (the traffic a little under the arcade's: its cars' engines, high and close, stood out) */
   m->vol[7] = 5; /* (the tyres' and brakes' squeal: the arcade's) */
   m->ten_beep = 1;
-  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->key_alpha = 10;
+  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->default_cam = 0, m->chase_feel = 1, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->key_alpha = 10;
   m->fog_lv = MENU_FOG_ARCADE, m->blur_pct = 10, m->roof_fov = 0, m->glow_on = 1; /* (FOG, SPEED BLUR, BUMPER CAMERA FOV: the arcade's) */
   m->mip = 2;
   /* (the SSAO off: its 20 ms on the Mi 6 cost the 60 fps) */
@@ -12729,6 +12868,10 @@ static void step(menu_state *m) {
     portinfo_step(m, &in);
     return;
   }
+  if (m->screen == MENU_DLC) {
+    dlc_step(m, &in);
+    return;
+  }
   if (m->screen == MENU_RUMBLE) {
     rumble_step(m, &in);
     return;
@@ -13316,7 +13459,7 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
     bottom_kind = m->card_back == MENU_SETTING ? BK_GC : !cardpages_ok() ? BK_GC : m->card_page == CP_TA ? BK_BP_GC_VS : BK_BP_GC;
     break;
   case MENU_CAR: case MENU_COLOR: case MENU_COURSE: case MENU_BGM: case MENU_TEN_COURSE: case MENU_TEN_LEVEL: case MENU_GARAGE: case MENU_NAME:
-  case MENU_OPTION: case MENU_SAVE: case MENU_BINDINGS: case MENU_HUDOPT: case MENU_VOLUME: case MENU_PORTINFO: case MENU_RUMBLE: case MENU_DISPLAY: case MENU_NETWORK: case MENU_GRAPHICS: case MENU_LOCAL_SETUP: case MENU_NPC_VS:
+  case MENU_OPTION: case MENU_SAVE: case MENU_BINDINGS: case MENU_HUDOPT: case MENU_VOLUME: case MENU_PORTINFO: case MENU_RUMBLE: case MENU_DISPLAY: case MENU_NETWORK: case MENU_GRAPHICS: case MENU_LOCAL_SETUP: case MENU_NPC_VS: case MENU_DLC:
     bottom_kind = BK_HS_BB_GD;
     break;
   default: bottom_kind = BK_NONE; break;
@@ -13487,6 +13630,13 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
   if (m->screen == MENU_PORTINFO) {
     if (m->t < FADE) fade = (float)(m->t + 1) / FADE;
     draw_portinfo(m, clock, bars, screen_w, screen_h);
+    hud_draw_menu_keys(screen_w, screen_h, m->key_held, 0, 1);
+    anm_fill(0, 0, 0, 1.0f - fade);
+    return;
+  }
+  if (m->screen == MENU_DLC) {
+    if (m->t < FADE) fade = (float)(m->t + 1) / FADE;
+    draw_dlc(m, clock, bars, screen_w, screen_h);
     hud_draw_menu_keys(screen_w, screen_h, m->key_held, 0, 1);
     anm_fill(0, 0, 0, 1.0f - fade);
     return;

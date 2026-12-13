@@ -68,7 +68,7 @@ static SDL_Thread *SDL_CreateThread(sdl_thread_fn fn, const char *name, void *ar
 static struct {
   SDL_mutex *m;
   SDL_cond *cv;
-  char dir[1024], want[96];
+  char dir[1024], want[512];
   char next[96];  /* the track queued to follow this one when it ends (bgm_next) */
   short *nbuf;    /* ...decoded whole ahead, with its length, once ready */
   int nlen, nserial;
@@ -90,7 +90,7 @@ static int decoder(void *arg) {
   static short tmp[CHUNK * 2];
   static short out[(CHUNK * 2 + 64) * 2];
   for (;;) {
-    char name[96], path[1200];
+    char name[512], path[1200];
     SDL_LockMutex(B.m);
     while (B.serial == done) SDL_CondWait(B.cv, B.m);
     int my = done = B.serial;
@@ -98,7 +98,10 @@ static int decoder(void *arg) {
     SDL_UnlockMutex(B.m);
     if (!name[0]) continue;
 
-    snprintf(path, sizeof path, "%s/sound/bgm/%s.ogg", B.dir, name);
+    if (name[0] == '/' || strstr(name, ":/") || strstr(name, ":\\"))
+      snprintf(path, sizeof path, "%s", name);
+    else
+      snprintf(path, sizeof path, "%s/sound/bgm/%s.ogg", B.dir, name);
     int err = 0;
     stb_vorbis *v = stb_vorbis_open_filename(path, &err, NULL);
     if (!v) {

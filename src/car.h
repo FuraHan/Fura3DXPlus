@@ -254,7 +254,13 @@ enum { CAR_FL, CAR_FR, CAR_RL, CAR_RR };
 
 /* The arcade's play views (EPlayView): 1 is the default view behind the car,
  * 0 the view from the car's roof. */
-enum { CAR_VIEW_ROOF = 0, CAR_VIEW_BEHIND = 1 };
+enum {
+  CAR_VIEW_ROOF   = 0, /* Arcade Bumper / Roof cam (with rear-view mirror) */
+  CAR_VIEW_BEHIND = 1, /* Arcade Rigid Chase cam */
+  CAR_VIEW_HOOD   = 2, /* Bonnet / Hood cam (renders own car hood) */
+  CAR_VIEW_CHASE  = 3, /* Dynamic / Traditional spring-damped Chase cam */
+  CAR_VIEW_COUNT  = 4
+};
 
 /* The course cards of the arcade's course select (menu_layout_ta_course), in their order:
  * C1 in, C1 out, New Belt Line CCW/CW, Wangan, Yokohane (K1), Nagoya, Osaka, Fukuoka,
@@ -395,6 +401,8 @@ const char *car_jct_block_name(int id);
 int car_title_list(const unsigned char *data, int n, int out[3]);
 /* Which view the camera follows from the next frame on. */
 void car_view(int view);
+/* Dynamic Chase Cam feel: 0 = TIGHT, 1 = BALANCED (default), 2 = LOOSE */
+void car_chase_feel(int feel);
 /* how much of the camera's shake shows, in tenths 0..10 (10 the arcade's own, less is a camera smoothed over the car's own frame, 0 steady) */
 void car_shake(int tenths);
 void car_cam_split(int on);

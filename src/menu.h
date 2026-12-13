@@ -126,9 +126,13 @@ typedef struct {
   int mip;      /* the textures' sharpness (HUD OPTIONS): 0 soft .. 3 sharpest (the mip bias 0, -1, -2, -3), 2 by default */
   int rum[4];   /* the controller vibration (MENU_RUMBLE), each in tenths 0..10: overall, wall hits, expansion joints, tyre slip */
   int cam_shake; /* the camera shake in tenths 0..10 (CAMERA SHAKE in the game options): 10 is the arcade's own, 0 a steady view */
+  int default_cam; /* DEFAULT CAMERA (0 ARCADE CHASE, 1 DYNAMIC CHASE, 2 HOOD, 3 BUMPER) */
+  int chase_feel;  /* CHASE CAM FEEL (0 TIGHT, 1 BALANCED, 2 LOOSE) */
   int rum_row;  /* the vibration screen's row */
   int disp_row; /* the display options screen's row (MENU_DISPLAY, PC) */
   int gfx_row;  /* the graphics screen's row (MENU_GRAPHICS) */
+  int dlc_row;  /* the DLC Manager screen's row (MENU_DLC) */
+  int dlc_confirm; /* 1-based pack index armed for uninstall confirmation (0 none) */
   int rev_tone_on; /* ROTARY BUZZER (options screen, saved, on by default): the rotary cars' rev limit tone (snd_set_rev_tone) */
   int timer_on;  /* TIME LIMIT (options screen, saved, on by default): off holds a race's time at 999 (car_set_timer_off); the versus host's goes to all */
   int smooth_on; /* SMOOTH MOTION (graphics screen, saved, on by default): a race is drawn between the physics' steps where the display needs it (app.c want_smooth) */
@@ -614,7 +618,7 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_ST_LEVEL, MENU_ST_RIVAL, MENU_PRE, MENU_ST_TUNE, MENU_TEN_COURSE, MENU_TEN_LEVEL,
        MENU_TG_GET, MENU_TG_AERO, MENU_TG_PART, MENU_TG_WEAR, MENU_OPTION, MENU_SAVE, MENU_HAVE, MENU_GARAGE,
        MENU_CARD, MENU_LVUP, MENU_ST_EFF, MENU_TG_WHEEL, MENU_TG_SELECT, MENU_TG_MAKER, MENU_NAME,
-       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_LOCAL_SETUP, MENU_NPC_VS };
+       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_LOCAL_SETUP, MENU_NPC_VS, MENU_DLC };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS };
 /* ANISOTROPIC FILTERING's steps as the degree asked for (render_aniso: 1 off) */
 static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };
