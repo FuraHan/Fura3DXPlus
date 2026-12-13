@@ -1248,6 +1248,9 @@ int main(int argc, char **argv) {
   }
 #endif
   fprintf(stderr, "GL %s | %s | window %dx%d\n", glGetString(GL_RENDERER), glGetString(GL_VERSION), P.win_w, P.win_h);
+#ifdef FURA_SWITCH_DEBUG
+  setvbuf(stderr, NULL, _IONBF, 0);
+#endif
 
   bind_set_key_namer(key_name);
   app_save_dir(P.save_dir);

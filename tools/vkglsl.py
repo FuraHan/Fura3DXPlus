@@ -336,7 +336,7 @@ def dksh_table(d, out):
         f.write('#include "dkgl.h"\n\n')
         for i, (k, refl, (vb, fb)) in enumerate(rows):
             for tag, b in (('v', vb), ('f', fb)):
-                f.write('static const uint8_t dksh%d%s[%d] = {' % (i, tag, len(b)))
+                f.write('static const uint8_t __attribute__((aligned(8))) dksh%d%s[%d] = {' % (i, tag, len(b)))
                 for j, x in enumerate(b):
                     f.write(('\n  ' if j % 16 == 0 else ' ') + '0x%02x,' % x)
                 f.write('\n};\n')

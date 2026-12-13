@@ -10,7 +10,7 @@
 #include <string.h>
 
 #define FB_N 2
-#define MAX_TEX 4096
+#define MAX_TEX 2048
 #define MAX_BUF 4096
 #define MAX_VAO 1024
 #define MAX_FBO 64
@@ -104,6 +104,7 @@ typedef struct {
 typedef struct {
   int alive;
   GLuint color_tex;
+  GLuint color_rbo;
   GLuint depth_rbo;
   GLuint stencil_rbo;
 } dk_fbo;
@@ -459,24 +460,33 @@ static void make_white_tex(void) {
   D.has_white = 1;
 }
 
+static void dk_debug_cb(void *user, const char *context, DkResult result, const char *message) {
+  (void)user;
+  fprintf(stderr, "deko3d [%s] rc=%d: %s\n", context ? context : "?", (int)result, message ? message : "");
+  fflush(stderr);
+}
+
 static void create_swapchain_images(int w, int h) {
   D.win_w = w;
   D.win_h = h;
+  NWindow *nwin = nwindowGetDefault();
 
   DkImageLayoutMaker lm;
   dkImageLayoutMakerDefaults(&lm, D.dev);
-  lm.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine | DkImageFlags_HwCompression;
+  lm.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine;
   lm.format = DkImageFormat_RGBA8_Unorm;
   lm.dimensions[0] = (uint32_t)w;
   lm.dimensions[1] = (uint32_t)h;
   DkImageLayout fb_lay;
   dkImageLayoutInitialize(&fb_lay, &lm);
   uint32_t fb_sz = ALIGN_UP((uint32_t)dkImageLayoutGetSize(&fb_lay), dkImageLayoutGetAlignment(&fb_lay));
+  fprintf(stderr, "dkgl: sc1 fb_sz=%u align=%u\n", fb_sz, dkImageLayoutGetAlignment(&fb_lay)); fflush(stderr);
 
   DkMemBlockMaker mm;
   dkMemBlockMakerDefaults(&mm, D.dev, ALIGN_UP(fb_sz * FB_N, DK_MEMBLOCK_ALIGNMENT));
   mm.flags = DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image;
   D.fb_mem = dkMemBlockCreate(&mm);
+  if (!D.fb_mem) { fprintf(stderr, "dkgl: fb_mem create failed\n"); fflush(stderr); return; }
 
   DkImage const *imgs[FB_N];
   for (int i = 0; i < FB_N; ++i) {
@@ -484,10 +494,11 @@ static void create_swapchain_images(int w, int h) {
     dkImageViewDefaults(&D.fb_view[i], &D.fb_img[i]);
     imgs[i] = &D.fb_img[i];
   }
+  fprintf(stderr, "dkgl: sc2 fb_imgs ok\n"); fflush(stderr);
 
   DkImageLayoutMaker dlm;
   dkImageLayoutMakerDefaults(&dlm, D.dev);
-  dlm.flags = DkImageFlags_UsageRender | DkImageFlags_HwCompression;
+  dlm.flags = DkImageFlags_UsageRender;
   dlm.format = DkImageFormat_Z24S8;
   dlm.dimensions[0] = (uint32_t)w;
   dlm.dimensions[1] = (uint32_t)h;
@@ -497,13 +508,18 @@ static void create_swapchain_images(int w, int h) {
   dkMemBlockMakerDefaults(&dmm, D.dev, ALIGN_UP((uint32_t)dkImageLayoutGetSize(&ds_lay), DK_MEMBLOCK_ALIGNMENT));
   dmm.flags = DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image;
   D.ds_mem = dkMemBlockCreate(&dmm);
+  if (!D.ds_mem) { fprintf(stderr, "dkgl: ds_mem create failed\n"); fflush(stderr); return; }
   dkImageInitialize(&D.ds_img, &ds_lay, D.ds_mem, 0);
   dkImageViewDefaults(&D.ds_view, &D.ds_img);
+  fprintf(stderr, "dkgl: sc3 ds_img ok, calling dkSwapchainCreate\n"); fflush(stderr);
 
   DkSwapchainMaker sm;
-  dkSwapchainMakerDefaults(&sm, D.dev, nwindowGetDefault(), imgs, FB_N);
+  dkSwapchainMakerDefaults(&sm, D.dev, nwin, imgs, FB_N);
   D.swapchain = dkSwapchainCreate(&sm);
+  if (!D.swapchain) { fprintf(stderr, "dkgl: dkSwapchainCreate failed\n"); fflush(stderr); return; }
+  fprintf(stderr, "dkgl: sc4 swapchain ok, acquiring image\n"); fflush(stderr);
   D.swap_slot = dkQueueAcquireImage(D.queue, D.swapchain);
+  fprintf(stderr, "dkgl: sc5 acquired slot=%d\n", D.swap_slot); fflush(stderr);
 }
 
 static void destroy_swapchain_images(void) {
@@ -528,23 +544,27 @@ static void begin_frame_cmdbuf(void) {
 
 int dkgl_create(int w, int h) {
   memset(&D, 0, sizeof D);
+  fprintf(stderr, "dkgl: creating device (%dx%d)\n", w, h); fflush(stderr);
   DkDeviceMaker dm;
   dkDeviceMakerDefaults(&dm);
+  dm.cbDebug = dk_debug_cb;
   dm.flags = DkDeviceFlags_OriginLowerLeft | DkDeviceFlags_DepthMinusOneToOne;
   D.dev = dkDeviceCreate(&dm);
-  if (!D.dev) return -1;
+  if (!D.dev) { fprintf(stderr, "dkgl: dkDeviceCreate failed\n"); fflush(stderr); return -1; }
 
   DkQueueMaker qm;
   dkQueueMakerDefaults(&qm, D.dev);
   qm.flags = DkQueueFlags_Graphics;
   D.queue = dkQueueCreate(&qm);
-  if (!D.queue) return -1;
+  if (!D.queue) { fprintf(stderr, "dkgl: dkQueueCreate failed\n"); fflush(stderr); return -1; }
 
   DkCmdBufMaker cm;
   dkCmdBufMakerDefaults(&cm, D.dev);
   cm.cbAddMem = cmdbuf_add_mem_cb;
   D.cmdbuf = dkCmdBufCreate(&cm);
+  if (!D.cmdbuf) { fprintf(stderr, "dkgl: dkCmdBufCreate failed\n"); fflush(stderr); return -1; }
 
+  fprintf(stderr, "dkgl: allocating per-frame rings\n"); fflush(stderr);
   for (int i = 0; i < FB_N; ++i) {
     DkMemBlockMaker mm;
     dkMemBlockMakerDefaults(&mm, D.dev, CMD_MEM_SZ);
@@ -554,12 +574,14 @@ int dkgl_create(int w, int h) {
     dkMemBlockMakerDefaults(&mm, D.dev, UBO_MEM_SZ);
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     D.ubo_mem[i] = dkMemBlockCreate(&mm);
+    if (!D.ubo_mem[i]) { fprintf(stderr, "dkgl: ubo_mem[%d] failed\n", i); fflush(stderr); return -1; }
     D.ubo_cpu[i] = (uint8_t *)dkMemBlockGetCpuAddr(D.ubo_mem[i]);
     D.ubo_gpu[i] = dkMemBlockGetGpuAddr(D.ubo_mem[i]);
 
     dkMemBlockMakerDefaults(&mm, D.dev, VTX_MEM_SZ);
     mm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached;
     D.vtx_mem[i] = dkMemBlockCreate(&mm);
+    if (!D.vtx_mem[i]) { fprintf(stderr, "dkgl: vtx_mem[%d] failed\n", i); fflush(stderr); return -1; }
     D.vtx_cpu[i] = (uint8_t *)dkMemBlockGetCpuAddr(D.vtx_mem[i]);
     D.vtx_gpu[i] = dkMemBlockGetGpuAddr(D.vtx_mem[i]);
   }
@@ -568,6 +590,7 @@ int dkgl_create(int w, int h) {
   dkMemBlockMakerDefaults(&cmm, D.dev, CODE_MEM_SZ);
   cmm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_Code;
   D.code_mem = dkMemBlockCreate(&cmm);
+  if (!D.code_mem) { fprintf(stderr, "dkgl: code_mem failed\n"); fflush(stderr); return -1; }
   D.code_cpu = (uint8_t *)dkMemBlockGetCpuAddr(D.code_mem);
 
   uint32_t img_desc_sz = ALIGN_UP(MAX_TEX * (uint32_t)sizeof(DkImageDescriptor), DK_IMAGE_DESCRIPTOR_ALIGNMENT);
@@ -576,6 +599,7 @@ int dkgl_create(int w, int h) {
   dkMemBlockMakerDefaults(&dsm, D.dev, ALIGN_UP(img_desc_sz + samp_desc_sz, DK_MEMBLOCK_ALIGNMENT));
   dsm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_ZeroFillInit;
   D.desc_mem = dkMemBlockCreate(&dsm);
+  if (!D.desc_mem) { fprintf(stderr, "dkgl: desc_mem failed\n"); fflush(stderr); return -1; }
   uint8_t *dcpu = (uint8_t *)dkMemBlockGetCpuAddr(D.desc_mem);
   DkGpuAddr dgpu = dkMemBlockGetGpuAddr(D.desc_mem);
   D.img_desc = (DkImageDescriptor *)dcpu;
@@ -583,7 +607,9 @@ int dkgl_create(int w, int h) {
   D.samp_desc = (DkSamplerDescriptor *)(dcpu + img_desc_sz);
   D.samp_desc_gpu = dgpu + img_desc_sz;
 
+  fprintf(stderr, "dkgl: creating swapchain\n"); fflush(stderr);
   create_swapchain_images(w, h);
+  if (!D.swapchain) return -1;
 
   /* Default GLES2 state */
   D.vaos[0].alive = 1;
@@ -608,9 +634,12 @@ int dkgl_create(int w, int h) {
   }
 
   D.ready = 1;
+  fprintf(stderr, "dkgl: begin_frame_cmdbuf\n"); fflush(stderr);
   begin_frame_cmdbuf();
+  fprintf(stderr, "dkgl: make_white_tex\n"); fflush(stderr);
   make_white_tex();
   fprintf(stderr, "dkgl: initialized deko3d (%dx%d, %d precompiled shaders)\n", w, h, DKGL_N_PROGS);
+  fflush(stderr);
   return 0;
 }
 
@@ -826,11 +855,21 @@ static void get_fbo_views(GLuint fbo_id, DkImageView const **color_out, DkImageV
     return;
   }
   dk_fbo *f = &D.fbos[fbo_id];
-  *color_out = (f->color_tex && f->color_tex < MAX_TEX && D.texs[f->color_tex].has_image) ? &D.texs[f->color_tex].view : NULL;
+  if (f->color_tex && f->color_tex < MAX_TEX && D.texs[f->color_tex].has_image) {
+    *color_out = &D.texs[f->color_tex].view;
+    if (w_out) *w_out = D.texs[f->color_tex].w;
+    if (h_out) *h_out = D.texs[f->color_tex].h;
+  } else if (f->color_rbo && f->color_rbo < MAX_RBO && D.rbos[f->color_rbo].has_image) {
+    *color_out = &D.rbos[f->color_rbo].view;
+    if (w_out) *w_out = D.rbos[f->color_rbo].w;
+    if (h_out) *h_out = D.rbos[f->color_rbo].h;
+  } else {
+    *color_out = NULL;
+    if (w_out) *w_out = D.win_w;
+    if (h_out) *h_out = D.win_h;
+  }
   GLuint dr = f->depth_rbo ? f->depth_rbo : f->stencil_rbo;
   *depth_out = (dr && dr < MAX_RBO && D.rbos[dr].has_image) ? &D.rbos[dr].view : NULL;
-  if (w_out) *w_out = (f->color_tex && D.texs[f->color_tex].has_image) ? D.texs[f->color_tex].w : D.win_w;
-  if (h_out) *h_out = (f->color_tex && D.texs[f->color_tex].has_image) ? D.texs[f->color_tex].h : D.win_h;
 }
 
 static void ensure_rt_bound(void) {
@@ -1385,7 +1424,8 @@ void dkgl_glFlush(void)  {}
 void dkgl_glFramebufferRenderbuffer(GLenum target, GLenum attachment, GLenum renderbuffertarget, GLuint renderbuffer) {
   (void)target; (void)renderbuffertarget;
   if (!D.cur_fbo || D.cur_fbo >= MAX_FBO) return;
-  if (attachment == GL_DEPTH_ATTACHMENT) D.fbos[D.cur_fbo].depth_rbo = renderbuffer;
+  if (attachment == GL_COLOR_ATTACHMENT0) { D.fbos[D.cur_fbo].color_rbo = renderbuffer; D.fbos[D.cur_fbo].color_tex = 0; }
+  else if (attachment == GL_DEPTH_ATTACHMENT) D.fbos[D.cur_fbo].depth_rbo = renderbuffer;
   else if (attachment == GL_STENCIL_ATTACHMENT) D.fbos[D.cur_fbo].stencil_rbo = renderbuffer;
   D.dirty |= DIRTY_RT;
 }
@@ -1395,6 +1435,7 @@ void dkgl_glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textar
   if (!D.cur_fbo || D.cur_fbo >= MAX_FBO) return;
   if (attachment == GL_COLOR_ATTACHMENT0) {
     D.fbos[D.cur_fbo].color_tex = texture;
+    D.fbos[D.cur_fbo].color_rbo = 0;
     if (texture && texture < MAX_TEX && D.texs[texture].has_image && !D.texs[texture].is_rt) {
       /* Upgrade texture to UsageRender + Usage2DEngine if it wasn't allocated as RT */
       tex_alloc_image(texture, D.texs[texture].fmt, D.texs[texture].w, D.texs[texture].h, D.texs[texture].mips, 0, 1, NULL);
@@ -1555,10 +1596,14 @@ void dkgl_glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei wi
   (void)target;
   if (!D.cur_rbo || D.cur_rbo >= MAX_RBO || width <= 0 || height <= 0) return;
   dk_rbo *r = &D.rbos[D.cur_rbo];
-  DkImageFormat fmt = (internalformat == GL_RGBA || internalformat == GL_RGBA8_OES) ? DkImageFormat_RGBA8_Unorm : DkImageFormat_Z24S8;
+  DkImageFormat fmt;
+  if (internalformat == GL_RGB565) fmt = DkImageFormat_RGB565_Unorm;
+  else if (internalformat == GL_RGBA || internalformat == GL_RGBA8_OES || internalformat == GL_RGB || internalformat == GL_RGBA4 || internalformat == GL_RGB5_A1)
+    fmt = DkImageFormat_RGBA8_Unorm;
+  else fmt = DkImageFormat_Z24S8;
   DkImageLayoutMaker lm;
   dkImageLayoutMakerDefaults(&lm, D.dev);
-  lm.flags = DkImageFlags_UsageRender | DkImageFlags_HwCompression;
+  lm.flags = DkImageFlags_UsageRender;
   lm.format = fmt;
   lm.dimensions[0] = (uint32_t)width;
   lm.dimensions[1] = (uint32_t)height;
@@ -1613,6 +1658,8 @@ void dkgl_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei
 
   if (type == GL_UNSIGNED_SHORT_5_6_5) {
     fmt = DkImageFormat_RGB565_Unorm; dst_bpp = 2;
+    /* OpenGL GL_UNSIGNED_SHORT_5_6_5 has R in bits 15..11 and B in bits 4..0; Maxwell RGB565_Unorm is reversed. */
+    sw[0] = DkImageSwizzle_Blue; sw[1] = DkImageSwizzle_Green; sw[2] = DkImageSwizzle_Red; sw[3] = DkImageSwizzle_One;
   } else if (type == GL_UNSIGNED_SHORT_4_4_4_4) {
     fmt = DkImageFormat_RGBA8_Unorm; dst_bpp = 4; expand = 2;
   } else if (type == GL_UNSIGNED_SHORT_5_5_5_1) {
