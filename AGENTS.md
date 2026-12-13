@@ -29,7 +29,7 @@
 | `platform/android/` | Android `arm64-v8a` frontend (`main_android.c`, `MainActivity.java`), Vulkan-over-GLES translator (`vkgl.c`), APK builder (`build_apk.py`, `AndroidManifest.xml`). |
 | `platform/sdl2/` | Desktop Linux/Windows/macOS SDL2 frontend (`main_sdl.c`), BGM, movie, wheel helpers. |
 | `tools/` | Asset converters (`menupack.py`, `extrapack.py`), physics recompiler (`recomp/`), setup scripts (`setup_switch.py`). |
-| `docs/` | Developer & fork porting guides — **`docs/UI_REFERENCE.md`**, `docs/LOCAL_MULTIPLAYER.md`, `docs/ANDROID.md`, `docs/AI_NPC.md`, `docs/CROSSPLATFORM_NET.md`, `docs/CUSTOM_ASSETS_AND_SETUP.md`, `docs/ARCHITECTURE.md`, `docs/SWITCH.md`, `docs/TESTING.md`. |
+| `docs/` | Developer & fork porting guides — **`docs/UI_REFERENCE.md`**, `docs/LOCAL_MULTIPLAYER.md`, `docs/ANDROID.md`, `docs/AI_NPC.md`, `docs/CROSSPLATFORM_NET.md`, `docs/CUSTOM_ASSETS_AND_SETUP.md`, `docs/DEKO3D_SWITCH.md`, `docs/ARCHITECTURE.md`, `docs/SWITCH.md`, `docs/TESTING.md`. |
 | `ui-reference/` | Captured 1280×720 UI screenshots (`screenshots/`) + JSON catalogs (`catalog/menu_screens.json`, `ui_design_tokens.json`, `menu_animations.json`). |
 
 ---

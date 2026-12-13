@@ -84,6 +84,7 @@ hooks in `src/app.h` rather than assuming a desktop PC keyboard or display:
 - [Tactical AI Racers & NPC Versus](AI_NPC.md)
 - [Cross-Platform Online & LAN Versus (Switch ↔ PC)](CROSSPLATFORM_NET.md)
 - [Unified Setup, Custom Assets & Switch Hardening](CUSTOM_ASSETS_AND_SETUP.md)
+- [Nintendo Switch `deko3d` Backend (`dkgl`, Planned / Dry-Run Verified)](DEKO3D_SWITCH.md)
 
 ## Conventions
 
