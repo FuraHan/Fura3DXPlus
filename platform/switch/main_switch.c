@@ -1156,7 +1156,11 @@ int main(int argc, char **argv) {
   SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 
+#ifdef WMMT_DK
+  if (SDL_Init(SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK) != 0) {
+#else
   if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK) != 0) {
+#endif
     fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
 #ifdef __SWITCH__
     nx_boost_clocks_restore();
@@ -1182,6 +1186,21 @@ int main(int argc, char **argv) {
   nx_rumble_init();
 #endif
 
+#ifdef WMMT_DK
+  {
+    int docked = appletGetOperationMode() == AppletOperationMode_Console;
+    P.win_w = docked ? 1920 : 1280;
+    P.win_h = docked ? 1080 : 720;
+    if (dkgl_create(P.win_w, P.win_h) != 0) {
+      fprintf(stderr, "dkgl_create failed\n");
+      SDL_Quit();
+      nx_boost_clocks_restore();
+      if (sock_ok) socketExit();
+      if (nifm_ok) nifmExit();
+      return 1;
+    }
+  }
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
@@ -1227,6 +1246,7 @@ int main(int argc, char **argv) {
     P.win_w = w;
     P.win_h = h;
   }
+#endif
   fprintf(stderr, "GL %s | %s | window %dx%d\n", glGetString(GL_RENDERER), glGetString(GL_VERSION), P.win_w, P.win_h);
 
   bind_set_key_namer(key_name);
@@ -1312,6 +1332,18 @@ int main(int argc, char **argv) {
       break;
     }
 
+#ifdef WMMT_DK
+    {
+      int docked = appletGetOperationMode() == AppletOperationMode_Console;
+      int nw = docked ? 1920 : 1280, nh = docked ? 1080 : 720;
+      if (nw != P.win_w || nh != P.win_h) {
+        P.win_w = nw; P.win_h = nh;
+        dkgl_resize(P.win_w, P.win_h);
+        fit_window(P.win_w, P.win_h, &fb_w, &fb_h);
+        app_resize(fb_w, fb_h);
+      }
+    }
+#endif
     if (P.resized) {
       P.resized = 0;
       fit_window(P.win_w, P.win_h, &fb_w, &fb_h);
@@ -1346,6 +1378,9 @@ int main(int argc, char **argv) {
       int pair_min = 1, pair_max = 4;
       if (app_pad_pair_req(&pair_min, &pair_max)) {
 #ifdef __SWITCH__
+#ifdef WMMT_DK
+        dkgl_wait_idle();
+#endif
         nx_show_controller_support(pair_min, pair_max);
         last = now_s();
 #endif
@@ -1357,6 +1392,9 @@ int main(int argc, char **argv) {
       char kbd_buf[64] = { 0 };
       if (app_vs_kbd_req(kbd_buf, sizeof kbd_buf)) {
 #ifdef __SWITCH__
+#ifdef WMMT_DK
+        dkgl_wait_idle();
+#endif
         nx_show_vs_keyboard(kbd_buf, sizeof kbd_buf);
         app_vs_set_addr(kbd_buf);
         last = now_s();
@@ -1369,8 +1407,13 @@ int main(int argc, char **argv) {
     last = now;
 
     int level = app_black_level();
+#ifndef WMMT_DK
     if (level > 0) lv_ensure(fb_w, fb_h);
     glBindFramebuffer(GL_FRAMEBUFFER, level > 0 ? LV.fbo : 0);
+#else
+    level = 0;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+#endif
 
     app_frame(dt);
 
@@ -1401,10 +1444,16 @@ int main(int argc, char **argv) {
     bgm_level(app_bgm_level());
 
     if (movie_active()) movie_draw(level > 0 ? fb_w : P.win_w, level > 0 ? fb_h : P.win_h);
+#ifndef WMMT_DK
     if (level > 0) lv_present(level, fb_w, fb_h, P.win_w, P.win_h);
+#endif
 
     double p0 = now_s();
+#ifdef WMMT_DK
+    dkgl_present();
+#else
     SDL_GL_SwapWindow(P.win);
+#endif
     app_frame_done((now_s() - p0) * 1000.0);
   }
 
@@ -1422,8 +1471,12 @@ int main(int argc, char **argv) {
       PAD[i] = NULL;
     }
   }
+#ifdef WMMT_DK
+  dkgl_destroy();
+#else
   if (P.ctx) SDL_GL_DeleteContext(P.ctx);
   if (P.win) SDL_DestroyWindow(P.win);
+#endif
   SDL_Quit();
 
   if (P.log_file[0]) {

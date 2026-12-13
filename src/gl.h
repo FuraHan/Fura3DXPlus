@@ -13,6 +13,10 @@
 #include <GLES2/gl2ext.h>
 #include <EGL/egl.h>
 #include "vkgl.h"
+#elif defined(WMMT_DK)
+#include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
+#include "dkgl.h"
 #elif defined(WMMT_EGL)
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>

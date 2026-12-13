@@ -22,12 +22,14 @@ static inline ssize_t wmmt_nx_pread(int fd, void *buf, size_t n, off_t off) {
 }
 #define pread wmmt_nx_pread
 
+#ifndef WMMT_DK
 /* On Switch we run a single GLES context on the main thread; turning glFinish() into glFlush()
  * prevents synchronous CPU-GPU pipeline stalls during menu loading and race rendering. */
 #define glFinish() glFlush()
 
 /* Prevent default-framebuffer glCopyTexSubImage2D readback stalls in wide_sides() / render_screen_env() */
 #define glCopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height) ((void)0)
+#endif
 #endif
 
 #endif

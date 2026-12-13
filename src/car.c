@@ -25,8 +25,8 @@ void f_89ce5a4(void); /* yt::CTire::GetForce(yt::STireInput const&) const, for c
 #ifdef WMMT_EGL
 #include <stdlib.h>
 void f_89bcca8(void); /* yt::CMcPilot::Drive, for the desktop harness's WMMT_PILOT */
-void f_89c86e8(void); /* yt::CSlitAdv::GetApproxPhi_Sporadically(float ahead_mm, float span_mm) */
 #endif
+void f_89c86e8(void); /* yt::CSlitAdv::GetApproxPhi_Sporadically(float ahead_mm, float span_mm) */
 void f_89ba620(void); /* yt::CMachine::GetInfoCarCamera */
 void f_8982580(void); /* yt::CSeq::GetInfoMirrorCamera */
 void f_8982338(void); /* yt::CSeq::GetInfoCarCamera */

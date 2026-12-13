@@ -1274,11 +1274,20 @@ def make_debug_switch_icon(src_icon):
     return dst
 
 
-def switch_build(icon_arg=None, debug=False):
+def switch_build(icon_arg=None, debug=False, deko3d=False):
     """Build the Switch NRO with devkitPro's make or the portable Linux builder (see docs/SWITCH.md)."""
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
             die("missing %s: run `python build.py data <arcade root>` first" % f)
+
+    if deko3d:
+        dksh_c = os.path.join(ROOT, "platform", "switch", "dkgl_dksh.c")
+        vkprogs = os.path.join(ROOT, "tools", "vkprogs")
+        vkglsl = os.path.join(ROOT, "tools", "vkglsl.py")
+        newest = max([os.path.getmtime(os.path.join(vkprogs, x)) for x in os.listdir(vkprogs) if x.endswith(".txt")] + [os.path.getmtime(vkglsl)])
+        if not os.path.isfile(dksh_c) or os.path.getmtime(dksh_c) < newest:
+            say("Compiling Maxwell .dksh shader table -> %s ..." % dksh_c)
+            run([sys.executable, vkglsl, "dksh", vkprogs, dksh_c], cwd=ROOT)
 
     if icon_arg:
         install_switch_icon(icon_arg)
@@ -1287,8 +1296,19 @@ def switch_build(icon_arg=None, debug=False):
         icon_path = make_debug_switch_icon(icon_path)
     say("Switch icon: %s" % icon_path)
 
-    nro_name = "Fura3DXPlus-debug.nro" if debug else "Fura3DXPlus.nro"
-    make_extra = ["DEBUG_BENCH=1"] if debug else []
+    if deko3d and debug:
+        nro_name = "Fura3DXPlus-dk-debug.nro"
+    elif deko3d:
+        nro_name = "Fura3DXPlus-dk.nro"
+    elif debug:
+        nro_name = "Fura3DXPlus-debug.nro"
+    else:
+        nro_name = "Fura3DXPlus.nro"
+    make_extra = []
+    if deko3d:
+        make_extra.append("USE_DEKO3D=1")
+    if debug:
+        make_extra.append("DEBUG_BENCH=1")
 
     bash = msys2_bash() if os.name == "nt" else None
     local_dkp = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
@@ -1426,6 +1446,7 @@ def main():
     ap.add_argument("--no-embed", action="store_true", help="android: build lightweight APK without embedding output/data/ (push via adb)")
     ap.add_argument("--novk", action="store_true", help="android: use OpenGL ES 3 instead of Vulkan")
     ap.add_argument("--debug", action="store_true", help="switch: build separate Fura3DXPlus-debug.nro with 180-deg flipped icon and benchmark profiler")
+    ap.add_argument("--deko3d", action="store_true", help="switch: use native Maxwell deko3d (dkgl) graphics backend instead of Mesa GLES2")
     a = ap.parse_args()
     if a.gemballa and a.cmd != "wizard":
         why = gemballa.problem(a.gemballa)
@@ -1464,7 +1485,7 @@ def main():
         android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk)
         return
     if a.cmd == "switch":
-        switch_build(a.icon, debug=a.debug)
+        switch_build(a.icon, debug=a.debug, deko3d=a.deko3d)
         return
     if a.cmd == "refresh":
         if not a.arcade:

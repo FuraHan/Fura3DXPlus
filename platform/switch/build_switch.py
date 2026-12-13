@@ -41,11 +41,13 @@ LINUX_PKGS = [
     "devkita64-gcc",
     "general-tools",
     "switch-tools",
+    "uam",
 ]
 LIBS_PKGS = [
     "devkita64-newlib",
     "devkita64-rules",
     "libnx",
+    "deko3d",
     "switch-zlib",
     "switch-libdrm_nouveau",
     "switch-mesa",
@@ -178,8 +180,19 @@ def find_dkp():
 def setup_dkp():
     existing = find_dkp()
     if existing:
-        say("devkitPro ready at:", existing)
-        return existing
+        has_dk = (
+            os.path.isfile(os.path.join(existing, "libnx", "include", "deko3d.h"))
+            or os.path.isfile(os.path.join(existing, "portlibs", "switch", "include", "deko3d.h"))
+            or os.path.isfile(os.path.join(existing, "libnx", "lib", "libdeko3d.a"))
+        )
+        has_uam = os.path.isfile(os.path.join(existing, "tools", "bin", "uam"))
+        if has_dk and has_uam:
+            say("devkitPro ready at:", existing)
+            return existing
+        if existing != LOCAL_DKP:
+            say("devkitPro ready at:", existing, "(note: install deko3d + uam via dkp-pacman for deko3d builds)")
+            return existing
+        say("Updating portable devkitPro at %s with deko3d + uam..." % existing)
 
     if platform.system() != "Linux" or platform.machine() not in ("x86_64", "AMD64"):
         die("portable devkitPro download is supported on Linux x86_64 only; install devkitPro manually and set DEVKITPRO (see docs/SWITCH.md)")

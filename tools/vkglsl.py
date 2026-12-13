@@ -59,11 +59,33 @@ CC = os.environ.get('VKGLSL_CC') or ('glslangValidator' if shutil.which('glslang
 GLSLC = os.path.basename(CC).startswith('glslc')
 
 
+def find_uam():
+    u = os.environ.get('UAM')
+    if u and os.path.isfile(u):
+        return u
+    p = shutil.which('uam')
+    if p:
+        return p
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cand = os.path.join(root, 'platform', 'switch', '.devkitpro', 'opt', 'devkitpro', 'tools', 'bin', 'uam')
+    if os.path.isfile(cand):
+        return cand
+    dkp = os.environ.get('DEVKITPRO')
+    if dkp:
+        cand = os.path.join(dkp, 'tools', 'bin', 'uam')
+        if os.path.isfile(cand):
+            return cand
+    raise SystemExit('uam not found (install devkitPro uam or set UAM=/path/to/uam)')
+
+
 def preprocess(src, stage, tmp):
     path = os.path.join(tmp, 'pp.' + stage)
     with open(path, 'w') as f:
         f.write(src)
-    cmd = [CC, '-E', '-std=310es', '-fshader-stage=' + stage, path] if GLSLC else [CC, '-E', path]
+    if shutil.which(CC):
+        cmd = [CC, '-E', '-std=310es', '-fshader-stage=' + stage, path] if GLSLC else [CC, '-E', path]
+    else:
+        cmd = ['gcc', '-E', '-P', '-x', 'c', path]
     out = subprocess.run(cmd, capture_output=True, text=True)
     if out.returncode:
         raise SystemExit('preprocess failed (%s): %s%s' % (stage, out.stdout, out.stderr))
@@ -98,7 +120,7 @@ def end_of_main(src):
     raise SystemExit('no end of main')
 
 
-def translate(vs, fs, attribs, tmp):
+def translate(vs, fs, attribs, tmp, for_dksh=False):
     vs_pp, fs_pp = preprocess(vs, 'vert', tmp), preprocess(fs, 'frag', tmp)
     vd, vbody = decls(vs_pp)
     fd, fbody = decls(fs_pp)
@@ -122,21 +144,25 @@ def translate(vs, fs, attribs, tmp):
     vloc = {n: i for i, (_, _, n) in enumerate(varyings)}
 
     def head(stage):
-        out = ['#version 310 es']
+        out = ['#version 460' if for_dksh else '#version 310 es']
         if block:
-            out.append('layout(std140, set = 0, binding = 0) uniform U {')
-            out += ['  highp %s %s;' % (t, n) for t, n in block]
+            out.append('layout(std140, binding = 0) uniform U {' if for_dksh else 'layout(std140, set = 0, binding = 0) uniform U {')
+            out += ['  %s %s;' % (t, n) if for_dksh else '  highp %s %s;' % (t, n) for t, n in block]
             out.append('};')
         # the samplers only in the fragment shader (vkgl.c's set layouts give them to it alone;
         # Adreno 540's driver failed to link the car's programs with them in both)
         if stage == 'frag':
             for i, (n, t) in enumerate(samplers):
-                out.append('layout(set = 0, binding = %d) uniform highp %s %s;' % (i + 1, t, n))
+                if for_dksh:
+                    out.append('layout(binding = %d) uniform %s %s;' % (i + 1, t, n))
+                else:
+                    out.append('layout(set = 0, binding = %d) uniform highp %s %s;' % (i + 1, t, n))
         return out
 
     # vertex
     v = head('vert')
-    v.append('layout(constant_id = 0) const float vkgl_flip_y = 1.0;')
+    if not for_dksh:
+        v.append('layout(constant_id = 0) const float vkgl_flip_y = 1.0;')
     inputs = []
     for kind, prec, typ, names in vd:
         for n in names:
@@ -145,15 +171,22 @@ def translate(vs, fs, attribs, tmp):
                 if loc is None:
                     raise SystemExit('attribute %s without a location' % n)
                 inputs.append(loc)
-                v.append('layout(location = %d) in %s %s %s;' % (loc, prec or 'highp', typ, n))
+                if for_dksh:
+                    v.append('layout(location = %d) in %s %s;' % (loc, typ, n))
+                else:
+                    v.append('layout(location = %d) in %s %s %s;' % (loc, prec or 'highp', typ, n))
             elif kind == 'varying':
-                v.append('layout(location = %d) out %s %s %s;' % (vloc[n], prec or 'highp', typ, n))
+                if for_dksh:
+                    v.append('layout(location = %d) out %s %s;' % (vloc[n], typ, n))
+                else:
+                    v.append('layout(location = %d) out %s %s %s;' % (vloc[n], prec or 'highp', typ, n))
     for n, _ in samplers:
         if re.search(r'\b%s\b' % n, vbody):
             raise SystemExit('sampler %s in the vertex shader' % n)
-    e = end_of_main(vbody)
-    vbody = vbody[:e] + '  gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n  gl_Position.y *= vkgl_flip_y;\n' + vbody[e:]
-    vsrc = '\n'.join(v) + '\n' + fix_body(vbody)
+    if not for_dksh:
+        e = end_of_main(vbody)
+        vbody = vbody[:e] + '  gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n  gl_Position.y *= vkgl_flip_y;\n' + vbody[e:]
+    vsrc = '\n'.join(v) + '\n' + fix_body(vbody, for_dksh=for_dksh)
     # fragment
     f = head('frag')
     for kind, prec, typ, names in fd:
@@ -161,9 +194,12 @@ def translate(vs, fs, attribs, tmp):
             if kind == 'varying':
                 if n not in vloc:
                     raise SystemExit('varying %s not written' % n)
-                f.append('layout(location = %d) in %s %s %s;' % (vloc[n], prec or 'highp', typ, n))
-    f.append('layout(location = 0) out mediump vec4 vkgl_FragColor;')
-    fsrc = '\n'.join(f) + '\n' + fix_body(fbody).replace('gl_FragColor', 'vkgl_FragColor')
+                if for_dksh:
+                    f.append('layout(location = %d) in %s %s;' % (vloc[n], typ, n))
+                else:
+                    f.append('layout(location = %d) in %s %s %s;' % (vloc[n], prec or 'highp', typ, n))
+    f.append('layout(location = 0) out vec4 dkgl_FragColor;' if for_dksh else 'layout(location = 0) out mediump vec4 vkgl_FragColor;')
+    fsrc = '\n'.join(f) + '\n' + fix_body(fbody, for_dksh=for_dksh).replace('gl_FragColor', 'dkgl_FragColor' if for_dksh else 'vkgl_FragColor')
     # std140 offsets
     refl, off = [], 0
     for t, n in block:
@@ -181,10 +217,13 @@ def all_highp(src):
     return re.sub(r'\b(lowp|mediump)\b', 'highp', src)
 
 
-def fix_body(src):
+def fix_body(src, for_dksh=False):
     # (the #line directives glslang -E leaves are fine; the version moves to the top)
     src = re.sub(r'^\s*#\s*version.*$', '', src, flags=re.M)
     src = re.sub(r'^\s*#\s*extension.*$', '', src, flags=re.M)
+    if for_dksh:
+        src = re.sub(r'^\s*precision\s+(?:lowp|mediump|highp)\s+\w+\s*;\s*$', '', src, flags=re.M)
+        src = re.sub(r'\b(lowp|mediump|highp)\b', '', src)
     src = re.sub(r'\btexture2D\s*\(', 'texture(', src)
     src = re.sub(r'\btextureCube\s*\(', 'texture(', src)
     return src
@@ -261,10 +300,59 @@ def table(d, out):
         f.write('};\nconst int VKGL_N_SPV = %d;\n' % len(rows))
 
 
+def compile_dksh(src, stage, out, tmp, uam):
+    path = os.path.join(tmp, 'x.' + stage)
+    with open(path, 'w') as f:
+        f.write(src)
+    r = subprocess.run([uam, '-s', stage, '-o', out, path], capture_output=True, text=True)
+    if r.returncode:
+        numbered = '\n'.join('%4d %s' % (i + 1, l) for i, l in enumerate(src.split('\n')))
+        raise SystemExit('uam failed (%s): %s%s\n%s' % (stage, r.stdout, r.stderr, numbered))
+
+
+def dksh_table(d, out):
+    uam = find_uam()
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        seen = set()
+        for name in sorted(os.listdir(d)):
+            if not name.endswith('.txt'):
+                continue
+            vs, fs, attribs = read_dump(os.path.join(d, name))
+            k = key(vs, fs, attribs)
+            if k in seen:
+                continue
+            seen.add(k)
+            vsrc, fsrc, refl, size, inputs = translate(vs, fs, attribs, tmp, for_dksh=True)
+            blobs = []
+            for src, stage in ((vsrc, 'vert'), (fsrc, 'frag')):
+                dk = os.path.join(tmp, 'o.dksh')
+                compile_dksh(src, stage, dk, tmp, uam)
+                blobs.append(open(dk, 'rb').read())
+            rows.append((k, refl_text(k, refl, size, inputs).strip(), blobs))
+    total_bytes = sum(len(v) + len(f) for _, _, (v, f) in rows)
+    with open(out, 'w') as f:
+        f.write('/* made by tools/vkglsl.py dksh: precompiled Maxwell .dksh shaders for dkgl.c (%d programs, %d bytes) */\n' % (len(rows), total_bytes))
+        f.write('#include "dkgl.h"\n\n')
+        for i, (k, refl, (vb, fb)) in enumerate(rows):
+            for tag, b in (('v', vb), ('f', fb)):
+                f.write('static const uint8_t dksh%d%s[%d] = {' % (i, tag, len(b)))
+                for j, x in enumerate(b):
+                    f.write(('\n  ' if j % 16 == 0 else ' ') + '0x%02x,' % x)
+                f.write('\n};\n')
+        f.write('const dkgl_prog_bin DKGL_PROGS[] = {\n')
+        for i, (k, refl, (vb, fb)) in enumerate(rows):
+            f.write('  { "%s", dksh%dv, %d, dksh%df, %d },\n' % (refl, i, len(vb), i, len(fb)))
+        f.write('};\nconst int DKGL_N_PROGS = %d;\n' % len(rows))
+    print('vkglsl.py dksh: compiled %d programs -> %s (%d bytes of .dksh)' % (len(rows), out, total_bytes), flush=True)
+
+
 if __name__ == '__main__':
     if len(sys.argv) == 4 and sys.argv[1] == 'one':
         one(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 4 and sys.argv[1] == 'table':
         table(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) == 4 and sys.argv[1] == 'dksh':
+        dksh_table(sys.argv[2], sys.argv[3])
     else:
         raise SystemExit(__doc__)

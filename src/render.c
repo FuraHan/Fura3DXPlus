@@ -488,6 +488,8 @@ GLuint gl_compile_program(const char *vs, const char *fs, const char **attribs, 
 #endif
 #ifdef WMMT_VK
   return vkgl_program(vs, fs, attribs, n_attribs); /* (made ahead as SPIR-V: tools/vkglsl.py) */
+#elif defined(WMMT_DK)
+  return dkgl_program(vs, fs, attribs, n_attribs); /* (made ahead as Maxwell .dksh: tools/vkglsl.py dksh) */
 #else
   GLuint p = glCreateProgram();
   const char *src[2] = { vs, fs };

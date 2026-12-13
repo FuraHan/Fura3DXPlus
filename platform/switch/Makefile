@@ -35,6 +35,23 @@ include $(DEVKITPRO)/libnx/switch_rules
 # ----------------------------------------------------------------------------
 # project metadata and sources
 # ----------------------------------------------------------------------------
+ifeq ($(USE_DEKO3D),1)
+ifeq ($(DEBUG_BENCH),1)
+APP_TITLE	:=	Fura3DXPlus-dk-debug
+APP_TITLEID	:=	0100F4A03D00DC00
+TARGET	:=	Fura3DXPlus-dk-debug
+BUILD	:=	build-dk-debug
+DEFINES	+=	-DFURA_SWITCH_DEBUG
+else
+APP_TITLE	:=	Fura3DXPlus-dk
+APP_TITLEID	:=	0100F4A03D00D000
+TARGET	:=	Fura3DXPlus-dk
+BUILD	:=	build-dk
+endif
+GFX_DEF		:=	-DWMMT_DK
+GFX_LIBS	:=	-lSDL2 -ldeko3d -lz -lnx -lm -lpthread -lstdc++
+EXCL_CFILES	:=	main_sdl.c net_stub.c
+else
 ifeq ($(DEBUG_BENCH),1)
 APP_TITLE	:=	Fura3DXPlus-debug
 APP_TITLEID	:=	0100F4A03D00DB00
@@ -46,6 +63,10 @@ APP_TITLE	:=	Fura3DXPlus
 APP_TITLEID	:=	0100F4A03D000000
 TARGET	:=	Fura3DXPlus
 BUILD	:=	build
+endif
+GFX_DEF		:=	-DWMMT_EGL
+GFX_LIBS	:=	$(SDL_LIBS) -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lz -lnx -lm -lpthread -lstdc++
+EXCL_CFILES	:=	main_sdl.c net_stub.c dkgl.c dkgl_dksh.c
 endif
 APP_AUTHOR	:=	FuraHan
 APP_VERSION	:=	1.0.0
@@ -72,7 +93,7 @@ SDL_LIBS	:=	$(shell $(SDL2_CONFIG) --libs 2>/dev/null)
 # Force-include platform/switch/nxport.h for thread-safe pread() and switch-mesa
 # GLES2 performance shims while keeping upstream src/ files unmodified.
 CFLAGS	:=	-g -O3 -std=gnu99 -ffp-contract=off -ffunction-sections -fdata-sections $(ARCH) $(DEFINES) $(SDL_CFLAGS) \
-		-D__SWITCH__ -DRC_FPT=double -DWMMT_EGL -DNDEBUG \
+		-D__SWITCH__ -DRC_FPT=double $(GFX_DEF) -DNDEBUG \
 		-include $(TOPDIR)/nxport.h
 CFLAGS	+=	$(INCLUDE)
 CXXFLAGS:=	$(CFLAGS) -fno-rtti -fno-exceptions
@@ -87,8 +108,8 @@ WRAP_FLAGS := \
 
 LDFLAGS	=	-specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) -Wl,--gc-sections $(WRAP_FLAGS) -Wl,-Map,$(notdir $*.map)
 
-# The GLES2 stack is switch-mesa; -lnx must stay after SDL2/mesa.
-LIBS	:=	$(SDL_LIBS) -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lz -lnx -lm -lpthread -lstdc++
+# The GLES2 stack is switch-mesa (default) or native deko3d (USE_DEKO3D=1).
+LIBS	:=	$(GFX_LIBS)
 LIBDIRS	:=	$(PORTLIBS) $(LIBNX)
 
 # ----------------------------------------------------------------------------
@@ -105,7 +126,7 @@ export VPATH	:=	$(foreach dir,$(SOURCES),$(CURDIR)/$(dir)) \
 
 export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 
-CFILES		:=	$(filter-out main_sdl.c net_stub.c,$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))))
+CFILES		:=	$(filter-out $(EXCL_CFILES),$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c))))
 CPPFILES	:=
 SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))

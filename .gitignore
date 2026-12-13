@@ -17,6 +17,9 @@
 *.lst
 /platform/switch/build/
 /platform/switch/build-debug/
+/platform/switch/build-dk/
+/platform/switch/build-dk-debug/
+/platform/switch/dkgl_dksh.c
 /platform/switch/out/
 /platform/switch/.devkitpro/
 /platform/switch/sdcard/
