@@ -55,6 +55,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   static native void nativeMovieDone();
   static native void nativePressStart();
   static native void nativeMemoryWarning();
+  static native void nativeBack();
 
   private FrameLayout root;
   private SurfaceView game;
@@ -262,6 +263,12 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
   @Override public boolean dispatchKeyEvent(KeyEvent e) {
     int key = e.getKeyCode();
+    /* the system back key (the phone's, or a pad's that sends it) goes to the game: a screen back in the menus, the pause in a race, and on the
+     * starting page (the title and its attract loop) twice within two seconds to leave (issue 101: one press left the game). backResult answers. */
+    if (started && key == KeyEvent.KEYCODE_BACK) {
+      if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) nativeBack();
+      return true;
+    }
     int code = padCode(key);
     if (!started || code < 0 || !isPad(e)) return super.dispatchKeyEvent(e);
     int a = e.getAction();
@@ -528,6 +535,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
       } catch (Exception ex) {
         bgm = null;
       }
+    });
+  }
+
+  /* the game's answer to a back press on its starting page: 1 leave (the activity goes back as Android would), 2 the first press (the game shows
+   * PRESS BACK AGAIN TO QUIT, which the attract movie's VideoView covers: a toast says it over the movie) */
+  void backResult(final int r) {
+    runOnUiThread(() -> {
+      if (r == 1) onBackPressed();
+      else if (r == 2 && movie != null) Toast.makeText(this, "Press back again to quit", Toast.LENGTH_SHORT).show();
     });
   }
 

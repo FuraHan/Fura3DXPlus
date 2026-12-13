@@ -89,7 +89,7 @@ typedef struct {
 
 /* The time attack ranking, the machine's (every save's runs): per course (the time attack slot, 0..14) the best runs, fastest first,
  * for the attract loop's ranking screen, the result's place and the console's RECORD TIME. */
-#define PORT_VERSION "1.2.1" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
+#define PORT_VERSION "1.2.3" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
 #define MENU_RANK_COURSES 16 /* the arcade's 15 slots (stage - 363) and the port's Hakone Outbound (car.c, issue 73) */
 #define MENU_RANK_KEEP 30
 typedef struct {
@@ -246,6 +246,7 @@ typedef struct {
    * (GAMEPLAY: 0 the arcade's, else MENU_ROOF_FOV[] degrees up and down, issue 83); all saved */
   int fog_lv, blur_pct, roof_fov;
   int glow_on; /* GRAPHICS > NEON GLOW: the night maps' fake bloom (render_flare), the arcade's, on */
+  int orvis_on; /* GAMEPLAY > SPEED CAMERA FLASH (issue 100): the time attack's speed cameras flash the screen red when passed fast, as in the arcade; on */
   int bm_far; /* GRAPHICS > MIRROR DISTANCE (issue 83): MENU_BM_* how far the back mirror draws */
   int trail_on; /* TAIL LIGHT TRAILS (GRAPHICS, saved, on by default: the arcade's CTailLampTrail, trail.c) */
   int view_far; /* DRAW DISTANCE's step (MENU_FAR_K) */
@@ -492,6 +493,7 @@ typedef struct {
     int ai_driver;          /* 0: HUMAN, 1..5: AI EASY..ACE (auto-drives this machine in LAN/Online Versus for benchmarking) */
     unsigned char ready_of[MENU_VS_PLAYERS]; /* each player's, from its status */
     int free; /* FREE DRIVE (hidden, experimental): this machine's own versus game, started at once, 99 km (app.c vs_menu) */
+    int km_before_free; /* the lobby's distance before free drive set its 99 km, put back when it is left (issue 109) */
     int away; /* out of the lobby, still in its game: 1 CHANGE CAR (the garage's cars, no new one), 2 CUSTOMIZE CAR (no delete); NOT READY meanwhile, back to the lobby after */
     int racing[MENU_VS_PLAYERS];
     int ramp, km;        /* the host's choice (the others: the last race's) */

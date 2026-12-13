@@ -114,6 +114,18 @@ static int lan_addr(const addr *x) {
   uint32_t a = ntohl(x->a.sin_addr.s_addr);
   return a >> 24 == 127 || a >> 24 == 10 || a >> 20 == 0xac1 || a >> 16 == 0xc0a8 || a >> 16 == 0xa9fe;
 }
+/* a sender on one of this machine's own networks (a VPN's adapter, Radmin's 26.x.x.x, is one, issue 107: its addresses are no home network's),
+ * the list looked at again every 5 s */
+static int on_link(const addr *x, double now) {
+  static uint32_t ip[16], mask[16];
+  static int n;
+  static double at = -1e9;
+  if (now - at > 5.0 || now < at) n = net_ifs(ip, mask, 16), at = now;
+  uint32_t a = ntohl(x->a.sin_addr.s_addr);
+  for (int k = 0; k < n; ++k)
+    if (mask[k] && mask[k] != 0xffffffffu && ((a ^ ip[k]) & mask[k]) == 0) return 1;
+  return 0;
+}
 static int loopback_addr(const addr *x) {
   return ntohl(x->a.sin_addr.s_addr) >> 24 == 127 || (H.self_ip != 0 && x->a.sin_addr.s_addr == H.self_ip);
 }
@@ -130,8 +142,8 @@ static void got(const unsigned char *b, int len, const addr *from, int via_zt, d
   int i = find(from);
   switch (b[3]) {
   case DISCOVER: {
-    /* only the home network (or ZeroTier virtual network) is told of the game */
-    if (!via_zt && !lan_addr(from)) return;
+    /* only the home network, one of this machine's own networks (e.g. Radmin/Hamachi VPN), or ZeroTier virtual network is told of the game */
+    if (!via_zt && !lan_addr(from) && !on_link(from, now)) return;
     /* OFFER: u8 players, char name[16], u32 the host's own id (one host by two ways in, once) */
     unsigned char o[4 + 1 + NET_NAME + 4];
     head(o, OFFER);

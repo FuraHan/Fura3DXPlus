@@ -383,6 +383,15 @@ def main():
             if want[1:] and folder not in want[1:]:
                 continue
             pack_car(root, folder, 1, wheel_list, f"{out_dir}/{folder}.wpk", "characar")
+        # the 10-in-a-row's characters with no story pack (src/tendb.h's chara -1: Yuuji's white R33, issue 108), named in lower case
+        # (src/app.c pack_name): their own car, not the car select's model of their type
+        ten = open(f"{HERE}/../../src/tendb.h").read()
+        have = {f.lower(): f for f in os.listdir(f"{root}/data/characar")}
+        for name in re.findall(r'^  \{ \d+, \d+, "CHARA_([A-Z0-9_]+)", -1 \},$', ten, re.M):
+            folder = have.get(name.lower())
+            if not folder or (want[1:] and folder not in want[1:]):
+                continue
+            pack_car(root, folder, 1, wheel_list, f"{out_dir}/{name.lower()}.wpk", "characar")
         return
     body = "normal"
     if want[:1] == ["--aero"]:

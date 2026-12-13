@@ -189,6 +189,7 @@ typedef struct {
   car_se se;        /* the arcade's own sound request this frame */
   /* the arcade's camera for this frame (CMachine::GetInfoCarCamera) */
   float cam_view[16]; /* world -> camera, GL column-major */
+  float cam_shake[9]; /* smooth motion's roof view: the arcade's camera shake, a turn of the camera's frame put on cam_view (which is then without it) as it is drawn; row-major */
   float cam_pos[3];
   float cam_fov;      /* horizontal field of view, radians (the arcade's screen is 4:3) */
   float cam_near;
@@ -396,6 +397,7 @@ int car_title_list(const unsigned char *data, int n, int out[3]);
 void car_view(int view);
 /* how much of the camera's shake shows, in tenths 0..10 (10 the arcade's own, less is a camera smoothed over the car's own frame, 0 steady) */
 void car_shake(int tenths);
+void car_cam_split(int on);
 void car_shake_slow(int on);
 /* One arcade frame (1/60 s). */
 void car_update(car_state *c, const car_input *in);

@@ -15,7 +15,7 @@ same seven actions (`src/menu.h`):
 
 In a race the same keys drive the car (`app_key`): Left/Right steer, Up/Down accelerate and brake (pad: A / right trigger gas,
 B / left trigger brake, the stick or d-pad steer), Z/X (pad bumpers) shift down and up, C (Y) the camera, R (X) reset, T the
-transmission, P (Start) pause. Esc quits. Which meaning a control has is decided by `app_racing()`; the table is `CTL` in
+transmission, P (Start) pause. Esc quits (pressed twice within two seconds: the first shows PRESS ESC AGAIN TO QUIT). Which meaning a control has is decided by `app_racing()`; the table is `CTL` in
 `platform/sdl2/main_sdl.c`, which also keeps the d-pad auto-repeat and the stick and trigger thresholds.
 
 ## How it is wired
@@ -96,6 +96,8 @@ wide-screen support (`app_resize` -> `app_wide`, the same as Android's): a windo
 the sides filled, the race's keys on the real edges. The window can be resized while playing (the player tells the app between
 frames); one narrower than 4:3 is made 4:3 (windowed), and in fullscreen on a tall display the 4:3 picture sits at the bottom.
 
+A right click is BACK in the menus, the pause menu and the results (as the BACK binding; nothing in a race, nor while BINDINGS waits for an input).
+
 The mouse is mapped to the layout's px the way a touch is (x from `-edge` to `1024 + edge`, `to_layout_x` in `main_sdl.c`). Tested at
 1024x768, 1280x720, 1720x720, 1600x500, 640x480, 800x600 (800x640 made 4:3): the menus, the race and the HUD at each, and
 `MT3DX_CLICK="<s>:<x>,<y>;..."` / `MT3DX_RESIZE="<s>:<w>x<h>;..."` check the mapping and a live resize (window pixels, seconds).
@@ -137,7 +139,7 @@ Axes are not bindable yet (the stick's four directions and the triggers are, as 
 Defaults (what the port was tested with): menus: arrows, D-pad and left stick move; Enter, Space, A, Start and RT are OK; Backspace, X, B and
 LT are back; Tab, C, Y and Back are the view button. Race: Left / Right steer; Up gas, Down brake (A / RT and B / LT); X and RB shift up,
 Z and LB shift down (the D-pad and stick up and down too); C, Tab, Y and Back the camera; R and pad X reset; T AT / MT; P and Start pause.
-Esc always quits (it cancels while the binding screen waits). Z is no longer an OK in the menus (it shifts down in a race).
+Esc twice within two seconds always quits (the first press shows PRESS ESC AGAIN TO QUIT; it cancels while the binding screen waits). Z is no longer an OK in the menus (it shifts down in a race).
 
 The OPTION screen shows the touch screen's own settings (steering, gyro sensitivity, slider pedals, TOUCH LAYOUT) only with the touch HUD
 (`--hud touch`, `hud_style`); with the arcade HUD it has KEY BINDINGS and the graphics. The row the controls are on has an orange bar at its

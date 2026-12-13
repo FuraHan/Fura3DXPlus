@@ -37,7 +37,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 # ----------------------------------------------------------------------------
 APP_TITLE	:=	Fura3DXPlus
 APP_AUTHOR	:=	FuraHan
-APP_VERSION	:=	1.2.1
+APP_VERSION	:=	1.2.3
 APP_TITLEID	:=	0100F4A03D000000
 NACPFLAGS	+=	--titleid=$(APP_TITLEID)
 

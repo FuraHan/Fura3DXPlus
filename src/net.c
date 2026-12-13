@@ -562,42 +562,18 @@ void net_scan(double now, int on) {
   struct sockaddr_in to;
   memset(&to, 0, sizeof to);
   to.sin_family = AF_INET;
-  uint32_t bcasts[8];
-  int nbcasts = 0;
-#ifdef __SWITCH__
-  {
-    /* Horizon OS bsd:u frequently drops/rejects 255.255.255.255; also send to the subnet-directed
-     * broadcast (ip & mask) | ~mask obtained from nifm so LAN discovery works reliably Switch <-> PC. */
-    u32 nip = 0, nmask = 0, ngw = 0, ndns1 = 0, ndns2 = 0;
-    if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&nip, &nmask, &ngw, &ndns1, &ndns2)) && nip != 0 && nmask != 0)
-      bcasts[nbcasts++] = (nip & nmask) | ~nmask;
+  /* Send to every UP IPv4 interface's subnet broadcast (LAN + VPN adapters like Radmin/Hamachi/ZeroTier,
+   * issue 107; on Switch nifm supplies the subnet broadcast since Horizon OS drops 255.255.255.255). */
+  uint32_t ip[16], mask[16], bcasts[16];
+  int nif = net_ifs(ip, mask, 16), nbcasts = 0;
+  for (int k = 0; k < nif && nbcasts < 16; ++k) {
+    if (!mask[k] || mask[k] == 0xffffffffu) continue; /* (a /32: no network to look in) */
+    uint32_t ba = htonl(ip[k] | ~mask[k]);
+    if (!ba || ba == htonl(INADDR_BROADCAST)) continue;
+    int dup = 0;
+    for (int j = 0; j < nbcasts; ++j) dup |= bcasts[j] == ba;
+    if (!dup) bcasts[nbcasts++] = ba;
   }
-#elif !defined(_WIN32)
-  {
-    /* Enumerate every UP IPv4 interface's subnet broadcast so multi-NIC / Docker / VPN Linux hosts
-     * reliably reach Wi-Fi/LAN peers (255.255.255.255 only leaves the default route). */
-    struct ifaddrs *ifa = NULL;
-    if (getifaddrs(&ifa) == 0) {
-      for (struct ifaddrs *cur = ifa; cur && nbcasts < 8; cur = cur->ifa_next) {
-        if (!cur->ifa_addr || cur->ifa_addr->sa_family != AF_INET) continue;
-        if (!(cur->ifa_flags & IFF_UP) || (cur->ifa_flags & IFF_LOOPBACK)) continue;
-        uint32_t ba = 0;
-        if ((cur->ifa_flags & IFF_BROADCAST) && cur->ifa_broadaddr && cur->ifa_broadaddr->sa_family == AF_INET) {
-          ba = ((struct sockaddr_in *)cur->ifa_broadaddr)->sin_addr.s_addr;
-        } else if (cur->ifa_netmask && cur->ifa_netmask->sa_family == AF_INET) {
-          uint32_t ip = ((struct sockaddr_in *)cur->ifa_addr)->sin_addr.s_addr;
-          uint32_t nm = ((struct sockaddr_in *)cur->ifa_netmask)->sin_addr.s_addr;
-          if (ip && nm) ba = (ip & nm) | ~nm;
-        }
-        if (!ba || ba == htonl(INADDR_BROADCAST)) continue;
-        int dup = 0;
-        for (int j = 0; j < nbcasts; ++j) if (bcasts[j] == ba) dup = 1;
-        if (!dup) bcasts[nbcasts++] = ba;
-      }
-      freeifaddrs(ifa);
-    }
-  }
-#endif
   for (int p = 0; p < NET_PORT_TRIES; ++p) { /* (a host on another port than the usual, its own taken: the ports it tries) */
     to.sin_port = htons((uint16_t)(NET_PORT + p));
     for (int j = 0; j < nbcasts; ++j) {

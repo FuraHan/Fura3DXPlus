@@ -196,6 +196,7 @@ EXTRA_ANIMS = [
     "cons_g_bunki_select", "cons_g_bunki_mes_select", "cons_g_bunki_mes_next", "cons_g_bunki_flash",
     "cons_g_last_000m", "cons_g_last_tonikaku", "cons_g_last_saigo", "cons_g_last_hasire", "cons_g_last_nokori",
     "cons_g__flash_orvis",  # (the speed camera's flash in a Time Attack: clOrvis, its anime 0x23, played at clOrvis::awake)
+    "cons_g_totaltime_tg",  # (the 10-in-a-row's TOTAL TIME: clStandardConsole's clTotalTimeConsole of game mode 7, issue 108)
     "menu_g_bottombar_bb_gd", "menu_g_bottombar_bb_hs_gd", "menu_g_bottombar_bp_gc", "menu_g_bottombar_bp_gc_vk_hs", "menu_g_bottombar_bp_gc_vs",
     "menu_g_bottombar_gc", "menu_g_bottombar_gd", "menu_g_bottombar_hc_gd", "menu_g_bottombar_hs_bb_gd", "menu_g_bottombar_hs_bb_gd_sc",
     "menu_g_bottombar_hs_bc_gd", "menu_g_bottombar_hs_bc_gd2", "menu_g_bottombar_hs_gd", "menu_g_bottombar_vp_gc_bk_hs",
@@ -509,6 +510,16 @@ def main():
             sprites.append((sid, im))
     for font in EXF_FONTS:
         sprites += [(EXF_BASE + 100 * font + (ord(c) - 32), mp.render_text(elf, names, root, font, c)) for c in map(chr, range(33, 127))]
+    # the 10-in-a-row's lines with a full-width space in them (the Japan version's, 39 of 96): menupack.py's cutin_lines split each line of
+    # CutInTenRival.txt at any white space, that one too, and kept the words before it (issue 108). Split at the file's own spaces here and
+    # rendered whole, over menu.bin's, at the same ids (CUTIN_TEXT_BASE + the line)
+    k = 0
+    for line in open(f"{root}/{mp.CUTIN_FILE}", encoding="utf-8"):
+        f = [w for w in line.strip(" \t\r\n\ufeff").split(" ") if w]
+        if len(line.split()) >= 9 and line.split()[0].startswith("ECUTINSERIAL_"):  # (menupack.py's count of the lines)
+            if len(f) >= 9 and "\u3000" in f[8]:
+                sprites.append((mp.CUTIN_TEXT_BASE + k, mp.render_lines(elf, names, root, mp.CUTIN_FONT, f[8].replace("#", " ").split("\\n"))))
+            k += 1
     if lang() != "en":  # the story title page's win streak, 現在 %d 連勝中, around font 2's digits (src/menu.c EXF_JP_STREAK)
         sprites += [(EXF_BASE + 200 + 95 + k, mp.render_text(elf, names, root, 2, t)) for k, t in enumerate(("現在", "連勝中"))]
     # the UV table's cells the race consoles swap in (hud.c UV_BASE + n): the last stretch's big digits and lines (120..139: the km and Remaining of the distance callouts too), the route choice's arrows (218..231), boards and names (246..263), Wrong way (268)

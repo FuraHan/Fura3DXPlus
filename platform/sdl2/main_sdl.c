@@ -23,6 +23,8 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <direct.h>
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 #include <shellapi.h>
 #endif
@@ -107,11 +109,67 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define setenv(k, v, overwrite) ((overwrite) || !getenv(k) ? _putenv_s(k, v) : 0)
 #endif
 
+/* The log written off the game's thread. stderr was unbuffered (the setvbuf below asks for a size of 0, which Windows refuses), and on Windows a
+ * line to a file took 5 to 20 ms there: the game thread stalled a step on each one, and a versus writes hundreds in a race (DETAILED NET LOG, on by
+ * default; many from inside the step, at every contact), which played as input lag. Now stderr's descriptor is a pipe (a line into it costs
+ * microseconds, 1 MB of slack) and a thread copies what comes through to wherever stderr went before (the log file, play.bat's 2> log.txt, a
+ * service's journal). log_async_stop drains it into the file before the log is closed or the process leaves. MT3DX_LOG_SYNC=1: as before. */
+static int log_fd_out = -1, log_fd_in = -1;
+static SDL_Thread *log_thread;
+static void log_async_stop(void);
+static int log_pump(void *arg) {
+  (void)arg;
+  char b[16384];
+  for (int n; (n = (int)read(log_fd_in, b, sizeof b)) > 0;)
+    for (int off = 0; off < n;) {
+      int w = (int)write(log_fd_out, b + off, (unsigned)(n - off));
+      if (w <= 0) break;
+      off += w;
+    }
+  return 0;
+}
+static void log_async_start(void) {
+  if (getenv("MT3DX_LOG_SYNC") || log_thread) return;
+  fflush(stderr);
+  int fds[2];
+#ifdef _WIN32
+  if (_pipe(fds, 1 << 20, _O_BINARY) != 0) return;
+#else
+  if (pipe(fds) != 0) return;
+#endif
+  log_fd_out = dup(fileno(stderr));
+  if (log_fd_out < 0 || dup2(fds[1], fileno(stderr)) < 0) {
+    close(fds[0]), close(fds[1]);
+    if (log_fd_out >= 0) close(log_fd_out), log_fd_out = -1;
+    return;
+  }
+  close(fds[1]); /* (stderr's descriptor is the pipe's only writer: putting it back ends the thread's reading) */
+  log_fd_in = fds[0];
+  log_thread = SDL_CreateThread(log_pump, "log", NULL);
+  if (!log_thread) { /* (no thread: stderr straight to its file again) */
+    dup2(log_fd_out, fileno(stderr));
+    close(log_fd_in), close(log_fd_out);
+    log_fd_in = log_fd_out = -1;
+    return;
+  }
+  atexit(log_async_stop); /* (an exit() anywhere: the pipe drained into the file first) */
+}
+static void log_async_stop(void) {
+  if (!log_thread) return;
+  fflush(stderr);
+  dup2(log_fd_out, fileno(stderr)); /* (the pipe's writer closed: the thread copies what is left and ends) */
+  SDL_WaitThread(log_thread, NULL);
+  log_thread = NULL;
+  close(log_fd_in), close(log_fd_out);
+  log_fd_in = log_fd_out = -1;
+}
+
 /* started when the player begins to quit: six seconds on, whatever still hangs (the audio device, a driver) is cut off */
 static int exit_watchdog(void *arg) {
   (void)arg;
   SDL_Delay(6000);
   fprintf(stderr, "quitting took too long: leaving anyway\n");
+  log_async_stop();
   _exit(1);
   return 0;
 }
@@ -764,6 +822,7 @@ static int game(void *arg) {
         char *clip = SDL_GetClipboardText();
         if (clip) { app_vs_set_addr(clip); SDL_free(clip); }
       }
+      else if (ev[i].kind == 10) { if (!app_bind_capturing() && !app_racing()) app_menu_action(BM_BACK); } /* a right click: BACK in the menus, the pause menu and the results */
       else if (ev[i].kind == 2) app_input_p(ev[i].player, ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
     }
@@ -838,6 +897,7 @@ static int game(void *arg) {
     }
     bgm_level(app_bgm_level());
     if (movie_active()) movie_draw(CRT.on || off ? fb_w : P.win_w, CRT.on || off ? fb_h : P.win_h); /* (over the frame, in the texture the CRT pass takes) */
+    if (app_movie() >= 0) app_quit_overlay(); /* (Esc's PRESS ESC AGAIN TO QUIT over the movie, not under it) */
     if (off && !CRT.on) { /* (before the shot: it sees what the window gets) */
       int ox, oy;
       fit_offset(P.win_w, P.win_h, fb_w, fb_h, &ox, &oy);
@@ -1365,6 +1425,7 @@ static int restart_on_angle(void) {
   fprintf(stderr, "AMD graphics (%s): starting again on ANGLE (--native-gl keeps the driver's OpenGL ES)\n", (const char *)glGetString(GL_RENDERER));
   SDL_setenv("MT3DX_ANGLE_AUTO", "1", 1);
   fflush(stderr);
+  log_async_stop(); /* (before the new run inherits stderr: the pipe must not live on in it) */
   if (P.log_file[0]) fclose(stderr);
   STARTUPINFOA si;
   PROCESS_INFORMATION pi;
@@ -1493,6 +1554,7 @@ int main(int argc, char **argv) {
     }
   }
 #endif
+  log_async_start(); /* (the log's lines written by a thread of their own, not the game's: log_async_start) */
 
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); /* a pad works with the window behind another */
 #ifdef _WIN32
@@ -1698,10 +1760,11 @@ int main(int argc, char **argv) {
       for (int k = 0; s && *s; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL, ++k) {
         double at;
         int x, y;
-        if (k < ci || sscanf(s, "%lf:%d,%d", &at, &x, &y) != 3 || t < at) continue;
+        char r = 0;
+        if (k < ci || sscanf(s, "%lf:%d,%d,%c", &at, &x, &y, &r) < 3 || t < at) continue; /* (",r" after the place: the right button) */
         ci = k + 1;
         SDL_Event ev = { 0 };
-        ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = SDL_BUTTON_LEFT, ev.button.x = x, ev.button.y = y;
+        ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = r == 'r' ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT, ev.button.x = x, ev.button.y = y;
         SDL_PushEvent(&ev);
         ev.type = SDL_MOUSEBUTTONUP;
         SDL_PushEvent(&ev);
@@ -1778,6 +1841,7 @@ int main(int argc, char **argv) {
         left_down = 1;
         push_ev(0, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y));
       }
+      if (e.button.button == SDL_BUTTON_RIGHT && !left_down) push_ev(10, 0, 0, 0); /* a right click: the menus' BACK (issue 105) */
       break;
     case SDL_MOUSEMOTION:
       if (left_down) push_ev(0, TOUCH_MOVED, to_layout_x(e.motion.x), to_layout_y(e.motion.y));
@@ -1803,7 +1867,7 @@ int main(int argc, char **argv) {
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
       int down = e.type == SDL_KEYDOWN, sym = (int)e.key.keysym.sym;
-      if (down && sym == SDLK_ESCAPE && !app_bind_capturing()) P.quit = 1;
+      if (down && !e.key.repeat && sym == SDLK_ESCAPE && !app_bind_capturing() && app_quit_request("ESC")) P.quit = 1; /* (twice in two seconds: issue 101) */
       if (down && app_vs_typing()) {
         if ((e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI)) && sym == SDLK_v) {
           push_ev(9, 0, 0, 0);
@@ -1838,12 +1902,14 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 60 && !P.game_done; ++i) SDL_Delay(50);
   if (!P.game_done) {
     fprintf(stderr, "the game thread did not stop: leaving anyway\n");
+    log_async_stop();
     _exit(1);
   }
   SDL_WaitThread(P.game, NULL);
   if (vk_guard_frames > 0) vk_guard_clear(); /* (quit within the check's 3 s: no crash) */
   if (P.audio) SDL_CloseAudioDevice(P.audio);
   SDL_Quit();
+  log_async_stop(); /* (everything written so far into the log file, before it is closed and scrubbed) */
   if (P.log_file[0]) { /* (the log closed and scrubbed of public addresses, room codes and user names: it is attached to bug reports) */
     fflush(stderr);
 #ifdef _WIN32

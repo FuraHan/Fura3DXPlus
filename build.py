@@ -559,6 +559,14 @@ def ffmpeg_problem(path):
         return "it ran but failed (exit code %d)" % r.returncode
     if "bink" not in r.stdout.lower():
         return "it has no Bink decoder (a 'full' build is needed, not an 'essentials' one)"
+    # the movies are made with libx264 (tools/pipeline.py): a build without it (an LGPL one, some package managers' own) passed the check above and
+    # stopped the conversion at the movies step an hour in, "Unrecognized option 'preset'" (issue 106)
+    try:
+        e = subprocess.run([path, "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as ex:
+        return "it did not run (%s)" % ex
+    if "libx264" not in e.stdout:
+        return "it has no libx264 encoder, which the movies need (a 'full' build has it)"
     return None
 
 

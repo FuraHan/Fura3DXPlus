@@ -44,7 +44,7 @@ typedef struct { int player; int axis; int code; float v; } pad_ev;
 static struct {
   JavaVM *vm;
   jobject activity;
-  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, exit_app, rumble_p, prefer_refresh, show_vs_kbd;
+  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, exit_app, rumble_p, prefer_refresh, show_vs_kbd, back_result;
   int exit_sent;
   char data_dir[512], save_dir[512];
   pthread_mutex_t mx;
@@ -53,7 +53,7 @@ static struct {
   int window_changed, paused, started;
   touch_ev touches[TOUCH_MAX];
   int n_touch;
-  int press_start, movie_done_ev, memory_warning;
+  int press_start, movie_done_ev, memory_warning, back_ev;
   pad_ev pads[PAD_MAX];
   int n_pad;
   char pad_name[4][64];
@@ -569,7 +569,7 @@ static void *game(void *arg) {
   int failed = 0, away = 0;
   for (;;) {
     touch_ev tv[TOUCH_MAX];
-    int nt, press, done, warn, tilt_new;
+    int nt, press, done, warn, back, tilt_new;
     float tilt;
     pthread_mutex_lock(&A.mx);
     while (A.paused || (!A.window && !A.window_changed)) {
@@ -602,8 +602,8 @@ static void *game(void *arg) {
     char vs_addr[64];
     int vs_addr_dirty = A.vs_addr_dirty;
     if (vs_addr_dirty) memcpy(vs_addr, A.vs_addr_new, sizeof vs_addr), A.vs_addr_dirty = 0;
-    press = A.press_start, done = A.movie_done_ev, warn = A.memory_warning;
-    A.press_start = A.movie_done_ev = A.memory_warning = 0;
+    press = A.press_start, done = A.movie_done_ev, warn = A.memory_warning, back = A.back_ev;
+    A.press_start = A.movie_done_ev = A.memory_warning = A.back_ev = 0;
     tilt = A.tilt, tilt_new = A.tilt_new;
     A.tilt_new = 0;
     pthread_mutex_unlock(&A.mx);
@@ -628,6 +628,10 @@ static void *game(void *arg) {
       app_movie_done();
     }
     if (press) app_press_start();
+    for (; back > 0; --back) { /* the back key: a screen back in the menus, the pause in a race; on the starting page, twice to leave (MainActivity.backResult) */
+      int r = app_back_key("BACK");
+      if (r) (*env_here())->CallVoidMethod(env_here(), A.activity, A.back_result, (jint)r);
+    }
     if (touch_ui_new) hud_set_style(touch_ui ? HUD_STYLE_TOUCH : HUD_STYLE_ARCADE);
     for (int s = 0; s < 4; ++s) if (pn_dirty[s]) app_set_pad_info(s, pn[s]);
     if (vs_addr_dirty) app_vs_set_addr(vs_addr);
@@ -689,6 +693,43 @@ static void *game(void *arg) {
 
 #define JFN(name) Java_com_wmmt_port_MainActivity_##name
 
+/* The log written off the game's thread (as the desktop player's, main_sdl.c log_async_start): stderr's descriptor is a pipe, and a thread copies
+ * what comes through into log.txt. Unbuffered writes to the shared storage stalled the game thread a step on each line, and a versus writes
+ * hundreds in a race. A line still goes out at once (the thread writes as it reads), so a crash's last words are kept. */
+static int log_fd_out = -1, log_fd_in = -1;
+static void *log_pump(void *arg) {
+  (void)arg;
+  char b[16384];
+  for (ssize_t n; (n = read(log_fd_in, b, sizeof b)) > 0;)
+    for (ssize_t off = 0; off < n;) {
+      ssize_t w = write(log_fd_out, b + off, (size_t)(n - off));
+      if (w <= 0) break;
+      off += w;
+    }
+  return NULL;
+}
+static void log_async_start(void) {
+  if (getenv("MT3DX_LOG_SYNC") || log_fd_in >= 0) return;
+  int fds[2];
+  if (pipe(fds) != 0) return;
+  log_fd_out = dup(fileno(stderr));
+  if (log_fd_out < 0 || dup2(fds[1], fileno(stderr)) < 0) {
+    close(fds[0]), close(fds[1]);
+    if (log_fd_out >= 0) close(log_fd_out), log_fd_out = -1;
+    return;
+  }
+  close(fds[1]);
+  log_fd_in = fds[0];
+  pthread_t t;
+  if (pthread_create(&t, NULL, log_pump, NULL) != 0) {
+    dup2(log_fd_out, fileno(stderr));
+    close(log_fd_in), close(log_fd_out);
+    log_fd_in = log_fd_out = -1;
+    return;
+  }
+  pthread_detach(t);
+}
+
 JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activity, jstring data, jstring save) {
   if (A.activity) return; /* a second onCreate (the activity remade): the game goes on */
   (*env)->GetJavaVM(env, &A.vm);
@@ -702,6 +743,7 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   A.rumble_p = (*env)->GetMethodID(env, cls, "rumbleP", "(IFF)V");
   A.prefer_refresh = (*env)->GetMethodID(env, cls, "preferRefresh", "(I)V");
   A.show_vs_kbd = (*env)->GetMethodID(env, cls, "showVsKeyboard", "(Ljava/lang/String;)V");
+  A.back_result = (*env)->GetMethodID(env, cls, "backResult", "(I)V");
   const char *d = (*env)->GetStringUTFChars(env, data, NULL), *s = (*env)->GetStringUTFChars(env, save, NULL);
   snprintf(A.data_dir, sizeof A.data_dir, "%s", d);
   snprintf(A.save_dir, sizeof A.save_dir, "%s", s);
@@ -712,6 +754,7 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   log_scrub_file(log); /* (the last run's log: no public address, room code or user name stays in it) */
   freopen(log, "w", stderr);
   setvbuf(stderr, NULL, _IONBF, 0);
+  log_async_start();
   fprintf(stderr, "start (android)\n");
   { /* tests: <save>/test.env, KEY=VALUE lines set as environment variables (MT3DX_AUTODRIVE, WMMT_PILOT, ... as docs/TESTING.md) */
     char tp[600], ln[200];
@@ -825,6 +868,14 @@ JNIEXPORT void JNICALL JFN(nativeMovieDone)(JNIEnv *env, jclass cls) {
 JNIEXPORT void JNICALL JFN(nativePressStart)(JNIEnv *env, jclass cls) {
   pthread_mutex_lock(&A.mx);
   A.press_start = 1;
+  pthread_mutex_unlock(&A.mx);
+}
+
+/* the system back key (the phone's, or a pad's that sends it), for the game's thread: app_back_key (issue 101: one back press left the game) */
+JNIEXPORT void JNICALL JFN(nativeBack)(JNIEnv *env, jclass cls) {
+  (void)env, (void)cls;
+  pthread_mutex_lock(&A.mx);
+  A.back_ev++;
   pthread_mutex_unlock(&A.mx);
 }
 

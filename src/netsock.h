@@ -2,6 +2,8 @@
 #ifndef NETSOCK_H
 #define NETSOCK_H
 
+#include <stdint.h>
+
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -29,10 +31,34 @@ static inline void net_fd_exclusive(net_fd fd) {
 }
 typedef int net_len;
 typedef int net_ssize;
+
+/* this machine's IPv4 networks (up, not the loopback): each one's address and mask (host order), at most max, the count back. A VPN's
+ * adapter is one (Radmin's 26.x.x.x/8, Hamachi's 25.x.x.x/8): the LAN games are looked for and answered on it too (issue 107) */
+static inline int net_ifs(uint32_t *ip, uint32_t *mask, int max) {
+  int n = 0;
+  if (net_sock_init() != 0) return 0;
+  SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+  if (s == INVALID_SOCKET) return 0;
+  INTERFACE_INFO l[32];
+  DWORD got = 0;
+  if (WSAIoctl(s, SIO_GET_INTERFACE_LIST, NULL, 0, l, sizeof l, &got, NULL, NULL) == 0)
+    for (DWORD k = 0; k < got / sizeof l[0] && n < max; ++k) {
+      if (!(l[k].iiFlags & IFF_UP) || (l[k].iiFlags & IFF_LOOPBACK) || l[k].iiAddress.Address.sa_family != AF_INET) continue;
+      ip[n] = ntohl(l[k].iiAddress.AddressIn.sin_addr.s_addr), mask[n] = ntohl(l[k].iiNetmask.AddressIn.sin_addr.s_addr), ++n;
+    }
+  closesocket(s);
+  return n;
+}
 #define NET_SOCKOPT(p) ((const char *)(p))
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
+#ifdef __SWITCH__
+#include <switch.h>
+#else
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/select.h>
@@ -50,6 +76,32 @@ static inline void net_fd_exclusive(net_fd fd) { (void)fd; } /* (a bound UDP por
 typedef socklen_t net_len;
 typedef ssize_t net_ssize;
 #define NET_SOCKOPT(p) (p)
+#ifdef __SWITCH__
+/* Switch libnx has no <ifaddrs.h>; query active LAN IPv4 + mask from nifm (ZeroTier peers are handled separately via ztnx:ctl) */
+static inline int net_ifs(uint32_t *ip, uint32_t *mask, int max) {
+  if (max < 1) return 0;
+  u32 nip = 0, nmask = 0, ngw = 0, ndns1 = 0, ndns2 = 0;
+  if (R_SUCCEEDED(nifmGetCurrentIpConfigInfo(&nip, &nmask, &ngw, &ndns1, &ndns2)) && nip != 0 && nmask != 0) {
+    ip[0] = ntohl(nip);
+    mask[0] = ntohl(nmask);
+    return 1;
+  }
+  return 0;
+}
+#else
+/* (as the Winsock one above) */
+static inline int net_ifs(uint32_t *ip, uint32_t *mask, int max) {
+  struct ifaddrs *a, *i;
+  int n = 0;
+  if (getifaddrs(&a) != 0) return 0;
+  for (i = a; i && n < max; i = i->ifa_next) {
+    if (!i->ifa_addr || !i->ifa_netmask || i->ifa_addr->sa_family != AF_INET || !(i->ifa_flags & IFF_UP) || (i->ifa_flags & IFF_LOOPBACK)) continue;
+    ip[n] = ntohl(((struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr), mask[n] = ntohl(((struct sockaddr_in *)i->ifa_netmask)->sin_addr.s_addr), ++n;
+  }
+  freeifaddrs(a);
+  return n;
+}
+#endif
 #endif
 
 #endif

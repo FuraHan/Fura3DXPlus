@@ -2480,6 +2480,25 @@ static void draw_story_cut(void) {
   }
 }
 
+/* the 10-in-a-row's TOTAL TIME (issue 108): clStandardConsole's clTotalTimeConsole, made with the game mode (ctor 0x85bad30: 4 the story's
+ * cons_g_totaltime, 6 the time attack's _ta, any other _tg, so the 10-in-a-row's, mode 7, is _tg). setTotalTime: the ms digits in templates
+ * 0x143b (the ms' ones) to 0x1441 (the minutes' tens), UV 22 + the digit, frame 0 under 10 minutes and 1 from 10; the ctor's own swaps: TOTAL
+ * TIME 0x7d4 (UV 21), ' and " 0xc14/0xc13 (32, 33), the frame 0x69e (182). The anime is menu_extra.bin's (extrapack.py): older data, no total. */
+static void draw_ten_total(float t, float dx, float dy, float zoom) {
+  static int a = -2;
+  if (a == -2) a = anm_find("cons_g_totaltime_tg");
+  if (a < 0) return;
+  int ms = (int)(t * 1000.0f);
+  ms = ms < 0 ? 0 : ms > 99 * 60000 + 59999 ? 99 * 60000 + 59999 : ms;
+  const int min = ms / 60000;
+  const int d[7] = { ms % 10, ms / 10 % 10, ms / 100 % 10, ms / 1000 % 10, ms / 10000 % 6, min % 10, min / 10 % 10 };
+  anm_swap sw[9];
+  for (int i = 0; i < 7; ++i) sw[i] = (anm_swap){ anm_sprite(T_TTIME0 + i), uv(UV_TIME0 + d[i]) };
+  sw[7] = (anm_swap){ anm_sprite(JID(0xc14)), uv(32) };
+  sw[8] = (anm_swap){ anm_sprite(JID(0xc13)), uv(33) };
+  anm_draw_xf(a, min >= 10, 1, dx, dy, zoom, sw, 9); /* (TOTAL TIME and its frame drawn as the anime's own pictures, which are those UVs') */
+}
+
 static void draw_ten(const car_state *car) {
   static int men = -2, split;
   if (men == -2) {
@@ -2517,6 +2536,7 @@ static void draw_ten(const car_state *car) {
   sw[n++] = (anm_swap){ anm_sprite(T_PLACE4), uv(UV_PLACE0 + (shown % 10 == 0 ? 9 : shown % 10 - 1)) };
   sw[n++] = (anm_swap){ anm_sprite(T_PLACE3), uv(UV_PLACE0 + (shown / 10 % 10 == 0 ? 9 : shown / 10 % 10 - 1)) };
   anm_draw_xf(men, shown <= 9 ? 4 : 9, 1, dx, dy, zoom, sw, n);
+  draw_ten_total(r->total, dx, dy, zoom);
   /* cons_g_splittime: rows 0..3, the last four of the rivals so far */
   int first = ten_round > 3 ? ten_round - 3 : 0;
   for (int k = first; k <= ten_round; ++k) { /* getInfoTenClearTime: the one on the road's runs */

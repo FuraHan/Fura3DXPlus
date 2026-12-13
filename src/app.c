@@ -150,8 +150,11 @@ static void set_car_light(render_params *rp, const car_light *l, const mat4 *vie
 #define SKY_DROP 10000.0f
 
 /* car models: the car select's (data/cars, CARDB_PACKS), then the story rivals' own
- * (data/chara, RIVALDB_CHARA) */
-#define NPACKS (CARDB_NPACKS + RIVALDB_NCHARA)
+ * (data/chara, RIVALDB_CHARA), then a slot for each 10-in-a-row character with no story
+ * pack (TENDB_CHAR's chara -1: Yuuji's white R33, issue 108), data/chara/<its folder in
+ * lower case>.wpk (pack_cars.py --chara), used only when the data has it */
+#define TEN_PACK0 (CARDB_NPACKS + RIVALDB_NCHARA)
+#define NPACKS (TEN_PACK0 + TENDB_NCHAR)
 
 /* what the menus want loaded, for the loading (load_wants_now) */
 typedef struct {
@@ -363,7 +366,7 @@ static struct {
   /* a select's race after its first: frames left of its fade in (the previous race's
    * STORYRACE_FADE: clRaceThread::run's setFade(0, 1, 1/3)) over its movie, and that fade */
   int period_in, period_fade;
-  /* a movie after the select's last race (clEffStoryType's period after it: episode 14's TO BE CONTINUED): 1 playing, 2 played; the race's end
+  /* a movie after the select's last race (clEffStoryType's period after it: episode 14's TO BE CONTINUED): 1 playing, 3 held under the result, 2 played; the race's end
    * kept through it (car_movie_start clears the car) and the frames its show has stood held at its end */
   int epilogue, epi_hold;
   car_race epi_race;
@@ -1636,6 +1639,8 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " glow %d", &gw) == 1) G.menu.glow_on = gw != 0;
   int bf = 0; /* (MIRROR DISTANCE, after it: STANDARD unless the file says otherwise) */
   if (n >= 3 && fscanf(f, " mirrorfar %d", &bf) == 1 && bf >= 0 && bf < MENU_BMS) G.menu.bm_far = bf;
+  int of = 1; /* (SPEED CAMERA FLASH, after it: on unless the file says otherwise) */
+  if (n >= 3 && fscanf(f, " orvisflash %d", &of) == 1) G.menu.orvis_on = of != 0;
   fclose(f);
   if (n < 3) return 0;
   G.menu.aa_mode = have_g2 && g2[0] >= 0 && g2[0] <= 2 ? g2[0] : hq[5] ? 2 : 1;
@@ -1654,8 +1659,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[101] = { -1 };
-  int now[101] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[102] = { -1 };
+  int now[102] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1688,7 +1693,7 @@ static void options_save(void) {
   now[93] = G.menu.aspect;
   now[94] = G.menu.vol[6];
   now[95] = G.menu.vol[7];
-  now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far;
+  now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far, now[101] = G.menu.orvis_on;
   now[12] = G.menu.aa_mode == 2; /* (the option line's 4X, as it was) */
   if (G.options_global && !memcmp(now, last, sizeof now)) return;
   char path[1100];
@@ -1742,6 +1747,7 @@ static void options_save(void) {
   fprintf(f, "rooffov %d\n", now[98]);
   fprintf(f, "glow %d\n", now[99]);
   fprintf(f, "mirrorfar %d\n", now[100]);
+  fprintf(f, "orvisflash %d\n", now[101]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -2981,6 +2987,7 @@ const char *app_bgm(void) {
     return NULL;
   }
   if (ten_music() && G.menu.ten_set == 5) return NULL; /* (NO BGM picked) */
+  if (!G.in_menu && !G.menu.finish && (G.epilogue == 3 || (G.epilogue == 1 && hud_demo_held_last()))) return NULL; /* (the song stops as the movie after the last race is held negated, issue 108) */
   if (ten_music() && !G.ten_bgm_off) return TEN_LOOP[ten_row()][0]; /* (the loop it starts on) */
   return !G.in_menu && G.ten_bgm_off && !G.menu.finish ? NULL : menu_bgm(&G.menu, !G.in_menu);
 }
@@ -3098,8 +3105,25 @@ static const char *pack_name(int k) {
   static int i;
   i ^= 1;
   if (k < CARDB_NPACKS) snprintf(name[i], sizeof name[i], "cars/%s", CARDB_PACKS[k]);
-  else snprintf(name[i], sizeof name[i], "chara/%s", RIVALDB_CHARA[k - CARDB_NPACKS]);
+  else if (k < TEN_PACK0) snprintf(name[i], sizeof name[i], "chara/%s", RIVALDB_CHARA[k - CARDB_NPACKS]);
+  else { /* (CHARA_NIS_BCNR33_YUJI: chara/nis_bcnr33_yuji) */
+    int n = snprintf(name[i], sizeof name[i], "chara/%s", TENDB_CHAR[k - TEN_PACK0].name + 6);
+    for (int c = 6; c < n && c < (int)sizeof name[i]; ++c)
+      if (name[i][c] >= 'A' && name[i][c] <= 'Z') name[i][c] += 'a' - 'A';
+  }
   return name[i];
+}
+
+/* whether the data has 10-in-a-row character j's own pack (data from before 1.2.3 has not: the car select's model of its type, as before) */
+static int ten_pack_have(int j) {
+  static signed char have[TENDB_NCHAR];
+  if (!have[j]) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/%s.wpk", G.data_dir, pack_name(TEN_PACK0 + j));
+    struct stat st;
+    have[j] = (stat(path, &st) == 0) ? 1 : -1;
+  }
+  return have[j] > 0;
 }
 
 /* One step of loading pack k: opening it, one texture or buffer of it, or first-drawing a
@@ -3492,6 +3516,7 @@ static int rival_base(int rival, int *paint) {
 static int rival_look(int rival, int *paint) {
   int base = rival_base(rival, paint);
   int chara = rival >= TEN_ROW(0) ? TENDB_CHAR[rival - TEN_ROW(0)].chara : RIVALDB[rival].chara;
+  if (chara < 0 && rival >= TEN_ROW(0) && ten_pack_have(rival - TEN_ROW(0))) return *paint = 0, TEN_PACK0 + rival - TEN_ROW(0);
   if (chara < 0) return base; /* (a rival whose type the car select lacks, Export's Shima as a Z33 for the Gemballa, still has its own model) */
   *paint = 0;
   return CARDB_NPACKS + chara;
@@ -4004,7 +4029,14 @@ static void menu_draw3d(void *ctx) {
     render_blend_pass(pass == WPK_BLEND);
     for (int i = 0; i < s->n; ++i) {
       if (!scene[i]) continue;
-      if (!s->cars[i].aero) wpk_paint(scene[i], s->cars[i].paint);
+      if (!s->cars[i].aero) {
+        wpk_paint(scene[i], s->cars[i].paint);
+      } else { /* (an aero kit is one scene for every car of its pack: two cars with the same kit, the versus' two 3.8RS flying in, each painted at its own draw,
+                * not both in the last one's colour) */
+        wpk_scene *base = car_pack(s->cars[i].pack);
+        if (base) wpk_paint(base, s->cars[i].paint);
+        wpk_paint(scene[i], s->cars[i].paint), wpk_share_sync(scene[i]);
+      }
       mat4 model;
       memcpy(model.m, s->cars[i].model, sizeof model.m);
       const float *e = s->eye;
@@ -4222,7 +4254,7 @@ static int mini_draw(void *ctx, float fade) {
  * the race's course, its cars the race's rivals by their ECarType; the race (set up already)
  * starts over once it is done (movie_close) */
 #define MOVIE_FADE 20 /* clRaceThread::race's setFade: 1/3 s */
-#define EPI_HOLD 150 /* frames the movie after the last race stands at its held end before the result */
+#define EPI_HOLD 10 /* frames the movie after the last race stands at its held end before the result opens (the arcade: TO BE CONTINUED some 1.75 s after the negation, the result its own lead in, issue 108) */
 /* a getFade's colour (clFader::draw: 1 atract_p_black, 2 Full_white) as hud_fade's grey */
 static float fade_grey(int fade) { return fade == 2 ? 1.0f : 0.0f; }
 static void story_cut_start(void);
@@ -4533,6 +4565,11 @@ static void vs_profile(unsigned char *p) {
     for (int mk = 0; mk < CARDB_ALL; ++mk)
       for (int ci = 0; ci < CARDB_NCARS[mk]; ++ci)
         if (strstr(CARDB_CARS[mk][ci].label, getenv("MT3DX_CARPICK"))) G.menu.maker = mk, G.menu.car = ci, G.menu.color = 0, mk = CARDB_ALL, ci = 999;
+  if (getenv("MT3DX_CARPICK")) { /* (its MT3DX_CARPICK_COLOR and _AERO in the profile too: the cars flying in show them) */
+    const char *e;
+    if ((e = getenv("MT3DX_CARPICK_COLOR")) && atoi(e) >= 0 && atoi(e) < CARDB_CARS[G.menu.maker][G.menu.car].ncolors) G.menu.color = atoi(e);
+    if ((e = getenv("MT3DX_CARPICK_AERO")) && atoi(e) >= 0 && atoi(e) <= 3) G.menu.aero[G.menu.maker][menu_slot(&G.menu)] = atoi(e);
+  }
   menu_tune(&G.menu, &power, &handling);
   p[0] = (unsigned char)(G.menu.maker + CARDB_MAKER0), p[1] = (unsigned char)G.menu.car, p[2] = (unsigned char)G.menu.color; /* (the arcade's maker: vs_car) */
   p[3] = (unsigned char)power, p[4] = (unsigned char)handling;
@@ -7782,7 +7819,7 @@ static void local_test_check(void) {
   local_race_start();
 }
 
-void app_frame(float dt) {
+static void app_frame_body(float dt) {
   net_log_force(G.menu.net_log);
   hud_set_ping(G.menu.net_ping);
   if (G.menu.screen == MENU_NETWORK && G.in_menu && !(G.menu.t % 30)) net_info_fill(&G.menu); /* (the network options' lines, twice a second) */
@@ -7997,6 +8034,12 @@ void app_frame(float dt) {
   /* the race's end, FINISH or TIME UP over the race running on, then white: the menus */
   /* (a story race's goal holds the finish's count while the rival's last line is up: goal_hold below) */
   if (G.menu.finish && !G.goal_hold && menu_finish_update(&G.menu, dt) == MENU_LEAVE) {
+    if (G.epilogue == 3) { /* (the movie held under the result: closed now) */
+      car_movie_end();
+      hud_demo_end();
+      G.movie_len = 0;
+      G.epilogue = 2;
+    }
     snd_quiet();
     hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
     G.in_menu = 1;
@@ -8094,9 +8137,12 @@ void app_frame(float dt) {
        * time stands and its picture with it (clGraphicFreezeCallback) */
       if (hud_demo_step()) {
         if (G.interp) pose_get(&G.car, &pose_prev), pose_prev_ok = 1; /* (it stands still: nothing to blend towards) */
-        /* (the movie after the last race ends held, its picture negated, with nothing to let it go: the result comes over it after a while) */
+        /* (the movie after the last race ends held, its picture negated, with nothing to let it go: the result comes over it after a while,
+         * the held picture, the Devil Z in it, staying under the result as in the arcade (issue 108): epilogue 3, the race's end back for the
+         * result, the movie closed as the result leaves) */
         if (G.epilogue == 1 && hud_demo_held_last() && ++G.epi_hold >= EPI_HOLD) {
-          movie_close();
+          G.epilogue = 3;
+          G.car.race = G.epi_race;
           break;
         }
         continue;
@@ -8126,7 +8172,8 @@ void app_frame(float dt) {
    * loss's, with its face), the cut-in's own steps run on; then the picture is as it was and the goal camera plays on to the result. */
   {
     const int goal = G.rival >= 0 && G.menu.game == MENU_GAME_STORY && G.menu.finish && G.menu.finish_goal &&
-                     (G.menu.finish_story == 1 || G.menu.finish_story == 2) && G.car.race.state == CAR_RACE_GOAL;
+                     (G.menu.finish_story == 1 || G.menu.finish_story == 2) && G.car.race.state == CAR_RACE_GOAL &&
+                     G.epilogue != 3; /* (not over the movie after the last race held negated: its own negation would undo that one, issue 108) */
     if (!goal) G.goal_hold = G.goal_held = 0;
     else if (!G.goal_held) {
       if (!G.goal_hold) G.goal_hold = 1;
@@ -8146,7 +8193,7 @@ void app_frame(float dt) {
   pend_up |= in.shift_up, pend_down |= in.shift_down;
   if (in.gear) pend_gear = in.gear;
   in.shift_up = pend_up, in.shift_down = pend_down, in.gear = pend_gear;
-  { static int ev = -2; if (ev == -2) ev = getenv("MT3DX_SHAKE") ? atoi(getenv("MT3DX_SHAKE")) : -1; int sh = ev >= 0 ? ev : G.menu.cam_shake; /* (the roof view is the arcade's own camera in smooth motion too: not blended between steps (interp_alpha below), and not held on the car, so its shake is as at 60 Hz, by this option) */ car_shake(sh), car_shake_slow(0); } /* (MT3DX_SHAKE=n: this run's camera shake, whatever the option says) */
+  { static int ev = -2; if (ev == -2) ev = getenv("MT3DX_SHAKE") ? atoi(getenv("MT3DX_SHAKE")) : -1; int sh = ev >= 0 ? ev : G.menu.cam_shake; /* (the roof view is the arcade's own camera in smooth motion too: not blended between steps (interp_alpha below), and not held on the car, so its shake is as at 60 Hz, by this option) */ car_shake(sh), car_shake_slow(0), car_cam_split(G.interp); } /* (MT3DX_SHAKE=n: this run's camera shake, whatever the option says) */
   if (G.flash_on && (G.car.lamp_tick - G.flash_t0) / 6 >= 6) G.flash_on = 0; /* (three blinks of 0.2 s: off 0.1 s, on 0.1 s) */
   in.flash = G.flash_on && !G.paused && ((G.car.lamp_tick - G.flash_t0) / 6) % 2 == 0;
   for (int i = 0; i < steps; ++i) {
@@ -8215,7 +8262,7 @@ void app_frame(float dt) {
     stagefx_player(car_kmh(&G.car), G.menu.game == MENU_GAME_TA && G.rival < 0 && !G.vs_race && !G.n_ten ? car_course_id(G.race_course) : -1,
                    sqrtf(G.car.effect.vel[0] * G.car.effect.vel[0] + G.car.effect.vel[1] * G.car.effect.vel[1] + G.car.effect.vel[2] * G.car.effect.vel[2])); /* (the speed cameras', the shooting stars' and the Hakone birds' speeds) */
     stagefx_step(G.car.race.play_state == 2, G.car.race.place, G.car.race.place_at, G.car.body + 12); /* (clStageEffectObjectManager::update: the place wakes what goes by) */
-    if (stagefx_orvis_fired()) hud_orvis_flash(); /* (a speed camera passed fast enough) */
+    if (stagefx_orvis_fired() && G.menu.orvis_on) hud_orvis_flash(); /* (a speed camera passed fast enough; GAMEPLAY > SPEED CAMERA FLASH, issue 100) */
     for (int k = 0; k < CAR_RIVALS; ++k)
       spark_step(1 + k, G.car.rival_body[k], G.car.rival_shown[k] ? &G.car.rival_effect[k] : NULL);
     static unsigned fd_steps; /* (free drive's log, every 10 s of steps) */
@@ -8274,7 +8321,8 @@ void app_frame(float dt) {
       if (now != was) fprintf(stderr, "ten car sound %s (countdown %.2f, beaten %d)\n", now ? "off" : "on", (double)cr->countdown, cr->ten_beaten), was = now;
     }
   } else {
-    snd_car_mute(G.menu.finish || (!G.in_menu && G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f && G.car.race.remain <= 0.0f)); /* (the car goes quiet as the line is crossed, as in the 10-in-a-row; the effects go on) */
+    snd_car_mute(G.menu.finish || G.epilogue == 1 || G.epilogue == 3 || /* (and through the movie after the last race, issue 108: it clears the car's race) */
+                 (!G.in_menu && G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f && G.car.race.remain <= 0.0f)); /* (the car goes quiet as the line is crossed, as in the 10-in-a-row; the effects go on) */
   }
   /* the time attack console's sounds: TIME EXTEND at a checkpoint, the last seconds' ticks */
   car_race *race = &G.car.race;
@@ -8341,7 +8389,7 @@ void app_frame(float dt) {
 #endif
   if (G.vs_race && G.vs_forfeit && G.vs_left_t > 120 && !race->over) race->vs_place = 1, race->over = 1; /* (every other machine left: the round ends, the one left the winner) */
   if (race->over && !G.menu.finish && !movie && story_epilogue_start(race)) movie = 1;
-  if (race->over && !G.menu.finish && !movie) {
+  if (race->over && !G.menu.finish && (!movie || G.epilogue == 3)) {
     int goal = race->state == CAR_RACE_GOAL;
     garage_save(); /* the mileage */
     menu_result res;
@@ -8426,7 +8474,7 @@ void app_frame(float dt) {
   double t1 = now_ms();
 
   /* smooth motion: the poses drawn are the blend between the last two steps (put back below) */
-  G.interp_alpha = G.interp && pose_prev_ok && !G.paused && !frozen && !G.goal_hold && !G.camera ? G.interp_acc : 1.0f; /* (the roof view, camera 1, is drawn at each step as it is: the arcade's camera, shake and all, which blending and the lock on the car both took away or made jump) */ /* (a movie's cameras and cars too: its cuts are jumps, left as they are) */
+  G.interp_alpha = G.interp && pose_prev_ok && !G.paused && !frozen && !G.goal_hold ? G.interp_acc : 1.0f; /* (the roof view too: its camera is blended without its shake, which is put back on as the newest step has it, car_cam_split) */ /* (a movie's cameras and cars too: its cuts are jumps, left as they are) */
   if (G.interp_alpha < 1.0f) {
     car_pose blended;
     pose_get(&G.car, &pose_real);
@@ -8469,6 +8517,12 @@ void app_frame(float dt) {
   render_hq_view(c->cam_near, G.view_far, tanf(fovy * 0.5f) * aspect, tanf(fovy * 0.5f));
   mat4 view;
   memcpy(view.m, c->cam_view, sizeof view.m);
+  if (!movie && c->view == CAR_VIEW_ROOF && c->cam_shake[0] > 0.5f && (c->cam_shake[0] != 1.0f || c->cam_shake[4] != 1.0f || c->cam_shake[8] != 1.0f || c->cam_shake[1] != 0.0f || c->cam_shake[2] != 0.0f || c->cam_shake[5] != 0.0f)) {
+    /* smooth motion's roof view: the shake on the blended camera, about its eye (R' = D R; the eye kept) */
+    const float *D = c->cam_shake, *m = c->cam_view;
+    for (int k = 0; k < 4; ++k)
+      for (int r = 0; r < 3; ++r) view.m[4 * k + r] = D[3 * r] * m[4 * k] + D[3 * r + 1] * m[4 * k + 1] + D[3 * r + 2] * m[4 * k + 2];
+  }
   mat4 vp = mat4_mul(proj, view);
   mat4 ident = mat4_identity();
   mat4 car_m;
@@ -8731,4 +8785,62 @@ void app_vs_leave(void) {
   snprintf(path, sizeof path, "%s/vs_server", G.save_dir);
   remove(path);
   G.menu.vs.ip[0] = 0;
+}
+
+/* the quit key's two presses (issue 101): when the first came, and the key's name for the notice */
+#define QUIT_WINDOW_MS 2000.0
+static volatile double quit_first;
+static char quit_key[16];
+
+int app_quit_request(const char *key) {
+  const double t = now_ms(), f = quit_first;
+  if (f > 0.0 && t - f < QUIT_WINDOW_MS) {
+    quit_first = 0.0;
+    fprintf(stderr, "quit: confirmed\n");
+    return 1;
+  }
+  snprintf(quit_key, sizeof quit_key, "%s", key && *key ? key : "ESC");
+  quit_first = t;
+  return 0;
+}
+
+/* the notice across the middle of the screen, over the menus and the race alike, faded out over its last quarter second */
+static void quit_draw(void) {
+  const double f = quit_first, age = f > 0.0 ? now_ms() - f : QUIT_WINDOW_MS;
+  if (age >= QUIT_WINDOW_MS) return;
+  char s[48];
+  snprintf(s, sizeof s, "PRESS %s AGAIN TO QUIT", quit_key);
+  const float w = G.hud.screen_w, h = G.hud.screen_h, px = 4.0f, tw = hud_ui_text_width(s, px);
+  const float a = age > QUIT_WINDOW_MS - 250.0 ? (float)((QUIT_WINDOW_MS - age) / 250.0) : 1.0f;
+  glViewport(0, 0, G.fb_w, G.fb_h);
+  hud_ui_begin(w, h);
+  hud_ui_rect(0, 0.5f * h - 60.0f, w, 120.0f, 0, 0, 0, 0.7f * a);
+  hud_ui_text(s, 0.5f * (w - tw), 0.5f * h - 3.5f * px, px, 1.0f, 1.0f, 1.0f, a);
+  hud_ui_end();
+}
+
+void app_frame(float dt) {
+  app_frame_body(dt);
+  if (app_movie() < 0) quit_draw(); /* (under an attract movie the platform draws it after the movie: app_quit_overlay) */
+}
+
+void app_quit_overlay(void) { quit_draw(); }
+
+int app_back_key(const char *key) {
+  if (G.local_phase == 4 && !G.local_paused) { /* Local Multi / NPC Versus race: open pause menu */
+    G.local_paused = 1, G.local_pause_by = 0, G.local_pause_sel = 0;
+    return 0;
+  }
+  if (G.local_phase != 0) {
+    app_menu_action(BM_BACK);
+    return 0;
+  }
+  if (G.in_menu && G.menu.screen <= MENU_START) return app_quit_request(key) ? 1 : 2; /* (the title and its attract loop: the starting page) */
+  if (app_racing()) { /* (a race: its pause, where back goes on as the menus' BACK) */
+    app_key(APP_KEY_PAUSE, 1);
+    app_key(APP_KEY_PAUSE, 0);
+    return 0;
+  }
+  app_menu_action(BM_BACK);
+  return 0;
 }

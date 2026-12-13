@@ -1501,8 +1501,7 @@ static void shake_filter(car_state *c) {
  * picks an amplitude from its table, +0xc/+0x10/+0x14 by the speed, and makes a pair of waves of the distance driven, +4 and +8) and CCamEff's (+0xb60: the kicks of
  * bumps, kerbs and hits, +0x14 and +0x18). The setting scales those for the camera's own call only, put back after it: the camera's moves and its following are the
  * arcade's as they are, only its shake is less. (It replaced a filter on the finished camera, which smoothed the camera's own swings and snapped across them.) */
-static void camera_call(void) {
-  const float s = shake_tenths >= 10 ? 1.0f : shake_tenths / 10.0f;
+static void camera_call(float s) {
   if (s >= 1.0f || M32(STATE) >= 4) { /* (the finish's cameras as the arcade has them; issue 41) */
     call(f_8982338, 1, P.cam);
     return;
@@ -1519,12 +1518,69 @@ static void camera_call(void) {
     for (uint32_t i = 0; i < 3; ++i) WF(tab + 0xcu + 4u * i, amp[i]);
 }
 
+/* smooth motion's roof view: its camera without the shake, which is blended between two steps as the chase view's is, and the shake apart (cam_shake), put on
+ * the blend at each frame as the newest step has it. The shake changes about every step, a buzz at 60 Hz that a blend between steps made a slow wobble (it is
+ * why the roof view was drawn unblended); the camera's own path is smooth, and now it is drawn smooth. */
+static int cam_split;
+void car_cam_split(int on) { cam_split = on; }
+
+/* An arcade view matrix made a true rotation about its true eye (out: the eye). The roof camera's axes are the arcade's cross products of two vectors, not
+ * normalised, a few parts in 10000 off a rotation; the eye taken as -R^T t multiplies that by the camera's distance from the world's origin (up to 180000
+ * units on the Wangan): it came out metres off the eye the arcade's matrix has, and jumped about with the car's heading. That was the roof camera's "swings
+ * of 2 to 6 m" (the arcade's own eye is rigid on the car: CMachine::GetInfoCarCamera, its place plus the body's turn of (0, +0x64, 600)), unseen at 60 Hz,
+ * where the matrix is drawn as it is, but the eye smooth motion blended. The eye is solved from the matrix (in double), the axes made orthonormal (the
+ * forward one kept) and the translation made again from them. */
+static void view_clean(float V[16], float eye[3]) {
+  double A[3][3], t[3], e[3];
+  for (int r = 0; r < 3; ++r) {
+    for (int k = 0; k < 3; ++k) A[r][k] = V[4 * k + r];
+    t[r] = V[12 + r];
+  }
+  /* A e = -t, by Cramer's rule */
+  double det = A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+  if (fabs(det) < 1e-6) {
+    for (int j = 0; j < 3; ++j) eye[j] = -(V[12] * V[4 * j] + V[13] * V[4 * j + 1] + V[14] * V[4 * j + 2]);
+    return;
+  }
+  for (int j = 0; j < 3; ++j) {
+    double B[3][3];
+    memcpy(B, A, sizeof B);
+    for (int r = 0; r < 3; ++r) B[r][j] = -t[r];
+    e[j] = (B[0][0] * (B[1][1] * B[2][2] - B[1][2] * B[2][1]) - B[0][1] * (B[1][0] * B[2][2] - B[1][2] * B[2][0]) + B[0][2] * (B[1][0] * B[2][1] - B[1][1] * B[2][0])) / det;
+  }
+  /* the rows: forward (2) normalised, right (0) = up x forward, up (1) = forward x right, each keeping the side the arcade's had */
+  double *f = A[2], n = sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+  for (int k = 0; k < 3; ++k) f[k] /= n;
+  double x[3] = { A[1][1] * f[2] - A[1][2] * f[1], A[1][2] * f[0] - A[1][0] * f[2], A[1][0] * f[1] - A[1][1] * f[0] };
+  n = sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+  if (x[0] * A[0][0] + x[1] * A[0][1] + x[2] * A[0][2] < 0) n = -n;
+  for (int k = 0; k < 3; ++k) A[0][k] = x[k] / n;
+  double y[3] = { f[1] * A[0][2] - f[2] * A[0][1], f[2] * A[0][0] - f[0] * A[0][2], f[0] * A[0][1] - f[1] * A[0][0] };
+  double sy = y[0] * A[1][0] + y[1] * A[1][1] + y[2] * A[1][2] < 0 ? -1.0 : 1.0;
+  for (int k = 0; k < 3; ++k) A[1][k] = sy * y[k];
+  for (int r = 0; r < 3; ++r) {
+    for (int k = 0; k < 3; ++k) V[4 * k + r] = (float)A[r][k];
+    V[12 + r] = (float)-(A[r][0] * e[0] + A[r][1] * e[1] + A[r][2] * e[2]);
+    eye[r] = (float)e[r];
+  }
+}
+
 static void read_camera(car_state *c) {
   W32(PLAY_VIEW, (uint32_t)P.view);
-  camera_call();
+  const float s = shake_tenths >= 10 ? 1.0f : shake_tenths / 10.0f;
+  for (int i = 0; i < 9; ++i) c->cam_shake[i] = i % 4 == 0 ? 1.0f : 0.0f;
+  if (cam_split && P.view == CAR_VIEW_ROOF && M32(STATE) < 4) {
+    float sv[16];
+    camera_call(s), memcpy(sv, VA(P.cam), sizeof sv);
+    camera_call(0.0f);
+    const float *b = (const float *)VA(P.cam); /* (GetInfoCarCamera changes nothing: two calls in a step give the same camera, and the shake only turns it about the eye, logged) */
+    /* the shake as a turn of the camera's own frame: D = Rs Rb^T (R[r][k] = view[4k + r]) */
+    for (int r = 0; r < 3; ++r)
+      for (int k = 0; k < 3; ++k) c->cam_shake[3 * r + k] = sv[r] * b[k] + sv[4 + r] * b[4 + k] + sv[8 + r] * b[8 + k];
+  } else
+    camera_call(s);
   memcpy(c->cam_view, VA(P.cam), sizeof c->cam_view);
-  const float *V = c->cam_view;
-  for (int j = 0; j < 3; j++) c->cam_pos[j] = -(V[12] * V[4 * j] + V[13] * V[4 * j + 1] + V[14] * V[4 * j + 2]);
+  view_clean(c->cam_view, c->cam_pos);
   memcpy(RAWCAM, c->cam_pos, sizeof RAWCAM);
   shake_filter(c);
   c->cam_fov = MF(P.cam + 0x40);
@@ -1536,6 +1592,8 @@ static void read_camera(car_state *c) {
   c->mirror = P.view == CAR_VIEW_ROOF && P.mirror && (call(f_8982580, 1, P.mirror) & 0xff);
   if (c->mirror) {
     memcpy(c->mirror_view, VA(P.mirror), sizeof c->mirror_view);
+    float me[3];
+    view_clean(c->mirror_view, me);
     c->mirror_fov = MF(P.mirror + 0x40);
     c->mirror_near = MF(P.mirror + 0x44);
   }

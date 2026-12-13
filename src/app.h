@@ -20,6 +20,14 @@ void app_resize(int fb_width, int fb_height);
 int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, float screen_h);
 void app_touch(void *id, int phase, float x, float y);
 void app_frame(float dt);
+/* The platform's quit key (Esc on a desktop, the system back key on Android; key: its name on the notice): the first press shows "PRESS <key>
+ * AGAIN TO QUIT" for two seconds, and only a second press inside them says yes (1). Issue 101: one Esc closed the game with no warning. */
+int app_quit_request(const char *key);
+/* that notice, for the platform to draw over an attract movie it shows (app_movie() >= 0: app_frame leaves it out then) */
+void app_quit_overlay(void);
+/* A phone's back key (key: its name on the notice): the menus' BACK, one screen a press; the race's pause; on the starting page (the title and its
+ * attract loop) the quit above. 1: leave the app now, 2: the first press there (the notice is up), 0: taken by the game. On the game's thread. */
+int app_back_key(const char *key);
 /* Keys of a keyboard or a pad's buttons, for the race (the menus take touches: the platform moves a cursor and taps). */
 enum { APP_KEY_LEFT, APP_KEY_RIGHT, APP_KEY_ACCEL, APP_KEY_BRAKE, APP_KEY_SHIFT_UP, APP_KEY_SHIFT_DOWN,
        APP_KEY_CAMERA, APP_KEY_RESET, APP_KEY_TRANS, APP_KEY_PAUSE,
