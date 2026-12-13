@@ -48,7 +48,7 @@ TARGET	:=	Fura3DXPlus
 BUILD	:=	build
 endif
 APP_AUTHOR	:=	FuraHan
-APP_VERSION	:=	1.2.3
+APP_VERSION	:=	1.0.0
 NACPFLAGS	+=	--titleid=$(APP_TITLEID)
 
 # switch_rules' template discovers .c files only in these directories (not

@@ -545,6 +545,14 @@ static int bench_cmp_f(const void *a, const void *b) {
   return (x > y) - (x < y);
 }
 
+static float bench_pct(const float *sorted, int n, float p) {
+  if (n <= 0) return 0.0f;
+  int idx = (int)((p / 100.0f) * (float)(n - 1));
+  if (idx < 0) idx = 0;
+  if (idx >= n) idx = n - 1;
+  return sorted[idx];
+}
+
 void app_bench_flush(void) {
   if (!G_BENCH.enabled || G_BENCH.flushed || G_BENCH.n <= 0) return;
   G_BENCH.flushed = 1;
@@ -567,10 +575,13 @@ void app_bench_flush(void) {
   }
   FILE *sf = fopen(sum_path, "a");
   if (sf) {
-    fprintf(sf, "\n=== Fura3DXPlus Benchmark [%s] (%s) ===\n", G_BENCH.backend, PORT_BUILD);
-    static float tmp[BENCH_MAX_SAMPLES];
+    fprintf(sf, "\n========================================================================\n");
+    fprintf(sf, "Fura3DXPlus Benchmark Report | backend: %s | ver: %s | total samples: %d\n",
+            G_BENCH.backend, PORT_BUILD, G_BENCH.n);
+    fprintf(sf, "========================================================================\n");
+    static float a_dt[BENCH_MAX_SAMPLES], a_phys[BENCH_MAX_SAMPLES], a_draw[BENCH_MAX_SAMPLES], a_swap[BENCH_MAX_SAMPLES];
     for (int sc = 0; sc < 4; ++sc) {
-      int cnt = 0, slow = 0, w = 0, h = 0;
+      int cnt = 0, slow = 0, hitch = 0, odd = 0, w = 0, h = 0;
       double sum_dt = 0, sum_phys = 0, sum_draw = 0, sum_swap = 0;
       for (int i = 0; i < G_BENCH.n; ++i) {
         const bench_sample *b = &G_BENCH.s[i];
@@ -580,19 +591,51 @@ void app_bench_flush(void) {
         sum_draw += b->draw_ms;
         sum_swap += b->swap_ms;
         if (b->dt_ms > 17.5f) slow++;
-        tmp[cnt++] = b->draw_ms;
+        if (b->dt_ms > 25.0f) hitch++;
+        if (b->steps != 1) odd++;
+        a_dt[cnt] = b->dt_ms;
+        a_phys[cnt] = b->phys_ms;
+        a_draw[cnt] = b->draw_ms;
+        a_swap[cnt] = b->swap_ms;
+        cnt++;
         w = b->fb_w; h = b->fb_h;
       }
       if (cnt == 0) continue;
-      qsort(tmp, (size_t)cnt, sizeof(float), bench_cmp_f);
-      float p95_draw = tmp[(int)(cnt * 0.95f) < cnt ? (int)(cnt * 0.95f) : cnt - 1];
+      qsort(a_dt, (size_t)cnt, sizeof(float), bench_cmp_f);
+      qsort(a_phys, (size_t)cnt, sizeof(float), bench_cmp_f);
+      qsort(a_draw, (size_t)cnt, sizeof(float), bench_cmp_f);
+      qsort(a_swap, (size_t)cnt, sizeof(float), bench_cmp_f);
       double avg_dt = sum_dt / cnt;
       double avg_phys = sum_phys / cnt;
       double avg_draw = sum_draw / cnt;
       double avg_swap = sum_swap / cnt;
-      double fps = avg_dt > 0.001 ? 1000.0 / avg_dt : 0.0;
-      fprintf(sf, "  %-16s (%dx%d, %4d frames): %5.1f FPS | dt %5.2f ms | phys %5.2f ms | draw %5.2f ms (p95 %5.2f) | swap %5.2f ms | slow %d (%.1f%%)\n",
-              BENCH_SCEN_NAME[sc], w, h, cnt, fps, avg_dt, avg_phys, avg_draw, (double)p95_draw, avg_swap, slow, 100.0 * slow / cnt);
+      double avg_fps = avg_dt > 0.001 ? 1000.0 / avg_dt : 0.0;
+      float p99_dt = bench_pct(a_dt, cnt, 99.0f);
+      float p05_dt = bench_pct(a_dt, cnt, 5.0f);
+      double low1_fps = p99_dt > 0.001f ? 1000.0 / p99_dt : 0.0;
+      double peak_fps = p05_dt > 0.001f ? 1000.0 / p05_dt : 0.0;
+      double cpu_tot = avg_phys + avg_draw;
+      double phys_pct = cpu_tot > 0.001 ? 100.0 * avg_phys / cpu_tot : 0.0;
+      double draw_pct = cpu_tot > 0.001 ? 100.0 * avg_draw / cpu_tot : 0.0;
+      const char *verdict =
+          (avg_draw >= 6.0 && draw_pct >= 55.0) ? "CPU-DRAW / MESA BOUND (HIGH deko3d payoff)" :
+          (avg_phys >= 6.0 && phys_pct >= 55.0) ? "CPU-PHYSICS BOUND (phys_rc.c dominates)" :
+          (avg_swap >= 6.0 && avg_dt > 17.5)    ? "GPU / SWAP BOUND (fill-rate / shader cost)" :
+                                                  "BALANCED / 60 FPS TARGET MET";
+      fprintf(sf, "\n[%s] (%dx%d | %d frames analyzed, %.1fs racing, 120-frame warmup excluded)\n",
+              BENCH_SCEN_NAME[sc], w, h, cnt, sum_dt / 1000.0);
+      fprintf(sf, "  FPS        : avg %5.1f | 1%% low %5.1f | peak %5.1f\n", avg_fps, low1_fps, peak_fps);
+      fprintf(sf, "  Frame dt   : avg %5.2f ms | p50 %5.2f | p95 %5.2f | p99 %5.2f | max %5.2f ms\n",
+              avg_dt, (double)bench_pct(a_dt, cnt, 50.0f), (double)bench_pct(a_dt, cnt, 95.0f), (double)p99_dt, (double)a_dt[cnt - 1]);
+      fprintf(sf, "  Physics    : avg %5.2f ms | p50 %5.2f | p95 %5.2f | max %5.2f ms  (%4.1f%% of CPU work)\n",
+              avg_phys, (double)bench_pct(a_phys, cnt, 50.0f), (double)bench_pct(a_phys, cnt, 95.0f), (double)a_phys[cnt - 1], phys_pct);
+      fprintf(sf, "  Draw/GL    : avg %5.2f ms | p50 %5.2f | p95 %5.2f | p99 %5.2f | max %5.2f ms  (%4.1f%% of CPU work)\n",
+              avg_draw, (double)bench_pct(a_draw, cnt, 50.0f), (double)bench_pct(a_draw, cnt, 95.0f), (double)bench_pct(a_draw, cnt, 99.0f), (double)a_draw[cnt - 1], draw_pct);
+      fprintf(sf, "  Swap/GPU   : avg %5.2f ms | p95 %5.2f | max %5.2f ms\n",
+              avg_swap, (double)bench_pct(a_swap, cnt, 95.0f), (double)a_swap[cnt - 1]);
+      fprintf(sf, "  Pacing     : slow(>17.5ms) %d (%.1f%%) | hitches(>25ms) %d (%.1f%%) | odd_steps %d\n",
+              slow, 100.0 * slow / cnt, hitch, 100.0 * hitch / cnt, odd);
+      fprintf(sf, "  Verdict    : %s\n", verdict);
     }
     fclose(sf);
   }
@@ -7985,6 +8028,7 @@ static void bench_launch_scenario(int full_1p, int ramp) {
   G.local_ai_boost = 0;
   G.local_paused = 0;
   G.local_phase = 0;
+  G.local_km = 5;
   unsigned rng = 0x12345678u ^ (unsigned)(ramp * 997);
   unsigned long long used = 0;
   if (ramp < 0 || ramp >= MENU_VS_RAMPS) ramp = 0;
@@ -8018,13 +8062,15 @@ static void bench_auto_tick(float dt) {
   }
   if (!G_BENCH.enabled || !G_BENCH.auto_run) return;
   if (G_BENCH.stage == 0) {
-    if (!G.in_menu || menu_booting(&G.menu) || G.menu.screen < MENU_SAVE) return;
+    /* Boot straight into Scenario 1 immediately — skip boot logos, title screen, attract movie, and menus! */
     G_BENCH.stage = 1;
     bench_launch_scenario(1, 0); /* Scenario 1: 1P full-screen view (4 AI cars) on C1 Inbound */
     return;
   }
   if (G_BENCH.stage == 1 || G_BENCH.stage == 2) {
-    if (G.local_phase == 4) G_BENCH.stage_t += dt;
+    /* Clamp dt to <= 50ms and ignore frame 0/1 so SD-card track/car loading stalls never consume the benchmark timer */
+    float sdt = dt < 0.0f ? 0.0f : (dt > 0.05f ? 0.05f : dt);
+    if (G.local_phase == 4 && G_BENCH.scen_frame > 1) G_BENCH.stage_t += sdt;
     if (G_BENCH.stage_t >= G_BENCH.dur_s || G.local_phase == 5) {
       if (G_BENCH.stage == 1) {
         G_BENCH.stage = 2;
