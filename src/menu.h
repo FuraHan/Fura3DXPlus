@@ -926,6 +926,7 @@ void menu_local_setup_open(menu_state *m);
 void menu_npc_vs_open(menu_state *m);
 void menu_local_play_type_open(menu_state *m, int sel);
 void menu_lab_open(menu_state *m);
+void menu_lab_apply(const menu_state *m);
 void menu_local_init_seat(menu_state *m, int seat, int n_players);
 void menu_local_enter_map(menu_state *m, int seat, int n_players);
 void menu_local_enter_tune(menu_state *m);

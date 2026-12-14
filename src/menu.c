@@ -3052,6 +3052,11 @@ static void draw_local_setup(const menu_state *m, int clock, int bars, float scr
     hud_ui_text("LOCAL MULTIPLAYER", 24.0f * k, 22.0f * k, 4.0f, 1, 1, 1, 1);
     hud_ui_end();
   }
+  if (m->lab_active) {
+    hud_ui_begin(screen_w, screen_h);
+    hud_ui_text("EXPERIMENTAL LAB ACTIVE", 370.0f * k, 32.0f * k, 2.2f, 1.0f, 0.72f, 0.20f, 1);
+    hud_ui_end();
+  }
   orow r[14];
   int n = local_setup_rows((menu_state *)m, r);
   draw_optlist(m, r, n, m->local_row, LOCAL_DY, screen_w, screen_h);
@@ -3121,6 +3126,16 @@ static void menu_lab_to_cfg(const menu_state *m, car_lab_cfg *out) {
   out->grip_mul      = LAB_GRIPS[gr];
   out->sim_speed     = LAB_SIM_SPDS[ss];
   out->no_traffic    = m->lab_no_traffic != 0;
+}
+
+void menu_lab_apply(const menu_state *m) {
+  if (!m || !m->lab_active) {
+    car_lab_reset();
+    return;
+  }
+  car_lab_cfg cfg;
+  menu_lab_to_cfg(m, &cfg);
+  car_lab_set(&cfg);
 }
 
 static void lab_apply_preset(menu_state *m, int preset) {
@@ -3207,15 +3222,13 @@ static void lab_step(menu_state *m, const menu_in *in) {
              m->lab_no_traffic != prev_vals[6]) {
     m->lab_preset = 0; /* user tweaked a slider manually -> CUSTOM */
   }
-  if (act >= 0 && r[act].kind == OK_ACT) {
-    if (r[act].v == &LAB_RESET_ID) {
+  if (act && m->lab_row >= 0 && m->lab_row < n && r[m->lab_row].kind == OK_ACT) {
+    if (r[m->lab_row].v == &LAB_RESET_ID) {
       lab_reset_defaults(m);
       snd_menu(SND_SELECT);
-    } else if (r[act].v == &LAB_LAUNCH_ID) {
+    } else if (r[m->lab_row].v == &LAB_LAUNCH_ID) {
       m->lab_active = 1;
-      car_lab_cfg cfg;
-      menu_lab_to_cfg(m, &cfg);
-      car_lab_set(&cfg);
+      car_lab_reset(); /* keep menu car previews stock; app.c applies Lab cfg only at race launch */
       snd_menu(SND_SELECT);
       if (m->lab_mode == 0) {
         local_setup_enter(m);
@@ -3233,10 +3246,12 @@ static void draw_lab(const menu_state *m, int clock, int bars, float screen_w, f
   draw_back(ID.bg, clock % 600, 1);
   anm_draw(ID.line, clock % anm_frames(ID.line), 1);
   draw_bottom(bars, 1);
-  draw_topbar(bars, 1, NULL);
-  hud_ui_begin(screen_w, screen_h);
-  hud_ui_text("EXPERIMENTAL LAB", 28.0f * 1.6f, 34.0f * 1.6f, 3.6f, 1.0f, 0.72f, 0.20f, 1);
-  hud_ui_end();
+  draw_topbar(bars, 1, &(anm_swap){ anm_sprite(T_TOPBAR_MES), anm_sprite(EX_TITLE + 38) });
+  if (anm_sprite(EX_TITLE + 38) < 0) {
+    hud_ui_begin(screen_w, screen_h);
+    hud_ui_text("EXPERIMENTAL LAB", 28.0f * 1.6f, 34.0f * 1.6f, 3.6f, 1.0f, 0.72f, 0.20f, 1);
+    hud_ui_end();
+  }
   orow r[12];
   int n = lab_rows((menu_state *)m, r);
   draw_optlist(m, r, n, m->lab_row, LAB_DY, screen_w, screen_h);
@@ -5205,7 +5220,9 @@ static void draw_selmenu(const menu_state *m, int clock, int frame, float fade, 
   const int base = m->sel_menu == SELMENU_TUNE ? 6 : m->sel_menu == SELMENU_SETTINGS ? 3 : m->sel_menu == SELMENU_MODE ? 8 : m->sel_menu == SELMENU_CAR ? 11
                    : m->sel_menu == SELMENU_DEL ? 15 : m->sel_menu == SELMENU_CUSTOM ? 17 : m->sel_menu == SELMENU_PLAY_TYPE ? 19 : 0, tune = SEL_TWO(m); /* (tools/extrapack.py's DISCS) */
   /* a disc's picture: baked in menu_extra.bin, and the arcade's own AT and MT for the transmission (menu_p_yn_mission_at, _mt) */
-#define DISC_PIC(i) (m->sel_menu == SELMENU_TRANS ? anm_sprite((i) ? JID(0xd4a) : JID(0xd49)) : anm_sprite(EX_DISC + base + (i)))
+#define DISC_PIC(i) (m->sel_menu == SELMENU_TRANS ? anm_sprite((i) ? JID(0xd4a) : JID(0xd49)) : \
+                     (m->sel_menu == SELMENU_PLAY_TYPE && (i) == 2) ? anm_sprite(EX_DISC + 23) : \
+                     anm_sprite(EX_DISC + base + (i)))
   int baked = 1;
   for (int i = 0; i < n; ++i) baked &= DISC_PIC(i) >= 0;
   if (baked && (tune || n == 4)) {
@@ -5513,6 +5530,10 @@ static void name_enter(menu_state *m) {
  * choices on them (MENU_VS_SEL, sel_menu): PLAY, SETTINGS and EXIT; GAME, CONTROLS and SOUND; STOCK and FULL TUNED. The discs are drawn
  * here, with their text, until the art for them is baked into menu.bin. ---- */
 static void selmenu_enter(menu_state *m, int kind, int sel) {
+  if (kind == SELMENU_MAIN || kind == SELMENU_PLAY_TYPE || kind == SELMENU_SETTINGS || kind == SELMENU_MODE || kind == SELMENU_VS) {
+    m->lab_active = 0;
+    car_lab_reset();
+  }
   m->sel_menu = kind;
   go(m, MENU_VS_SEL);
   m->sel_age = 0;
@@ -12942,6 +12963,8 @@ static void step(menu_state *m) {
         vs_away_return(m); /* (the lobby's CHANGE CAR: back to the lobby, the car as it was) */
       } else if (m->keep_ask) {
         card_enter(m, MENU_SETTING);
+      } else if (m->lab_active) {
+        menu_lab_open(m);
       } else {
         main_menu_enter(m);
       }
@@ -13074,6 +13097,8 @@ static void step(menu_state *m) {
       m->deciding = FADE;
     } else if (m->n_own) {
       have_enter(m);
+    } else if (m->lab_active) {
+      menu_lab_open(m);
     } else {
       main_menu_enter(m);
     }
@@ -13180,7 +13205,8 @@ static void step(menu_state *m) {
   }
   if (back && m->screen > MENU_MAKER && m->screen <= MENU_BGM && m->from < 0 && m->rot_speed == 0.0f && !m->slide && !m->vs.day) {
     snd_menu(SND_CANCEL);
-    car_select_enter(m, m->screen == MENU_COURSE ? MENU_GAME : m->screen - 1); /* (the course select is the time attack's first) */
+    if (m->screen == MENU_COURSE && m->lab_active) menu_lab_open(m);
+    else car_select_enter(m, m->screen == MENU_COURSE ? MENU_GAME : m->screen - 1); /* (the course select is the time attack's first) */
     return;
   }
   if (m->screen <= MENU_COLOR) {

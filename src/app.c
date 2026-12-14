@@ -5771,6 +5771,7 @@ static void vs_timeout(const char *msg) {
   snd_quiet();
   hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
   menu_vs_closed(&G.menu, msg);
+  car_lab_reset();
   G.in_menu = 1;
 }
 
@@ -6180,6 +6181,9 @@ static void menu_frame(float dt, double frame_start) {
      * Daikoku and met a junction its route never reaches (5.3 km to go: stuck) */
     if (!ten && !vs && G.menu.game == MENU_GAME_STORY) car_story_end(G.story_race == 0);
     car_set_rivals(rv, ten || vs ? 0 : G.n_rival);
+    int lab_allowed = (!ten && !vs && G.menu.game == MENU_GAME_TA) || (vs && G.menu.vs.free);
+    if (G.menu.lab_active && lab_allowed) menu_lab_apply(&G.menu);
+    else { G.menu.lab_active = 0; car_lab_reset(); }
     int race_manual = (vs && G.menu.vs.ai_driver > 0) ? 0 : G.menu.manual;
     if (car_start(&G.car, course, race_manual, &spec) != 0) {
       fprintf(stderr, "course %d failed to start\n", course);
@@ -7043,6 +7047,7 @@ static void local_mp_exit(void) {
   G.menu.pause.open = 0;
   G.local_npc_mode = 0;
   G.local_full_1p = 0;
+  car_lab_reset();
   G.in_menu = 1;
   if (was_npc) menu_npc_vs_open(&G.menu);
   else menu_local_setup_open(&G.menu);
@@ -7175,6 +7180,8 @@ static void local_race_start(void) {
   if (getenv("MT3DX_BENCH_KM")) G.local_km = atoi(getenv("MT3DX_BENCH_KM"));
   haptic_reset_all();
   effects_reset();
+  if (G.menu.lab_active) menu_lab_apply(&G.menu);
+  else car_lab_reset();
 
   for (int p = 0; p < G.local_n; ++p) {
     car_sim_select(p);
@@ -7590,6 +7597,7 @@ static void local_race_frame(float dt) {
       hud_set_vs(NULL, 0);
       haptic_reset_all();
       snd_quiet();
+      car_lab_reset();
       G.in_menu = 1;
       unsigned rng = (unsigned)time(NULL) ^ 0x61C88647u ^ (unsigned)G.race_frames;
       unsigned long long used = 0;
@@ -8362,6 +8370,7 @@ static void app_frame_body(float dt) {
     menu_vs_closed(&G.menu, G.vs_closed_msg ? G.vs_closed_msg : "THE HOST CLOSED THE GAME");
     G.vs_closed_msg = NULL;
     G.vs_prog_t = 0;
+    car_lab_reset();
     G.in_menu = 1;
     if (G.perf) fflush(G.perf);
     menu_frame(0, frame_start);
@@ -8388,6 +8397,7 @@ static void app_frame_body(float dt) {
       G.story_race = 0;
       car_carry_gear(0);
       menu_ending_done(&G.menu);
+      car_lab_reset();
       G.in_menu = 1;
       if (G.perf) fflush(G.perf);
       menu_frame(0, frame_start);
@@ -8450,7 +8460,9 @@ static void app_frame_body(float dt) {
       G.paused = 0;
       G.story_race = 0;
       car_carry_gear(0);
+      car_lab_reset();
       hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
+      if (G.menu.lab_active) menu_lab_open(&G.menu);
       G.in_menu = 1;
       if (G.perf) fflush(G.perf);
       menu_frame(0, frame_start);
@@ -8463,6 +8475,7 @@ static void app_frame_body(float dt) {
       G.paused = 0, G.hud.pause_pressed = 0;
       G.story_race = 0;
       car_carry_gear(0);
+      car_lab_reset();
       hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
       G.in_menu = 1;
       G.restart = 1;
@@ -8483,7 +8496,9 @@ static void app_frame_body(float dt) {
       G.epilogue = 2;
     }
     snd_quiet();
+    car_lab_reset();
     hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
+    if (G.menu.lab_active) menu_lab_open(&G.menu);
     G.in_menu = 1;
     if (G.perf) fflush(G.perf);
     menu_frame(0, frame_start);

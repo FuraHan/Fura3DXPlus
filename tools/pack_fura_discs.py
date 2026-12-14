@@ -82,6 +82,72 @@ def draw_picto_local(w, h):
     return im
 
 
+def draw_picto_lab(w, h):
+    """Crisp Erlenmeyer lab flask with bubbling liquid and gauge ticks for Experimental Lab."""
+    im = Image.new("L", (w, h), 255)
+    d = ImageDraw.Draw(im)
+    lw = int(3.0 * SS)
+    cx = w * 0.50
+    top_y = h * 0.14
+    neck_y = h * 0.36
+    bot_y = h * 0.86
+    neck_hw = w * 0.10
+    base_hw = w * 0.30
+    lip_hw = w * 0.14
+
+    # Flask lip at top
+    d.line([(cx - lip_hw, top_y), (cx + lip_hw, top_y)], fill=0, width=int(3.4 * SS))
+    # Flask outer silhouette (neck -> flared conical body -> flat base)
+    pts = [
+        (cx - neck_hw, top_y),
+        (cx - neck_hw, neck_y),
+        (cx - base_hw, bot_y - h * 0.04),
+        (cx - base_hw + w * 0.04, bot_y),
+        (cx + base_hw - w * 0.04, bot_y),
+        (cx + base_hw, bot_y - h * 0.04),
+        (cx + neck_hw, neck_y),
+        (cx + neck_hw, top_y),
+    ]
+    d.line(pts, fill=0, width=lw, joint="curve")
+
+    # Filled dark liquid in lower half of flask
+    liq_y = h * 0.60
+    t = (liq_y - neck_y) / (bot_y - h * 0.04 - neck_y)
+    liq_hw = neck_hw + (base_hw - neck_hw) * t - lw * 0.4
+    liq_pts = [
+        (cx - liq_hw, liq_y),
+        (cx - base_hw + lw * 0.5, bot_y - h * 0.04),
+        (cx - base_hw + w * 0.04, bot_y - lw * 0.4),
+        (cx + base_hw - w * 0.04, bot_y - lw * 0.4),
+        (cx + base_hw - lw * 0.5, bot_y - h * 0.04),
+        (cx + liq_hw, liq_y),
+    ]
+    d.polygon(liq_pts, fill=0)
+
+    # White bubbles inside liquid + black bubble rising in neck
+    for bx, by, br, col in (
+        (cx - w * 0.07, h * 0.72, h * 0.055, 255),
+        (cx + w * 0.08, h * 0.76, h * 0.045, 255),
+        (cx + w * 0.02, h * 0.67, h * 0.035, 255),
+        (cx - w * 0.02, h * 0.48, h * 0.040, 0),
+        (cx + w * 0.05, h * 0.30, h * 0.032, 0),
+    ):
+        d.ellipse((bx - br, by - br, bx + br, by + br), fill=col)
+
+    # Small speed/physics lightning bolt on right side
+    lx = w * 0.78
+    bolt = [
+        (lx + w * 0.03, h * 0.22),
+        (lx - w * 0.05, h * 0.50),
+        (lx + w * 0.01, h * 0.50),
+        (lx - w * 0.03, h * 0.78),
+        (lx + w * 0.06, h * 0.46),
+        (lx, h * 0.46),
+    ]
+    d.polygon(bolt, fill=0)
+    return im
+
+
 def render_disc_two_line(picto_im, line1, line2, font_path, is_sub=False):
     """256x256 transparent disc overlay matching vsdiscs.icon() and extrapack.disc()."""
     out = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
@@ -162,6 +228,7 @@ def build_fura_sprites(font=None, car_fn=None, pause_word_fn=None, ex_disc_base=
 
     im_single = render_disc_two_line(draw_picto_single(iw, ih, car_fn), "Single", "Player", font, is_sub=False)
     im_local = render_disc_two_line(draw_picto_local(iw, ih), "Local", "Multi", font, is_sub=False)
+    im_lab = render_disc_two_line(draw_picto_lab(iw, ih), "Experimental", "Lab", font, is_sub=False)
     im_npc = render_disc_two_line(draw_picto_npc(iw, ih, car_fn), "NPC", "versus", font, is_sub=True)
     im_npc_txt = render_npc_txt(font, "Race against 1 to 3 CPU rivals.")
 
@@ -177,9 +244,11 @@ def build_fura_sprites(font=None, car_fn=None, pause_word_fn=None, ex_disc_base=
         (ex_disc_base + 20, im_local),
         (ex_disc_base + 21, im_npc),
         (ex_disc_base + 22, im_npc_txt),
+        (ex_disc_base + 23, im_lab),
         (ex_title_base + 35, headline.render_title_sprite("Select play mode")),
         (ex_title_base + 36, headline.render_title_sprite("Local multiplayer")),
         (ex_title_base + 37, headline.render_title_sprite("NPC versus battle")),
+        (ex_title_base + 38, headline.render_title_sprite("Experimental Lab")),
         (123014, im_new_race),
     ]
 
@@ -188,6 +257,7 @@ def main():
     sprites = build_fura_sprites(save_ref=True)
 
     for rel in (
+        "output/data/menu_extra.bin",
         "Fura3DXPlus-Export/data/menu_extra.bin",
         "Fura3DXPlus-Japan/data/menu_extra.bin",
         "Super3DXPlus-Export/data/menu_extra.bin",
