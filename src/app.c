@@ -2551,6 +2551,11 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
     if (env_dlc && *env_dlc) snprintf(dlc_dir, sizeof dlc_dir, "%s", env_dlc);
     else snprintf(dlc_dir, sizeof dlc_dir, "%s/../dlc", G.data_dir);
     dlc_init(dlc_dir, G.save_dir);
+    const char *env_bgm = getenv("MT3DX_BGM_DIR");
+    char bgm_dir[1100];
+    if (env_bgm && *env_bgm) snprintf(bgm_dir, sizeof bgm_dir, "%s", env_bgm);
+    else snprintf(bgm_dir, sizeof bgm_dir, "%s/../bgm", G.data_dir);
+    dlc_bgm_init(bgm_dir);
   }
   net_set_save_dir(G.save_dir);
   if (!G.save_dir[0]) snprintf(G.save_dir, sizeof G.save_dir, "%s", data_dir);
@@ -3242,10 +3247,6 @@ const char *app_bgm(void) {
   }
   if (ten_music() && G.menu.ten_set == 5) return NULL; /* (NO BGM picked) */
   if (!G.in_menu && !G.menu.finish && (G.epilogue == 3 || (G.epilogue == 1 && hud_demo_held_last()))) return NULL; /* (the song stops as the movie after the last race is held negated, issue 108) */
-  if (!G.in_menu && !G.menu.finish) {
-    static char dlc_bgm[512];
-    if (dlc_race_bgm_path(dlc_bgm, sizeof dlc_bgm)) return dlc_bgm;
-  }
   if (ten_music() && !G.ten_bgm_off) return TEN_LOOP[ten_row()][0]; /* (the loop it starts on) */
   return !G.in_menu && G.ten_bgm_off && !G.menu.finish ? NULL : menu_bgm(&G.menu, !G.in_menu);
 }

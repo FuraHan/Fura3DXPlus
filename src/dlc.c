@@ -23,6 +23,136 @@ static char DLC_STATE_PATH[1100];
 static dlc_pack PACKS[DLC_MAX_PACKS];
 static int N_PACKS = 0;
 
+/* Custom BGM folder (<bgm_root> .ogg files) */
+static char BGM_ROOT[1024];
+static dlc_track_entry CUSTOM_TRACKS[DLC_MAX_TRACKS];
+static int N_CUSTOM_TRACKS = 0;
+
+/* Active BGM sources: [0] = CUSTOM MUSIC, [1..] = indices into PACKS[] of enabled DLC_TYPE_BGM packs */
+static int BGM_DLC_IDX[DLC_MAX_PACKS];
+static int N_BGM_DLC = 0;
+static char BGM_PATH_BUF[1024];
+static char BGM_LOGO_BUF[1024];
+
+static int path_exists(const char *p);
+static int is_dir(const char *p);
+static int safe_rel_path(const char *s);
+static int json_get_str(const char *json, const char *key, char *out, size_t out_sz);
+
+static void bgm_rebuild_sources(void) {
+  N_BGM_DLC = 0;
+  for (int i = 0; i < N_PACKS && N_BGM_DLC < DLC_MAX_PACKS; ++i) {
+    if (PACKS[i].enabled && PACKS[i].type == DLC_TYPE_BGM)
+      BGM_DLC_IDX[N_BGM_DLC++] = i;
+  }
+}
+
+static void pretty_track_name(const char *filename, char *out, size_t out_sz) {
+  if (!filename || !out || out_sz == 0) return;
+  const char *base = strrchr(filename, '/');
+  base = base ? base + 1 : filename;
+  const char *bs = strrchr(base, '\\');
+  if (bs) base = bs + 1;
+  size_t len = strlen(base);
+  if (len > 4 && tolower((unsigned char)base[len - 4]) == '.' &&
+      tolower((unsigned char)base[len - 3]) == 'o' &&
+      tolower((unsigned char)base[len - 2]) == 'g' &&
+      tolower((unsigned char)base[len - 1]) == 'g')
+    len -= 4;
+  if (len >= out_sz) len = out_sz - 1;
+  for (size_t i = 0; i < len; ++i) {
+    char c = base[i];
+    out[i] = (c == '_' || c == '-') ? ' ' : c;
+  }
+  out[len] = 0;
+}
+
+static int cmp_track(const void *a, const void *b) {
+  const dlc_track_entry *x = (const dlc_track_entry *)a, *y = (const dlc_track_entry *)b;
+  return strcmp(x->name, y->name);
+}
+
+static void scan_ogg_dir(const char *dir_path, dlc_track_entry *out, int *out_n, int max_n) {
+  *out_n = 0;
+  if (!dir_path || !*dir_path || !is_dir(dir_path)) return;
+  DIR *d = opendir(dir_path);
+  if (!d) return;
+  struct dirent *de;
+  while ((de = readdir(d)) != NULL && *out_n < max_n) {
+    if (de->d_name[0] == '.') continue;
+    size_t nl = strlen(de->d_name);
+    if (nl < 5) continue;
+    if (tolower((unsigned char)de->d_name[nl - 4]) != '.' ||
+        tolower((unsigned char)de->d_name[nl - 3]) != 'o' ||
+        tolower((unsigned char)de->d_name[nl - 2]) != 'g' ||
+        tolower((unsigned char)de->d_name[nl - 1]) != 'g')
+      continue;
+    char full[1200];
+    snprintf(full, sizeof full, "%s/%s", dir_path, de->d_name);
+    if (is_dir(full)) continue;
+    dlc_track_entry *tr = &out[*out_n];
+    pretty_track_name(de->d_name, tr->name, sizeof tr->name);
+    snprintf(tr->file, sizeof tr->file, "%s", de->d_name);
+    (*out_n)++;
+  }
+  closedir(d);
+  if (*out_n > 1) qsort(out, (size_t)*out_n, sizeof(dlc_track_entry), cmp_track);
+}
+
+/* Parse optional "tracks": [ { "name": "...", "file": "..." }, ... ] array from manifest.json */
+static void parse_manifest_tracks(const char *json, const char *dir_path, dlc_pack *pk) {
+  pk->n_tracks = 0;
+  const char *p = strstr(json, "\"tracks\"");
+  if (p) {
+    p = strchr(p, '[');
+    if (p) {
+      p++;
+      while (*p && *p != ']' && pk->n_tracks < DLC_MAX_TRACKS) {
+        const char *obj = strchr(p, '{');
+        const char *end_arr = strchr(p, ']');
+        if (!obj || (end_arr && obj > end_arr)) break;
+        const char *obj_end = strchr(obj, '}');
+        if (!obj_end) break;
+        char chunk[512];
+        size_t clen = (size_t)(obj_end - obj + 1);
+        if (clen >= sizeof chunk) clen = sizeof(chunk) - 1;
+        memcpy(chunk, obj, clen);
+        chunk[clen] = 0;
+        char frel[160] = { 0 }, tname[96] = { 0 };
+        if (json_get_str(chunk, "file", frel, sizeof frel) && safe_rel_path(frel)) {
+          char full[1200];
+          snprintf(full, sizeof full, "%s/%s", dir_path, frel);
+          if (path_exists(full) && !is_dir(full)) {
+            if (!json_get_str(chunk, "name", tname, sizeof tname) || !tname[0])
+              pretty_track_name(frel, tname, sizeof tname);
+            snprintf(pk->tracks[pk->n_tracks].name, sizeof pk->tracks[0].name, "%s", tname);
+            snprintf(pk->tracks[pk->n_tracks].file, sizeof pk->tracks[0].file, "%s", frel);
+            pk->n_tracks++;
+          }
+        }
+        p = obj_end + 1;
+      }
+    }
+  }
+  /* Fallback 1: single-track "bgm_race": "race.ogg" */
+  if (pk->n_tracks == 0 && pk->bgm_race[0] && safe_rel_path(pk->bgm_race)) {
+    char full[1200];
+    snprintf(full, sizeof full, "%s/%s", dir_path, pk->bgm_race);
+    if (path_exists(full) && !is_dir(full)) {
+      char tname[96] = { 0 };
+      if (!json_get_str(json, "bgm_name", tname, sizeof tname) || !tname[0])
+        snprintf(tname, sizeof tname, "%s", pk->name);
+      snprintf(pk->tracks[0].name, sizeof pk->tracks[0].name, "%s", tname);
+      snprintf(pk->tracks[0].file, sizeof pk->tracks[0].file, "%s", pk->bgm_race);
+      pk->n_tracks = 1;
+    }
+  }
+  /* Fallback 2: auto-scan all .ogg files in the DLC pack directory */
+  if (pk->n_tracks == 0 && pk->type == DLC_TYPE_BGM) {
+    scan_ogg_dir(dir_path, pk->tracks, &pk->n_tracks, DLC_MAX_TRACKS);
+  }
+}
+
 typedef struct {
   char id[64];
   int enabled;
@@ -340,7 +470,14 @@ static void load_manifest_dir(const char *folder_name, const char *dir_path) {
   json_get_str(buf, "type", typ, sizeof typ);
   pk->type = parse_type(typ);
   json_get_str(buf, "bgm_race", pk->bgm_race, sizeof pk->bgm_race);
+  json_get_str(buf, "logo", pk->logo, sizeof pk->logo);
+  if (!pk->logo[0]) {
+    char lp[1100];
+    snprintf(lp, sizeof lp, "%s/logo.png", dir_path);
+    if (path_exists(lp) && !is_dir(lp)) snprintf(pk->logo, sizeof pk->logo, "logo.png");
+  }
   snprintf(pk->dir, sizeof pk->dir, "%s", dir_path);
+  parse_manifest_tracks(buf, dir_path, pk);
   pk->enabled = state_lookup(pk->id, 1);
   N_PACKS++;
 }
@@ -388,7 +525,8 @@ int dlc_scan(void) {
   closedir(d);
 
   if (N_PACKS > 1) qsort(PACKS, (size_t)N_PACKS, sizeof(dlc_pack), cmp_pack);
-  fprintf(stderr, "dlc: %d pack(s) found in %s\n", N_PACKS, DLC_ROOT);
+  bgm_rebuild_sources();
+  fprintf(stderr, "dlc: %d pack(s) found in %s (%d bgm pack(s))\n", N_PACKS, DLC_ROOT, N_BGM_DLC);
   return N_PACKS;
 }
 
@@ -417,6 +555,7 @@ int dlc_is_enabled(const char *id) {
 int dlc_set_enabled(int idx, int on) {
   if (idx < 0 || idx >= N_PACKS) return -1;
   PACKS[idx].enabled = on != 0;
+  bgm_rebuild_sources();
   state_save();
   return 0;
 }
@@ -428,6 +567,7 @@ int dlc_uninstall(int idx) {
   rm_rf(PACKS[idx].dir);
   for (int i = idx; i + 1 < N_PACKS; ++i) PACKS[i] = PACKS[i + 1];
   N_PACKS--;
+  bgm_rebuild_sources();
   state_save();
   return 0;
 }
@@ -456,11 +596,74 @@ int dlc_resolve_path(const char *pack_id, const char *rel, char *out, size_t out
   return 0;
 }
 
+void dlc_bgm_init(const char *bgm_root) {
+  snprintf(BGM_ROOT, sizeof BGM_ROOT, "%s", (bgm_root && *bgm_root) ? bgm_root : "bgm");
+  dlc_bgm_scan();
+}
+
+int dlc_bgm_scan(void) {
+  scan_ogg_dir(BGM_ROOT, CUSTOM_TRACKS, &N_CUSTOM_TRACKS, DLC_MAX_TRACKS);
+  bgm_rebuild_sources();
+  fprintf(stderr, "bgm: %d custom track(s) found in %s\n", N_CUSTOM_TRACKS, BGM_ROOT);
+  return N_CUSTOM_TRACKS;
+}
+
+const char *dlc_bgm_root_dir(void) { return BGM_ROOT; }
+int dlc_bgm_source_count(void) { return 1 + N_BGM_DLC; }
+
+const char *dlc_bgm_source_name(int src_idx) {
+  if (src_idx == 0) return "CUSTOM MUSIC";
+  if (src_idx >= 1 && src_idx <= N_BGM_DLC) return PACKS[BGM_DLC_IDX[src_idx - 1]].name;
+  return "";
+}
+
+const char *dlc_bgm_source_logo(int src_idx) {
+  if (src_idx >= 1 && src_idx <= N_BGM_DLC) {
+    const dlc_pack *pk = &PACKS[BGM_DLC_IDX[src_idx - 1]];
+    if (pk->logo[0] && safe_rel_path(pk->logo)) {
+      snprintf(BGM_LOGO_BUF, sizeof BGM_LOGO_BUF, "%s/%s", pk->dir, pk->logo);
+      if (path_exists(BGM_LOGO_BUF)) return BGM_LOGO_BUF;
+    }
+  }
+  return NULL;
+}
+
+int dlc_bgm_track_count(int src_idx) {
+  if (src_idx == 0) return N_CUSTOM_TRACKS;
+  if (src_idx >= 1 && src_idx <= N_BGM_DLC) return PACKS[BGM_DLC_IDX[src_idx - 1]].n_tracks;
+  return 0;
+}
+
+const char *dlc_bgm_track_name(int src_idx, int track_idx) {
+  if (src_idx == 0)
+    return (track_idx >= 0 && track_idx < N_CUSTOM_TRACKS) ? CUSTOM_TRACKS[track_idx].name : "";
+  if (src_idx >= 1 && src_idx <= N_BGM_DLC) {
+    const dlc_pack *pk = &PACKS[BGM_DLC_IDX[src_idx - 1]];
+    return (track_idx >= 0 && track_idx < pk->n_tracks) ? pk->tracks[track_idx].name : "";
+  }
+  return "";
+}
+
+const char *dlc_bgm_track_path(int src_idx, int track_idx) {
+  if (src_idx == 0) {
+    if (track_idx < 0 || track_idx >= N_CUSTOM_TRACKS) return NULL;
+    snprintf(BGM_PATH_BUF, sizeof BGM_PATH_BUF, "%s/%s", BGM_ROOT, CUSTOM_TRACKS[track_idx].file);
+    return BGM_PATH_BUF;
+  }
+  if (src_idx >= 1 && src_idx <= N_BGM_DLC) {
+    const dlc_pack *pk = &PACKS[BGM_DLC_IDX[src_idx - 1]];
+    if (track_idx < 0 || track_idx >= pk->n_tracks) return NULL;
+    snprintf(BGM_PATH_BUF, sizeof BGM_PATH_BUF, "%s/%s", pk->dir, pk->tracks[track_idx].file);
+    return BGM_PATH_BUF;
+  }
+  return NULL;
+}
+
 int dlc_race_bgm_path(char *out, size_t out_sz) {
   if (!out || out_sz == 0) return 0;
   for (int i = 0; i < N_PACKS; ++i) {
-    if (PACKS[i].enabled && PACKS[i].type == DLC_TYPE_BGM && PACKS[i].bgm_race[0] && safe_rel_path(PACKS[i].bgm_race)) {
-      snprintf(out, out_sz, "%s/%s", PACKS[i].dir, PACKS[i].bgm_race);
+    if (PACKS[i].enabled && PACKS[i].type == DLC_TYPE_BGM && PACKS[i].n_tracks > 0) {
+      snprintf(out, out_sz, "%s/%s", PACKS[i].dir, PACKS[i].tracks[0].file);
       if (path_exists(out)) return 1;
     }
   }
