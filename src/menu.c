@@ -2543,7 +2543,7 @@ static int option_rows(menu_state *m, orow r[16]) {
 }
 
 static const char *const ASPECT_NAME[MENU_ASPECTS] = { "FREE", "4:3", "16:9" };
-static const char *const DEFCAM_NAME[8] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "NO HESI", "DRIFT CAM", "DRONE CAM", "HOOD", "BUMPER" };
+static const char *const DEFCAM_NAME[8] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "MOUNTED CAM", "DRIFT CAM", "DRONE CAM", "HOOD", "BUMPER" };
 static const char *const CHASEFEEL_NAME[3] = { "TIGHT", "BALANCED", "LOOSE" };
 static const char *const CHASEDIST_NAME[4] = { "NEAR (ARCADE)", "MEDIUM", "FAR", "HIGH" };
 
