@@ -64,6 +64,8 @@ int dlc_bgm_scan(void);
 const char *dlc_bgm_root_dir(void);
 int dlc_bgm_source_count(void);
 const char *dlc_bgm_source_name(int src_idx);
+const char *dlc_bgm_source_key(int src_idx);
+int dlc_bgm_find_source(const char *key);
 const char *dlc_bgm_source_logo(int src_idx);
 int dlc_bgm_track_count(int src_idx);
 const char *dlc_bgm_track_name(int src_idx, int track_idx);

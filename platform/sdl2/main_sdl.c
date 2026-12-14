@@ -825,6 +825,7 @@ static int game(void *arg) {
         if (clip) { app_vs_set_addr(clip); SDL_free(clip); }
       }
       else if (ev[i].kind == 10) { if (!app_bind_capturing() && !app_racing()) app_menu_action(BM_BACK); } /* a right click: BACK in the menus, the pause menu and the results */
+      else if (ev[i].kind == 11) { if (!app_bind_capturing() && app_racing()) app_cam_dist_cycle(); } /* V key: cycle global camera distance in-race */
       else if (ev[i].kind == 2) app_input_p(ev[i].player, ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
     }
@@ -1938,6 +1939,7 @@ int main(int argc, char **argv) {
       if (down && !e.key.repeat && sym == SDLK_F4 && !app_bind_capturing()) push_ev(5, 0, 0, 0); /* F4: the physics panel on and off */
       if (down && !e.key.repeat && sym == SDLK_F5 && !app_bind_capturing()) push_ev(6, 0, 0, 0); /* F5: the steering filter's tuning panel */
       if (down && !e.key.repeat && (sym == SDLK_F11 || (sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT))) && !app_bind_capturing()) push_ev(7, 0, 0, 0); /* F11 or Alt+Enter: windowed or fullscreen */
+      if (down && !e.key.repeat && sym == SDLK_v && !(e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI | KMOD_ALT)) && !app_bind_capturing()) push_ev(11, 0, 0, 0); /* V: cycle global camera distance in-race */
       if (getenv("MT3DX_LOG")) fprintf(stderr, "input: key %d %s\n", sym, down ? "down" : "up");
       push_input(BIND_KEY, sym, down | (e.key.repeat ? 2 : 0));
       break;

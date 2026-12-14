@@ -1629,7 +1629,7 @@ void menu_vs_day_open(menu_state *m) {
   m->vs.day_timer = DAY_TIME;
   m->vs.day_voted = m->vs.day_t = 0;
   m->vs.day_final = -1;
-  m->sel = 0; /* (RANDOM: the last race's song is not the default, or the same one plays over and over) */
+  m->sel = (m->bgm >= 0 && m->bgm < bgm_lines(m)) ? m->bgm : 0; /* remember last BGM choice unless removed */
   m->slide = m->card_t = 0;
   if (m->zone >= m->zones) m->zone = 0;
 }
@@ -2034,9 +2034,9 @@ static void draw_cardset(const menu_state *m, int clock, int bars, float screen_
   if (now[1] == 3) {
     char hint[180];
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
-    snprintf(hint, sizeof hint, "DROP .OGG/.MP3/.M4A/.WAV/.FLAC INTO: %s", dlc_bgm_root_dir());
+    snprintf(hint, sizeof hint, "DROP .OGG/.FLAC/.MP3/.WAV/.M4A INTO: %s", dlc_bgm_root_dir());
 #else
-    snprintf(hint, sizeof hint, "DROP .OGG OR .WAV FILES INTO: %s", dlc_bgm_root_dir());
+    snprintf(hint, sizeof hint, "DROP .OGG/.FLAC/.MP3/.WAV FILES INTO: %s", dlc_bgm_root_dir());
 #endif
     hud_ui_text(hint, 24.0f * k16, 352.0f * k16, 1.65f, 0.55f, 0.90f, 1.0f, 0.95f);
   } else if (now[1] >= 4) {
@@ -2545,7 +2545,7 @@ static int option_rows(menu_state *m, orow r[16]) {
 static const char *const ASPECT_NAME[MENU_ASPECTS] = { "FREE", "4:3", "16:9" };
 static const char *const DEFCAM_NAME[5] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "HOOD", "BUMPER" };
 static const char *const CHASEFEEL_NAME[3] = { "TIGHT", "BALANCED", "LOOSE" };
-static const char *const CHASEDIST_NAME[4] = { "NEAR", "MEDIUM", "FAR", "HIGH" };
+static const char *const CHASEDIST_NAME[4] = { "NEAR (ARCADE)", "MEDIUM", "FAR", "HIGH" };
 
 /* a page of the game options (MENU_GRAPHICS, m->opt_page): GAMEPLAY how the game plays, DISPLAY how the picture reaches the screen, GRAPHICS what costs the GPU */
 static int page_rows(menu_state *m, int page, orow r[16]) {
@@ -2555,9 +2555,9 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     r[n++] = (orow){ "MILEAGE SCREEN", "SHOW THE MILEAGE TALLY AFTER A SINGLE PLAYER GAME", OK_SWITCH, &m->milage_on };
     r[n++] = (orow){ "CAMERA SHAKE", "HOW MUCH THE VIEW SHAKES AT SPEED AND ON ROUGH ROAD. 0% KEEPS IT STEADY", OK_PCT, &m->cam_shake };
     r[n++] = (orow){ "DEFAULT CAMERA", "STARTING CAMERA VIEW FOR RACES (CYCLE IN-RACE WITH VIEW BUTTON)", OK_STEP, &m->default_cam, 4, DEFCAM_NAME };
+    r[n++] = (orow){ "CAMERA DISTANCE", "GLOBAL DISTANCE FOR ALL CHASE CAMERAS (ARCADE, DYNAMIC & ACTION). PRESS V IN-RACE TO CYCLE", OK_STEP, &m->chase_dist, 3, CHASEDIST_NAME };
     r[n++] = (orow){ "CHASE CAM FEEL", "SPRING STIFFNESS FOR DYNAMIC CHASE & ACTION CAM: LOOSE SWINGS WIDER IN DRIFTS", OK_STEP, &m->chase_feel, 2, CHASEFEEL_NAME };
-    r[n++] = (orow){ "CHASE CAM DISTANCE", "CAMERA DISTANCE FOR DYNAMIC CHASE & ACTION CAM: NEAR, MEDIUM, FAR OR HIGH", OK_STEP, &m->chase_dist, 3, CHASEDIST_NAME };
-    r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER CAMERA", OK_SWITCH, &m->bm_on };
+    r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER AND HOOD CAMERAS", OK_SWITCH, &m->bm_on };
     r[n++] = (orow){ "BUMPER CAMERA FOV", "THE BUMPER CAMERA'S FIELD OF VIEW, IN DEGREES FROM TOP TO BOTTOM.\nARCADE IS THE ORIGINAL; HIGHER SEES MORE", OK_STEP, &m->roof_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
     r[n++] = (orow){ "ROTARY BUZZER", "THE TONE THE MAZDA ROTARY CARS SOUND AT THE REV LIMIT, AS IN THE ARCADE", OK_SWITCH, &m->rev_tone_on };
     r[n++] = (orow){ "SPEED CAMERA FLASH", "THE RED FLASH OF THE SPEED CAMERAS IN TIME ATTACK WHEN PASSED FAST, AS IN THE ARCADE", OK_SWITCH, &m->orvis_on };
@@ -13395,7 +13395,7 @@ int menu_update(menu_state *m, float dt) {
       } else if (m->screen == MENU_COURSE) {
         m->course = m->sel;
         go(m, MENU_BGM);
-        m->sel = 0; /* (RANDOM, not the last race's song) */
+        m->sel = (m->bgm >= 0 && m->bgm < bgm_lines(m)) ? m->bgm : 0; /* remember last BGM choice unless removed */
         m->slide = m->card_t = 0;
         m->bars = 1;
       } else if (m->screen == MENU_TEN_COURSE) {

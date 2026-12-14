@@ -1603,7 +1603,8 @@ static void cam_build_lookat(float V[16], float eye_out[3], const float eye[3], 
 }
 
 static void read_camera(car_state *c) {
-  int phys_view = (P.view == CAR_VIEW_ROOF) ? CAR_VIEW_ROOF : CAR_VIEW_BEHIND;
+  /* Hood uses CAR_VIEW_ROOF for arcade physics so GetInfoCarMirror computes the clean roof rearview mirror */
+  int phys_view = (P.view == CAR_VIEW_ROOF || P.view == CAR_VIEW_HOOD) ? CAR_VIEW_ROOF : CAR_VIEW_BEHIND;
   W32(PLAY_VIEW, (uint32_t)phys_view);
   const float s = shake_tenths >= 10 ? 1.0f : shake_tenths / 10.0f;
   for (int i = 0; i < 9; ++i) c->cam_shake[i] = i % 4 == 0 ? 1.0f : 0.0f;
@@ -1770,14 +1771,28 @@ static void read_camera(car_state *c) {
         c->cam_fov = P.chase_fov;
       }
     }
+  } else if (P.view == CAR_VIEW_BEHIND && M32(STATE) < 4) {
+    /* Global Camera Distance also applies to Original Arcade Chase (0 = NEAR (ARCADE) untouched) */
+    int dm = chase_dist_mode < 0 ? 0 : chase_dist_mode > 3 ? 3 : chase_dist_mode;
+    if (dm > 0) {
+      static const float ARC_BACK[4] = { 0.0f, 8.5f, 18.0f, 15.5f };
+      static const float ARC_UP[4]   = { 0.0f, 2.0f,  4.2f, 10.5f };
+      float db = ARC_BACK[dm], du = ARC_UP[dm];
+      c->cam_view[13] -= du;
+      c->cam_view[14] -= db;
+      c->cam_pos[0] += c->cam_view[2] * db + c->cam_view[1] * du;
+      c->cam_pos[1] += c->cam_view[6] * db + c->cam_view[5] * du;
+      c->cam_pos[2] += c->cam_view[10] * db + c->cam_view[9] * du;
+    }
+    P.chase_init = 0;
   } else if (P.view != CAR_VIEW_CHASE && P.view != CAR_VIEW_ACTION) {
     P.chase_init = 0;
   }
 
   /* the back mirror's (clRaceThread::yield: CSeq::GetInfoMirrorCamera, CMachine's
-   * GetInfoCarMirror: no sway), only for the view from the roof, the one that shows it */
+   * GetInfoCarMirror: no sway), shown in Bumper/Roof cam and Hood cam */
   c->view = P.view;
-  c->mirror = P.view == CAR_VIEW_ROOF && P.mirror && (call(f_8982580, 1, P.mirror) & 0xff);
+  c->mirror = (P.view == CAR_VIEW_ROOF || P.view == CAR_VIEW_HOOD) && P.mirror && (call(f_8982580, 1, P.mirror) & 0xff);
   if (c->mirror) {
     memcpy(c->mirror_view, VA(P.mirror), sizeof c->mirror_view);
     float me[3];

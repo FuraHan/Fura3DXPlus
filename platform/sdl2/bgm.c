@@ -64,6 +64,15 @@ static SDL_Thread *SDL_CreateThread(sdl_thread_fn fn, const char *name, void *ar
 #define STB_VORBIS_NO_PUSHDATA_API
 #include "stb_vorbis.c"
 
+#define DR_FLAC_IMPLEMENTATION
+#define DR_FLAC_NO_OGG
+#include "dr_flac.h"
+
+#define DR_MP3_IMPLEMENTATION
+#include "dr_mp3.h"
+
+#define MAX_BGM_FRAMES (OUT_RATE * 60 * 20) /* 20-minute RAM safety cap (~211 MB max) */
+
 #define OUT_RATE 44100
 #define CHUNK 4096        /* source frames decoded at a time */
 #define FADE_IN_S 0.3f    /* a new track comes up over this long */
@@ -225,6 +234,170 @@ static int decode_wav_to_bgm(const char *path, int my) {
   return 0;
 }
 
+/* Native FLAC decoder via dr_flac (works on PC, Nintendo Switch, and Android with zero external deps). */
+static int decode_flac_to_bgm(const char *path, int my) {
+  drflac *fl = drflac_open_file(path, NULL);
+  if (!fl) return -1;
+  uint32_t rate = fl->sampleRate;
+  uint32_t channels = fl->channels;
+  if (!rate || channels == 0 || channels > 8) { drflac_close(fl); return -1; }
+  double ratio = (double)rate / OUT_RATE;
+  uint64_t est = fl->totalPCMFrameCount > 0 ? (uint64_t)((double)fl->totalPCMFrameCount / ratio) + 64 : (uint64_t)(OUT_RATE * 30);
+  if (est > MAX_BGM_FRAMES) est = MAX_BGM_FRAMES;
+  int cap = (int)est;
+  short *buf = xmalloc_frames(cap);
+  if (!buf) { drflac_close(fl); return -1; }
+  SDL_LockMutex(B.m);
+  if (B.serial != my) { SDL_UnlockMutex(B.m); free(buf); drflac_close(fl); return 0; }
+  free(B.buf);
+  B.buf = buf;
+  B.len = cap;
+  B.filled = B.pos = B.complete = 0;
+  B.fade = 0;
+  SDL_UnlockMutex(B.m);
+
+  static drflac_int16 raw[CHUNK * 8];
+  static short tmp[CHUNK * 2];
+  static short out[(CHUNK * 2 + 64) * 2];
+  double rpos = 0;
+  short prev[2] = { 0, 0 };
+  for (;;) {
+    drflac_uint64 got = drflac_read_pcm_frames_s16(fl, CHUNK, raw);
+    if (got == 0) break;
+    for (drflac_uint64 i = 0; i < got; ++i) {
+      tmp[2 * i]     = raw[i * channels];
+      tmp[2 * i + 1] = channels > 1 ? raw[i * channels + 1] : raw[i * channels];
+    }
+    int n = (int)got, m = 0;
+    if (rate == OUT_RATE) {
+      memcpy(out, tmp, (size_t)n * 4);
+      m = n;
+    } else {
+      for (;;) {
+        int i = (int)floor(rpos);
+        if (i + 1 > n - 1) break;
+        float frac = (float)(rpos - i);
+        for (int c = 0; c < 2; ++c) {
+          float a = i < 0 ? prev[c] : tmp[2 * i + c], b = tmp[2 * (i + 1) + c];
+          out[2 * m + c] = (short)(a + (b - a) * frac);
+        }
+        ++m;
+        rpos += ratio;
+      }
+      rpos -= n;
+      prev[0] = tmp[2 * (n - 1)];
+      prev[1] = tmp[2 * (n - 1) + 1];
+    }
+    SDL_LockMutex(B.m);
+    int aborted = (B.serial != my);
+    if (!aborted) {
+      if (B.filled + m > B.len) {
+        int ncap = B.len * 2;
+        if (ncap < B.filled + m) ncap = B.filled + m + OUT_RATE * 10;
+        if (ncap > MAX_BGM_FRAMES) ncap = MAX_BGM_FRAMES;
+        if (ncap > B.len) {
+          short *nb = realloc(B.buf, (size_t)ncap * 4 + 16);
+          if (nb) { B.buf = nb; B.len = ncap; }
+        }
+      }
+      if (m > B.len - B.filled) m = B.len - B.filled;
+      if (m > 0) {
+        memcpy(B.buf + 2 * B.filled, out, (size_t)m * 4);
+        B.filled += m;
+      }
+      if (B.filled >= MAX_BGM_FRAMES) aborted = 1;
+    }
+    SDL_UnlockMutex(B.m);
+    if (aborted) break;
+  }
+  drflac_close(fl);
+  SDL_LockMutex(B.m);
+  if (B.serial == my) { B.len = B.filled; B.complete = 1; }
+  SDL_UnlockMutex(B.m);
+  return 0;
+}
+
+/* Native MP3 decoder via dr_mp3 (works on PC, Nintendo Switch, and Android with zero external deps). */
+static int decode_mp3_to_bgm(const char *path, int my) {
+  drmp3 mp3;
+  if (!drmp3_init_file(&mp3, path, NULL)) return -1;
+  uint32_t rate = mp3.sampleRate;
+  uint32_t channels = mp3.channels;
+  if (!rate || channels == 0 || channels > 8) { drmp3_uninit(&mp3); return -1; }
+  double ratio = (double)rate / OUT_RATE;
+  int cap = OUT_RATE * 30;
+  short *buf = xmalloc_frames(cap);
+  if (!buf) { drmp3_uninit(&mp3); return -1; }
+  SDL_LockMutex(B.m);
+  if (B.serial != my) { SDL_UnlockMutex(B.m); free(buf); drmp3_uninit(&mp3); return 0; }
+  free(B.buf);
+  B.buf = buf;
+  B.len = cap;
+  B.filled = B.pos = B.complete = 0;
+  B.fade = 0;
+  SDL_UnlockMutex(B.m);
+
+  static drmp3_int16 raw[CHUNK * 8];
+  static short tmp[CHUNK * 2];
+  static short out[(CHUNK * 2 + 64) * 2];
+  double rpos = 0;
+  short prev[2] = { 0, 0 };
+  for (;;) {
+    drmp3_uint64 got = drmp3_read_pcm_frames_s16(&mp3, CHUNK, raw);
+    if (got == 0) break;
+    for (drmp3_uint64 i = 0; i < got; ++i) {
+      tmp[2 * i]     = raw[i * channels];
+      tmp[2 * i + 1] = channels > 1 ? raw[i * channels + 1] : raw[i * channels];
+    }
+    int n = (int)got, m = 0;
+    if (rate == OUT_RATE) {
+      memcpy(out, tmp, (size_t)n * 4);
+      m = n;
+    } else {
+      for (;;) {
+        int i = (int)floor(rpos);
+        if (i + 1 > n - 1) break;
+        float frac = (float)(rpos - i);
+        for (int c = 0; c < 2; ++c) {
+          float a = i < 0 ? prev[c] : tmp[2 * i + c], b = tmp[2 * (i + 1) + c];
+          out[2 * m + c] = (short)(a + (b - a) * frac);
+        }
+        ++m;
+        rpos += ratio;
+      }
+      rpos -= n;
+      prev[0] = tmp[2 * (n - 1)];
+      prev[1] = tmp[2 * (n - 1) + 1];
+    }
+    SDL_LockMutex(B.m);
+    int aborted = (B.serial != my);
+    if (!aborted) {
+      if (B.filled + m > B.len) {
+        int ncap = B.len * 2;
+        if (ncap < B.filled + m) ncap = B.filled + m + OUT_RATE * 10;
+        if (ncap > MAX_BGM_FRAMES) ncap = MAX_BGM_FRAMES;
+        if (ncap > B.len) {
+          short *nb = realloc(B.buf, (size_t)ncap * 4 + 16);
+          if (nb) { B.buf = nb; B.len = ncap; }
+        }
+      }
+      if (m > B.len - B.filled) m = B.len - B.filled;
+      if (m > 0) {
+        memcpy(B.buf + 2 * B.filled, out, (size_t)m * 4);
+        B.filled += m;
+      }
+      if (B.filled >= MAX_BGM_FRAMES) aborted = 1;
+    }
+    SDL_UnlockMutex(B.m);
+    if (aborted) break;
+  }
+  drmp3_uninit(&mp3);
+  SDL_LockMutex(B.m);
+  if (B.serial == my) { B.len = B.filled; B.complete = 1; }
+  SDL_UnlockMutex(B.m);
+  return 0;
+}
+
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
 /* Desktop fallback decoder via ffmpeg pipe for .m4a, .mp3, .flac, .aac, .opus, .wma, etc. */
 static int decode_ffmpeg_to_bgm(const char *path, int my) {
@@ -359,15 +532,25 @@ static int decoder(void *arg) {
         fprintf(stderr, "bgm: cannot decode wav %s\n", path);
       continue;
     }
+    if (has_ext_ci(path, ".flac")) {
+      if (decode_flac_to_bgm(path, my) != 0)
+        fprintf(stderr, "bgm: cannot decode flac %s\n", path);
+      continue;
+    }
+    if (has_ext_ci(path, ".mp3")) {
+      if (decode_mp3_to_bgm(path, my) != 0)
+        fprintf(stderr, "bgm: cannot decode mp3 %s\n", path);
+      continue;
+    }
 
     int err = 0;
     stb_vorbis *v = stb_vorbis_open_filename(path, &err, NULL);
     if (!v) {
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
       if (decode_ffmpeg_to_bgm(path, my) == 0) continue;
-      fprintf(stderr, "bgm: cannot play %s (install ffmpeg for .m4a/.mp3/.flac or convert to .ogg/.wav) [%d]\n", name, err);
+      fprintf(stderr, "bgm: cannot play %s (install ffmpeg for .m4a/.aac/.opus or use .ogg/.flac/.mp3/.wav) [%d]\n", name, err);
 #else
-      fprintf(stderr, "bgm: cannot play %s (Switch/Android supports .ogg and .wav) [%d]\n", name, err);
+      fprintf(stderr, "bgm: cannot play %s (Switch/Android supports .ogg, .flac, .mp3, .wav) [%d]\n", name, err);
 #endif
       continue;
     }

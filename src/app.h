@@ -168,4 +168,7 @@ void app_dlc_pick_row(int on);
 int app_dlc_pick_req(void);
 void app_dlc_import_path(const char *path);
 
+/* Cycle global camera distance (NEAR (ARCADE) / MEDIUM / FAR / HIGH) in-race (default keyboard V). */
+void app_cam_dist_cycle(void);
+
 #endif

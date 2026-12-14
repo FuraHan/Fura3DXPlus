@@ -176,7 +176,7 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
     say("compiling the game...")
     so = os.path.join(work, "apk", "lib", "arm64-v8a", "libwmmt.so")
     run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-shared", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + gfx +
-        ["-mcpu=cortex-a73", "-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb"] + NATIVE_SRCS + [phys_o, "-o", so,
+        ["-mcpu=cortex-a73", "-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs"] + NATIVE_SRCS + [phys_o, "-o", so,
          "-landroid"] + gfx_libs + ["-laaudio", "-llog", "/system/lib64/libz.so" if ndk is None else "-lz", "-lm", "-Wl,-z,max-page-size=16384"], env=env)
 
     say("the Java side...")

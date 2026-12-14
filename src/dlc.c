@@ -52,9 +52,9 @@ static int is_supported_audio(const char *name) {
   const char *dot = strrchr(name, '.');
   if (!dot || dot == name) return 0;
   static const char *const EXTS[] = {
-    ".ogg", ".wav",
+    ".ogg", ".wav", ".flac", ".mp3",
 #if !defined(__SWITCH__) && !defined(__ANDROID__)
-    ".mp3", ".m4a", ".flac", ".aac", ".opus", ".wma",
+    ".m4a", ".aac", ".opus", ".wma",
 #endif
     NULL
   };
@@ -631,6 +631,21 @@ const char *dlc_bgm_source_name(int src_idx) {
   if (src_idx == 0) return "CUSTOM MUSIC";
   if (src_idx >= 1 && src_idx <= N_BGM_DLC) return PACKS[BGM_DLC_IDX[src_idx - 1]].name;
   return "";
+}
+
+const char *dlc_bgm_source_key(int src_idx) {
+  if (src_idx == 0) return "custom";
+  if (src_idx >= 1 && src_idx <= N_BGM_DLC) return PACKS[BGM_DLC_IDX[src_idx - 1]].id;
+  return NULL;
+}
+
+int dlc_bgm_find_source(const char *key) {
+  if (!key || !*key) return -1;
+  if (!strcmp(key, "custom")) return 0;
+  for (int i = 0; i < N_BGM_DLC; ++i) {
+    if (!strcmp(PACKS[BGM_DLC_IDX[i]].id, key)) return 1 + i;
+  }
+  return -1;
 }
 
 const char *dlc_bgm_source_logo(int src_idx) {

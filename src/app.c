@@ -418,15 +418,23 @@ static struct {
 static const int CAM_CYCLE_VIEW[CAM_CYCLE_COUNT] = { CAR_VIEW_BEHIND, CAR_VIEW_CHASE, CAR_VIEW_ACTION, CAR_VIEW_HOOD, CAR_VIEW_ROOF };
 static const char *const CAM_CYCLE_NAME[CAM_CYCLE_COUNT] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "HOOD CAM", "BUMPER CAM" };
 static double cam_toast_at = 0.0;
-static int cam_toast_idx = 0;
+static char cam_toast_msg[48] = { 0 };
 static double now_ms(void);
-static void cam_toast_show(int idx) { cam_toast_idx = ((idx % CAM_CYCLE_COUNT) + CAM_CYCLE_COUNT) % CAM_CYCLE_COUNT; cam_toast_at = now_ms(); }
+static void cam_toast_text(const char *s) {
+  if (!s) return;
+  snprintf(cam_toast_msg, sizeof cam_toast_msg, "%s", s);
+  cam_toast_at = now_ms();
+}
+static void cam_toast_show(int idx) {
+  int i = ((idx % CAM_CYCLE_COUNT) + CAM_CYCLE_COUNT) % CAM_CYCLE_COUNT;
+  cam_toast_text(CAM_CYCLE_NAME[i]);
+}
 static void cam_toast_draw(void) {
-  if (cam_toast_at <= 0.0) return;
+  if (cam_toast_at <= 0.0 || !cam_toast_msg[0]) return;
   double age = now_ms() - cam_toast_at;
   if (age >= 1200.0) { cam_toast_at = 0.0; return; }
   float a = age > 900.0 ? (float)((1200.0 - age) / 300.0) : 1.0f;
-  const char *s = CAM_CYCLE_NAME[cam_toast_idx % CAM_CYCLE_COUNT];
+  const char *s = cam_toast_msg;
   float px = 2.4f, tw = hud_ui_text_width(s, px);
   glDisable(GL_SCISSOR_TEST);
   glViewport(0, 0, G.fb_w, G.fb_h);
@@ -1858,10 +1866,11 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " mirrorfar %d", &bf) == 1 && bf >= 0 && bf < MENU_BMS) G.menu.bm_far = bf;
   int of = 1; /* (SPEED CAMERA FLASH, after it: on unless the file says otherwise) */
   if (n >= 3 && fscanf(f, " orvisflash %d", &of) == 1) G.menu.orvis_on = of != 0;
-  int dc = 0, cf = 1, cd = 0;
+  int dc = 0, cf = 1, cd = 0, lb = 0;
   if (n >= 3 && fscanf(f, " defaultcam %d", &dc) == 1 && dc >= 0 && dc < CAM_CYCLE_COUNT) G.menu.default_cam = dc;
   if (n >= 3 && fscanf(f, " chasefeel %d", &cf) == 1 && cf >= 0 && cf < 3) G.menu.chase_feel = cf;
   if (n >= 3 && fscanf(f, " chasedist %d", &cd) == 1 && cd >= 0 && cd < 4) G.menu.chase_dist = cd;
+  if (n >= 3 && fscanf(f, " lastbgm %d", &lb) == 1 && lb >= 0 && lb < 128) G.menu.bgm = lb;
   G.camera = G.menu.default_cam % CAM_CYCLE_COUNT;
   car_view(CAM_CYCLE_VIEW[G.camera]);
   car_chase_feel(G.menu.chase_feel);
@@ -1884,8 +1893,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[105] = { -1 };
-  int now[105] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[106] = { -1 };
+  int now[106] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1919,7 +1928,7 @@ static void options_save(void) {
   now[94] = G.menu.vol[6];
   now[95] = G.menu.vol[7];
   now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far, now[101] = G.menu.orvis_on;
-  now[102] = G.menu.default_cam, now[103] = G.menu.chase_feel, now[104] = G.menu.chase_dist;
+  now[102] = G.menu.default_cam, now[103] = G.menu.chase_feel, now[104] = G.menu.chase_dist, now[105] = G.menu.bgm;
   now[12] = G.menu.aa_mode == 2; /* (the option line's 4X, as it was) */
   if (G.options_global && !memcmp(now, last, sizeof now)) return;
   char path[1100];
@@ -1977,6 +1986,7 @@ static void options_save(void) {
   fprintf(f, "defaultcam %d\n", now[102]);
   fprintf(f, "chasefeel %d\n", now[103]);
   fprintf(f, "chasedist %d\n", now[104]);
+  fprintf(f, "lastbgm %d\n", now[105]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -2093,9 +2103,21 @@ static void garage_load(void) {
     if (sscanf(line, "ccheck %d %d %199[^\n]", &a, &b, label) == 3) {
       if (garage_unknown(line, label)) continue;
       int mk, c, sl;
-      if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a < 3 && b >= 0 && b < 3)
+      if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a < 3 && b >= 0 && b < 68)
         G.menu.meter_car[mk][sl] = (signed char)a, G.menu.sound_car[mk][sl] = (signed char)b;
       continue;
+    }
+    {
+      char bkey[80];
+      if (sscanf(line, "cbgmid %79s %199[^\n]", bkey, label) == 2) {
+        if (garage_unknown(line, label)) continue;
+        int mk, c, sl;
+        if (car_by_label(label, &mk, &c, &sl)) {
+          int si = dlc_bgm_find_source(bkey);
+          G.menu.sound_car[mk][sl] = (si >= 0) ? (signed char)(3 + si) : 0;
+        }
+        continue;
+      }
     }
     if (sscanf(line, "cbonus %d %199[^\n]", &a, label) == 2) {
       if (garage_unknown(line, label)) continue;
@@ -2256,8 +2278,12 @@ static void garage_save(void) {
     fprintf(f, "cstar %d %d %s\n", G.menu.vs_stars_car[mk][sl], G.menu.vs_count_car[mk][sl], label);
     /* the story bonuses' flags (the card's +0x279, +0x186, +0x278, +0x187) */
     fprintf(f, "cbonus %d %s\n", G.menu.st_bonus_car[mk][sl], label);
-    /* the card check's meter (+0x26c) and BGM sound source */
+    /* the card check's meter (+0x26c) and BGM sound source (plus stable pack ID for custom/DLC BGM) */
     fprintf(f, "ccheck %d %d %s\n", G.menu.meter_car[mk][sl], G.menu.sound_car[mk][sl], label);
+    if (G.menu.sound_car[mk][sl] >= 3) {
+      const char *bkey = dlc_bgm_source_key(G.menu.sound_car[mk][sl] - 3);
+      if (bkey && *bkey) fprintf(f, "cbgmid %s %s\n", bkey, label);
+    }
     fprintf(f, "ctitle %d %d %d %s\n", G.menu.title_car[mk][sl], G.menu.st_streak_car[mk][sl], G.menu.vs_wins_car[mk][sl], label);
     for (int c = 0; c < 10; ++c) {
       const signed char *t = G.menu.ten_car[mk][sl][c];
@@ -2943,6 +2969,19 @@ void app_dlc_import_path(const char *path) {
   } else {
     snprintf(G.menu.dlc_status, sizeof G.menu.dlc_status, "IMPORT FAILED: INVALID .FURA-DLC OR ZIP ARCHIVE");
   }
+}
+
+void app_cam_dist_cycle(void) {
+  static const char *const DIST_TOAST[4] = {
+    "CAM DIST: NEAR (ARCADE)",
+    "CAM DIST: MEDIUM",
+    "CAM DIST: FAR",
+    "CAM DIST: HIGH"
+  };
+  G.menu.chase_dist = (G.menu.chase_dist + 1) & 3;
+  car_chase_dist(G.menu.chase_dist);
+  options_save();
+  cam_toast_text(DIST_TOAST[G.menu.chase_dist]);
 }
 
 static int vs_addr_char_ok(int ch) {

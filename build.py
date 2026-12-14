@@ -255,7 +255,7 @@ def build_exe(target, cc, opt, jobs):
     out = os.path.join(ROOT, "build", target)
     obj = os.path.join(out, "obj")
     os.makedirs(obj, exist_ok=True)
-    inc = ["-Isrc", "-Isrc/phys", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/zlib", "-Ithird_party/khronos"]
+    inc = ["-Isrc", "-Isrc/phys", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs", "-Ithird_party/zlib", "-Ithird_party/khronos"]
     flags = [opt, "-std=gnu99", "-Wall", "-Wno-unused-function", "-ffp-contract=off", "-DRC_FPT=double", "-DWMMT_EGL"]
     if mac:
         flags += ["-DWMMT_MACOS"]

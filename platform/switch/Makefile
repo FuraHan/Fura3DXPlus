@@ -81,7 +81,8 @@ NACPFLAGS	+=	--titleid=$(APP_TITLEID)
 SOURCES	:=	../../src ../../src/phys ../../platform/sdl2 ../../platform/switch
 INCLUDES:=	../../platform/switch/include ../../platform/switch \
 		../../src ../../src/phys ../../platform/sdl2 \
-		../../third_party/stb
+		../../third_party/stb \
+		../../third_party/dr_libs
 
 # ----------------------------------------------------------------------------
 # devkitA64 / switch-sdl2 / switch-mesa
