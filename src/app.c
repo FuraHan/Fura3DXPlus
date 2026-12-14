@@ -6357,15 +6357,46 @@ static void menu_frame(float dt, double frame_start) {
  * scale 1, 1.5 units below the car in world space */
 #define SHADOW_DROP 1.5f
 
+static inline void lab_scale_mat(mat4 *m, float s) {
+  if (s == 1.0f) return;
+  for (int col = 0; col < 3; ++col) {
+    m->m[col * 4 + 0] *= s;
+    m->m[col * 4 + 1] *= s;
+    m->m[col * 4 + 2] *= s;
+  }
+}
+
+static inline void lab_scale_body(const float body[16], float s, float out[16]) {
+  mat4 m;
+  memcpy(m.m, body, sizeof m.m);
+  lab_scale_mat(&m, s);
+  memcpy(out, m.m, sizeof m.m);
+}
+
+static void lab_scale_effect(const float body[16], const car_effect *in, float s, float tyre_r, car_effect *out) {
+  *out = *in;
+  if (s == 1.0f) return;
+  /* In SInfoCarDisp (c->body), y_local = 0 is the tarmac contact plane (SPOT_Y = 0). */
+  const float g[3] = { body[12], body[13], body[14] };
+  float r_fix = (tyre_r > 0.0f ? tyre_r : 3.0f) * (1.0f - s);
+  for (int w = 0; w < 4; ++w) {
+    float *mw = out->wheel[w];
+    for (int j = 0; j < 3; ++j) mw[12 + j] = g[j] + (in->wheel[w][12 + j] - g[j]) * s;
+    /* track_step subtracts unscaled S.radius[k] from mw[13]; compensate so tracks stay on tarmac */
+    mw[13] += r_fix;
+    for (int col = 0; col < 3; ++col) {
+      mw[col * 4 + 0] *= s;
+      mw[col * 4 + 1] *= s;
+      mw[col * 4 + 2] *= s;
+    }
+  }
+}
+
 static void shadow_of_scaled(const mat4 *vp, const float *body, float sc, mat4 *out) {
   mat4 m;
   memcpy(m.m, body, sizeof m.m);
   if (sc != 1.0f) {
-    for (int col = 0; col < 3; ++col) {
-      m.m[col * 4 + 0] *= sc;
-      m.m[col * 4 + 1] *= sc;
-      m.m[col * 4 + 2] *= sc;
-    }
+    lab_scale_mat(&m, sc);
     m.m[13] -= SHADOW_DROP * sc;
   } else {
     m.m[13] -= SHADOW_DROP;
@@ -6381,15 +6412,6 @@ static int near_eye(const float *m, const float *eye, float far) {
 
 /* one pass of the race's cars, seen from eye_pos: the player's own (own: not from its roof),
  * the rivals' and the traffic's (those within far, 0 all) */
-static inline void lab_scale_mat(mat4 *m, float s) {
-  if (s == 1.0f) return;
-  for (int col = 0; col < 3; ++col) {
-    m->m[col * 4 + 0] *= s;
-    m->m[col * 4 + 1] *= s;
-    m->m[col * 4 + 2] *= s;
-  }
-}
-
 static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_pos, int pass, int movie, int own,
                            float far, render_params *rp) {
   const car_lab_cfg *lab = car_lab_get();
@@ -6463,9 +6485,12 @@ static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_
   for (int i = 0; i < c->n_oncomer; ++i) { /* the oncoming cars' headlights (stagefx_lamp: clOnComerCarManager's car_frontlight2, SRC_ALPHA, ONE) */
     const car_traffic *t = &c->oncomer[i];
     if (far > 0.0f && !near_eye(t->body, eye_pos, far)) continue;
+    float tb[16];
+    const float *t_body = t->body;
+    if (oth_s != 1.0f) { lab_scale_body(t->body, oth_s, tb); t_body = tb; }
     for (int side = 0; side < 2; ++side) {
       mat4 m;
-      const wpk_scene *s = stagefx_lamp(t->model, side, t->body, t->lamp, m.m);
+      const wpk_scene *s = stagefx_lamp(t->model, side, t_body, t->lamp * oth_s, m.m);
       if (!s) continue;
       float eye[3];
       eye_in(&m, eye_pos, eye);
@@ -7964,12 +7989,27 @@ static void local_race_frame(float dt) {
       if (pass == WPK_CUTOUT) local_draw_shadows(p, c, &vp);
     }
 
-    /* Headlight pools, street lights, goal lights */
+    /* Headlight pools, street lights, goal lights (scaled to match Lab car sizes) */
+    const car_lab_cfg *lab = car_lab_get();
+    float own_s = lab->active ? lab->car_scale : 1.0f;
+    float oth_s = lab->active ? lab->traffic_scale : 1.0f;
+    float spot_buf[4][16];
     const float *spot[4];
     int ns = 0;
-    if (c->spot) spot[ns++] = c->body;
+    if (c->spot) {
+      float ps = G.local_cpu[p] ? oth_s : own_s;
+      lab_scale_body(c->body, ps, spot_buf[ns]);
+      spot[ns] = spot_buf[ns];
+      ns++;
+    }
     for (int i = 0; i < G.local_n - 1 && ns < 4; ++i)
-      if (c->rival_shown[i] && c->rival_spot[i]) spot[ns++] = c->rival_body[i];
+      if (c->rival_shown[i] && c->rival_spot[i]) {
+        int q = i < p ? i : i + 1;
+        float rs = G.local_cpu[q] ? oth_s : own_s;
+        lab_scale_body(c->rival_body[i], rs, spot_buf[ns]);
+        spot[ns] = spot_buf[ns];
+        ns++;
+      }
     lights_draw_spots(&proj, &view, spot, ns, G.track_zone == 1, &G.rp);
     lights_draw(&proj, &view, G.track_zone == 1, G.rp.time, &G.rp);
     lights_draw_goal(&proj, &view, &c->race, G.rp.time, &G.rp);
@@ -8741,15 +8781,35 @@ static void app_frame_body(float dt) {
     ffb_step(&G.car, G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f && app_racing() && !G.paused);
     in.shift_up = in.shift_down = in.gear = 0;
     vs_contact_log();
-    /* clCarEffectManager::update's sparks, each car's */
-    spark_step(0, G.car.body, &G.car.effect);
+    /* clCarEffectManager::update's sparks, exhaust backfire, tire marks & smoke (scaled when Lab active) */
+    const car_lab_cfg *lab_fx = car_lab_get();
+    float fx_own_s = lab_fx->active ? lab_fx->car_scale : 1.0f;
+    float fx_oth_s = lab_fx->active ? lab_fx->traffic_scale : 1.0f;
+    if (fx_own_s != 1.0f) {
+      float sb[16];
+      car_effect se;
+      lab_scale_body(G.car.body, fx_own_s, sb);
+      lab_scale_effect(G.car.body, &G.car.effect, fx_own_s, CARDB_TYRES[G.race_pack][2] * 0.01f, &se);
+      spark_step(0, sb, &se);
+    } else {
+      spark_step(0, G.car.body, &G.car.effect);
+    }
     junction_step(&G.car.race, (G.vs_race || G.menu.vs.free) && G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f);
     stagefx_player(car_kmh(&G.car), G.menu.game == MENU_GAME_TA && G.rival < 0 && !G.vs_race && !G.n_ten ? car_course_id(G.race_course) : -1,
                    sqrtf(G.car.effect.vel[0] * G.car.effect.vel[0] + G.car.effect.vel[1] * G.car.effect.vel[1] + G.car.effect.vel[2] * G.car.effect.vel[2])); /* (the speed cameras', the shooting stars' and the Hakone birds' speeds) */
     stagefx_step(G.car.race.play_state == 2, G.car.race.place, G.car.race.place_at, G.car.body + 12); /* (clStageEffectObjectManager::update: the place wakes what goes by) */
     if (stagefx_orvis_fired() && G.menu.orvis_on) hud_orvis_flash(); /* (a speed camera passed fast enough; GAMEPLAY > SPEED CAMERA FLASH, issue 100) */
-    for (int k = 0; k < CAR_RIVALS; ++k)
-      spark_step(1 + k, G.car.rival_body[k], G.car.rival_shown[k] ? &G.car.rival_effect[k] : NULL);
+    for (int k = 0; k < CAR_RIVALS; ++k) {
+      if (fx_oth_s != 1.0f && G.car.rival_shown[k]) {
+        float sb[16];
+        car_effect se;
+        lab_scale_body(G.car.rival_body[k], fx_oth_s, sb);
+        lab_scale_effect(G.car.rival_body[k], &G.car.rival_effect[k], fx_oth_s, 3.0f, &se);
+        spark_step(1 + k, sb, &se);
+      } else {
+        spark_step(1 + k, G.car.rival_body[k], G.car.rival_shown[k] ? &G.car.rival_effect[k] : NULL);
+      }
+    }
     static unsigned fd_steps; /* (free drive's log, every 10 s of steps) */
     /* FREE DRIVE's road: its GO's 99 km (net.c's most) made 999 once it runs, and again whenever under 10 km are left (test: MT3DX_FREEGOAL=<km> the first) */
     static int fd_goal; /* (this run's goal moves) */
@@ -8771,9 +8831,13 @@ static void app_frame_body(float dt) {
     /* the tail lamps' trails (CTailLampTrail, each car's lamp source: clRaceThread::race lets them make trail while racing) */
     if (G.menu.trail_on) {
       trail_step(0, G.car.body, G.race_pack, G.aero_set, G.car.cam_view, 0); /* (not the player's own car: only the others leave trails) */
-      for (int k = 0; k < CAR_RIVALS && 1 + k < TRAIL_SLOTS; ++k)
-        trail_step(1 + k, G.car.rival_body[k], G.rival_pack[k], G.vs_race ? G.rival_dress[k].aero : 0, G.car.cam_view,
+      for (int k = 0; k < CAR_RIVALS && 1 + k < TRAIL_SLOTS; ++k) {
+        float tb[16];
+        const float *rb = G.car.rival_body[k];
+        if (fx_oth_s != 1.0f && G.car.rival_shown[k]) { lab_scale_body(rb, fx_oth_s, tb); rb = tb; }
+        trail_step(1 + k, rb, G.rival_pack[k], G.vs_race ? G.rival_dress[k].aero : 0, G.car.cam_view,
                    G.car.rival_shown[k] && G.rival_model[k] && k < G.n_rival);
+      }
     }
     hud_ten_cutin(&G.car.race, 1);
     car_cutin_update();
@@ -9106,25 +9170,44 @@ static void app_frame_body(float dt) {
    * lights at the goal and the next checkpoint */
   if (!movie && !getenv("WMMT_NO_TRACKS")) spark_draw_tracks(&proj, &view, &G.rp);
   if (!movie && !getenv("WMMT_NO_SMOKE")) spark_draw_smoke(&proj, &view, &G.rp);
+  const car_lab_cfg *lab_l = car_lab_get();
+  float lp_own_s = (!movie && lab_l->active) ? lab_l->car_scale : 1.0f;
+  float lp_oth_s = (!movie && lab_l->active) ? lab_l->traffic_scale : 1.0f;
   {
+    float spot_buf[1 + CAR_RIVALS][16];
     const float *spot[1 + CAR_RIVALS];
     int n = 0;
     /* (the roof view too: the player's car is not drawn there, its lamps' pools still are) */
     /* (clCarEffectManager::update 0x85faa57: in the story the player's own pool shows only in
      * the odd periods, the races; not in the realtime movies before them, where the stopped
      * cars' pools lay bands of light out from their doors) */
-    if (c->spot && !movie) spot[n++] = c->body;
+    if (c->spot && !movie) {
+      lab_scale_body(c->body, lp_own_s, spot_buf[n]);
+      spot[n] = spot_buf[n];
+      n++;
+    }
     for (int i = 0; i < CAR_RIVALS; ++i)
-      if (c->rival_shown[i] && c->rival_spot[i] && (movie ? G.movie_model[i] : G.rival_model[i])) spot[n++] = c->rival_body[i];
+      if (c->rival_shown[i] && c->rival_spot[i] && (movie ? G.movie_model[i] : G.rival_model[i])) {
+        lab_scale_body(c->rival_body[i], lp_oth_s, spot_buf[n]);
+        spot[n] = spot_buf[n];
+        n++;
+      }
     if (!getenv("WMMT_NO_SPOT")) lights_draw_spots(&proj, &view, spot, n, G.track_zone == 1, &G.rp);
   }
   /* the headlights' flares (clCarLampHalo, visible with SInfoCarDisp +0x146 as the pools: the movies' cars always, so the
    * story's cut scenes show them though the player's own pool is left out): what a camera in front of a car sees */
   if (!getenv("WMMT_NO_HALO")) {
-    if ((CAM_CHASE() || movie) && (movie || c->spot)) lights_draw_halos(&proj, &view, c->body, G.race_pack, G.aero_set, &G.rp);
+    if ((CAM_CHASE() || movie) && (movie || c->spot)) {
+      float hb[16];
+      lab_scale_body(c->body, lp_own_s, hb);
+      lights_draw_halos(&proj, &view, hb, G.race_pack, G.aero_set, &G.rp);
+    }
     for (int i = 0; i < CAR_RIVALS; ++i)
-      if (c->rival_shown[i] && (movie || c->rival_spot[i]) && (movie ? G.movie_model[i] : G.rival_model[i]) && (movie || i < G.n_rival))
-        lights_draw_halos(&proj, &view, c->rival_body[i], movie ? G.movie_pack[i] : G.rival_pack[i], G.vs_race ? G.rival_dress[i].aero : 0, &G.rp);
+      if (c->rival_shown[i] && (movie || c->rival_spot[i]) && (movie ? G.movie_model[i] : G.rival_model[i]) && (movie || i < G.n_rival)) {
+        float hb[16];
+        lab_scale_body(c->rival_body[i], lp_oth_s, hb);
+        lights_draw_halos(&proj, &view, hb, movie ? G.movie_pack[i] : G.rival_pack[i], G.vs_race ? G.rival_dress[i].aero : 0, &G.rp);
+      }
   }
   if (!movie && G.menu.trail_on) trail_draw(&proj, &G.rp); /* (the tail lamps' trails: kept in the camera's space) */
   /* the car's under neon (clCarDisp::update: clNeon::setPosture with the car's frame at its
@@ -9133,6 +9216,7 @@ static void app_frame_body(float dt) {
     mat4 f = car_m;
     float hub = 0.25f * (c->tyre[0][13] + c->tyre[1][13] + c->tyre[2][13] + c->tyre[3][13]);
     for (int j = 0; j < 3; ++j) f.m[12 + j] += hub * f.m[4 + j];
+    if (lp_own_s != 1.0f) lab_scale_mat(&f, lp_own_s);
     lights_draw_neon(&proj, &view, f.m, G.race_pack, G.menu.aero[G.menu.maker][menu_slot(&G.menu)], G.menu.neon[G.menu.maker][menu_slot(&G.menu)], &G.rp);
   }
   /* a versus' other cars' */
@@ -9143,6 +9227,7 @@ static void app_frame_body(float dt) {
     memcpy(f.m, c->rival_body[i], sizeof f.m);
     float hub = 0.25f * (c->rival_tyre[i][0][13] + c->rival_tyre[i][1][13] + c->rival_tyre[i][2][13] + c->rival_tyre[i][3][13]);
     for (int j = 0; j < 3; ++j) f.m[12 + j] += hub * f.m[4 + j];
+    if (lp_oth_s != 1.0f) lab_scale_mat(&f, lp_oth_s);
     lights_draw_neon(&proj, &view, f.m, G.rival_pack[i], d->aero, d->neon, &G.rp);
   }
   lights_draw(&proj, &view, G.track_zone == 1, G.rp.time, &G.rp);

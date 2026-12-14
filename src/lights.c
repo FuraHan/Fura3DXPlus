@@ -424,7 +424,7 @@ void lights_draw_halos(const mat4 *proj, const mat4 *view, const float *body, in
       for (int j = 0; j < 3; ++j) w[j] = p[j] + HALO_PUSH * d[j] / dist;
       for (int j = 0; j < 3; ++j) v[j] = m[j] * w[0] + m[4 + j] * w[1] + m[8 + j] * w[2] + m[12 + j];
       if (v[2] > -1.0f) continue; /* behind the camera */
-      float h = HALO_HALF * s;
+      float h = HALO_HALF * s * fl;
       for (int k = 0; k < 4; ++k) {
         int cx = k == 1 || k == 2, cy = k >= 2;
         render_vertex *r = q + 4 * count + k;
