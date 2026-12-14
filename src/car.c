@@ -229,6 +229,8 @@ static struct {
   int idle_frames, cine_on;
   float cine_t, last_kmh;
   int chase_init;
+  struct { uint32_t hit, orig_poly, scaled_poly; float scale; } lab_hb[64];
+  int lab_hb_n;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
 
@@ -1299,6 +1301,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   P.info_ten = rc_alloc(0xa0);
   P.result = rc_alloc(0x40);
   P.first_pt = rc_alloc(0x20);
+  P.lab_hb_n = 0;
   P.ready = 1;
   first_frame(c);
   return 0;
@@ -2776,6 +2779,65 @@ void car_set_filter(int on, int smooth, int counter) {
 static uint16_t road_phi_ahead(float ahead_mm);
 static float phi_diff_rad(uint16_t a, uint16_t b);
 
+/* Experimental Lab: dynamically scale 2D collision polygons & broad-phase radii in yt::CHitDriver
+ * for the player car (LAB.car_scale) and all rival / traffic cars (LAB.traffic_scale).
+ * Allocates private 72-byte SHitPoly copies in rc_alloc so static phys.img tables are never mutated. */
+static void lab_sync_hitboxes(void) {
+  if (!P.ready) return;
+  uint32_t drv = M32(RCA(98028dc) - 4u); /* yt::CHitDriver* (0x98138d8 Export, 0x98028d8 Japan) */
+  if (!drv) return;
+  if (!LAB.active || (LAB.car_scale == 1.0f && LAB.traffic_scale == 1.0f)) {
+    for (int i = 0; i < P.lab_hb_n; ++i) {
+      if (P.lab_hb[i].hit && P.lab_hb[i].orig_poly) W32(P.lab_hb[i].hit + 0x88u, P.lab_hb[i].orig_poly);
+    }
+    P.lab_hb_n = 0;
+    return;
+  }
+  uint32_t list = M32(drv);
+  int cnt = (int)M32(drv + 8u);
+  if (!list || cnt <= 0) return;
+  if (cnt > 64) cnt = 64;
+  uint32_t player_hit = P.m + 0x90u;
+  for (int i = 0; i < cnt; ++i) {
+    uint32_t h = M32(list + (uint32_t)i * 4u);
+    if (!h) continue;
+    float sc = (h == player_hit) ? LAB.car_scale : LAB.traffic_scale;
+    uint32_t cur_poly = M32(h + 0x88u);
+    if (!cur_poly) continue;
+    int idx = -1;
+    for (int j = 0; j < P.lab_hb_n; ++j) {
+      if (P.lab_hb[j].hit == h) { idx = j; break; }
+    }
+    if (idx >= 0 && P.lab_hb[idx].scaled_poly == cur_poly && fabsf(P.lab_hb[idx].scale - sc) < 1e-4f) continue;
+    uint32_t orig_poly = (idx >= 0 && cur_poly == P.lab_hb[idx].scaled_poly) ? P.lab_hb[idx].orig_poly : cur_poly;
+    if (sc == 1.0f) {
+      W32(h + 0x88u, orig_poly);
+      if (idx >= 0) P.lab_hb[idx].scale = 1.0f, P.lab_hb[idx].scaled_poly = orig_poly;
+      continue;
+    }
+    if (idx < 0) {
+      if (P.lab_hb_n >= 64) continue;
+      idx = P.lab_hb_n++;
+      P.lab_hb[idx].hit = h;
+      P.lab_hb[idx].orig_poly = orig_poly;
+      P.lab_hb[idx].scaled_poly = rc_alloc(0x48u);
+    } else if (!P.lab_hb[idx].scaled_poly || P.lab_hb[idx].scaled_poly == orig_poly) {
+      P.lab_hb[idx].scaled_poly = rc_alloc(0x48u);
+    }
+    uint32_t dst = P.lab_hb[idx].scaled_poly;
+    if (!dst) continue;
+    memcpy(VA(dst), VA(orig_poly), 0x48u);
+    int nv = (int)M32(orig_poly + 0x40u);
+    if (nv > 0 && nv <= 8) {
+      for (int k = 0; k < nv * 2; ++k) WF(dst + (uint32_t)k * 4u, MF(orig_poly + (uint32_t)k * 4u) * sc);
+    }
+    WF(dst + 0x44u, MF(orig_poly + 0x44u) * sc); /* broad-phase bounding radius */
+    P.lab_hb[idx].orig_poly = orig_poly;
+    P.lab_hb[idx].scale = sc;
+    W32(h + 0x88u, dst);
+  }
+}
+
 void car_update(car_state *c, const car_input *in) {
   if (!P.ready) return;
   /* digital buttons: the arcade expects a wheel, so stand in for the driver's hands.
@@ -2942,6 +3004,7 @@ void car_update(car_state *c, const car_input *in) {
       WF(P.gin, gst);
     }
   }
+  lab_sync_hitboxes();
   /* Prevent CBranch route-pick deadlocks when any rival left or went silent at a junction */
   link_branch_guard();
   /* the arcade frame: the traffic's AI and life, the car, what everything hit, the
@@ -2960,26 +3023,48 @@ void car_update(car_state *c, const car_input *in) {
     int lab_changed = 0;
 
     /* 1. Wall / Traffic Speed Penalty override:
-     * Scale the post-impact horizontal velocity vector along its wall-sliding tangent
-     * (never pushing into the wall or injecting upward Y lift!) so wall-riding stays glued and smooth. */
-    if (LAB.speed_penalty > 0 && lab_pre_spd_ms > 10.0f && lab_brk < 0.25f && post_spd_h > 2.0f) {
-      float lost_ms = lab_pre_spd_ms - post_spd_h;
-      if (lost_ms > 0.35f && lost_ms < 100.0f) {
-        static const float RESTORE[4] = { 0.0f, 0.50f, 1.00f, 1.08f };
-        float r = RESTORE[LAB.speed_penalty < 4 ? LAB.speed_penalty : 2];
-        float target_h = post_spd_h + lost_ms * r;
-        if (target_h > 155.0f) target_h = 155.0f;
-        float sc = target_h / post_spd_h;
-        vx_ms *= sc;
-        vz_ms *= sc;
-        if (vy_ms > 0.35f) vy_ms *= 0.20f; /* prevent wall-climb / lifting off asphalt */
-        /* Keep engine RPM up so transmission doesn't bog down after impact */
-        float cur_rpm = MF(P.m + M_ENGINE + 8);
-        float max_rpm = MF(M32(P.m + M_ENGINE) + 0x8c) * (6.2831853f / 60.0f);
-        float new_rpm = cur_rpm + lost_ms * r * 8.0f;
-        if (max_rpm > 100.0f && new_rpm > max_rpm * 0.96f) new_rpm = max_rpm * 0.96f;
-        WF(P.m + M_ENGINE + 8, new_rpm);
-        lab_changed = 1;
+     * Guarded against airborne / turn-wall vaulting using height above road (P.m+0x40c - P.m+0x984).
+     * Never lifts the car (vy clamped <= 0 on impact) and damps excessive sideways wall-push
+     * so you glide cleanly along turn walls without ever launching or flying indefinitely. */
+    float h_road_mm = MF(P.m + 0x40cu) - MF(P.m + 0x984u);
+    if (LAB.speed_penalty > 0) {
+      if (h_road_mm > 450.0f) {
+        /* Airborne safety (grounded CoM ride height is ~240-280 mm): never boost in mid-air and pull back down */
+        if (vy_ms > 0.0f) { vy_ms = 0.0f; lab_changed = 1; }
+        if (h_road_mm > 550.0f && vy_ms > -6.0f) { vy_ms = -6.0f; lab_changed = 1; }
+      } else if (lab_pre_spd_ms > 10.0f && lab_brk < 0.25f && post_spd_h > 2.0f) {
+        float lost_ms = lab_pre_spd_ms - post_spd_h;
+        if (lost_ms > 0.35f && lost_ms < 100.0f) {
+          static const float RESTORE[4] = { 0.0f, 0.50f, 1.00f, 1.08f };
+          float r = RESTORE[LAB.speed_penalty < 4 ? LAB.speed_penalty : 2];
+          float target_h = post_spd_h + lost_ms * r;
+          if (target_h > 155.0f) target_h = 155.0f;
+          float sc = target_h / post_spd_h;
+          vx_ms *= sc;
+          vz_ms *= sc;
+          /* Damp excessive sideways slide (>12 m/s) during wall contact into horizontal nose dir
+           * so turn-wall hits glide smoothly instead of vaulting over the guardrail */
+          float lat_c = vx_ms * Mb[0] + vz_ms * Mb[2];
+          if (fabsf(lat_c) > 12.0f) {
+            float excess = lat_c - (lat_c > 0.0f ? 12.0f : -12.0f);
+            float fh_len = sqrtf(Mb[8] * Mb[8] + Mb[10] * Mb[10]);
+            if (fh_len > 1e-4f) {
+              vx_ms -= Mb[0] * excess * 0.5f;
+              vz_ms -= Mb[2] * excess * 0.5f;
+              /* Re-normalize horizontal speed to target_h */
+              float nh = sqrtf(vx_ms * vx_ms + vz_ms * vz_ms);
+              if (nh > 1.0f) { vx_ms *= target_h / nh; vz_ms *= target_h / nh; }
+            }
+          }
+          if (vy_ms > 0.0f) vy_ms = 0.0f; /* zero upward lift on wall contact */
+          /* Keep engine RPM up so transmission doesn't bog down after impact */
+          float cur_rpm = MF(P.m + M_ENGINE + 8);
+          float max_rpm = MF(M32(P.m + M_ENGINE) + 0x8c) * (6.2831853f / 60.0f);
+          float new_rpm = cur_rpm + lost_ms * r * 8.0f;
+          if (max_rpm > 100.0f && new_rpm > max_rpm * 0.96f) new_rpm = max_rpm * 0.96f;
+          WF(P.m + M_ENGINE + 8, new_rpm);
+          lab_changed = 1;
+        }
       }
     }
 
@@ -3075,8 +3160,11 @@ void car_update(car_state *c, const car_input *in) {
       float lv = vx * M[0] + vy * M[1] + vz * M[2];
       float dx = c->cam_pos[0] - c->pos[0], dy = c->cam_pos[1] - c->pos[1], dz = c->cam_pos[2] - c->pos[2];
       float cd = sqrtf(dx * dx + dy * dy + dz * dz);
-      fprintf(stderr, "lab_tel: f=%d st=%u cd=%.1f kmh=%.1f spd=%.2f ab0_f=%.0f ac8=%.0f ad0=%.0f lat=%.2f cam_d=%.2f traf=%d\n",
-              lt_f, M32(STATE), c->race.countdown, c->speed * 3.6f, c->speed, fv, MF(P.m + 0xac8u) * im, MF(P.m + 0xad0u) * im, lateral, cd, c->n_traffic);
+      float hr = MF(P.m + 0x40cu) - MF(P.m + 0x984u);
+      uint32_t hp = M32(P.m + 0x90u + 0x88u);
+      float hbr = hp ? MF(hp + 0x44u) : 0.0f;
+      fprintf(stderr, "lab_tel: f=%d kmh=%.1f spd=%.2f vy=%.2f hr=%.0f hb_r=%.0f cam_d=%.2f traf=%d\n",
+              lt_f, c->speed * 3.6f, c->speed, vy * 0.001f, hr, hbr, cd, c->n_traffic);
     }
   }
 

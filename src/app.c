@@ -6357,10 +6357,19 @@ static void menu_frame(float dt, double frame_start) {
  * scale 1, 1.5 units below the car in world space */
 #define SHADOW_DROP 1.5f
 
-static void shadow_of(const mat4 *vp, const float *body, mat4 *out) {
+static void shadow_of_scaled(const mat4 *vp, const float *body, float sc, mat4 *out) {
   mat4 m;
   memcpy(m.m, body, sizeof m.m);
-  m.m[13] -= SHADOW_DROP;
+  if (sc != 1.0f) {
+    for (int col = 0; col < 3; ++col) {
+      m.m[col * 4 + 0] *= sc;
+      m.m[col * 4 + 1] *= sc;
+      m.m[col * 4 + 2] *= sc;
+    }
+    m.m[13] -= SHADOW_DROP * sc;
+  } else {
+    m.m[13] -= SHADOW_DROP;
+  }
   *out = mat4_mul(*vp, m);
 }
 
@@ -6659,20 +6668,23 @@ static void draw_shadows(const mat4 *vp, const mat4 *car_m) {
   mat4 mvp[1 + CAR_RIVALS + CAR_TRAFFIC];
   int n = 0;
   const car_state *c = &G.car;
+  const car_lab_cfg *lab = car_lab_get();
+  float own_s = lab->active ? lab->car_scale : 1.0f;
+  float oth_s = lab->active ? lab->traffic_scale : 1.0f;
   if (CAM_CHASE() && G.race_model) {
     s[n] = G.aero_set ? &G.aero : G.race_model;
-    shadow_of(vp, car_m->m, &mvp[n++]);
+    shadow_of_scaled(vp, car_m->m, own_s, &mvp[n++]);
   }
   for (int i = 0; i < CAR_RIVALS; ++i)
     if (c->rival_shown[i] && G.rival_model[i]) {
       s[n] = G.rival_model[i];
-      shadow_of(vp, c->rival_body[i], &mvp[n++]);
+      shadow_of_scaled(vp, c->rival_body[i], oth_s, &mvp[n++]);
     }
   for (int i = 0; i < c->n_traffic && n < 1 + CAR_RIVALS + CAR_TRAFFIC; ++i) {
     const car_traffic *t = &c->traffic[i];
     if (!G.traffic[t->model].n_batch) continue;
     s[n] = &G.traffic[t->model];
-    shadow_of(vp, t->body, &mvp[n++]);
+    shadow_of_scaled(vp, t->body, oth_s, &mvp[n++]);
   }
   render_shadows(s, mvp, n, &G.rp);
 }
@@ -7552,21 +7564,24 @@ static void local_draw_shadows(int p, const car_state *c, const mat4 *vp) {
   const wpk_scene *s[2 + CAR_TRAFFIC];
   mat4 mvp[1 + CAR_RIVALS + CAR_TRAFFIC];
   int n = 0;
+  const car_lab_cfg *lab = car_lab_get();
+  float own_s = lab->active ? lab->car_scale : 1.0f;
+  float oth_s = lab->active ? lab->traffic_scale : 1.0f;
   if (CAM_CYCLE_VIEW[G.local_cam[p] % CAM_CYCLE_COUNT] != CAR_VIEW_ROOF) {
     wpk_scene *m = car_pack(G.local_pack[p]);
-    if (m) s[n] = m, shadow_of(vp, c->body, &mvp[n++]);
+    if (m) s[n] = m, shadow_of_scaled(vp, c->body, G.local_cpu[p] ? oth_s : own_s, &mvp[n++]);
   }
   for (int i = 0; i < G.local_n - 1; ++i) {
     if (!c->rival_shown[i]) continue;
     int q = i < p ? i : i + 1;
     wpk_scene *m = car_pack(G.local_pack[q]);
-    if (m) s[n] = m, shadow_of(vp, c->rival_body[i], &mvp[n++]);
+    if (m) s[n] = m, shadow_of_scaled(vp, c->rival_body[i], G.local_cpu[q] ? oth_s : own_s, &mvp[n++]);
   }
   for (int i = 0; i < c->n_traffic && n < 1 + CAR_RIVALS + CAR_TRAFFIC; ++i) {
     const car_traffic *t = &c->traffic[i];
     if (!G.traffic[t->model].n_batch) continue;
     s[n] = &G.traffic[t->model];
-    shadow_of(vp, t->body, &mvp[n++]);
+    shadow_of_scaled(vp, t->body, oth_s, &mvp[n++]);
   }
   render_shadows(s, mvp, n, &G.rp);
 }
