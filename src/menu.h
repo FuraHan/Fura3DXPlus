@@ -89,7 +89,7 @@ typedef struct {
 
 /* The time attack ranking, the machine's (every save's runs): per course (the time attack slot, 0..14) the best runs, fastest first,
  * for the attract loop's ranking screen, the result's place and the console's RECORD TIME. */
-#define PORT_VERSION "1.1.1" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
+#define PORT_VERSION "1.2.0" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
 #define MENU_RANK_COURSES 16 /* the arcade's 15 slots (stage - 363) and the port's Hakone Outbound (car.c, issue 73) */
 #define MENU_RANK_KEEP 30
 typedef struct {
@@ -586,6 +586,19 @@ typedef struct {
   int npc_time;          /* 0: morning, 1: night, 2: random */
   int npc_row;           /* focused row on MENU_NPC_VS */
   int npc_start_req;     /* set to 1 when START is pressed on MENU_NPC_VS */
+  /* Experimental Lab (MENU_LAB: sandboxed local mode launcher with physics/scale presets & sliders) */
+  int lab_active;        /* 1 while launched from Experimental Lab (blocks TA records / garage save writes) */
+  int lab_mode;          /* 0 SPLIT-SCREEN, 1 1P VS AI, 2 TIME ATTACK, 3 FREE DRIVE */
+  int lab_preset;        /* 0 CUSTOM, 1 MICRO RC, 2 GIANT CARS, 3 NO PENALTY, 4 HYPER SPEED, 5 ICE DRIFT, 6 SLOW-MO CHAOS */
+  int lab_car_scale;     /* 0..6 -> 0.35x, 0.50x, 0.75x, 1.00x, 1.35x, 1.75x, 2.25x */
+  int lab_traf_scale;    /* 0 MATCH, 1..6 -> 0.35x, 0.50x, 0.75x, 1.00x, 1.50x, 2.00x */
+  int lab_penalty;       /* 0 NORMAL, 1 REDUCED 50%, 2 NONE, 3 BOUNCE BOOST */
+  int lab_power;         /* 0..6 -> 50%..200% */
+  int lab_grip;          /* 0 ICE, 1 SLIPPERY, 2 NORMAL, 3 SUPER GRIP, 4 RAILS */
+  int lab_sim_spd;       /* 0..4 -> 50%, 75%, 100%, 125%, 150% */
+  int lab_no_traffic;    /* 0 NORMAL, 1 OFF */
+  int lab_row;           /* focused row on MENU_LAB */
+  int lab_launch_req;    /* 1..4 when LAUNCH is pressed on MENU_LAB (mode + 1) */
   char local_pad_names[4][48]; /* connected SDL controller names for slots 0..3 */
   int pad_only;          /* 1: console/handheld build with no keyboard (locks P1 to Pad 1, hides P1 INPUT) */
   int pad_pair_row;      /* 1: platform exposes a native OS controller pairing UI (e.g. Switch hidLa) */
@@ -622,7 +635,7 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_ST_LEVEL, MENU_ST_RIVAL, MENU_PRE, MENU_ST_TUNE, MENU_TEN_COURSE, MENU_TEN_LEVEL,
        MENU_TG_GET, MENU_TG_AERO, MENU_TG_PART, MENU_TG_WEAR, MENU_OPTION, MENU_SAVE, MENU_HAVE, MENU_GARAGE,
        MENU_CARD, MENU_LVUP, MENU_ST_EFF, MENU_TG_WHEEL, MENU_TG_SELECT, MENU_TG_MAKER, MENU_NAME,
-       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_LOCAL_SETUP, MENU_NPC_VS, MENU_DLC };
+       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_LOCAL_SETUP, MENU_NPC_VS, MENU_DLC, MENU_LAB };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS };
 /* ANISOTROPIC FILTERING's steps as the degree asked for (render_aniso: 1 off) */
 static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };
@@ -912,6 +925,7 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
 void menu_local_setup_open(menu_state *m);
 void menu_npc_vs_open(menu_state *m);
 void menu_local_play_type_open(menu_state *m, int sel);
+void menu_lab_open(menu_state *m);
 void menu_local_init_seat(menu_state *m, int seat, int n_players);
 void menu_local_enter_map(menu_state *m, int seat, int n_players);
 void menu_local_enter_tune(menu_state *m);

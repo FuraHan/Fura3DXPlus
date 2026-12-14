@@ -1,6 +1,6 @@
 # Fura3DXPlus Roadmap
 
-> **Current Release:** Tag `v1.1.1` (engine base synced with upstream Super3DX+ `v1.2.3`, Linux / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Local Split-Screen, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, DLC Manager, and Custom/DLC Multi-Format BGM).
+> **Current Release:** `v1.2.0` (engine base synced with upstream Super3DX+ `v1.2.3`, Linux / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Local Split-Screen, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, DLC Manager, Custom/DLC Multi-Format BGM, and **Experimental Lab**).
 
 This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine architecture (`phys_rc.c` statically recompiled i386 physics, `cardb.h` / `minicourse.h` / `story*.h`, `net.h`, `render.c`, and multi-platform Switch/Android/PC targets) and sequences them into realistic milestones.
 

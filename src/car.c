@@ -234,6 +234,23 @@ static struct {
 
 static int chase_feel_mode = 1; /* 0 = TIGHT, 1 = BALANCED, 2 = LOOSE */
 static int chase_dist_mode = 0; /* 0 = NEAR, 1 = MEDIUM, 2 = FAR, 3 = HIGH */
+static car_lab_cfg LAB = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+void car_lab_set(const car_lab_cfg *cfg) {
+  if (!cfg || !cfg->active) { car_lab_reset(); return; }
+  LAB = *cfg;
+  if (LAB.car_scale < 0.25f) LAB.car_scale = 0.25f;
+  if (LAB.car_scale > 3.0f) LAB.car_scale = 3.0f;
+  if (LAB.power_mul < 0.25f) LAB.power_mul = 0.25f;
+  if (LAB.power_mul > 3.0f) LAB.power_mul = 3.0f;
+  if (LAB.grip_mul < 0.20f) LAB.grip_mul = 0.20f;
+  if (LAB.grip_mul > 3.0f) LAB.grip_mul = 3.0f;
+  if (LAB.sim_speed < 0.25f) LAB.sim_speed = 0.25f;
+  if (LAB.sim_speed > 2.0f) LAB.sim_speed = 2.0f;
+}
+void car_lab_reset(void) {
+  LAB = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+}
+const car_lab_cfg *car_lab_get(void) { return &LAB; }
 void car_chase_feel(int feel) { chase_feel_mode = feel < 0 ? 0 : feel > 2 ? 2 : feel; }
 void car_chase_dist(int dist) { chase_dist_mode = dist < 0 ? 0 : dist > 3 ? 3 : dist; }
 void car_hood_bounds(float max_y, float max_z) { P.hood_max_y = max_y; P.hood_max_z = max_z; }
@@ -1735,17 +1752,19 @@ static void read_camera(car_state *c) {
        * (prevents clipping inside tall vans like HIACE while keeping sports cars right on the hood). */
       float my = P.hood_max_y > 8.0f ? P.hood_max_y : 13.0f;
       float mz = P.hood_max_z > 10.0f ? P.hood_max_z : 22.0f;
+      float cs = LAB.active ? LAB.car_scale : 1.0f;
       float h_up, h_fwd, h_drop;
       if (my > 15.0f) {
         /* Tall cab-over van / kei (e.g. HIACE): mount cleanly above the front roof brow */
-        h_up = my + 1.4f;
-        h_fwd = mz * 0.45f;
+        h_up = (my + 1.4f) * cs;
+        h_fwd = (mz * 0.45f) * cs;
         h_drop = 6.8f;
       } else {
         /* Sports car / coupe / sedan: mount at windshield base looking out over the hood */
         h_up = my - 1.5f;
         if (h_up < 10.8f) h_up = 10.8f;
-        h_fwd = 4.2f;
+        h_up *= cs;
+        h_fwd = 4.2f * cs;
         h_drop = 4.8f;
       }
       float eye[3] = {
@@ -2580,6 +2599,10 @@ static void first_frame(car_state *c) {
   read_traffic(c);
   read_traffic_se(c);
   read_oncomer(c);
+  if (LAB.active && LAB.no_traffic) {
+    c->n_traffic = 0;
+    c->n_oncomer = 0;
+  }
   read_rival(c);
 #ifdef WMMT_EGL
   if (getenv("WMMT_TA_GOAL")) { /* test: the checkpoints and the goal (car_start) within this many m */
@@ -2840,11 +2863,74 @@ void car_update(car_state *c, const car_input *in) {
   if (AUTOP) WF(P.gin + 4, c->speed < AUTOP_V ? 1.0f : 0.0f), WF(P.gin + 8, 0.0f); /* (held at the speed it had) */
   else WF(P.gin + 4, in->throttle), WF(P.gin + 8, in->brake);
   W32(P.gin + 0x14, P.manual ? (uint32_t)P.lever : 0xffffffffu);
+  /* Experimental Lab: steer & pre-step capture (zero overhead when !LAB.active) */
+  float lab_pre_pm[3] = { 0, 0, 0 };
+  float lab_pre_spd = c->speed;
+  if (LAB.active) {
+    lab_pre_pm[0] = MF(P.m + 0x408u);
+    lab_pre_pm[1] = MF(P.m + 0x40cu);
+    lab_pre_pm[2] = MF(P.m + 0x410u);
+    if (LAB.grip_mul != 1.0f) {
+      float gst = MF(P.gin) * (0.65f + 0.35f * LAB.grip_mul);
+      if (gst > 1.0f) gst = 1.0f;
+      if (gst < -1.0f) gst = -1.0f;
+      WF(P.gin, gst);
+    }
+  }
   /* Prevent CBranch route-pick deadlocks when any rival left or went silent at a junction */
   link_branch_guard();
   /* the arcade frame: the traffic's AI and life, the car, what everything hit, the
    * checkpoints and the time, the sounds' cues */
   call(f_8983f64, 1, P.gin_ptr);
+  /* Experimental Lab: post-step physics modifiers (Speed Penalty, Power/Speed, Tire Grip) */
+  if (LAB.active && M32(STATE) < 4 && c->race.countdown <= 0.0f) {
+    float cur_pm[3] = { MF(P.m + 0x408u), MF(P.m + 0x40cu), MF(P.m + 0x410u) };
+    const float *Mb = c->body;
+    float dpx = cur_pm[0] - lab_pre_pm[0], dpz = cur_pm[2] - lab_pre_pm[2];
+    float fwd_mm = dpx * Mb[8] + dpz * Mb[10];
+    float lat_mm = dpx * Mb[0] + dpz * Mb[2];
+    float new_spd = fwd_mm * (60.0f / 1000.0f); /* m/s */
+    float add_fwd_mm = 0.0f, add_lat_mm = 0.0f;
+
+    /* 1. Wall / Traffic Speed Penalty override */
+    if (LAB.speed_penalty > 0 && lab_pre_spd > 14.0f && in->brake < 0.25f) {
+      float lost = lab_pre_spd - new_spd;
+      if (lost > 1.0f && lost < 90.0f) {
+        static const float RESTORE[4] = { 0.0f, 0.50f, 1.00f, 1.10f };
+        float r = RESTORE[LAB.speed_penalty < 4 ? LAB.speed_penalty : 2];
+        add_fwd_mm += lost * r * (1000.0f / 60.0f);
+        /* Keep engine RPM up so car doesn't bog down after impact */
+        float cur_rpm_rad = MF(P.m + M_ENGINE + 8);
+        WF(P.m + M_ENGINE + 8, cur_rpm_rad + lost * r * 12.0f);
+      }
+    }
+    /* 2. Power / Top Speed multiplier */
+    if (LAB.power_mul != 1.0f && in->throttle > 0.1f) {
+      float delta = LAB.power_mul - 1.0f;
+      if (delta > 0.0f && new_spd < 165.0f) { /* cap ~594 km/h for spline safety */
+        add_fwd_mm += delta * in->throttle * (140.0f + fabsf(new_spd) * 4.5f);
+      } else if (delta < 0.0f && new_spd > 5.0f) {
+        add_fwd_mm += delta * fwd_mm * 0.45f;
+      }
+    }
+    /* 3. Tire Grip / Drift lateral slip modifier */
+    if (LAB.grip_mul != 1.0f && fabsf(new_spd) > 10.0f) {
+      if (LAB.grip_mul > 1.0f) {
+        /* Super Grip / Rails: damp lateral slide cleanly */
+        float damp = (LAB.grip_mul - 1.0f) * 0.45f;
+        if (damp > 0.75f) damp = 0.75f;
+        add_lat_mm = -lat_mm * damp;
+      } else {
+        /* Slippery / Ice: amplify lateral drift slide */
+        float slide = (1.0f - LAB.grip_mul) * 0.55f;
+        add_lat_mm = lat_mm * slide;
+      }
+    }
+    if (add_fwd_mm != 0.0f || add_lat_mm != 0.0f) {
+      WF(P.m + 0x408u, cur_pm[0] + Mb[8] * add_fwd_mm + Mb[0] * add_lat_mm);
+      WF(P.m + 0x410u, cur_pm[2] + Mb[10] * add_fwd_mm + Mb[2] * add_lat_mm);
+    }
+  }
   /* GAME OPTIONS > TIME LIMIT off (a versus: the host's): the time left held at 999 after each frame, so it reads 999 and never runs out */
   if (timer_off) WF(RCA(9802a6c), 999.0f);
   /* the headlights' flash: the machine's +0x3b5 (clCarDisp's spot light and flares are on while it is 0; the packet's byte 0x41 is its inverse) is cleared inside the arcade
@@ -2861,6 +2947,10 @@ void car_update(car_state *c, const car_input *in) {
   read_traffic(c);
   read_traffic_se(c);
   read_oncomer(c);
+  if (LAB.active && LAB.no_traffic) {
+    c->n_traffic = 0;
+    c->n_oncomer = 0;
+  }
   read_rival(c);
   rival_impacts(c);
   read_race(&c->race);

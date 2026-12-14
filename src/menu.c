@@ -503,8 +503,8 @@ static int vs_hit(const menu_state *m, float x, float y);
 enum { SELMENU_VS, SELMENU_MAIN, SELMENU_SETTINGS, SELMENU_TUNE, SELMENU_TRANS /* a new car's AT / MT (the arcade's Select transmission) */,
        SELMENU_MODE /* after the car's card: SOLO, VERSUS / BATTLE, CAR / SETTINGS */, SELMENU_CAR /* TRANSMISSION, DRESS-UP / PARTS, METER & BGM, DELETE CAR */,
        SELMENU_DEL /* DELETE CAR's question: KEEP or DELETE */, SELMENU_CUSTOM /* CUSTOMIZE: DRESS-UP / PARTS, PAINT COLOR */,
-       SELMENU_PLAY_TYPE /* PLAY: Single Player or Local Multi */ };
-#define SEL_TWO(m) ((m)->sel_menu == SELMENU_TUNE || (m)->sel_menu == SELMENU_TRANS || (m)->sel_menu == SELMENU_DEL || (m)->sel_menu == SELMENU_CUSTOM || (m)->sel_menu == SELMENU_PLAY_TYPE) /* (the selectors of two discs) */
+       SELMENU_PLAY_TYPE /* PLAY: Single Player, Local Multi, or Experimental Lab */ };
+#define SEL_TWO(m) ((m)->sel_menu == SELMENU_TUNE || (m)->sel_menu == SELMENU_TRANS || (m)->sel_menu == SELMENU_DEL || (m)->sel_menu == SELMENU_CUSTOM) /* (the selectors of two discs) */
 static void selmenu_enter(menu_state *m, int kind, int sel);
 static void tg_select_open(menu_state *m);
 static void cardset_open(menu_state *m);
@@ -3018,7 +3018,8 @@ static void local_setup_enter(menu_state *m) {
 static void local_setup_step(menu_state *m, const menu_in *in) {
   if (in->back) {
     snd_menu(SND_CANCEL);
-    selmenu_enter(m, SELMENU_PLAY_TYPE, 1);
+    if (m->lab_active) menu_lab_open(m);
+    else selmenu_enter(m, SELMENU_PLAY_TYPE, 1);
     return;
   }
   orow r[14];
@@ -3091,6 +3092,156 @@ static void draw_local_setup(const menu_state *m, int clock, int bars, float scr
   hud_ui_end();
 }
 
+/* ---- Experimental Lab (MENU_LAB: sandboxed local physics & car-scale playground) ---- */
+static int LAB_LAUNCH_ID = 1;
+static int LAB_RESET_ID = 2;
+static const float LAB_CAR_SCALES[7]  = { 0.35f, 0.50f, 0.75f, 1.00f, 1.35f, 1.75f, 2.25f };
+static const float LAB_TRAF_SCALES[7] = { 0.00f, 0.35f, 0.50f, 0.75f, 1.00f, 1.50f, 2.00f };
+static const float LAB_POWERS[7]      = { 0.50f, 0.75f, 1.00f, 1.25f, 1.50f, 1.75f, 2.00f };
+static const float LAB_GRIPS[5]       = { 0.35f, 0.65f, 1.00f, 1.50f, 2.00f };
+static const float LAB_SIM_SPDS[5]    = { 0.50f, 0.75f, 1.00f, 1.25f, 1.50f };
+
+static void have_enter(menu_state *m);
+static void menu_lab_to_cfg(const menu_state *m, car_lab_cfg *out) {
+  if (!out) return;
+  if (!m || !m->lab_active) {
+    *out = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+    return;
+  }
+  int cs = m->lab_car_scale >= 0 && m->lab_car_scale < 7 ? m->lab_car_scale : 3;
+  int ts = m->lab_traf_scale >= 0 && m->lab_traf_scale < 7 ? m->lab_traf_scale : 0;
+  int pw = m->lab_power >= 0 && m->lab_power < 7 ? m->lab_power : 2;
+  int gr = m->lab_grip >= 0 && m->lab_grip < 5 ? m->lab_grip : 2;
+  int ss = m->lab_sim_spd >= 0 && m->lab_sim_spd < 5 ? m->lab_sim_spd : 2;
+  out->active        = 1;
+  out->car_scale     = LAB_CAR_SCALES[cs];
+  out->traffic_scale = ts == 0 ? LAB_CAR_SCALES[cs] : LAB_TRAF_SCALES[ts];
+  out->speed_penalty = m->lab_penalty >= 0 && m->lab_penalty < 4 ? m->lab_penalty : 0;
+  out->power_mul     = LAB_POWERS[pw];
+  out->grip_mul      = LAB_GRIPS[gr];
+  out->sim_speed     = LAB_SIM_SPDS[ss];
+  out->no_traffic    = m->lab_no_traffic != 0;
+}
+
+static void lab_apply_preset(menu_state *m, int preset) {
+  /* 1 MICRO RC, 2 GIANT CARS, 3 NO PENALTY, 4 HYPER SPEED, 5 ICE DRIFT, 6 SLOW-MO CHAOS */
+  if (preset == 1) {
+    m->lab_car_scale = 0; m->lab_traf_scale = 4; m->lab_penalty = 2; m->lab_power = 3; m->lab_grip = 3; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
+  } else if (preset == 2) {
+    m->lab_car_scale = 6; m->lab_traf_scale = 2; m->lab_penalty = 3; m->lab_power = 3; m->lab_grip = 2; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
+  } else if (preset == 3) {
+    m->lab_car_scale = 3; m->lab_traf_scale = 0; m->lab_penalty = 2; m->lab_power = 3; m->lab_grip = 3; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
+  } else if (preset == 4) {
+    m->lab_car_scale = 3; m->lab_traf_scale = 0; m->lab_penalty = 2; m->lab_power = 6; m->lab_grip = 4; m->lab_sim_spd = 3; m->lab_no_traffic = 0;
+  } else if (preset == 5) {
+    m->lab_car_scale = 3; m->lab_traf_scale = 0; m->lab_penalty = 1; m->lab_power = 3; m->lab_grip = 0; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
+  } else if (preset == 6) {
+    m->lab_car_scale = 5; m->lab_traf_scale = 1; m->lab_penalty = 3; m->lab_power = 5; m->lab_grip = 1; m->lab_sim_spd = 0; m->lab_no_traffic = 0;
+  }
+}
+
+static void lab_reset_defaults(menu_state *m) {
+  m->lab_preset = 0;
+  m->lab_car_scale = 3;  /* 100% */
+  m->lab_traf_scale = 0; /* MATCH */
+  m->lab_penalty = 0;    /* NORMAL */
+  m->lab_power = 2;      /* 100% */
+  m->lab_grip = 2;       /* NORMAL */
+  m->lab_sim_spd = 2;    /* 100% */
+  m->lab_no_traffic = 0; /* NORMAL */
+}
+
+static int lab_rows(menu_state *m, orow r[12]) {
+  static const char *const MODES[4]   = { "LOCAL SPLIT-SCREEN", "1P VS AI", "TIME ATTACK", "FREE DRIVE" };
+  static const char *const PRESETS[7] = { "CUSTOM", "MICRO RC", "GIANT CARS", "NO PENALTY", "HYPER SPEED", "ICE DRIFT", "SLOW-MO CHAOS" };
+  static const char *const CSCL[7]    = { "35% (MICRO)", "50% (MINI)", "75%", "100% (NORMAL)", "135%", "175% (BIG)", "225% (GIANT)" };
+  static const char *const TSCL[7]    = { "MATCH PLAYER", "35% (MICRO)", "50% (MINI)", "75%", "100% (NORMAL)", "150% (BIG)", "200% (GIANT)" };
+  static const char *const PEN[4]     = { "NORMAL", "REDUCED (50%)", "NONE (0%)", "BOUNCE BOOST" };
+  static const char *const PWR[7]     = { "50%", "75%", "100% (NORMAL)", "125%", "150%", "175%", "200% (HYPER)" };
+  static const char *const GRP[5]     = { "ICE (35%)", "SLIPPERY (65%)", "NORMAL", "SUPER GRIP", "RAILS (200%)" };
+  static const char *const SPD[5]     = { "50% (SLOW-MO)", "75%", "100% (NORMAL)", "125%", "150% (TURBO)" };
+  static const char *const TRF[2]     = { "NORMAL", "OFF (EMPTY ROAD)" };
+  int n = 0;
+  r[n++] = (orow){ "GAME MODE", "CHOOSE ANY LOCAL MODE FOR EXPERIMENTAL LAB (SANDBOXED - NO RECORDS OR STORY SAVED)", OK_STEP, &m->lab_mode, 3, MODES };
+  r[n++] = (orow){ "PRESET", "PICK A READY-MADE CHAOS PRESET OR TWEAK THE SLIDERS BELOW FOR CUSTOM", OK_STEP, &m->lab_preset, 6, PRESETS };
+  r[n++] = (orow){ "PLAYER CAR SIZE", "SCALE PLAYER CAR MESH, WHEELS & CAMERAS (35% MICRO RC TO 225% MONSTER)", OK_STEP, &m->lab_car_scale, 6, CSCL };
+  r[n++] = (orow){ "RIVAL / TRAFFIC SIZE", "SCALE TRAFFIC & AI RIVALS INDEPENDENTLY (OR MATCH PLAYER SIZE)", OK_STEP, &m->lab_traf_scale, 6, TSCL };
+  r[n++] = (orow){ "SPEED PENALTY", "WALL & TRAFFIC CRASH SLOWDOWN: NONE KEEPS FULL SPEED, BOUNCE BOOST ACCELERATES", OK_STEP, &m->lab_penalty, 3, PEN };
+  r[n++] = (orow){ "POWER / TOP SPEED", "MULTIPLY ACCELERATION & TOP SPEED (UP TO ~600 KM/H AT 200%)", OK_STEP, &m->lab_power, 6, PWR };
+  r[n++] = (orow){ "TIRE GRIP", "ICE FOR ENDLESS DRIFTS OR RAILS FOR EXTREME CORNERING GRIP", OK_STEP, &m->lab_grip, 4, GRP };
+  r[n++] = (orow){ "GAME SPEED", "SLOW-MOTION (50%) TO TURBO (150%) SIMULATION PACE", OK_STEP, &m->lab_sim_spd, 4, SPD };
+  r[n++] = (orow){ "TRAFFIC", "KEEP HIGHWAY TRAFFIC OR CLEAR THE ROAD COMPLETELY", OK_STEP, &m->lab_no_traffic, 1, TRF };
+  r[n++] = (orow){ "RESET DEFAULTS", "RESTORE ALL EXPERIMENTAL LAB MODIFIERS BACK TO NORMAL (100%)", OK_ACT, &LAB_RESET_ID };
+  r[n++] = (orow){ "LAUNCH EXPERIMENTAL LAB", "ENTER SELECTED LOCAL MODE WITH ALL LAB MODIFIERS ACTIVE", OK_ACT, &LAB_LAUNCH_ID };
+  return n;
+}
+#define LAB_DY 19.5f
+
+void menu_lab_open(menu_state *m) {
+  go(m, MENU_LAB);
+  m->bars = 1;
+  m->lab_launch_req = 0;
+  orow r[12];
+  int n = lab_rows(m, r);
+  if (m->lab_row < 0 || m->lab_row >= n) m->lab_row = 0;
+}
+
+static void lab_step(menu_state *m, const menu_in *in) {
+  if (in->back) {
+    snd_menu(SND_CANCEL);
+    m->lab_active = 0;
+    car_lab_reset();
+    selmenu_enter(m, SELMENU_PLAY_TYPE, 2);
+    return;
+  }
+  orow r[12];
+  int n = lab_rows(m, r);
+  int prev_preset = m->lab_preset;
+  int prev_vals[7] = { m->lab_car_scale, m->lab_traf_scale, m->lab_penalty, m->lab_power, m->lab_grip, m->lab_sim_spd, m->lab_no_traffic };
+  int act = optl_step(m, r, n, &m->lab_row, in);
+  if (m->lab_preset != prev_preset && m->lab_preset > 0) {
+    lab_apply_preset(m, m->lab_preset);
+  } else if (m->lab_car_scale != prev_vals[0] || m->lab_traf_scale != prev_vals[1] ||
+             m->lab_penalty != prev_vals[2] || m->lab_power != prev_vals[3] ||
+             m->lab_grip != prev_vals[4] || m->lab_sim_spd != prev_vals[5] ||
+             m->lab_no_traffic != prev_vals[6]) {
+    m->lab_preset = 0; /* user tweaked a slider manually -> CUSTOM */
+  }
+  if (act >= 0 && r[act].kind == OK_ACT) {
+    if (r[act].v == &LAB_RESET_ID) {
+      lab_reset_defaults(m);
+      snd_menu(SND_SELECT);
+    } else if (r[act].v == &LAB_LAUNCH_ID) {
+      m->lab_active = 1;
+      car_lab_cfg cfg;
+      menu_lab_to_cfg(m, &cfg);
+      car_lab_set(&cfg);
+      snd_menu(SND_SELECT);
+      if (m->lab_mode == 0) {
+        local_setup_enter(m);
+      } else {
+        m->sel_menu = SELMENU_VS;
+        if (m->n_own) have_enter(m);
+        else car_select_enter(m, MENU_MAKER), m->bars = 1;
+      }
+      return;
+    }
+  }
+}
+
+static void draw_lab(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
+  draw_back(ID.bg, clock % 600, 1);
+  anm_draw(ID.line, clock % anm_frames(ID.line), 1);
+  draw_bottom(bars, 1);
+  draw_topbar(bars, 1, NULL);
+  hud_ui_begin(screen_w, screen_h);
+  hud_ui_text("EXPERIMENTAL LAB", 28.0f * 1.6f, 34.0f * 1.6f, 3.6f, 1.0f, 0.72f, 0.20f, 1);
+  hud_ui_end();
+  orow r[12];
+  int n = lab_rows((menu_state *)m, r);
+  draw_optlist(m, r, n, m->lab_row, LAB_DY, screen_w, screen_h);
+}
+
 /* ---- Single Player -> Versus Battle -> NPC VERSUS setup (MENU_NPC_VS) ---- */
 static int NPC_START_ID = 1;
 static int npc_vs_rows(menu_state *m, orow r[8]) {
@@ -3120,6 +3271,7 @@ static void npc_vs_enter(menu_state *m) {
 static void npc_vs_step(menu_state *m, const menu_in *in) {
   if (in->back) {
     snd_menu(SND_CANCEL);
+    if (m->lab_active) { menu_lab_open(m); return; }
     m->sel_menu = SELMENU_VS;
     car_select_enter(m, MENU_VS_SEL);
     m->sel = MENU_VS_NPC;
@@ -5025,7 +5177,7 @@ static void draw_selmenu(const menu_state *m, int clock, int frame, float fade, 
   static const int ICON[3] = { JID(2825), JID(2824), JID(2826) }, PIC[3] = { JID(3224), JID(3223), JID(3225) }, LINE[3] = { JID(2317), JID(2316), JID(2318) };
   static const char *const TEXT[10][4] = { { "", "", "", "" }, { "PLAY", "SETTINGS", "EXIT", "" }, { "GAME", "CONTROLS", "SOUND", "" }, { "STOCK", "FULL TUNED", "", "" }, { "AT", "MT", "", "" },
                                           { "Solo", "Versus\nbattle", "Car\nsettings", "" }, { "Transmission", "Customize", "Meter\n& BGM", "Delete\ncar" }, { "Keep", "Delete", "", "" },
-                                          { "Dress-up\nparts", "Paint\ncolor", "", "" }, { "Single\nPlayer", "Local\nMulti", "", "" } };
+                                          { "Dress-up\nparts", "Paint\ncolor", "", "" }, { "Single\nPlayer", "Local\nMulti", "Experimental\nLab", "" } };
   static const char *const DESC[10][4] = {
     { "", "", "", "" },
     { "Choose a car and race.", "Configure your controls, graphics, and sound.", "Close the game.", "" },
@@ -5036,7 +5188,7 @@ static void draw_selmenu(const menu_state *m, int clock, int frame, float fade, 
     { "Choose between automatic and manual shifting.", "Change the look of this car.", "Choose the meter and music for this car.", "Remove this car from your garage." },
     { "Cancel the operation.", "Delete this car and its records.\nThis action cannot be undone.", "", "" },
     { "Exchange the visual parts on this car.", "Change the paint color of this car.", "", "" },
-    { "Story mode, 10 out run, time attack, and online versus.", "2 to 4 player local split-screen battle with full-tuned cars.", "", "" }
+    { "Story mode, 10 out run, time attack, and online versus.", "2 to 4 player local split-screen battle with full-tuned cars.", "Sandboxed physics, car size, and speed-penalty lab for local modes.", "" }
   };
   const float k = 1.6f;
   int n = SEL_TWO(m) ? 2 : m->sel_menu == SELMENU_CAR ? 4 : 3;
@@ -5371,6 +5523,21 @@ static void selmenu_enter(menu_state *m, int kind, int sel) {
 
 /* after the car's card: SOLO, VERSUS / BATTLE and CAR / SETTINGS */
 static void mode_menu_enter(menu_state *m, int sel) {
+  if (m->lab_active) {
+    if (m->lab_mode == 1) { npc_vs_enter(m); return; }
+    if (m->lab_mode == 2) { m->game = MENU_GAME_TA; car_select_enter(m, MENU_COURSE); m->course_pos = 0; return; }
+    if (m->lab_mode == 3) {
+      m->vs.free = 1;
+      if (!m->vs.km_before_free) m->vs.km_before_free = m->vs.km;
+      m->game = MENU_GAME_VS;
+      m->vs.kind = MENU_VS_LAN;
+      m->sel_menu = SELMENU_VS;
+      go(m, MENU_VS);
+      m->bars = 1;
+      m->vs.held = 0;
+      return;
+    }
+  }
   selmenu_enter(m, SELMENU_MODE, sel);
   m->music = 1;
 }
@@ -5420,11 +5587,17 @@ static void selmenu_decide(menu_state *m) {
     break;
   case SELMENU_PLAY_TYPE:
     if (m->sel == 0) {
+      m->lab_active = 0;
+      car_lab_reset();
       m->sel_menu = SELMENU_VS;
       if (m->n_own) have_enter(m);
       else car_select_enter(m, MENU_MAKER), m->bars = 1;
-    } else {
+    } else if (m->sel == 1) {
+      m->lab_active = 0;
+      car_lab_reset();
       local_setup_enter(m);
+    } else {
+      menu_lab_open(m);
     }
     break;
   case SELMENU_SETTINGS:
@@ -8648,6 +8821,7 @@ void menu_init(menu_state *m) {
   m->local_row = 0;
   m->local_start_req = 0;
   m->npc_rivals = 2; /* 3 rivals (4 cars) */
+  lab_reset_defaults(m);
   m->npc_diff = 1; /* NORMAL */
   m->npc_boost = 1; /* ARCADE */
   m->npc_km = 1; /* 5 KM */
@@ -12318,6 +12492,11 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     optl_pointer(m, in, r, npc_vs_rows((menu_state *)m, r), NPC_DY);
     return 1;
   }
+  if (m->screen == MENU_LAB) {
+    orow r[12];
+    optl_pointer(m, in, r, lab_rows((menu_state *)m, r), LAB_DY);
+    return 1;
+  }
   if (m->screen == MENU_GRAPHICS) {
     orow r[16];
     { int gn = graphics_rows((menu_state *)m, r); optl_pointer(m, in, r, gn, optl_dy(gn)); }
@@ -12636,6 +12815,10 @@ static void step(menu_state *m) {
   }
   if (m->screen == MENU_NPC_VS) {
     npc_vs_step(m, &in);
+    return;
+  }
+  if (m->screen == MENU_LAB) {
+    lab_step(m, &in);
     return;
   }
   if (m->screen == MENU_VS && m->vs.area_go) {
@@ -13621,7 +13804,7 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
     bottom_kind = m->card_back == MENU_SETTING ? BK_GC : !cardpages_ok() ? BK_GC : m->card_page == CP_TA ? BK_BP_GC_VS : BK_BP_GC;
     break;
   case MENU_CAR: case MENU_COLOR: case MENU_COURSE: case MENU_BGM: case MENU_TEN_COURSE: case MENU_TEN_LEVEL: case MENU_GARAGE: case MENU_NAME:
-  case MENU_OPTION: case MENU_SAVE: case MENU_BINDINGS: case MENU_HUDOPT: case MENU_VOLUME: case MENU_PORTINFO: case MENU_RUMBLE: case MENU_DISPLAY: case MENU_NETWORK: case MENU_GRAPHICS: case MENU_LOCAL_SETUP: case MENU_NPC_VS: case MENU_DLC:
+  case MENU_OPTION: case MENU_SAVE: case MENU_BINDINGS: case MENU_HUDOPT: case MENU_VOLUME: case MENU_PORTINFO: case MENU_RUMBLE: case MENU_DISPLAY: case MENU_NETWORK: case MENU_GRAPHICS: case MENU_LOCAL_SETUP: case MENU_NPC_VS: case MENU_DLC: case MENU_LAB:
     bottom_kind = BK_HS_BB_GD;
     break;
   default: bottom_kind = BK_NONE; break;
@@ -13834,6 +14017,13 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
   if (m->screen == MENU_NPC_VS) {
     if (m->t < FADE) fade = (float)(m->t + 1) / FADE;
     draw_npc_vs(m, clock, bars, screen_w, screen_h);
+    hud_draw_menu_keys(screen_w, screen_h, m->key_held, 0, 1);
+    anm_fill(0, 0, 0, 1.0f - fade);
+    return;
+  }
+  if (m->screen == MENU_LAB) {
+    if (m->t < FADE) fade = (float)(m->t + 1) / FADE;
+    draw_lab(m, clock, bars, screen_w, screen_h);
     hud_draw_menu_keys(screen_w, screen_h, m->key_held, 0, 1);
     anm_fill(0, 0, 0, 1.0f - fade);
     return;

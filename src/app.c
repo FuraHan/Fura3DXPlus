@@ -1180,6 +1180,7 @@ static void records_load(void) {
 }
 
 static void records_save(void) {
+  if (G.menu.lab_active) return; /* Experimental Lab is sandboxed: never overwrite real TA records */
   char path[1100], *text = malloc(64 * 1024);
   if (!G.menu.save_slot || !text) {
     free(text);
@@ -2256,6 +2257,7 @@ static int count_own(const char *path) {
 }
 
 static void garage_save(void) {
+  if (G.menu.lab_active) return; /* Experimental Lab is sandboxed: never pollute garage odo/stars/wins */
   char path[1100], tmp[1100], bak[1100];
   if (!G.menu.save_slot) return;
   snprintf(path, sizeof path, "%s/garage%d", G.save_dir, G.menu.save_slot);
@@ -6366,8 +6368,20 @@ static int near_eye(const float *m, const float *eye, float far) {
 
 /* one pass of the race's cars, seen from eye_pos: the player's own (own: not from its roof),
  * the rivals' and the traffic's (those within far, 0 all) */
+static inline void lab_scale_mat(mat4 *m, float s) {
+  if (s == 1.0f) return;
+  for (int col = 0; col < 3; ++col) {
+    m->m[col * 4 + 0] *= s;
+    m->m[col * 4 + 1] *= s;
+    m->m[col * 4 + 2] *= s;
+  }
+}
+
 static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_pos, int pass, int movie, int own,
                            float far, render_params *rp) {
+  const car_lab_cfg *lab = car_lab_get();
+  float own_s = lab->active ? lab->car_scale : 1.0f;
+  float oth_s = lab->active ? lab->traffic_scale : 1.0f;
   mat4 car_m;
   memcpy(car_m.m, c->body, sizeof car_m.m);
   float eye_car[3];
@@ -6400,11 +6414,13 @@ static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_
       const char *page1 = "";
       uint32_t vt = vinyl_tex(pack, body, G.rival_paint[i], d->vinyl, d->bonnet, &page1, aero), vold = 0;
       int vi = vinyl_on(model, vt, page1, &vold);
+      if (oth_s != 1.0f) lab_scale_mat(&m, oth_s);
       wpk_draw(model, vp, &m, eye, pass, rp);
       vinyl_off(model, vi, vold);
       draw_wheels(d->wheel, pack, body, vp, &m, eye, pass, rp);
       rp->mirror = rp->wing = rp->bonnet = rp->wheel_custom = rp->body_y = rp->muffler = rp->rollbar = rp->emblem = rp->glass = rp->cleartail = 0;
     } else {
+      if (oth_s != 1.0f) lab_scale_mat(&m, oth_s);
       wpk_draw(model, vp, &m, eye, pass, rp);
     }
     rp->wheels = NULL;
@@ -6416,6 +6432,7 @@ static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_
     if (far > 0.0f && !near_eye(m.m, eye_pos, far)) continue;
     float eye[3];
     eye_in(&m, eye_pos, eye);
+    if (oth_s != 1.0f) lab_scale_mat(&m, oth_s);
     if (G.traffic[t->model].n_batch) wpk_draw(&G.traffic[t->model], vp, &m, eye, pass, rp);
   }
   for (int i = 0; i < c->n_oncomer; ++i) { /* the oncoming lane's cars: the traffic's models (clOnComerCarManager loads the same data/othercar/LOD_*) */
@@ -6425,6 +6442,7 @@ static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_
     if (far > 0.0f && !near_eye(m.m, eye_pos, far)) continue;
     float eye[3];
     eye_in(&m, eye_pos, eye);
+    if (oth_s != 1.0f) lab_scale_mat(&m, oth_s);
     if (G.traffic[t->model].n_batch) wpk_draw(&G.traffic[t->model], vp, &m, eye, pass, rp);
   }
   const float glass_was = rp->over_glass;
@@ -6521,10 +6539,16 @@ static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_
       uint32_t vt = vinyl_tex(G.race_pack, G.aero_set, chosen_color()->paint, pack_no_bodyparts(G.race_pack) ? 0 : G.menu.vinyl[G.menu.maker][menu_slot(&G.menu)],
                               rp->bonnet, &page1, G.aero_set ? &G.aero : NULL), vold = 0;
       int vi = vinyl_on(cs, vt, page1, &vold);
-      wpk_draw(cs, vp, &car_m, eye_car, pass, rp);
+      mat4 own_m = car_m;
+      if (own_s != 1.0f) lab_scale_mat(&own_m, own_s);
+      wpk_draw(cs, vp, &own_m, eye_car, pass, rp);
       vinyl_off(cs, vi, vold);
     }
-    draw_wheels(wheel, G.race_pack, G.aero_set, vp, &car_m, eye_car, pass, rp);
+    {
+      mat4 own_m = car_m;
+      if (own_s != 1.0f) lab_scale_mat(&own_m, own_s);
+      draw_wheels(wheel, G.race_pack, G.aero_set, vp, &own_m, eye_car, pass, rp);
+    }
     rp->over = rp->over_glass = 0;
     /* the rivals' and the traffic's cars: stock */
     rp->mirror = rp->wing = rp->bonnet = rp->wheel_custom = rp->body_y = rp->muffler = rp->rollbar = rp->emblem = rp->glass = rp->cleartail = 0;
@@ -7436,6 +7460,9 @@ static void local_menu_frame(float dt, double frame_start) {
 }
 
 static void local_draw_race_cars(int p, const car_state *c, const mat4 *vp, const float *eye_pos, int pass, render_params *rp) {
+  const car_lab_cfg *lab = car_lab_get();
+  float own_s = lab->active ? lab->car_scale : 1.0f;
+  float oth_s = lab->active ? lab->traffic_scale : 1.0f;
   rp->over = 0;
   rp->over_glass = 0;
   /* Other players' cars (rivals 0..local_n-2 in PCB order skipping p) */
@@ -7448,6 +7475,8 @@ static void local_draw_race_cars(int p, const car_state *c, const mat4 *vp, cons
     memcpy(m.m, c->rival_body[i], sizeof m.m);
     float eye[3];
     eye_in(&m, eye_pos, eye);
+    float rs = G.local_cpu[q] ? oth_s : own_s;
+    if (rs != 1.0f) lab_scale_mat(&m, rs);
     wpk_paint(model, G.local_paint[q]);
     rp->wheels = (const float (*)[16])c->rival_tyre[i];
     rp->wheel_rot = c->rival_tyre_rot[i];
@@ -7464,6 +7493,7 @@ static void local_draw_race_cars(int p, const car_state *c, const mat4 *vp, cons
     memcpy(m.m, t->body, sizeof m.m);
     float eye[3];
     eye_in(&m, eye_pos, eye);
+    if (oth_s != 1.0f) lab_scale_mat(&m, oth_s);
     if (G.traffic[t->model].n_batch) wpk_draw(&G.traffic[t->model], vp, &m, eye, pass, rp);
   }
   for (int i = 0; i < c->n_oncomer; ++i) {
@@ -7472,6 +7502,7 @@ static void local_draw_race_cars(int p, const car_state *c, const mat4 *vp, cons
     memcpy(m.m, t->body, sizeof m.m);
     float eye[3];
     eye_in(&m, eye_pos, eye);
+    if (oth_s != 1.0f) lab_scale_mat(&m, oth_s);
     if (G.traffic[t->model].n_batch) wpk_draw(&G.traffic[t->model], vp, &m, eye, pass, rp);
   }
   /* Own car (all views except bumper/roof cam; uses saved garage aero & wheels in NPC Versus!) */
@@ -7484,6 +7515,7 @@ static void local_draw_race_cars(int p, const car_state *c, const mat4 *vp, cons
       memcpy(car_m.m, c->body, sizeof car_m.m);
       float eye_car[3];
       eye_in(&car_m, eye_pos, eye_car);
+      if (own_s != 1.0f) lab_scale_mat(&car_m, own_s);
       wpk_paint(model, G.local_paint[p]);
       int body = 0, wheel_id = 0;
       if (G.local_npc_mode && p == 0) {
@@ -7609,10 +7641,12 @@ static void local_race_frame(float dt) {
     steps = 1;
   } else {
     float cdt = dt < 0.0f ? 0.0f : dt > 0.05f ? 0.05f : dt;
+    const car_lab_cfg *lab = car_lab_get();
+    float spd_mul = lab->active ? lab->sim_speed : 1.0f;
     int fast = disp_dt < 0.9f / 60.0f;
-    local_acc += cdt * 60.0f;
-    steps = (int)(local_acc + 0.15f);
-    if (steps < 1 && !fast) steps = 1;
+    local_acc += cdt * 60.0f * spd_mul;
+    steps = (int)(local_acc + (spd_mul < 0.95f ? 0.0f : 0.15f));
+    if (steps < 1 && !fast && spd_mul >= 0.95f) steps = 1;
     if (steps > 2) {
       steps = 2;
       local_acc = 0.0f;
@@ -8529,7 +8563,8 @@ static void app_frame_body(float dt) {
     if (steps > 4) steps = 4, G.interp_acc = 0; /* (after a hitch: no catching up for ever) */
     fast_display = 1;
   } else {
-    steps = arcade_steps(dt);
+    const car_lab_cfg *lab = car_lab_get();
+    steps = arcade_steps(lab->active ? dt * lab->sim_speed : dt);
     /* Out of a run of catch-up frames: a frame late by a refresh runs two steps the next, and two steps (the physics' twice, some 7 ms on
      * the Retroid) with a frame grown heavy could cost more than the refresh too: late again, two steps again, 30 fps for the rest of the race
      * though one step a frame fitted (a story race on Tokyo's night, 13 ms a frame with one step, 19 with two). After three such frames in
@@ -8547,7 +8582,7 @@ static void app_frame_body(float dt) {
     }
   }
   /* the first frames' dt holds the race start and its first draw, not driving time */
-  if ((steps < 1 && !fast_display) || G.race_frames < 2) steps = 1;
+  if ((steps < 1 && !fast_display && !(car_lab_get()->active && car_lab_get()->sim_speed < 0.95f)) || G.race_frames < 2) steps = 1;
   if (G.paused && !G.vs_race) steps = 0; /* a versus runs on with the others under it */
   G.car.lamp_tick += (unsigned)steps;
   if (G.period_in > 0) G.period_in -= steps;

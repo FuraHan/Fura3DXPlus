@@ -407,6 +407,22 @@ int car_title_list(const unsigned char *data, int n, int out[3]);
 /* Which view the camera follows from the next frame on. */
 void car_view(int view);
 /* Dynamic Chase Cam feel: 0 = TIGHT, 1 = BALANCED (default), 2 = LOOSE */
+/* Experimental Lab (v1.2.0): sandboxed physics & scale modifiers (zero overhead when active == 0). */
+typedef struct {
+  int active;
+  float car_scale;      /* 0.35 .. 2.25 (1.0 = normal) */
+  float traffic_scale;  /* <= 0.0 = match car_scale, else 0.35 .. 2.25 */
+  int speed_penalty;    /* 0 = NORMAL, 1 = REDUCED (50%), 2 = NONE (0%), 3 = BOUNCE BOOST */
+  float power_mul;      /* 0.50 .. 2.00 (1.0 = normal) */
+  float grip_mul;       /* 0.35 .. 2.00 (1.0 = normal) */
+  float sim_speed;      /* 0.50 .. 1.50 (1.0 = normal) */
+  int no_traffic;       /* 0 = NORMAL, 1 = OFF */
+} car_lab_cfg;
+
+void car_lab_set(const car_lab_cfg *cfg);
+void car_lab_reset(void);
+const car_lab_cfg *car_lab_get(void);
+
 void car_chase_feel(int feel);
 void car_chase_dist(int dist);
 void car_hood_bounds(float max_y, float max_z);
