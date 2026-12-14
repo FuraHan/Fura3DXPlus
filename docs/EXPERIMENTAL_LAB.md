@@ -40,6 +40,7 @@ Selecting any preset populates all sliders automatically; adjusting any slider m
 ---
 
 ## Key Files
-- `src/car.h`, `src/car.c` — `car_lab_cfg`, `car_lab_set()`, `car_lab_reset()`, post-step wall/traffic speed penalty recovery, power multiplier, lateral grip/drift modifier, traffic toggle, and scaled Hood Cam bounds.
-- `src/menu.h`, `src/menu.c` — 3-disc `SELMENU_PLAY_TYPE` hub, `MENU_LAB` (`lab_rows`, `lab_apply_preset`, `lab_step`, `draw_lab`), and direct local mode routing (skipping Story Mode).
-- `src/app.c` — `lab_scale_mat()` in single-player and local split-screen renderers, `sim_speed` accumulator scaling, and `records_save()` / `garage_save()` sandbox guards.
+- `src/car.h`, `src/car.c` — `car_lab_cfg`, `car_lab_set()`, `car_lab_reset()`, `lab_scale_cam()` (projective-similarity camera eye scaling around the car's ground origin across all camera modes so the car stays normal-sized on screen while the world scales), and smooth rigid-body linear momentum modifiers operating on both world (`P.m + 0xab0..0xab8`, `inv_mass` at `P.m + 0x68`) and car-local (`P.m + 0xac8..0xad0`, `-lat`/`-fwd` in `mm/s`) momentum plus engine RPM (`P.m + M_ENGINE + 8`).
+- `src/menu.h`, `src/menu.c` — 3-disc `SELMENU_PLAY_TYPE` hub (`EX_DISC + 23`), `MENU_LAB` (`lab_rows`, `lab_apply_preset`, `lab_step`, `draw_lab`), `menu_lab_apply()`, and strict Lab-only isolation across all menu transitions.
+- `src/app.c` — `lab_scale_mat()` in single-player and local split-screen renderers, `sim_speed` accumulator scaling, `menu_lab_apply()` at race launch / `car_lab_reset()` on every race exit, and `records_save()` / `garage_save()` sandbox guards.
+- `tools/pack_fura_discs.py` — Baked `Experimental Lab` disc (`EX_DISC + 23`) and topbar headline (`EX_TITLE + 38`).

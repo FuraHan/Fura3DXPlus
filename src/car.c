@@ -247,7 +247,35 @@ void car_lab_set(const car_lab_cfg *cfg) {
   if (LAB.sim_speed < 0.25f) LAB.sim_speed = 0.25f;
   if (LAB.sim_speed > 2.0f) LAB.sim_speed = 2.0f;
 }
+static int lab_test_inited = 0, lab_test_on = 0, lab_test_gas = 0;
+static float lab_test_steer = 0.0f;
+static car_lab_cfg lab_test_cfg = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+static void lab_test_parse(void) {
+  if (lab_test_inited) return;
+  lab_test_inited = 1;
+  const char *e = getenv("MT3DX_LAB_TEST");
+  if (!e || !*e) return;
+  lab_test_on = 1;
+  lab_test_cfg = (car_lab_cfg){ 1, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+  const char *p = e;
+  while (*p) {
+    if (!strncmp(p, "active=", 7)) lab_test_cfg.active = atoi(p + 7);
+    else if (!strncmp(p, "scale=", 6)) lab_test_cfg.car_scale = (float)atof(p + 6);
+    else if (!strncmp(p, "penalty=", 8)) lab_test_cfg.speed_penalty = atoi(p + 8);
+    else if (!strncmp(p, "power=", 6)) lab_test_cfg.power_mul = (float)atof(p + 6);
+    else if (!strncmp(p, "grip=", 5)) lab_test_cfg.grip_mul = (float)atof(p + 5);
+    else if (!strncmp(p, "speed=", 6)) lab_test_cfg.sim_speed = (float)atof(p + 6);
+    else if (!strncmp(p, "notraf=", 7)) lab_test_cfg.no_traffic = atoi(p + 7);
+    else if (!strncmp(p, "gas=", 4)) lab_test_gas = atoi(p + 4);
+    else if (!strncmp(p, "steer=", 6)) lab_test_steer = (float)atof(p + 6);
+    while (*p && *p != ',') ++p;
+    if (*p == ',') ++p;
+  }
+}
+
 void car_lab_reset(void) {
+  lab_test_parse();
+  if (lab_test_on) { LAB = lab_test_cfg; return; }
   LAB = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
 }
 const car_lab_cfg *car_lab_get(void) { return &LAB; }
@@ -1631,6 +1659,30 @@ static void cam_build_lookat(float V[16], float eye_out[3], const float eye[3], 
   eye_out[0] = eye[0]; eye_out[1] = eye[1]; eye_out[2] = eye[2];
 }
 
+static void lab_scale_cam(car_state *c) {
+  /* Experimental Lab: scale camera eye around the car's ground origin by LAB.car_scale
+   * so the player's car stays the EXACT same size on screen while the surrounding
+   * highway, signs, and normal-sized traffic feel giant (Micro RC) or tiny (Giant Car). */
+  if (!LAB.active || LAB.car_scale == 1.0f || M32(STATE) >= 4) return;
+  float cs = LAB.car_scale;
+  const float *B = c->body;
+  float px = B[12], py = B[13], pz = B[14];
+  float ex = px + (c->cam_pos[0] - px) * cs;
+  float ey = py + (c->cam_pos[1] - py) * cs;
+  float ez = pz + (c->cam_pos[2] - pz) * cs;
+  c->cam_pos[0] = ex;
+  c->cam_pos[1] = ey;
+  c->cam_pos[2] = ez;
+  float *V = c->cam_view;
+  V[12] = -(V[0] * ex + V[4] * ey + V[8]  * ez);
+  V[13] = -(V[1] * ex + V[5] * ey + V[9]  * ez);
+  V[14] = -(V[2] * ex + V[6] * ey + V[10] * ez);
+  float nc = c->cam_near * cs;
+  if (nc < 0.35f) nc = 0.35f;
+  if (nc > 5.0f)  nc = 5.0f;
+  c->cam_near = nc;
+}
+
 static void read_camera(car_state *c) {
   /* Hood uses CAR_VIEW_ROOF for arcade physics so GetInfoCarMirror computes the clean roof rearview mirror */
   int phys_view = (P.view == CAR_VIEW_ROOF || P.view == CAR_VIEW_HOOD) ? CAR_VIEW_ROOF : CAR_VIEW_BEHIND;
@@ -1728,6 +1780,7 @@ static void read_camera(car_state *c) {
     cam_build_lookat(c->cam_view, c->cam_pos, eye, at, wup);
     c->cam_fov = fov;
     c->cam_near = 1.5f;
+    lab_scale_cam(c);
     c->view = P.view;
     c->mirror = 0;
     return;
@@ -1752,19 +1805,17 @@ static void read_camera(car_state *c) {
        * (prevents clipping inside tall vans like HIACE while keeping sports cars right on the hood). */
       float my = P.hood_max_y > 8.0f ? P.hood_max_y : 13.0f;
       float mz = P.hood_max_z > 10.0f ? P.hood_max_z : 22.0f;
-      float cs = LAB.active ? LAB.car_scale : 1.0f;
       float h_up, h_fwd, h_drop;
       if (my > 15.0f) {
         /* Tall cab-over van / kei (e.g. HIACE): mount cleanly above the front roof brow */
-        h_up = (my + 1.4f) * cs;
-        h_fwd = (mz * 0.45f) * cs;
+        h_up = my + 1.4f;
+        h_fwd = mz * 0.45f;
         h_drop = 6.8f;
       } else {
         /* Sports car / coupe / sedan: mount at windshield base looking out over the hood */
         h_up = my - 1.5f;
         if (h_up < 10.8f) h_up = 10.8f;
-        h_up *= cs;
-        h_fwd = 4.2f * cs;
+        h_fwd = 4.2f;
         h_drop = 4.8f;
       }
       float eye[3] = {
@@ -2052,6 +2103,9 @@ static void read_camera(car_state *c) {
     P.chase_init = 0;
     P.drone_init = 0;
   }
+
+  /* Scale camera offset around car when Experimental Lab car scaling is active */
+  lab_scale_cam(c);
 
   /* the back mirror's (clRaceThread::yield: CSeq::GetInfoMirrorCamera, CMachine's
    * GetInfoCarMirror: no sway), shown in Bumper/Roof cam and Hood cam */
@@ -2861,17 +2915,28 @@ void car_update(car_state *c, const car_input *in) {
   }
 #endif
   if (AUTOP) WF(P.gin + 4, c->speed < AUTOP_V ? 1.0f : 0.0f), WF(P.gin + 8, 0.0f); /* (held at the speed it had) */
-  else WF(P.gin + 4, in->throttle), WF(P.gin + 8, in->brake);
+  else if (lab_test_on && car_sim_active() == 0 && (lab_test_gas || lab_test_steer != 0.0f)) {
+    WF(P.gin, -lab_test_steer);
+    WF(P.gin + 4, lab_test_gas ? 1.0f : 0.0f);
+    WF(P.gin + 8, 0.0f);
+  } else WF(P.gin + 4, in->throttle), WF(P.gin + 8, in->brake);
   W32(P.gin + 0x14, P.manual ? (uint32_t)P.lever : 0xffffffffu);
-  /* Experimental Lab: steer & pre-step capture (zero overhead when !LAB.active) */
-  float lab_pre_pm[3] = { 0, 0, 0 };
-  float lab_pre_spd = c->speed;
+  /* Experimental Lab: capture rigid-body linear momentum (P.m + 0xab0) before step.
+   * Zero overhead when !LAB.active (single branch). */
+  float lab_inv_m = 0.0f, lab_pre_fwd_v = 0.0f;
+  float lab_gas = 0.0f, lab_brk = 0.0f, lab_str = 0.0f;
   if (LAB.active) {
-    lab_pre_pm[0] = MF(P.m + 0x408u);
-    lab_pre_pm[1] = MF(P.m + 0x40cu);
-    lab_pre_pm[2] = MF(P.m + 0x410u);
+    lab_gas = MF(P.gin + 4);
+    lab_brk = MF(P.gin + 8);
+    lab_str = -MF(P.gin);
+    lab_inv_m = MF(P.m + 0x68u);
+    if (lab_inv_m > 1e-9f) {
+      const float *Mb = c->body;
+      float px = MF(P.m + 0xab0u), py = MF(P.m + 0xab4u), pz = MF(P.m + 0xab8u);
+      lab_pre_fwd_v = (px * Mb[8] + py * Mb[9] + pz * Mb[10]) * lab_inv_m;
+    }
     if (LAB.grip_mul != 1.0f) {
-      float gst = MF(P.gin) * (0.65f + 0.35f * LAB.grip_mul);
+      float gst = MF(P.gin) * (0.70f + 0.30f * LAB.grip_mul);
       if (gst > 1.0f) gst = 1.0f;
       if (gst < -1.0f) gst = -1.0f;
       WF(P.gin, gst);
@@ -2882,53 +2947,75 @@ void car_update(car_state *c, const car_input *in) {
   /* the arcade frame: the traffic's AI and life, the car, what everything hit, the
    * checkpoints and the time, the sounds' cues */
   call(f_8983f64, 1, P.gin_ptr);
-  /* Experimental Lab: post-step physics modifiers (Speed Penalty, Power/Speed, Tire Grip) */
-  if (LAB.active && M32(STATE) < 4 && c->race.countdown <= 0.0f) {
-    float cur_pm[3] = { MF(P.m + 0x408u), MF(P.m + 0x40cu), MF(P.m + 0x410u) };
+  /* Experimental Lab: smooth rigid-body linear momentum modifiers (P.m + 0xab0, inv_mass at +0x68).
+   * P.m + 0xab0 * inv_mass is world velocity in mm/s (verified: 1000x c->speed in m/s).
+   * Operating on linear momentum instead of display position avoids all collision/integrator jerking! */
+  if (LAB.active && lab_inv_m > 1e-9f && M32(STATE) < 4 && c->race.countdown <= 0.0f) {
     const float *Mb = c->body;
-    float dpx = cur_pm[0] - lab_pre_pm[0], dpz = cur_pm[2] - lab_pre_pm[2];
-    float fwd_mm = dpx * Mb[8] + dpz * Mb[10];
-    float lat_mm = dpx * Mb[0] + dpz * Mb[2];
-    float new_spd = fwd_mm * (60.0f / 1000.0f); /* m/s */
-    float add_fwd_mm = 0.0f, add_lat_mm = 0.0f;
+    float s_ms = lab_inv_m * 0.001f; /* momentum -> m/s */
+    float vx_ms = MF(P.m + 0xab0u) * s_ms;
+    float vy_ms = MF(P.m + 0xab4u) * s_ms;
+    float vz_ms = MF(P.m + 0xab8u) * s_ms;
+    float fwd_ms = vx_ms * Mb[8] + vy_ms * Mb[9] + vz_ms * Mb[10];
+    float lat_ms = vx_ms * Mb[0] + vy_ms * Mb[1] + vz_ms * Mb[2];
+    float pre_fwd_ms = lab_pre_fwd_v * 0.001f;
+    float dv_fwd_ms = 0.0f, dv_lat_ms = 0.0f;
 
-    /* 1. Wall / Traffic Speed Penalty override */
-    if (LAB.speed_penalty > 0 && lab_pre_spd > 14.0f && in->brake < 0.25f) {
-      float lost = lab_pre_spd - new_spd;
-      if (lost > 1.0f && lost < 90.0f) {
-        static const float RESTORE[4] = { 0.0f, 0.50f, 1.00f, 1.10f };
+    /* 1. Wall / Traffic Speed Penalty override (smooth momentum restoration, zero jerking) */
+    if (LAB.speed_penalty > 0 && pre_fwd_ms > 10.0f && lab_brk < 0.25f) {
+      float lost_ms = pre_fwd_ms - fwd_ms;
+      if (lost_ms > 0.35f && lost_ms < 120.0f) {
+        static const float RESTORE[4] = { 0.0f, 0.50f, 1.00f, 1.12f };
         float r = RESTORE[LAB.speed_penalty < 4 ? LAB.speed_penalty : 2];
-        add_fwd_mm += lost * r * (1000.0f / 60.0f);
-        /* Keep engine RPM up so car doesn't bog down after impact */
-        float cur_rpm_rad = MF(P.m + M_ENGINE + 8);
-        WF(P.m + M_ENGINE + 8, cur_rpm_rad + lost * r * 12.0f);
+        dv_fwd_ms += lost_ms * r;
+        /* Keep engine RPM up so transmission doesn't bog down after impact */
+        float cur_rpm = MF(P.m + M_ENGINE + 8);
+        float max_rpm = MF(M32(P.m + M_ENGINE) + 0x8c) * (6.2831853f / 60.0f);
+        float new_rpm = cur_rpm + lost_ms * r * 8.0f;
+        if (max_rpm > 100.0f && new_rpm > max_rpm * 0.96f) new_rpm = max_rpm * 0.96f;
+        WF(P.m + M_ENGINE + 8, new_rpm);
       }
     }
-    /* 2. Power / Top Speed multiplier */
-    if (LAB.power_mul != 1.0f && in->throttle > 0.1f) {
+    /* 2. Power / Top Speed multiplier (directly accelerates or damps forward velocity) */
+    if (LAB.power_mul != 1.0f && lab_gas > 0.1f) {
       float delta = LAB.power_mul - 1.0f;
-      if (delta > 0.0f && new_spd < 165.0f) { /* cap ~594 km/h for spline safety */
-        add_fwd_mm += delta * in->throttle * (140.0f + fabsf(new_spd) * 4.5f);
-      } else if (delta < 0.0f && new_spd > 5.0f) {
-        add_fwd_mm += delta * fwd_mm * 0.45f;
+      if (delta > 0.0f && fwd_ms < 155.0f) { /* cap ~558 km/h for spline stability */
+        dv_fwd_ms += delta * lab_gas * (0.25f + fabsf(fwd_ms) * 0.0055f);
+      } else if (delta < 0.0f && fwd_ms > 8.0f) {
+        dv_fwd_ms += delta * fwd_ms * 0.015f;
       }
     }
-    /* 3. Tire Grip / Drift lateral slip modifier */
-    if (LAB.grip_mul != 1.0f && fabsf(new_spd) > 10.0f) {
+    /* 3. Tire Grip / Drift lateral velocity modifier */
+    if (LAB.grip_mul != 1.0f && fabsf(fwd_ms) > 8.0f) {
       if (LAB.grip_mul > 1.0f) {
-        /* Super Grip / Rails: damp lateral slide cleanly */
-        float damp = (LAB.grip_mul - 1.0f) * 0.45f;
-        if (damp > 0.75f) damp = 0.75f;
-        add_lat_mm = -lat_mm * damp;
+        /* Super Grip / Rails: damp lateral slide cleanly & convert into forward drive */
+        float damp = (LAB.grip_mul - 1.0f) * 0.35f;
+        if (damp > 0.55f) damp = 0.55f;
+        dv_lat_ms = -lat_ms * damp;
+        dv_fwd_ms += fabsf(lat_ms) * damp * 0.15f;
       } else {
-        /* Slippery / Ice: amplify lateral drift slide */
-        float slide = (1.0f - LAB.grip_mul) * 0.55f;
-        add_lat_mm = lat_mm * slide;
+        /* Slippery / Ice: preserve & amplify lateral drift slide when turning,
+         * with a soft velocity cap so prolonged slides stay controllable and fun. */
+        float ice = 1.0f - LAB.grip_mul; /* 0.35 (slippery) .. 0.65 (ice) */
+        dv_lat_ms = lat_ms * (ice * 0.035f) - lab_str * (ice * 0.28f) * fminf(fabsf(fwd_ms) / 35.0f, 1.5f);
+        float max_lat = 18.0f + ice * 18.0f; /* ~24 m/s slippery, ~30 m/s ice */
+        float next_lat = lat_ms + dv_lat_ms;
+        if (next_lat > max_lat) dv_lat_ms = max_lat - lat_ms;
+        if (next_lat < -max_lat) dv_lat_ms = -max_lat - lat_ms;
       }
     }
-    if (add_fwd_mm != 0.0f || add_lat_mm != 0.0f) {
-      WF(P.m + 0x408u, cur_pm[0] + Mb[8] * add_fwd_mm + Mb[0] * add_lat_mm);
-      WF(P.m + 0x410u, cur_pm[2] + Mb[10] * add_fwd_mm + Mb[2] * add_lat_mm);
+    if (dv_fwd_ms != 0.0f || dv_lat_ms != 0.0f) {
+      float to_p = 1000.0f / lab_inv_m;
+      vx_ms += Mb[8] * dv_fwd_ms + Mb[0] * dv_lat_ms;
+      vy_ms += Mb[9] * dv_fwd_ms + Mb[1] * dv_lat_ms;
+      vz_ms += Mb[10] * dv_fwd_ms + Mb[2] * dv_lat_ms;
+      WF(P.m + 0xab0u, vx_ms * to_p);
+      WF(P.m + 0xab4u, vy_ms * to_p);
+      WF(P.m + 0xab8u, vz_ms * to_p);
+      /* Also update car-local momentum (P.m + 0xac8..0xad0) read by PreDrive on the next frame!
+       * Verified via telemetry: ac8 = -lat_mm/s, ad0 = -fwd_mm/s. */
+      WF(P.m + 0xac8u, MF(P.m + 0xac8u) - dv_lat_ms * to_p);
+      WF(P.m + 0xad0u, MF(P.m + 0xad0u) - dv_fwd_ms * to_p);
     }
   }
   /* GAME OPTIONS > TIME LIMIT off (a versus: the host's): the time left held at 999 after each frame, so it reads 999 and never runs out */
@@ -2963,6 +3050,19 @@ void car_update(car_state *c, const car_input *in) {
   c->speed = v[0] * M[8] + v[1] * M[9] + v[2] * M[10];
   autop_speed = c->speed;
   float lateral = v[0] * M[0] + v[1] * M[1] + v[2] * M[2];
+  if (lab_test_on && car_sim_active() == 0) {
+    static int lt_f;
+    if (++lt_f % 30 == 0) {
+      float im = MF(P.m + 0x68u);
+      float vx = MF(P.m + 0xab0u) * im, vy = MF(P.m + 0xab4u) * im, vz = MF(P.m + 0xab8u) * im;
+      float fv = vx * M[8] + vy * M[9] + vz * M[10];
+      float lv = vx * M[0] + vy * M[1] + vz * M[2];
+      float dx = c->cam_pos[0] - c->pos[0], dy = c->cam_pos[1] - c->pos[1], dz = c->cam_pos[2] - c->pos[2];
+      float cd = sqrtf(dx * dx + dy * dy + dz * dz);
+      fprintf(stderr, "lab_tel: f=%d st=%u cd=%.1f kmh=%.1f spd=%.2f ab0_f=%.0f ac8=%.0f ad0=%.0f lat=%.2f cam_d=%.2f traf=%d\n",
+              lt_f, M32(STATE), c->race.countdown, c->speed * 3.6f, c->speed, fv, MF(P.m + 0xac8u) * im, MF(P.m + 0xad0u) * im, lateral, cd, c->n_traffic);
+    }
+  }
 
   c->rpm = MF(P.m + M_ENGINE + 8) * (60.0f / 6.2831853f);
   /* CEngine::GetRevRate: rpm over the engine's rev limit (its parameters' +0x8c) */
