@@ -7291,7 +7291,8 @@ static void local_race_start(void) {
 #endif
   for (int i = 0; i < 3; ++i) G.rp.range[i] = G.range_base[i] * MENU_FAR_K[s] * split_scale;
   G.view_far = 20000.0f * MENU_FAR_K[s] * (split_scale < 1.0f ? 0.75f : 1.0f);
-  snd_set_car(specs[0].type, specs[0].power);
+  snd_split_clear();
+  for (int p = 0; p < G.local_n; ++p) snd_set_car_p(p, specs[p].type, specs[p].power);
   snd_set_rev_tone(G.menu.rev_tone_on);
   snd_car_mute(0);
   if (G.menu.song <= 0) G.menu.song = 1 + (rand() % 18);
@@ -7849,7 +7850,9 @@ static void local_race_frame(float dt) {
         G.sign = sign;
         G.sign_t = 0;
       }
-      if (G.sign > 0 && G.sign <= HUD_SIGNS && G.sign_t <= 0) {
+      /* Mute turn-sign chimes in multi-viewport split-screen so out-of-sync corners never clash;
+       * keep them active in 1P Full-Screen NPC Versus (G.local_full_1p). */
+      if (G.local_full_1p && G.sign > 0 && G.sign <= HUD_SIGNS && G.sign_t <= 0) {
         snd_menu(hud_sign_blinks(G.sign) ? SND_TURN2 : G.sign >= 12 ? SND_TURN3 : SND_TURN);
         G.sign_t = hud_sign_blinks(G.sign) ? 20 : 1 << 30;
       }
@@ -7880,11 +7883,28 @@ static void local_race_frame(float dt) {
     }
   }
 
-  /* Audio driven by P1 car while running */
-  if (G.local_paused || G.local_phase == 5) snd_quiet();
-  else {
+  /* Audio: in 1P Full-Screen NPC Versus drive P1 only; in 2P-4P split-screen give every
+   * viewport its own engine, gear shift, turbo, blow-off valve, backfire & rev tone with stereo pan. */
+  if (G.local_paused || G.local_phase == 5) {
+    snd_quiet();
+  } else if (G.local_full_1p || G.local_n <= 1) {
+    snd_split_clear();
     snd_car_mute(G.local_menu[0].finish || (G.local_car[0].race.play_state == 2 && G.local_car[0].race.countdown <= 0.0f && G.local_car[0].race.remain <= 0.0f));
     snd_update(&G.local_car[0], &in0, dt);
+  } else {
+    static const float PAN2[2] = { -0.55f, 0.55f };
+    static const float PAN3[3] = { -0.50f, 0.50f, 0.0f };
+    static const float PAN4[4] = { -0.50f, 0.50f, -0.50f, 0.50f };
+    const float *pans = G.local_n == 2 ? PAN2 : G.local_n == 3 ? PAN3 : PAN4;
+    float base_gain = 1.0f / sqrtf((float)G.local_n);
+    int any_human = 0;
+    for (int p = 0; p < G.local_n; ++p) if (!G.local_cpu[p]) any_human = 1;
+    snd_car_mute(0);
+    for (int p = 0; p < G.local_n; ++p) {
+      int done_p = G.local_menu[p].finish || (G.local_car[p].race.play_state == 2 && G.local_car[p].race.countdown <= 0.0f && G.local_car[p].race.remain <= 0.0f);
+      float g = done_p ? 0.0f : (any_human && G.local_cpu[p] ? base_gain * 0.55f : base_gain);
+      snd_update_p(p, &G.local_car[p], &G.local_last_in[p], dt, pans[p], g);
+    }
   }
 
   /* Render Blur-style 2P/3P/4P split-screen viewports */

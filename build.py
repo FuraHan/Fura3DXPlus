@@ -446,8 +446,8 @@ def package(target):
             '  <key>CFBundleIdentifier</key><string>net.fura3dxplus.port</string>\n'
             '  <key>CFBundleExecutable</key><string>Fura3DXPlus-launcher</string>\n'
             '  <key>CFBundlePackageType</key><string>APPL</string>\n'
-            '  <key>CFBundleVersion</key><string>1.2.0</string>\n'
-            '  <key>CFBundleShortVersionString</key><string>1.2.0</string>\n'
+            '  <key>CFBundleVersion</key><string>1.2.1</string>\n'
+            '  <key>CFBundleShortVersionString</key><string>1.2.1</string>\n'
             '  <key>NSHighResolutionCapable</key><true/>\n'
             '  <key>LSMinimumSystemVersion</key><string>10.13</string>\n'
             '</dict></plist>\n')

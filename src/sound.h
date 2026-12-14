@@ -14,8 +14,14 @@ int snd_init(const char *data_dir);
 /* The engine sound set of the car to drive (its ECarType, car_spec.type) at its power tune
  * (car_spec.power): the arcade's tuned set from power 8 on, below that the stock one. */
 void snd_set_car(unsigned type, int power);
+/* Multi-player split-screen audio (slots 0..3): per-seat engine, muffler, gear shift, turbo, blow-off valve, backfire & rev tone. */
+void snd_set_car_p(int slot, unsigned type, int power);
 /* Game thread, once per frame: turn the car state into voice parameters. */
 void snd_update(car_state *car, const car_input *in, float dt);
+/* Multi-player split-screen per-seat update with stereo pan (-1..+1) and mix gain (0..1). */
+void snd_update_p(int slot, car_state *car, const car_input *in, float dt, float pan, float gain);
+/* Silence extra split-screen slots (1..3) and reset slot 0 pan/gain back to single-player defaults. */
+void snd_split_clear(void);
 /* Front-end sounds from the arcade's system_se (SND_START: gamestart.wav, SE 0x3f that
  * clPlayCheckThread plays when the player starts from the attract), and the time attack's:
  * clTimeConsole::setRemainTime ticks each second from 9 left (ti_count, SE 0xf) and from 4
