@@ -230,6 +230,7 @@ static struct {
   float cine_t, last_kmh;
   int chase_init;
   struct { uint32_t hit, orig_poly, scaled_poly; float scale; } lab_hb[64];
+  uint32_t lab_hb_pool;
   int lab_hb_n;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
@@ -1302,6 +1303,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   P.result = rc_alloc(0x40);
   P.first_pt = rc_alloc(0x20);
   P.lab_hb_n = 0;
+  P.lab_hb_pool = rc_alloc(64u * 0x48u);
   P.ready = 1;
   first_frame(c);
   return 0;
@@ -2781,9 +2783,10 @@ static float phi_diff_rad(uint16_t a, uint16_t b);
 
 /* Experimental Lab: dynamically scale 2D collision polygons & broad-phase radii in yt::CHitDriver
  * for the player car (LAB.car_scale) and all rival / traffic cars (LAB.traffic_scale).
- * Allocates private 72-byte SHitPoly copies in rc_alloc so static phys.img tables are never mutated. */
+ * Uses a pre-allocated 64 * 0x48 byte pool (never calls rc_alloc mid-race!) and caps hitbox growth
+ * at 1.55x so giant cars never pinch both guardrails simultaneously on narrow 2-lane Osaka/Hakone roads. */
 static void lab_sync_hitboxes(void) {
-  if (!P.ready) return;
+  if (!P.ready || !P.lab_hb_pool) return;
   uint32_t drv = M32(RCA(98028dc) - 4u); /* yt::CHitDriver* (0x98138d8 Export, 0x98028d8 Japan) */
   if (!drv) return;
   if (!LAB.active || (LAB.car_scale == 1.0f && LAB.traffic_scale == 1.0f)) {
@@ -2802,6 +2805,8 @@ static void lab_sync_hitboxes(void) {
     uint32_t h = M32(list + (uint32_t)i * 4u);
     if (!h) continue;
     float sc = (h == player_hit) ? LAB.car_scale : LAB.traffic_scale;
+    if (sc > 1.55f) sc = 1.55f; /* prevent double-guardrail pinch NaN on narrow 2-lane curves */
+    if (sc < 0.30f) sc = 0.30f;
     uint32_t cur_poly = M32(h + 0x88u);
     if (!cur_poly) continue;
     int idx = -1;
@@ -2810,6 +2815,9 @@ static void lab_sync_hitboxes(void) {
     }
     if (idx >= 0 && P.lab_hb[idx].scaled_poly == cur_poly && fabsf(P.lab_hb[idx].scale - sc) < 1e-4f) continue;
     uint32_t orig_poly = (idx >= 0 && cur_poly == P.lab_hb[idx].scaled_poly) ? P.lab_hb[idx].orig_poly : cur_poly;
+    int nv = (int)M32(orig_poly + 0x40u);
+    float orig_r = MF(orig_poly + 0x44u);
+    if (nv <= 0 || nv > 8 || !(orig_r > 50.0f && orig_r < 25000.0f)) continue;
     if (sc == 1.0f) {
       W32(h + 0x88u, orig_poly);
       if (idx >= 0) P.lab_hb[idx].scale = 1.0f, P.lab_hb[idx].scaled_poly = orig_poly;
@@ -2820,18 +2828,12 @@ static void lab_sync_hitboxes(void) {
       idx = P.lab_hb_n++;
       P.lab_hb[idx].hit = h;
       P.lab_hb[idx].orig_poly = orig_poly;
-      P.lab_hb[idx].scaled_poly = rc_alloc(0x48u);
-    } else if (!P.lab_hb[idx].scaled_poly || P.lab_hb[idx].scaled_poly == orig_poly) {
-      P.lab_hb[idx].scaled_poly = rc_alloc(0x48u);
+      P.lab_hb[idx].scaled_poly = P.lab_hb_pool + (uint32_t)idx * 0x48u;
     }
     uint32_t dst = P.lab_hb[idx].scaled_poly;
-    if (!dst) continue;
     memcpy(VA(dst), VA(orig_poly), 0x48u);
-    int nv = (int)M32(orig_poly + 0x40u);
-    if (nv > 0 && nv <= 8) {
-      for (int k = 0; k < nv * 2; ++k) WF(dst + (uint32_t)k * 4u, MF(orig_poly + (uint32_t)k * 4u) * sc);
-    }
-    WF(dst + 0x44u, MF(orig_poly + 0x44u) * sc); /* broad-phase bounding radius */
+    for (int k = 0; k < nv * 2; ++k) WF(dst + (uint32_t)k * 4u, MF(orig_poly + (uint32_t)k * 4u) * sc);
+    WF(dst + 0x44u, orig_r * sc); /* broad-phase bounding radius */
     P.lab_hb[idx].orig_poly = orig_poly;
     P.lab_hb[idx].scale = sc;
     W32(h + 0x88u, dst);
@@ -2987,7 +2989,11 @@ void car_update(car_state *c, const car_input *in) {
    * Zero overhead when !LAB.active (single branch). */
   float lab_inv_m = 0.0f, lab_pre_spd_ms = 0.0f;
   float lab_gas = 0.0f, lab_brk = 0.0f, lab_str = 0.0f;
+  float lab_safe_pos[3] = { 0, 0, 0 };
   if (LAB.active) {
+    lab_safe_pos[0] = MF(P.m + 0xa98u);
+    lab_safe_pos[1] = MF(P.m + 0xa9cu);
+    lab_safe_pos[2] = MF(P.m + 0xaa0u);
     lab_gas = MF(P.gin + 4);
     lab_brk = MF(P.gin + 8);
     lab_str = -MF(P.gin);
@@ -3019,6 +3025,15 @@ void car_update(car_state *c, const car_input *in) {
     float vx_ms = MF(P.m + 0xab0u) * s_ms;
     float vy_ms = MF(P.m + 0xab4u) * s_ms;
     float vz_ms = MF(P.m + 0xab8u) * s_ms;
+    /* NaN / Inf safety guard: recover cleanly if an extreme collision ever produces NaN */
+    if (!isfinite(vx_ms) || !isfinite(vy_ms) || !isfinite(vz_ms) ||
+        !isfinite(MF(P.m + 0xa98u)) || !isfinite(MF(P.m + 0xaa0u))) {
+      WF(P.m + 0xa98u, lab_safe_pos[0]); WF(P.m + 0xa9cu, lab_safe_pos[1]); WF(P.m + 0xaa0u, lab_safe_pos[2]);
+      WF(P.m + 0x408u, lab_safe_pos[0]); WF(P.m + 0x40cu, lab_safe_pos[1]); WF(P.m + 0x410u, lab_safe_pos[2]);
+      WF(P.m + 0xab0u, 0.0f); WF(P.m + 0xab4u, 0.0f); WF(P.m + 0xab8u, 0.0f);
+      WF(P.m + 0xac8u, 0.0f); WF(P.m + 0xaccu, 0.0f); WF(P.m + 0xad0u, 0.0f);
+      vx_ms = vy_ms = vz_ms = 0.0f;
+    }
     float post_spd_h = sqrtf(vx_ms * vx_ms + vz_ms * vz_ms);
     int lab_changed = 0;
 
@@ -3106,7 +3121,7 @@ void car_update(car_state *c, const car_input *in) {
       vz_ms += Mb[10] * dv_fwd_ms + Mb[2] * dv_lat_ms;
       lab_changed = 1;
     }
-    if (lab_changed) {
+    if (lab_changed && isfinite(vx_ms) && isfinite(vy_ms) && isfinite(vz_ms)) {
       float to_p = 1000.0f / lab_inv_m;
       WF(P.m + 0xab0u, vx_ms * to_p);
       WF(P.m + 0xab4u, vy_ms * to_p);
