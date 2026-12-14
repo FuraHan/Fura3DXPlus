@@ -257,10 +257,13 @@ enum { CAR_FL, CAR_FR, CAR_RL, CAR_RR };
 enum {
   CAR_VIEW_ROOF   = 0, /* Arcade Bumper / Roof cam (with rear-view mirror) */
   CAR_VIEW_BEHIND = 1, /* Arcade Rigid Chase cam */
-  CAR_VIEW_HOOD   = 2, /* Bonnet / Hood cam (renders own car hood) */
+  CAR_VIEW_HOOD   = 2, /* Bonnet / Hood cam (renders own car hood + rearview mirror) */
   CAR_VIEW_CHASE  = 3, /* Dynamic / Traditional spring-damped Chase cam */
   CAR_VIEW_ACTION = 4, /* Experimental Need for Speed style Action Cam (swing, banking roll, speed pullback) */
-  CAR_VIEW_COUNT  = 5
+  CAR_VIEW_NOHESI = 5, /* Experimental No Hesi 360/GoPro rear-boom wide cam */
+  CAR_VIEW_DRIFT  = 6, /* Experimental Drift Cam (locks to velocity vector to showcase slide angle) */
+  CAR_VIEW_DRONE  = 7, /* Experimental FPV Chase Drone Cam (3D spring flight, cornering swoop & FPV roll) */
+  CAR_VIEW_COUNT  = 8
 };
 
 /* The course cards of the arcade's course select (menu_layout_ta_course), in their order:

@@ -2543,7 +2543,7 @@ static int option_rows(menu_state *m, orow r[16]) {
 }
 
 static const char *const ASPECT_NAME[MENU_ASPECTS] = { "FREE", "4:3", "16:9" };
-static const char *const DEFCAM_NAME[5] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "HOOD", "BUMPER" };
+static const char *const DEFCAM_NAME[8] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "NO HESI", "DRIFT CAM", "DRONE CAM", "HOOD", "BUMPER" };
 static const char *const CHASEFEEL_NAME[3] = { "TIGHT", "BALANCED", "LOOSE" };
 static const char *const CHASEDIST_NAME[4] = { "NEAR (ARCADE)", "MEDIUM", "FAR", "HIGH" };
 
@@ -2554,7 +2554,7 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     r[n++] = (orow){ "TIME LIMIT", "OFF: THE RACE TIMER STAYS AT 999 AND NEVER RUNS OUT. IN VERSUS THE HOST'S SETTING COUNTS", OK_SWITCH, &m->timer_on };
     r[n++] = (orow){ "MILEAGE SCREEN", "SHOW THE MILEAGE TALLY AFTER A SINGLE PLAYER GAME", OK_SWITCH, &m->milage_on };
     r[n++] = (orow){ "CAMERA SHAKE", "HOW MUCH THE VIEW SHAKES AT SPEED AND ON ROUGH ROAD. 0% KEEPS IT STEADY", OK_PCT, &m->cam_shake };
-    r[n++] = (orow){ "DEFAULT CAMERA", "STARTING CAMERA VIEW FOR RACES (CYCLE IN-RACE WITH VIEW BUTTON)", OK_STEP, &m->default_cam, 4, DEFCAM_NAME };
+    r[n++] = (orow){ "DEFAULT CAMERA", "STARTING CAMERA VIEW FOR RACES (CYCLE IN-RACE WITH VIEW BUTTON)", OK_STEP, &m->default_cam, 7, DEFCAM_NAME };
     r[n++] = (orow){ "CAMERA DISTANCE", "GLOBAL DISTANCE FOR ALL CHASE CAMERAS (ARCADE, DYNAMIC & ACTION). PRESS V IN-RACE TO CYCLE", OK_STEP, &m->chase_dist, 3, CHASEDIST_NAME };
     r[n++] = (orow){ "CHASE CAM FEEL", "SPRING STIFFNESS FOR DYNAMIC CHASE & ACTION CAM: LOOSE SWINGS WIDER IN DRIFTS", OK_STEP, &m->chase_feel, 2, CHASEFEEL_NAME };
     r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER AND HOOD CAMERAS", OK_SWITCH, &m->bm_on };

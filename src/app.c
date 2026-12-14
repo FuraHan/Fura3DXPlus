@@ -413,10 +413,16 @@ static struct {
 } G;
 /* whether the camera the picture is drawn from is the chase one (the view the last arcade step read: G.camera is the player's press, which a frame in two (120 Hz) comes before the step that moves the camera, and the car, its halos and the reflections were drawn for the new view from the old one) */
 #define CAM_CHASE() (G.car.view != CAR_VIEW_ROOF)
-/* Map cycle index 0..4 (ARCADE CHASE, DYNAMIC CHASE, ACTION CAM, HOOD, BUMPER) <-> CAR_VIEW_* */
-#define CAM_CYCLE_COUNT 5
-static const int CAM_CYCLE_VIEW[CAM_CYCLE_COUNT] = { CAR_VIEW_BEHIND, CAR_VIEW_CHASE, CAR_VIEW_ACTION, CAR_VIEW_HOOD, CAR_VIEW_ROOF };
-static const char *const CAM_CYCLE_NAME[CAM_CYCLE_COUNT] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "HOOD CAM", "BUMPER CAM" };
+/* Map cycle index 0..7 (ARCADE, DYNAMIC, ACTION, NO HESI, DRIFT, DRONE, HOOD, BUMPER) <-> CAR_VIEW_* */
+#define CAM_CYCLE_COUNT 8
+static const int CAM_CYCLE_VIEW[CAM_CYCLE_COUNT] = {
+  CAR_VIEW_BEHIND, CAR_VIEW_CHASE, CAR_VIEW_ACTION, CAR_VIEW_NOHESI,
+  CAR_VIEW_DRIFT, CAR_VIEW_DRONE, CAR_VIEW_HOOD, CAR_VIEW_ROOF
+};
+static const char *const CAM_CYCLE_NAME[CAM_CYCLE_COUNT] = {
+  "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "NO HESI 360",
+  "DRIFT CAM", "DRONE CAM", "HOOD CAM", "BUMPER CAM"
+};
 static double cam_toast_at = 0.0;
 static char cam_toast_msg[48] = { 0 };
 static double now_ms(void);
@@ -8467,9 +8473,9 @@ static void app_frame_body(float dt) {
   G.hud.ax_gas = bind_axis_value(BA_GAS, G.hud.ax_raw);
   G.hud.ax_brake = bind_axis_value(BA_BRAKE, G.hud.ax_raw);
   hud_input(&G.hud, &in);
-  { /* test: MT3DX_ROOF=1 starts in the roof view; MT3DX_CAM=0..4 starts in ARCADE/DYNAMIC/ACTION/HOOD/BUMPER */
+  { /* test: MT3DX_ROOF=1 starts in the roof view; MT3DX_CAM=0..7 starts in ARCADE/DYNAMIC/ACTION/NOHESI/DRIFT/DRONE/HOOD/BUMPER */
     static int roof_done;
-    if (getenv("MT3DX_ROOF") && !roof_done && app_racing()) roof_done = 1, G.camera = 4, car_view(CAR_VIEW_ROOF);
+    if (getenv("MT3DX_ROOF") && !roof_done && app_racing()) roof_done = 1, G.camera = 7, car_view(CAR_VIEW_ROOF);
     const char *cam_env = getenv("MT3DX_CAM");
     if (cam_env && !roof_done && app_racing()) {
       int ci = atoi(cam_env) % CAM_CYCLE_COUNT;

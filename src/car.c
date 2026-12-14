@@ -220,9 +220,11 @@ static struct {
   float ai_target_sx, ai_steer_bias, ai_urgency, ai_steer;
   float ai_prev_psi, ai_dpsi;
   int ai_psi_ok;
-  /* Dynamic Chase & Action Cam spring state (per-sim so 2P-4P split-screen is independent) */
+  /* Dynamic Chase, Action, Drift & Drone Cam state (per-sim so 2P-4P split-screen is independent) */
   float chase_yaw, chase_yaw_v, chase_dist, chase_fov;
   float action_roll, action_lat, action_prev_kmh, action_phase;
+  float drone_pos[3], drone_vel[3], drone_roll, drone_phase;
+  int drone_init;
   float hood_max_y, hood_max_z;
   int chase_init;
   int ready;
@@ -1628,16 +1630,19 @@ static void read_camera(car_state *c) {
   c->cam_near = MF(P.cam + 0x44);
   c->cam_blur = fminf(1.0f, fmaxf(0.0f, MF(P.cam + 0x48)));
 
-  /* Custom camera overrides (Hood Cam, Dynamic Chase Cam & Experimental NFS Action Cam) during active driving */
-  if ((P.view == CAR_VIEW_HOOD || P.view == CAR_VIEW_CHASE || P.view == CAR_VIEW_ACTION) && M32(STATE) < 4) {
+  /* Custom camera overrides (Hood, Dynamic Chase, Action, No Hesi 360, Drift & FPV Drone) during active driving */
+  if ((P.view == CAR_VIEW_HOOD || P.view == CAR_VIEW_CHASE || P.view == CAR_VIEW_ACTION ||
+       P.view == CAR_VIEW_NOHESI || P.view == CAR_VIEW_DRIFT || P.view == CAR_VIEW_DRONE) && M32(STATE) < 4) {
     const float *B = c->body;
     const float pos[3] = { B[12], B[13], B[14] };
+    const float rgt[3] = { B[0], B[1], B[2] };
     const float upv[3] = { B[4], B[5], B[6] };
     const float fwd[3] = { B[8], B[9], B[10] };
     float kmh = car_kmh(c);
     float sfrac = kmh / 300.0f;
     if (sfrac < 0.0f) sfrac = 0.0f;
     if (sfrac > 1.15f) sfrac = 1.15f;
+    int dm = chase_dist_mode < 0 ? 0 : chase_dist_mode > 3 ? 3 : chase_dist_mode;
 
     if (P.view == CAR_VIEW_HOOD) {
       /* Adapt hood camera height/forward offset to the car model's actual bounding box
@@ -1670,26 +1675,133 @@ static void read_camera(car_state *c) {
       cam_build_lookat(c->cam_view, c->cam_pos, eye, at, upv);
       c->cam_fov = 1.16f + 0.11f * sfrac;
       c->cam_near = 1.5f;
-    } else {
-      /* Distance presets: 0 NEAR, 1 MEDIUM, 2 FAR, 3 HIGH */
-      static const float DIST_BASE[4] = { 43.5f, 52.0f, 61.5f, 59.0f };
-      static const float DIST_HGT[4]  = { 14.8f, 16.8f, 19.0f, 25.5f };
-      static const float DIST_AT_Y[4] = {  8.6f,  9.4f, 10.2f,  9.0f };
-      int dm = chase_dist_mode < 0 ? 0 : chase_dist_mode > 3 ? 3 : chase_dist_mode;
-      int is_action = (P.view == CAR_VIEW_ACTION);
-
+    } else if (P.view == CAR_VIEW_NOHESI) {
+      /* Experimental No Hesi 360/GoPro Rear-Boom Cam: rigidly bolted behind the trunk with ultra-wide 360 FOV */
+      static const float NH_BACK[4] = { 25.5f, 32.0f, 39.5f, 36.0f };
+      static const float NH_UP[4]   = { 12.0f, 13.8f, 15.8f, 20.5f };
+      float my = P.hood_max_y > 8.0f ? P.hood_max_y : 13.0f;
+      float tall_add = my > 15.0f ? (my - 13.0f) * 0.65f : 0.0f;
+      P.action_phase += (1.0f / 60.0f) * (28.0f + 32.0f * sfrac);
+      float vib = kmh > 170.0f ? ((kmh - 170.0f) / 160.0f) : 0.0f;
+      if (vib > 1.0f) vib = 1.0f;
+      float vx = sinf(P.action_phase * 2.1f) * 0.14f * vib;
+      float vy = cosf(P.action_phase * 2.9f) * 0.16f * vib;
+      float back = NH_BACK[dm] + 2.5f * sfrac;
+      float h_up = NH_UP[dm] + tall_add;
+      float eye[3] = {
+        pos[0] - fwd[0] * back + upv[0] * (h_up + vy) + rgt[0] * vx,
+        pos[1] - fwd[1] * back + upv[1] * (h_up + vy) + rgt[1] * vx,
+        pos[2] - fwd[2] * back + upv[2] * (h_up + vy) + rgt[2] * vx
+      };
+      float at[3] = {
+        pos[0] + fwd[0] * 75.0f + upv[0] * (7.2f + tall_add * 0.5f),
+        pos[1] + fwd[1] * 75.0f + upv[1] * (7.2f + tall_add * 0.5f),
+        pos[2] + fwd[2] * 75.0f + upv[2] * (7.2f + tall_add * 0.5f)
+      };
+      /* Use car's own upv so the GoPro boom tilts/rolls rigidly with the chassis */
+      cam_build_lookat(c->cam_view, c->cam_pos, eye, at, upv);
+      c->cam_fov = 1.62f + 0.20f * sfrac; /* ultra-wide 360-cam / GoPro SuperView feel */
+      c->cam_near = 1.2f;
+    } else if (P.view == CAR_VIEW_DRONE) {
+      /* Experimental FPV Chase Drone Cam: true 3D world-space spring flight with banking roll & cornering swoop */
+      static const float DR_BACK[4] = { 46.0f, 56.0f, 68.0f, 64.0f };
+      static const float DR_UP[4]   = { 17.5f, 20.5f, 23.5f, 30.0f };
+      const float dt = 1.0f / 60.0f;
       float car_yaw = atan2f(fwd[0], fwd[2]);
-      float target_yaw = car_yaw;
-      float slip_diff = 0.0f;
+      float track_yaw = car_yaw;
+      float slip = 0.0f;
       if (c->vel_ok && kmh > 25.0f) {
         float vh = sqrtf(c->vel[0] * c->vel[0] + c->vel[2] * c->vel[2]);
         if (vh > 0.5f) {
           float vyaw = atan2f(c->vel[0], c->vel[2]);
           float diff = cam_wrap_pi(vyaw - car_yaw);
-          if (fabsf(diff) < 1.2f) { /* ignore reverse */
-            float blend = (kmh - 25.0f) / 60.0f;
+          if (fabsf(diff) < 1.3f) {
+            float blend = (kmh - 25.0f) / 55.0f;
             if (blend > 1.0f) blend = 1.0f;
-            float w = is_action ? 0.82f : ((chase_feel_mode == 0) ? 0.45f : (chase_feel_mode == 2) ? 0.80f : 0.65f);
+            track_yaw = cam_wrap_pi(car_yaw + diff * blend * 0.75f);
+            slip = diff * blend;
+          }
+        }
+      }
+      P.drone_phase += dt * (0.55f + 0.45f * sfrac);
+      float tfwd[3] = { sinf(track_yaw), fwd[1] * 0.4f, cosf(track_yaw) };
+      float tl = sqrtf(tfwd[0] * tfwd[0] + tfwd[1] * tfwd[1] + tfwd[2] * tfwd[2]);
+      if (tl > 1e-5f) { tfwd[0] /= tl; tfwd[1] /= tl; tfwd[2] /= tl; }
+      float trgt[3] = { tfwd[2], 0.0f, -tfwd[0] };
+
+      /* Gentle FPV weave + corner outside-swing */
+      float weave = sinf(P.drone_phase) * (4.5f + 3.0f * sfrac) + slip * 26.0f;
+      if (weave > 18.0f) weave = 18.0f;
+      if (weave < -18.0f) weave = -18.0f;
+      float bob = sinf(P.drone_phase * 1.6f) * 1.4f;
+      float tdist = DR_BACK[dm] + 12.0f * sfrac;
+      float thgt  = DR_UP[dm] + bob - 2.0f * sfrac;
+      float goal[3] = {
+        pos[0] - tfwd[0] * tdist + trgt[0] * weave,
+        pos[1] - tfwd[1] * tdist + thgt,
+        pos[2] - tfwd[2] * tdist + trgt[2] * weave
+      };
+
+      float dx0 = goal[0] - P.drone_pos[0], dy0 = goal[1] - P.drone_pos[1], dz0 = goal[2] - P.drone_pos[2];
+      float d2 = dx0 * dx0 + dy0 * dy0 + dz0 * dz0;
+      if (!P.drone_init || d2 > 220.0f * 220.0f) {
+        P.drone_pos[0] = goal[0]; P.drone_pos[1] = goal[1]; P.drone_pos[2] = goal[2];
+        P.drone_vel[0] = P.drone_vel[1] = P.drone_vel[2] = 0.0f;
+        P.drone_roll = 0.0f;
+        P.drone_init = 1;
+      } else {
+        /* Responsive 3D critically-damped flight spring so drone swoops smoothly without losing the car at 320 km/h */
+        const float k_pos = (chase_feel_mode == 0) ? 14.0f : (chase_feel_mode == 2) ? 7.5f : 10.5f;
+        const float damp  = 2.0f * 0.85f * k_pos;
+        float car_v[3] = { c->vel_ok ? c->vel[0] : 0.0f, c->vel_ok ? c->vel[1] : 0.0f, c->vel_ok ? c->vel[2] : 0.0f };
+        for (int a = 0; a < 3; ++a) {
+          float err = goal[a] - P.drone_pos[a];
+          float verr = car_v[a] - P.drone_vel[a];
+          P.drone_vel[a] += (k_pos * k_pos * err + damp * verr) * dt;
+          P.drone_pos[a] += P.drone_vel[a] * dt;
+        }
+        /* Clamp vertical range so drone never clips below road or too high into tunnel ceiling */
+        if (P.drone_pos[1] < pos[1] + 8.5f) P.drone_pos[1] = pos[1] + 8.5f;
+        if (P.drone_pos[1] > pos[1] + 36.0f) P.drone_pos[1] = pos[1] + 36.0f;
+      }
+
+      /* Bank the FPV horizon into lateral flight motion + drift angle */
+      float lat_err = (goal[0] - P.drone_pos[0]) * trgt[0] + (goal[2] - P.drone_pos[2]) * trgt[2];
+      float troll = (-lat_err * 0.012f) - (slip * 0.25f) - (weave * 0.004f);
+      if (troll > 0.14f) troll = 0.14f;
+      if (troll < -0.14f) troll = -0.14f;
+      P.drone_roll += (troll - P.drone_roll) * 0.08f;
+
+      float at[3] = {
+        pos[0] + fwd[0] * 14.0f,
+        pos[1] + fwd[1] * 14.0f + 7.8f,
+        pos[2] + fwd[2] * 14.0f
+      };
+      float sr = sinf(P.drone_roll), cr = cosf(P.drone_roll);
+      float dup[3] = { trgt[0] * sr, cr, trgt[2] * sr };
+      cam_build_lookat(c->cam_view, c->cam_pos, P.drone_pos, at, dup);
+      c->cam_fov = 1.24f + 0.18f * sfrac;
+    } else {
+      /* Distance presets: 0 NEAR (ARCADE), 1 MEDIUM, 2 FAR, 3 HIGH */
+      static const float DIST_BASE[4] = { 43.5f, 52.0f, 61.5f, 59.0f };
+      static const float DIST_HGT[4]  = { 14.8f, 16.8f, 19.0f, 25.5f };
+      static const float DIST_AT_Y[4] = {  8.6f,  9.4f, 10.2f,  9.0f };
+      int is_action = (P.view == CAR_VIEW_ACTION);
+      int is_drift  = (P.view == CAR_VIEW_DRIFT);
+
+      float car_yaw = atan2f(fwd[0], fwd[2]);
+      float target_yaw = car_yaw;
+      float slip_diff = 0.0f;
+      if (c->vel_ok && kmh > 20.0f) {
+        float vh = sqrtf(c->vel[0] * c->vel[0] + c->vel[2] * c->vel[2]);
+        if (vh > 0.5f) {
+          float vyaw = atan2f(c->vel[0], c->vel[2]);
+          float diff = cam_wrap_pi(vyaw - car_yaw);
+          if (fabsf(diff) < 1.35f) { /* ignore reverse */
+            float blend = (kmh - 20.0f) / 45.0f;
+            if (blend > 1.0f) blend = 1.0f;
+            /* Drift Cam locks strongly (92%) to travel velocity so the car swings wide across frame */
+            float w = is_drift ? 0.92f : is_action ? 0.82f : ((chase_feel_mode == 0) ? 0.45f : (chase_feel_mode == 2) ? 0.80f : 0.65f);
             target_yaw = cam_wrap_pi(car_yaw + diff * blend * w);
             slip_diff = diff * blend;
           }
@@ -1700,7 +1812,7 @@ static void read_camera(car_state *c) {
         P.chase_yaw = car_yaw;
         P.chase_yaw_v = 0.0f;
         P.chase_dist = DIST_BASE[dm];
-        P.chase_fov = is_action ? 1.18f : 1.14f;
+        P.chase_fov = is_action ? 1.18f : is_drift ? 1.20f : 1.14f;
         P.action_roll = 0.0f;
         P.action_lat = 0.0f;
         P.action_prev_kmh = kmh;
@@ -1708,7 +1820,8 @@ static void read_camera(car_state *c) {
         P.chase_init = 1;
       } else {
         float omega = (chase_feel_mode == 0) ? 10.5f : (chase_feel_mode == 2) ? 4.8f : 7.2f;
-        if (is_action) omega *= 0.72f; /* NFS Action Cam lags wider in corners for dramatic 3/4 view */
+        if (is_action) omega *= 0.72f;
+        else if (is_drift) omega *= 0.85f;
         const float zeta = is_action ? 0.86f : 0.92f;
         float err = cam_wrap_pi(target_yaw - P.chase_yaw);
         P.chase_yaw_v += (omega * omega * err - 2.0f * zeta * omega * P.chase_yaw_v) * dt;
@@ -1765,6 +1878,31 @@ static void read_camera(car_state *c) {
         float rup[3] = { crgt[0] * sr, cr, crgt[2] * sr };
         cam_build_lookat(c->cam_view, c->cam_pos, eye, at, rup);
         c->cam_fov = P.chase_fov;
+      } else if (is_drift) {
+        /* Experimental Drift Cam: trails velocity heading, looks ahead toward corner exit so slide angle stands out */
+        float slip_mag = fabsf(slip_diff);
+        float tdist = (DIST_BASE[dm] + 3.0f) + 6.5f * sfrac + slip_mag * 12.0f;
+        P.chase_dist += (tdist - P.chase_dist) * 0.08f;
+        float tfov = 1.20f + 0.14f * sfrac + slip_mag * 0.10f;
+        P.chase_fov += (tfov - P.chase_fov) * 0.08f;
+
+        float cfwd[3] = { sinf(P.chase_yaw), fwd[1] * 0.50f, cosf(P.chase_yaw) };
+        float cl = sqrtf(cfwd[0] * cfwd[0] + cfwd[1] * cfwd[1] + cfwd[2] * cfwd[2]);
+        if (cl > 1e-5f) { cfwd[0] /= cl; cfwd[1] /= cl; cfwd[2] /= cl; }
+        float eye[3] = {
+          pos[0] - cfwd[0] * P.chase_dist,
+          pos[1] - cfwd[1] * P.chase_dist + (DIST_HGT[dm] + 1.4f),
+          pos[2] - cfwd[2] * P.chase_dist
+        };
+        /* Look toward travel direction (corner exit) rather than car's nose */
+        float at[3] = {
+          pos[0] + cfwd[0] * 28.0f,
+          pos[1] + cfwd[1] * 28.0f + DIST_AT_Y[dm],
+          pos[2] + cfwd[2] * 28.0f
+        };
+        const float wup[3] = { 0.0f, 1.0f, 0.0f };
+        cam_build_lookat(c->cam_view, c->cam_pos, eye, at, wup);
+        c->cam_fov = P.chase_fov;
       } else {
         /* Dynamic / Traditional Racing Chase Cam */
         float tdist = DIST_BASE[dm] + 7.5f * sfrac;
@@ -1804,8 +1942,10 @@ static void read_camera(car_state *c) {
       c->cam_pos[2] += c->cam_view[10] * db + c->cam_view[9] * du;
     }
     P.chase_init = 0;
-  } else if (P.view != CAR_VIEW_CHASE && P.view != CAR_VIEW_ACTION) {
+    P.drone_init = 0;
+  } else {
     P.chase_init = 0;
+    P.drone_init = 0;
   }
 
   /* the back mirror's (clRaceThread::yield: CSeq::GetInfoMirrorCamera, CMachine's
@@ -1823,7 +1963,7 @@ static void read_camera(car_state *c) {
 
 void car_view(int view) {
   if (view < 0 || view >= CAR_VIEW_COUNT) view = CAR_VIEW_BEHIND;
-  if (P.view != view) P.chase_init = 0;
+  if (P.view != view) { P.chase_init = 0; P.drone_init = 0; }
   P.view = view;
 }
 
