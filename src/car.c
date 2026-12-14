@@ -2921,9 +2921,9 @@ void car_update(car_state *c, const car_input *in) {
     WF(P.gin + 8, 0.0f);
   } else WF(P.gin + 4, in->throttle), WF(P.gin + 8, in->brake);
   W32(P.gin + 0x14, P.manual ? (uint32_t)P.lever : 0xffffffffu);
-  /* Experimental Lab: capture rigid-body linear momentum (P.m + 0xab0) before step.
+  /* Experimental Lab: capture rigid-body horizontal speed (P.m + 0xab0) before step.
    * Zero overhead when !LAB.active (single branch). */
-  float lab_inv_m = 0.0f, lab_pre_fwd_v = 0.0f;
+  float lab_inv_m = 0.0f, lab_pre_spd_ms = 0.0f;
   float lab_gas = 0.0f, lab_brk = 0.0f, lab_str = 0.0f;
   if (LAB.active) {
     lab_gas = MF(P.gin + 4);
@@ -2931,9 +2931,9 @@ void car_update(car_state *c, const car_input *in) {
     lab_str = -MF(P.gin);
     lab_inv_m = MF(P.m + 0x68u);
     if (lab_inv_m > 1e-9f) {
-      const float *Mb = c->body;
-      float px = MF(P.m + 0xab0u), py = MF(P.m + 0xab4u), pz = MF(P.m + 0xab8u);
-      lab_pre_fwd_v = (px * Mb[8] + py * Mb[9] + pz * Mb[10]) * lab_inv_m;
+      float s_ms = lab_inv_m * 0.001f;
+      float px = MF(P.m + 0xab0u) * s_ms, pz = MF(P.m + 0xab8u) * s_ms;
+      lab_pre_spd_ms = sqrtf(px * px + pz * pz);
     }
     if (LAB.grip_mul != 1.0f) {
       float gst = MF(P.gin) * (0.70f + 0.30f * LAB.grip_mul);
@@ -2956,26 +2956,37 @@ void car_update(car_state *c, const car_input *in) {
     float vx_ms = MF(P.m + 0xab0u) * s_ms;
     float vy_ms = MF(P.m + 0xab4u) * s_ms;
     float vz_ms = MF(P.m + 0xab8u) * s_ms;
-    float fwd_ms = vx_ms * Mb[8] + vy_ms * Mb[9] + vz_ms * Mb[10];
-    float lat_ms = vx_ms * Mb[0] + vy_ms * Mb[1] + vz_ms * Mb[2];
-    float pre_fwd_ms = lab_pre_fwd_v * 0.001f;
-    float dv_fwd_ms = 0.0f, dv_lat_ms = 0.0f;
+    float post_spd_h = sqrtf(vx_ms * vx_ms + vz_ms * vz_ms);
+    int lab_changed = 0;
 
-    /* 1. Wall / Traffic Speed Penalty override (smooth momentum restoration, zero jerking) */
-    if (LAB.speed_penalty > 0 && pre_fwd_ms > 10.0f && lab_brk < 0.25f) {
-      float lost_ms = pre_fwd_ms - fwd_ms;
-      if (lost_ms > 0.35f && lost_ms < 120.0f) {
-        static const float RESTORE[4] = { 0.0f, 0.50f, 1.00f, 1.12f };
+    /* 1. Wall / Traffic Speed Penalty override:
+     * Scale the post-impact horizontal velocity vector along its wall-sliding tangent
+     * (never pushing into the wall or injecting upward Y lift!) so wall-riding stays glued and smooth. */
+    if (LAB.speed_penalty > 0 && lab_pre_spd_ms > 10.0f && lab_brk < 0.25f && post_spd_h > 2.0f) {
+      float lost_ms = lab_pre_spd_ms - post_spd_h;
+      if (lost_ms > 0.35f && lost_ms < 100.0f) {
+        static const float RESTORE[4] = { 0.0f, 0.50f, 1.00f, 1.08f };
         float r = RESTORE[LAB.speed_penalty < 4 ? LAB.speed_penalty : 2];
-        dv_fwd_ms += lost_ms * r;
+        float target_h = post_spd_h + lost_ms * r;
+        if (target_h > 155.0f) target_h = 155.0f;
+        float sc = target_h / post_spd_h;
+        vx_ms *= sc;
+        vz_ms *= sc;
+        if (vy_ms > 0.35f) vy_ms *= 0.20f; /* prevent wall-climb / lifting off asphalt */
         /* Keep engine RPM up so transmission doesn't bog down after impact */
         float cur_rpm = MF(P.m + M_ENGINE + 8);
         float max_rpm = MF(M32(P.m + M_ENGINE) + 0x8c) * (6.2831853f / 60.0f);
         float new_rpm = cur_rpm + lost_ms * r * 8.0f;
         if (max_rpm > 100.0f && new_rpm > max_rpm * 0.96f) new_rpm = max_rpm * 0.96f;
         WF(P.m + M_ENGINE + 8, new_rpm);
+        lab_changed = 1;
       }
     }
+
+    float fwd_ms = vx_ms * Mb[8] + vy_ms * Mb[9] + vz_ms * Mb[10];
+    float lat_ms = vx_ms * Mb[0] + vy_ms * Mb[1] + vz_ms * Mb[2];
+    float dv_fwd_ms = 0.0f, dv_lat_ms = 0.0f;
+
     /* 2. Power / Top Speed multiplier (directly accelerates or damps forward velocity) */
     if (LAB.power_mul != 1.0f && lab_gas > 0.1f) {
       float delta = LAB.power_mul - 1.0f;
@@ -3005,17 +3016,22 @@ void car_update(car_state *c, const car_input *in) {
       }
     }
     if (dv_fwd_ms != 0.0f || dv_lat_ms != 0.0f) {
-      float to_p = 1000.0f / lab_inv_m;
       vx_ms += Mb[8] * dv_fwd_ms + Mb[0] * dv_lat_ms;
       vy_ms += Mb[9] * dv_fwd_ms + Mb[1] * dv_lat_ms;
       vz_ms += Mb[10] * dv_fwd_ms + Mb[2] * dv_lat_ms;
+      lab_changed = 1;
+    }
+    if (lab_changed) {
+      float to_p = 1000.0f / lab_inv_m;
       WF(P.m + 0xab0u, vx_ms * to_p);
       WF(P.m + 0xab4u, vy_ms * to_p);
       WF(P.m + 0xab8u, vz_ms * to_p);
-      /* Also update car-local momentum (P.m + 0xac8..0xad0) read by PreDrive on the next frame!
+      /* Sync car-local momentum (P.m + 0xac8..0xad0) read by PreDrive on the next frame.
        * Verified via telemetry: ac8 = -lat_mm/s, ad0 = -fwd_mm/s. */
-      WF(P.m + 0xac8u, MF(P.m + 0xac8u) - dv_lat_ms * to_p);
-      WF(P.m + 0xad0u, MF(P.m + 0xad0u) - dv_fwd_ms * to_p);
+      float new_lat = vx_ms * Mb[0] + vy_ms * Mb[1] + vz_ms * Mb[2];
+      float new_fwd = vx_ms * Mb[8] + vy_ms * Mb[9] + vz_ms * Mb[10];
+      WF(P.m + 0xac8u, -new_lat * to_p);
+      WF(P.m + 0xad0u, -new_fwd * to_p);
     }
   }
   /* GAME OPTIONS > TIME LIMIT off (a versus: the host's): the time left held at 999 after each frame, so it reads 999 and never runs out */
