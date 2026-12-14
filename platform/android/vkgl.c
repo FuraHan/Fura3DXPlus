@@ -2702,6 +2702,10 @@ void vkgl_glBlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx
       continue;
     }
     b.resolve_blit = b.src->samples > 1;
+    if (b.resolve_blit && (abs(sx1 - sx0) != abs(dx1 - dx0) || abs(sy1 - sy0) != abs(dy1 - dy0))) {
+      /* Vulkan vkCmdResolveImage requires identical src/dst extents; skip illegal scaled resolve to avoid Adreno VRAM corruption */
+      continue;
+    }
     int sh = s.h, dh = d.h;
     b.s[0] = sx0, b.s[2] = sx1, b.s[1] = s.screen ? sh - sy0 : sy0, b.s[3] = s.screen ? sh - sy1 : sy1;
     b.d[0] = dx0, b.d[2] = dx1, b.d[1] = d.screen ? dh - dy0 : dy0, b.d[3] = d.screen ? dh - dy1 : dy1;

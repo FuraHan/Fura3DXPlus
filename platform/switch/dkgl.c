@@ -865,7 +865,7 @@ static void get_fbo_views(GLuint fbo_id, DkImageView const **color_out, DkImageV
 static void ensure_rt_bound(void) {
   if ((D.dirty & DIRTY_RT) || D.bound_fbo != (int)D.cur_fbo) {
     if (D.bound_fbo >= 0) {
-      dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image | DkInvalidateFlags_Zcull);
+      dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image | DkInvalidateFlags_Zcull | DkInvalidateFlags_L2Cache);
     }
     DkImageView const *cv = NULL, *dv = NULL;
     get_fbo_views(D.cur_fbo, &cv, &dv, NULL, NULL);
@@ -878,6 +878,20 @@ static void ensure_rt_bound(void) {
 static void sync_state_before_draw(void) {
   ensure_rt_bound();
 
+  dk_prog *p = (D.cur_prog && D.cur_prog < MAX_PROG && D.progs[D.cur_prog].alive) ? &D.progs[D.cur_prog] : NULL;
+  if (p) {
+    for (int i = 0; i < p->n_samp; ++i) {
+      int bind = p->samp_bind[i];
+      int unit = p->samp_unit[bind];
+      if (unit < 0 || unit >= MAX_TEX_UNITS) unit = 0;
+      int is_cube = 0;
+      for (int u = 0; u < p->n_unif; ++u)
+        if (p->unif[u].off == bind && p->unif[u].code == 8) { is_cube = 1; break; }
+      GLuint tid = is_cube ? D.tex_cube[unit] : D.tex_2d[unit];
+      if (tid >= MAX_TEX || !D.texs[tid].has_image) tid = 0;
+      if (D.texs[tid].samp_dirty) tex_update_sampler(tid);
+    }
+  }
   if (D.desc_dirty) {
     dkCmdBufBarrier(D.cmdbuf, DkBarrier_None, DkInvalidateFlags_Descriptors | DkInvalidateFlags_Image);
     D.desc_dirty = 0;
@@ -940,7 +954,6 @@ static void sync_state_before_draw(void) {
     dkCmdBufSetScissors(D.cmdbuf, 0, &sc, 1);
   }
 
-  dk_prog *p = (D.cur_prog && D.cur_prog < MAX_PROG && D.progs[D.cur_prog].alive) ? &D.progs[D.cur_prog] : NULL;
   if (p) {
     if ((D.dirty & DIRTY_PROG) || D.bound_prog != D.cur_prog) {
       DkShader const *sh[2] = { &p->vs, &p->fs };
@@ -966,7 +979,6 @@ static void sync_state_before_draw(void) {
         if (p->unif[u].off == bind && p->unif[u].code == 8) { is_cube = 1; break; }
       GLuint tid = is_cube ? D.tex_cube[unit] : D.tex_2d[unit];
       if (tid >= MAX_TEX || !D.texs[tid].has_image) tid = 0;
-      if (D.texs[tid].samp_dirty) tex_update_sampler(tid);
       DkResHandle h = dkMakeTextureHandle(tid, tid);
       dkCmdBufBindTexture(D.cmdbuf, DkStage_Fragment, (uint32_t)bind, h);
     }
@@ -1357,6 +1369,8 @@ void dkgl_glInvalidateFramebuffer(GLenum target, GLsizei numAttachments, const G
 
 void dkgl_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
   if (count <= 0 || !D.cur_prog) return;
+  /* Ensure ring buffers have headroom BEFORE binding state so flush_midframe() never fires mid-draw */
+  if (D.vtx_used + (1024 * 1024) > VTX_MEM_SZ || D.ubo_used + (64 * 1024) > UBO_MEM_SZ) flush_midframe();
   sync_state_before_draw();
   bind_vertex_inputs((uint32_t)(first + count));
   dkCmdBufDraw(D.cmdbuf, gl_prim(mode), (uint32_t)count, 1, (uint32_t)first, 0);
@@ -1364,6 +1378,8 @@ void dkgl_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
 
 void dkgl_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void *indices) {
   if (count <= 0 || !D.cur_prog) return;
+  /* Ensure ring buffers have headroom BEFORE binding state so flush_midframe() never fires mid-draw */
+  if (D.vtx_used + (1024 * 1024) > VTX_MEM_SZ || D.ubo_used + (64 * 1024) > UBO_MEM_SZ) flush_midframe();
   sync_state_before_draw();
   dk_vao *v = &D.vaos[D.cur_vao < MAX_VAO ? D.cur_vao : 0];
 
@@ -1427,8 +1443,8 @@ void dkgl_glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textar
     D.fbos[D.cur_fbo].color_tex = texture;
     D.fbos[D.cur_fbo].color_rbo = 0;
     if (texture && texture < MAX_TEX && D.texs[texture].has_image && !D.texs[texture].is_rt) {
-      /* Upgrade texture to UsageRender + Usage2DEngine if it wasn't allocated as RT */
-      tex_alloc_image(texture, D.texs[texture].fmt, D.texs[texture].w, D.texs[texture].h, D.texs[texture].mips, 0, 1, NULL);
+      /* Upgrade texture to RGBA8 UsageRender + Usage2DEngine with 1 mip level */
+      tex_alloc_image(texture, DkImageFormat_RGBA8_Unorm, D.texs[texture].w, D.texs[texture].h, 1, 0, 1, NULL);
     }
     D.dirty |= DIRTY_RT;
   }
@@ -1668,7 +1684,13 @@ void dkgl_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei
   }
 
   dk_tex *t = &D.texs[id];
-  int is_rt = (!is_cube && data == NULL && fmt == DkImageFormat_RGBA8_Unorm);
+  int is_rt = (!is_cube && data == NULL);
+  if (is_rt && fmt == DkImageFormat_RGB565_Unorm) {
+    /* Offscreen render targets (e.g. radial blur FBO) use clean RGBA8 with identity swizzle */
+    fmt = DkImageFormat_RGBA8_Unorm;
+    dst_bpp = 4;
+    sw[0] = DkImageSwizzle_Red; sw[1] = DkImageSwizzle_Green; sw[2] = DkImageSwizzle_Blue; sw[3] = DkImageSwizzle_Alpha;
+  }
   int mips = is_rt ? 1 : calc_mips(width, height);
   if (level == 0 && (!t->has_image || t->w != width || t->h != height || t->fmt != fmt || t->is_cube != is_cube || t->is_rt != is_rt)) {
     tex_alloc_image(id, fmt, width, height, mips, is_cube, is_rt, sw);
