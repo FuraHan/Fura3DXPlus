@@ -32,6 +32,7 @@
 | **SPEED PENALTY** | `NORMAL`, `REDUCED (50%)`, `NONE (0%)`, `BOUNCE BOOST` |
 | **POWER / TOP SPEED** | `50%` .. `200% (HYPER)` (up to ~600 km/h, safely capped for road-spline stability) |
 | **TIRE GRIP** | `ICE (35%)`, `SLIPPERY (65%)`, `NORMAL`, `SUPER GRIP`, `RAILS (200%)` |
+| **TURNING** | `50% (HEAVY)`, `75% (WIDE)`, `100% (NORMAL)`, `135% (SHARP)`, `175% (RAZOR)`, `225% (MONSTER)` |
 | **GAME SPEED** | `50% (SLOW-MO)` .. `150% (TURBO)` |
 | **TRAFFIC** | `NORMAL`, `OFF (EMPTY ROAD)` |
 

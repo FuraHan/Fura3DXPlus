@@ -3104,19 +3104,21 @@ static const float LAB_CAR_SCALES[7]  = { 0.35f, 0.50f, 0.75f, 1.00f, 1.35f, 1.7
 static const float LAB_TRAF_SCALES[7] = { 0.00f, 0.35f, 0.50f, 0.75f, 1.00f, 1.50f, 2.00f };
 static const float LAB_POWERS[7]      = { 0.50f, 0.75f, 1.00f, 1.25f, 1.50f, 1.75f, 2.00f };
 static const float LAB_GRIPS[5]       = { 0.35f, 0.65f, 1.00f, 1.50f, 2.00f };
+static const float LAB_TURNS[6]       = { 0.50f, 0.75f, 1.00f, 1.35f, 1.75f, 2.25f };
 static const float LAB_SIM_SPDS[5]    = { 0.50f, 0.75f, 1.00f, 1.25f, 1.50f };
 
 static void have_enter(menu_state *m);
 static void menu_lab_to_cfg(const menu_state *m, car_lab_cfg *out) {
   if (!out) return;
   if (!m || !m->lab_active) {
-    *out = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+    *out = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
     return;
   }
   int cs = m->lab_car_scale >= 0 && m->lab_car_scale < 7 ? m->lab_car_scale : 3;
   int ts = m->lab_traf_scale >= 0 && m->lab_traf_scale < 7 ? m->lab_traf_scale : 0;
   int pw = m->lab_power >= 0 && m->lab_power < 7 ? m->lab_power : 2;
   int gr = m->lab_grip >= 0 && m->lab_grip < 5 ? m->lab_grip : 2;
+  int tn = m->lab_turn >= 0 && m->lab_turn < 6 ? m->lab_turn : 2;
   int ss = m->lab_sim_spd >= 0 && m->lab_sim_spd < 5 ? m->lab_sim_spd : 2;
   out->active        = 1;
   out->car_scale     = LAB_CAR_SCALES[cs];
@@ -3124,6 +3126,7 @@ static void menu_lab_to_cfg(const menu_state *m, car_lab_cfg *out) {
   out->speed_penalty = m->lab_penalty >= 0 && m->lab_penalty < 4 ? m->lab_penalty : 0;
   out->power_mul     = LAB_POWERS[pw];
   out->grip_mul      = LAB_GRIPS[gr];
+  out->turn_mul      = LAB_TURNS[tn];
   out->sim_speed     = LAB_SIM_SPDS[ss];
   out->no_traffic    = m->lab_no_traffic != 0;
 }
@@ -3141,17 +3144,17 @@ void menu_lab_apply(const menu_state *m) {
 static void lab_apply_preset(menu_state *m, int preset) {
   /* 1 MICRO RC, 2 GIANT CARS, 3 NO PENALTY, 4 HYPER SPEED, 5 ICE DRIFT, 6 SLOW-MO CHAOS */
   if (preset == 1) {
-    m->lab_car_scale = 0; m->lab_traf_scale = 4; m->lab_penalty = 2; m->lab_power = 3; m->lab_grip = 3; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
+    m->lab_car_scale = 0; m->lab_traf_scale = 4; m->lab_penalty = 2; m->lab_power = 3; m->lab_grip = 3; m->lab_turn = 4; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
   } else if (preset == 2) {
-    m->lab_car_scale = 6; m->lab_traf_scale = 2; m->lab_penalty = 3; m->lab_power = 3; m->lab_grip = 2; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
+    m->lab_car_scale = 6; m->lab_traf_scale = 2; m->lab_penalty = 3; m->lab_power = 3; m->lab_grip = 2; m->lab_turn = 1; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
   } else if (preset == 3) {
-    m->lab_car_scale = 3; m->lab_traf_scale = 0; m->lab_penalty = 2; m->lab_power = 3; m->lab_grip = 3; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
+    m->lab_car_scale = 3; m->lab_traf_scale = 0; m->lab_penalty = 2; m->lab_power = 3; m->lab_grip = 3; m->lab_turn = 3; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
   } else if (preset == 4) {
-    m->lab_car_scale = 3; m->lab_traf_scale = 0; m->lab_penalty = 2; m->lab_power = 6; m->lab_grip = 4; m->lab_sim_spd = 3; m->lab_no_traffic = 0;
+    m->lab_car_scale = 3; m->lab_traf_scale = 0; m->lab_penalty = 2; m->lab_power = 6; m->lab_grip = 4; m->lab_turn = 4; m->lab_sim_spd = 3; m->lab_no_traffic = 0;
   } else if (preset == 5) {
-    m->lab_car_scale = 3; m->lab_traf_scale = 0; m->lab_penalty = 1; m->lab_power = 3; m->lab_grip = 0; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
+    m->lab_car_scale = 3; m->lab_traf_scale = 0; m->lab_penalty = 1; m->lab_power = 3; m->lab_grip = 0; m->lab_turn = 3; m->lab_sim_spd = 2; m->lab_no_traffic = 0;
   } else if (preset == 6) {
-    m->lab_car_scale = 5; m->lab_traf_scale = 1; m->lab_penalty = 3; m->lab_power = 5; m->lab_grip = 1; m->lab_sim_spd = 0; m->lab_no_traffic = 0;
+    m->lab_car_scale = 5; m->lab_traf_scale = 1; m->lab_penalty = 3; m->lab_power = 5; m->lab_grip = 1; m->lab_turn = 3; m->lab_sim_spd = 0; m->lab_no_traffic = 0;
   }
 }
 
@@ -3162,11 +3165,12 @@ static void lab_reset_defaults(menu_state *m) {
   m->lab_penalty = 0;    /* NORMAL */
   m->lab_power = 2;      /* 100% */
   m->lab_grip = 2;       /* NORMAL */
+  m->lab_turn = 2;       /* 100% */
   m->lab_sim_spd = 2;    /* 100% */
   m->lab_no_traffic = 0; /* NORMAL */
 }
 
-static int lab_rows(menu_state *m, orow r[12]) {
+static int lab_rows(menu_state *m, orow r[14]) {
   static const char *const MODES[4]   = { "LOCAL SPLIT-SCREEN", "1P VS AI", "TIME ATTACK", "FREE DRIVE" };
   static const char *const PRESETS[7] = { "CUSTOM", "MICRO RC", "GIANT CARS", "NO PENALTY", "HYPER SPEED", "ICE DRIFT", "SLOW-MO CHAOS" };
   static const char *const CSCL[7]    = { "35% (MICRO)", "50% (MINI)", "75%", "100% (NORMAL)", "135%", "175% (BIG)", "225% (GIANT)" };
@@ -3174,6 +3178,7 @@ static int lab_rows(menu_state *m, orow r[12]) {
   static const char *const PEN[4]     = { "NORMAL", "REDUCED (50%)", "NONE (0%)", "BOUNCE BOOST" };
   static const char *const PWR[7]     = { "50%", "75%", "100% (NORMAL)", "125%", "150%", "175%", "200% (HYPER)" };
   static const char *const GRP[5]     = { "ICE (35%)", "SLIPPERY (65%)", "NORMAL", "SUPER GRIP", "RAILS (200%)" };
+  static const char *const TRN[6]     = { "50% (HEAVY)", "75% (WIDE)", "100% (NORMAL)", "135% (SHARP)", "175% (RAZOR)", "225% (MONSTER)" };
   static const char *const SPD[5]     = { "50% (SLOW-MO)", "75%", "100% (NORMAL)", "125%", "150% (TURBO)" };
   static const char *const TRF[2]     = { "NORMAL", "OFF (EMPTY ROAD)" };
   int n = 0;
@@ -3184,19 +3189,20 @@ static int lab_rows(menu_state *m, orow r[12]) {
   r[n++] = (orow){ "SPEED PENALTY", "WALL & TRAFFIC CRASH SLOWDOWN: NONE KEEPS FULL SPEED, BOUNCE BOOST ACCELERATES", OK_STEP, &m->lab_penalty, 3, PEN };
   r[n++] = (orow){ "POWER / TOP SPEED", "MULTIPLY ACCELERATION & TOP SPEED (UP TO ~600 KM/H AT 200%)", OK_STEP, &m->lab_power, 6, PWR };
   r[n++] = (orow){ "TIRE GRIP", "ICE FOR ENDLESS DRIFTS OR RAILS FOR EXTREME CORNERING GRIP", OK_STEP, &m->lab_grip, 4, GRP };
+  r[n++] = (orow){ "TURNING", "SHARPEN OR WIDEN STEERING TURN RATE (COMBINE WITH RAILS GRIP FOR C1 MONSTER CORNERING)", OK_STEP, &m->lab_turn, 5, TRN };
   r[n++] = (orow){ "GAME SPEED", "SLOW-MOTION (50%) TO TURBO (150%) SIMULATION PACE", OK_STEP, &m->lab_sim_spd, 4, SPD };
   r[n++] = (orow){ "TRAFFIC", "KEEP HIGHWAY TRAFFIC OR CLEAR THE ROAD COMPLETELY", OK_STEP, &m->lab_no_traffic, 1, TRF };
   r[n++] = (orow){ "RESET DEFAULTS", "RESTORE ALL EXPERIMENTAL LAB MODIFIERS BACK TO NORMAL (100%)", OK_ACT, &LAB_RESET_ID };
   r[n++] = (orow){ "LAUNCH EXPERIMENTAL LAB", "ENTER SELECTED LOCAL MODE WITH ALL LAB MODIFIERS ACTIVE", OK_ACT, &LAB_LAUNCH_ID };
   return n;
 }
-#define LAB_DY 19.5f
+#define LAB_DY 17.8f
 
 void menu_lab_open(menu_state *m) {
   go(m, MENU_LAB);
   m->bars = 1;
   m->lab_launch_req = 0;
-  orow r[12];
+  orow r[14];
   int n = lab_rows(m, r);
   if (m->lab_row < 0 || m->lab_row >= n) m->lab_row = 0;
 }
@@ -3209,17 +3215,17 @@ static void lab_step(menu_state *m, const menu_in *in) {
     selmenu_enter(m, SELMENU_PLAY_TYPE, 2);
     return;
   }
-  orow r[12];
+  orow r[14];
   int n = lab_rows(m, r);
   int prev_preset = m->lab_preset;
-  int prev_vals[7] = { m->lab_car_scale, m->lab_traf_scale, m->lab_penalty, m->lab_power, m->lab_grip, m->lab_sim_spd, m->lab_no_traffic };
+  int prev_vals[8] = { m->lab_car_scale, m->lab_traf_scale, m->lab_penalty, m->lab_power, m->lab_grip, m->lab_turn, m->lab_sim_spd, m->lab_no_traffic };
   int act = optl_step(m, r, n, &m->lab_row, in);
   if (m->lab_preset != prev_preset && m->lab_preset > 0) {
     lab_apply_preset(m, m->lab_preset);
   } else if (m->lab_car_scale != prev_vals[0] || m->lab_traf_scale != prev_vals[1] ||
              m->lab_penalty != prev_vals[2] || m->lab_power != prev_vals[3] ||
-             m->lab_grip != prev_vals[4] || m->lab_sim_spd != prev_vals[5] ||
-             m->lab_no_traffic != prev_vals[6]) {
+             m->lab_grip != prev_vals[4] || m->lab_turn != prev_vals[5] ||
+             m->lab_sim_spd != prev_vals[6] || m->lab_no_traffic != prev_vals[7]) {
     m->lab_preset = 0; /* user tweaked a slider manually -> CUSTOM */
   }
   if (act && m->lab_row >= 0 && m->lab_row < n && r[m->lab_row].kind == OK_ACT) {
@@ -3252,7 +3258,7 @@ static void draw_lab(const menu_state *m, int clock, int bars, float screen_w, f
     hud_ui_text("EXPERIMENTAL LAB", 28.0f * 1.6f, 34.0f * 1.6f, 3.6f, 1.0f, 0.72f, 0.20f, 1);
     hud_ui_end();
   }
-  orow r[12];
+  orow r[14];
   int n = lab_rows((menu_state *)m, r);
   draw_optlist(m, r, n, m->lab_row, LAB_DY, screen_w, screen_h);
 }
@@ -12514,7 +12520,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     return 1;
   }
   if (m->screen == MENU_LAB) {
-    orow r[12];
+    orow r[14];
     optl_pointer(m, in, r, lab_rows((menu_state *)m, r), LAB_DY);
     return 1;
   }

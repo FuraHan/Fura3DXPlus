@@ -595,6 +595,7 @@ typedef struct {
   int lab_penalty;       /* 0 NORMAL, 1 REDUCED 50%, 2 NONE, 3 BOUNCE BOOST */
   int lab_power;         /* 0..6 -> 50%..200% */
   int lab_grip;          /* 0 ICE, 1 SLIPPERY, 2 NORMAL, 3 SUPER GRIP, 4 RAILS */
+  int lab_turn;          /* 0..5 -> 50% (HEAVY), 75% (WIDE), 100%, 135% (SHARP), 175% (RAZOR), 225% (MONSTER) */
   int lab_sim_spd;       /* 0..4 -> 50%, 75%, 100%, 125%, 150% */
   int lab_no_traffic;    /* 0 NORMAL, 1 OFF */
   int lab_row;           /* focused row on MENU_LAB */

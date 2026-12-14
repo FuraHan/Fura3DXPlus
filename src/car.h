@@ -415,6 +415,7 @@ typedef struct {
   int speed_penalty;    /* 0 = NORMAL, 1 = REDUCED (50%), 2 = NONE (0%), 3 = BOUNCE BOOST */
   float power_mul;      /* 0.50 .. 2.00 (1.0 = normal) */
   float grip_mul;       /* 0.35 .. 2.00 (1.0 = normal) */
+  float turn_mul;       /* 0.50 .. 2.25 (1.0 = normal; scales yaw agility / steering sharpness) */
   float sim_speed;      /* 0.50 .. 1.50 (1.0 = normal) */
   int no_traffic;       /* 0 = NORMAL, 1 = OFF */
 } car_lab_cfg;

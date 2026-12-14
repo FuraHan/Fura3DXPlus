@@ -232,12 +232,13 @@ static struct {
   struct { uint32_t hit, orig_poly, scaled_poly; float scale; } lab_hb[64];
   uint32_t lab_hb_pool;
   int lab_hb_n;
+  float lab_orig_yaw_inv_i;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
 
 static int chase_feel_mode = 1; /* 0 = TIGHT, 1 = BALANCED, 2 = LOOSE */
 static int chase_dist_mode = 0; /* 0 = NEAR, 1 = MEDIUM, 2 = FAR, 3 = HIGH */
-static car_lab_cfg LAB = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+static car_lab_cfg LAB = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
 void car_lab_set(const car_lab_cfg *cfg) {
   if (!cfg || !cfg->active) { car_lab_reset(); return; }
   LAB = *cfg;
@@ -247,19 +248,21 @@ void car_lab_set(const car_lab_cfg *cfg) {
   if (LAB.power_mul > 3.0f) LAB.power_mul = 3.0f;
   if (LAB.grip_mul < 0.20f) LAB.grip_mul = 0.20f;
   if (LAB.grip_mul > 3.0f) LAB.grip_mul = 3.0f;
+  if (LAB.turn_mul < 0.25f) LAB.turn_mul = 0.25f;
+  if (LAB.turn_mul > 3.0f) LAB.turn_mul = 3.0f;
   if (LAB.sim_speed < 0.25f) LAB.sim_speed = 0.25f;
   if (LAB.sim_speed > 2.0f) LAB.sim_speed = 2.0f;
 }
 static int lab_test_inited = 0, lab_test_on = 0, lab_test_gas = 0;
 static float lab_test_steer = 0.0f;
-static car_lab_cfg lab_test_cfg = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+static car_lab_cfg lab_test_cfg = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
 static void lab_test_parse(void) {
   if (lab_test_inited) return;
   lab_test_inited = 1;
   const char *e = getenv("MT3DX_LAB_TEST");
   if (!e || !*e) return;
   lab_test_on = 1;
-  lab_test_cfg = (car_lab_cfg){ 1, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+  lab_test_cfg = (car_lab_cfg){ 1, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
   const char *p = e;
   while (*p) {
     if (!strncmp(p, "active=", 7)) lab_test_cfg.active = atoi(p + 7);
@@ -267,6 +270,7 @@ static void lab_test_parse(void) {
     else if (!strncmp(p, "penalty=", 8)) lab_test_cfg.speed_penalty = atoi(p + 8);
     else if (!strncmp(p, "power=", 6)) lab_test_cfg.power_mul = (float)atof(p + 6);
     else if (!strncmp(p, "grip=", 5)) lab_test_cfg.grip_mul = (float)atof(p + 5);
+    else if (!strncmp(p, "turn=", 5)) lab_test_cfg.turn_mul = (float)atof(p + 5);
     else if (!strncmp(p, "speed=", 6)) lab_test_cfg.sim_speed = (float)atof(p + 6);
     else if (!strncmp(p, "notraf=", 7)) lab_test_cfg.no_traffic = atoi(p + 7);
     else if (!strncmp(p, "gas=", 4)) lab_test_gas = atoi(p + 4);
@@ -279,7 +283,7 @@ static void lab_test_parse(void) {
 void car_lab_reset(void) {
   lab_test_parse();
   if (lab_test_on) { LAB = lab_test_cfg; return; }
-  LAB = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 0 };
+  LAB = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
 }
 const car_lab_cfg *car_lab_get(void) { return &LAB; }
 void car_chase_feel(int feel) { chase_feel_mode = feel < 0 ? 0 : feel > 2 ? 2 : feel; }
@@ -1304,6 +1308,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   P.first_pt = rc_alloc(0x20);
   P.lab_hb_n = 0;
   P.lab_hb_pool = rc_alloc(64u * 0x48u);
+  P.lab_orig_yaw_inv_i = 0.0f;
   P.ready = 1;
   first_frame(c);
   return 0;
@@ -3003,12 +3008,23 @@ void car_update(car_state *c, const car_input *in) {
       float px = MF(P.m + 0xab0u) * s_ms, pz = MF(P.m + 0xab8u) * s_ms;
       lab_pre_spd_ms = sqrtf(px * px + pz * pz);
     }
-    if (LAB.grip_mul != 1.0f) {
-      float gst = MF(P.gin) * (0.70f + 0.30f * LAB.grip_mul);
+    if (LAB.grip_mul != 1.0f || LAB.turn_mul != 1.0f) {
+      float smul = (0.70f + 0.30f * LAB.grip_mul) * (LAB.turn_mul > 1.0f ? (1.0f + (LAB.turn_mul - 1.0f) * 0.35f) : LAB.turn_mul);
+      float gst = MF(P.gin) * smul;
       if (gst > 1.0f) gst = 1.0f;
       if (gst < -1.0f) gst = -1.0f;
       WF(P.gin, gst);
     }
+    /* Scale CEulerGeoAngle yaw inverse inertia (P.m + 0x7a4) for true full-lock turning sharpness */
+    if (P.lab_orig_yaw_inv_i == 0.0f) {
+      float yi = MF(P.m + 0x7a4u);
+      if (yi > 1e-12f && isfinite(yi)) P.lab_orig_yaw_inv_i = yi;
+    }
+    if (P.lab_orig_yaw_inv_i > 0.0f) {
+      WF(P.m + 0x7a4u, P.lab_orig_yaw_inv_i * LAB.turn_mul);
+    }
+  } else if (P.lab_orig_yaw_inv_i > 0.0f) {
+    WF(P.m + 0x7a4u, P.lab_orig_yaw_inv_i);
   }
   lab_sync_hitboxes();
   /* Prevent CBranch route-pick deadlocks when any rival left or went silent at a junction */
@@ -3115,6 +3131,18 @@ void car_update(car_state *c, const car_input *in) {
         if (next_lat < -max_lat) dv_lat_ms = -max_lat - lat_ms;
       }
     }
+    /* 4. Turning sharpness crispness: snap yaw straight when steering released & tighten velocity bite */
+    if (LAB.turn_mul > 1.0f && fabsf(fwd_ms) > 8.0f) {
+      if (fabsf(lab_str) < 0.05f) {
+        /* Damp residual yaw angular velocity (P.m + 0x7a8) for crisp straight-line recovery */
+        WF(P.m + 0x7a8u, MF(P.m + 0x7a8u) * 0.82f);
+      } else {
+        /* Extra lateral bite proportional to turn sharpness so monster turns carve without understeer */
+        float bite = fminf(0.35f, (LAB.turn_mul - 1.0f) * 0.22f * fmaxf(0.5f, LAB.grip_mul));
+        dv_lat_ms -= lat_ms * bite;
+        dv_fwd_ms += fabsf(lat_ms) * bite * 0.12f;
+      }
+    }
     if (dv_fwd_ms != 0.0f || dv_lat_ms != 0.0f) {
       vx_ms += Mb[8] * dv_fwd_ms + Mb[0] * dv_lat_ms;
       vy_ms += Mb[9] * dv_fwd_ms + Mb[1] * dv_lat_ms;
@@ -3178,8 +3206,8 @@ void car_update(car_state *c, const car_input *in) {
       float hr = MF(P.m + 0x40cu) - MF(P.m + 0x984u);
       uint32_t hp = M32(P.m + 0x90u + 0x88u);
       float hbr = hp ? MF(hp + 0x44u) : 0.0f;
-      fprintf(stderr, "lab_tel: f=%d kmh=%.1f spd=%.2f vy=%.2f hr=%.0f hb_r=%.0f cam_d=%.2f traf=%d\n",
-              lt_f, c->speed * 3.6f, c->speed, vy * 0.001f, hr, hbr, cd, c->n_traffic);
+      fprintf(stderr, "lab_tel: f=%d kmh=%.1f yaw=%.1f vy=%.2f hr=%.0f hb_r=%.0f cam_d=%.2f traf=%d\n",
+              lt_f, c->speed * 3.6f, c->yaw * 57.2958f, vy * 0.001f, hr, hbr, cd, c->n_traffic);
     }
   }
 
