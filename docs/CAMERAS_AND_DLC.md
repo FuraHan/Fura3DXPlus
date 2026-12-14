@@ -27,6 +27,7 @@ Cycling **View Change** in-race (or selecting **Options → Gameplay → `DEFAUL
   - `2` — **`FAR`**
   - `3` — **`HIGH`** (elevated camera for maximum traffic visibility)
 - **In-race hotkey (PC):** Press **`V`** during a race (`app_cam_dist_cycle()` in `src/app.c`, `SDLK_v` without modifiers in `platform/sdl2/main_sdl.c`) to cycle distance live with an on-screen toast.
+- **Stationary Cinematic Cam (PC / Switch / Android):** Auto-activates after 6 seconds of idling stopped (`< 2.5 km/h`, no throttle), or toggle manually when stationary with **`B`** on keyboard or **`SELECT` / `-`** on controllers (`car_cinematic_toggle()` / `app_cinematic_toggle()`). Cycles 4 HUD-free showcase angles (Low Hero Orbit, Front 3/4 Headlight Sweep, Rear 3/4 Wing/Exhaust Sweep, High Crane Orbit) and exits immediately when you accelerate or press View Change.
 - **4P Split-Screen:** Per-sim spring state (`P.chase_*`, `P.action_*`, `P.hood_max_*`) and `CAM_CYCLE_VIEW[G.local_cam[p] % CAM_CYCLE_COUNT] != CAR_VIEW_ROOF` ensure all 4 viewports are independent and own-car meshes/shadows render in every view except Bumper Cam.
 
 ---

@@ -195,6 +195,7 @@ typedef struct {
   float cam_near;
   float cam_blur;     /* the radial blur's strength (clGraphicFrame::setBlur clamps it to 0..1) */
   int view;           /* the play view now (CAR_VIEW_ROOF or CAR_VIEW_BEHIND): the HUD's dials sit by it */
+  int cinematic;      /* 1 when Stationary Cinematic Cam (idle or manual toggle) is active */
   int mirror;         /* the back mirror's camera below is this frame's (the roof view only) */
   float mirror_view[16], mirror_fov, mirror_near; /* as cam_view, cam_fov (horizontal), cam_near */
   int jct_block[2];   /* junction blocks to show (ids for car_jct_block_name, 0 = none) */
@@ -409,6 +410,8 @@ void car_view(int view);
 void car_chase_feel(int feel);
 void car_chase_dist(int dist);
 void car_hood_bounds(float max_y, float max_z);
+int car_cinematic_toggle(void);
+void car_cinematic_clear(void);
 /* how much of the camera's shake shows, in tenths 0..10 (10 the arcade's own, less is a camera smoothed over the car's own frame, 0 steady) */
 void car_shake(int tenths);
 void car_cam_split(int on);

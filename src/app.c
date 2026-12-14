@@ -412,7 +412,7 @@ static struct {
   char vs_left_msg[96];
 } G;
 /* whether the camera the picture is drawn from is the chase one (the view the last arcade step read: G.camera is the player's press, which a frame in two (120 Hz) comes before the step that moves the camera, and the car, its halos and the reflections were drawn for the new view from the old one) */
-#define CAM_CHASE() (G.car.view != CAR_VIEW_ROOF)
+#define CAM_CHASE() (G.car.view != CAR_VIEW_ROOF || G.car.cinematic)
 /* Map cycle index 0..7 (ARCADE, DYNAMIC, ACTION, NO HESI, DRIFT, DRONE, HOOD, BUMPER) <-> CAR_VIEW_* */
 #define CAM_CYCLE_COUNT 8
 static const int CAM_CYCLE_VIEW[CAM_CYCLE_COUNT] = {
@@ -3005,6 +3005,14 @@ void app_cam_dist_cycle(void) {
   cam_toast_text(DIST_TOAST[G.menu.chase_dist]);
 }
 
+void app_cinematic_toggle(void) {
+  if (!app_racing() || G.local_phase != 0) return;
+  int r = car_cinematic_toggle();
+  if (r == 1) cam_toast_text("CINEMATIC CAM");
+  else if (r == 0) cam_toast_text("CINEMATIC OFF");
+  else cam_toast_text("STOP CAR FOR CINEMATIC CAM");
+}
+
 static int vs_addr_char_ok(int ch) {
   return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
          ch == '.' || ch == '-' || ch == ':';
@@ -3189,6 +3197,7 @@ void app_input(int kind, int code, int down, int repeat) {
   if (race >= 0 && !repeat) kb_track(RACE_KEY[race], down);
   if (app_racing()) {
     if (race >= 0 && !repeat) app_key(RACE_KEY[race], down); /* (app_key lets go always, presses only in a race) */
+    else if (down && !repeat && kind == BIND_PAD && code == BP_BACK) app_cinematic_toggle(); /* SELECT / Switch - : stationary cinematic cam */
     return;
   }
   if (race >= 0 && !down) app_key(RACE_KEY[race], 0); /* a key let go after the race has ended */
@@ -8493,6 +8502,7 @@ static void app_frame_body(float dt) {
   car_chase_feel(G.menu.chase_feel);
   car_chase_dist(G.menu.chase_dist);
   if (G.hud.camera_pressed) {
+    car_cinematic_clear();
     G.camera = (G.camera + 1) % CAM_CYCLE_COUNT;
     car_view(CAM_CYCLE_VIEW[G.camera]);
     cam_toast_show(G.camera);
@@ -9126,8 +9136,8 @@ static void app_frame_body(float dt) {
     /* its last 20 frames fade out (clRaceThread::race: getFade), the race fades in from it */
     float left = G.movie_len - G.movie_frame;
     if (G.movie_fade && left < MOVIE_FADE) hud_fade(&G.hud, fade_grey(G.movie_fade), 1.0f - left / MOVIE_FADE);
-  } else if (c->race.state == CAR_RACE_RUN) hud_draw(&G.hud, c, &in, G.fps);
-  else menu_finish_warm(G.n_ten ? 3 : G.vs_race || (G.rival >= 0 && G.menu.game == MENU_GAME_STORY) ? 2 : c->race.state == CAR_RACE_GOAL);
+  } else if (c->race.state == CAR_RACE_RUN && !c->cinematic) hud_draw(&G.hud, c, &in, G.fps);
+  else if (!c->cinematic) menu_finish_warm(G.n_ten ? 3 : G.vs_race || (G.rival >= 0 && G.menu.game == MENU_GAME_STORY) ? 2 : c->race.state == CAR_RACE_GOAL);
   /* a story race's goal (issue 11): the 1.5 s before the result, the screen negated with the win's or the loss's line and its face */
   if (G.goal_hold) hud_story_goal(&G.hud);
   menu_finish_draw(&G.menu);

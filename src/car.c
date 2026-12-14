@@ -226,6 +226,8 @@ static struct {
   float drone_pos[3], drone_vel[3], drone_roll, drone_phase;
   int drone_init;
   float hood_max_y, hood_max_z;
+  int idle_frames, cine_on;
+  float cine_t, last_kmh;
   int chase_init;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
@@ -235,6 +237,12 @@ static int chase_dist_mode = 0; /* 0 = NEAR, 1 = MEDIUM, 2 = FAR, 3 = HIGH */
 void car_chase_feel(int feel) { chase_feel_mode = feel < 0 ? 0 : feel > 2 ? 2 : feel; }
 void car_chase_dist(int dist) { chase_dist_mode = dist < 0 ? 0 : dist > 3 ? 3 : dist; }
 void car_hood_bounds(float max_y, float max_z) { P.hood_max_y = max_y; P.hood_max_z = max_z; }
+int car_cinematic_toggle(void) {
+  if (P.cine_on) { P.cine_on = 0; P.idle_frames = 0; return 0; }
+  if (P.last_kmh < 4.5f) { P.cine_on = 1; P.cine_t = 0.0f; return 1; }
+  return -1; /* moving too fast */
+}
+void car_cinematic_clear(void) { P.cine_on = 0; P.idle_frames = 0; }
 
 static uint32_t fbits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
@@ -1629,6 +1637,84 @@ static void read_camera(car_state *c) {
   c->cam_fov = MF(P.cam + 0x40);
   c->cam_near = MF(P.cam + 0x44);
   c->cam_blur = fminf(1.0f, fmaxf(0.0f, MF(P.cam + 0x48)));
+
+  /* Stationary Cinematic Cam: auto-triggers after 6s idle (kmh < 2.5) or manually via B / SELECT when stationary */
+  float abs_kmh = fabsf(car_kmh(c));
+  float gas_in = P.m ? MF(P.m + 0xb04u + 4) : 0.0f;
+  P.last_kmh = abs_kmh;
+  if (M32(STATE) < 4 && c->race.state == CAR_RACE_RUN) {
+    if (abs_kmh < 2.5f && gas_in < 0.05f) {
+      if (!P.cine_on && ++P.idle_frames >= 360) {
+        P.cine_on = 1;
+        P.cine_t = 0.0f;
+      }
+    } else if (abs_kmh >= 4.0f || gas_in > 0.12f) {
+      P.cine_on = 0;
+      P.idle_frames = 0;
+    }
+  } else {
+    P.cine_on = 0;
+    P.idle_frames = 0;
+  }
+  c->cinematic = P.cine_on;
+
+  if (P.cine_on) {
+    const float *B = c->body;
+    const float pos[3] = { B[12], B[13], B[14] };
+    const float rgt[3] = { B[0], B[1], B[2] };
+    const float upv[3] = { B[4], B[5], B[6] };
+    const float fwd[3] = { B[8], B[9], B[10] };
+    float my = P.hood_max_y > 8.0f ? P.hood_max_y : 13.0f;
+    float tall_add = my > 15.0f ? (my - 13.0f) * 0.55f : 0.0f;
+    P.cine_t += 1.0f / 60.0f;
+    const float shot_len = 6.5f;
+    int shot = ((int)(P.cine_t / shot_len)) % 4;
+    float lt = fmodf(P.cine_t, shot_len);
+    float ang, dist, hgt, fov;
+    if (shot == 0) {
+      /* Low Hero Orbit */
+      ang = 0.65f + lt * 0.42f;
+      dist = 33.0f + sinf(lt * 0.7f) * 2.0f;
+      hgt = 9.8f + tall_add;
+      fov = 0.88f;
+    } else if (shot == 1) {
+      /* Front 3/4 Low Headlight Sweep */
+      ang = -0.78f + lt * 0.24f;
+      dist = 27.5f;
+      hgt = 7.6f + tall_add * 0.7f;
+      fov = 0.84f;
+    } else if (shot == 2) {
+      /* Rear 3/4 Exhaust & Wing Sweep */
+      ang = 2.38f + lt * 0.24f;
+      dist = 28.5f;
+      hgt = 8.4f + tall_add * 0.8f;
+      fov = 0.86f;
+    } else {
+      /* High Crane Orbit */
+      ang = 1.15f + lt * 0.36f;
+      dist = 38.0f;
+      hgt = 22.0f + tall_add;
+      fov = 0.96f;
+    }
+    float ca = cosf(ang), sa = sinf(ang);
+    float eye[3] = {
+      pos[0] + (fwd[0] * ca + rgt[0] * sa) * dist + upv[0] * hgt,
+      pos[1] + (fwd[1] * ca + rgt[1] * sa) * dist + upv[1] * hgt,
+      pos[2] + (fwd[2] * ca + rgt[2] * sa) * dist + upv[2] * hgt
+    };
+    float at[3] = {
+      pos[0] + upv[0] * (6.2f + tall_add * 0.5f),
+      pos[1] + upv[1] * (6.2f + tall_add * 0.5f),
+      pos[2] + upv[2] * (6.2f + tall_add * 0.5f)
+    };
+    const float wup[3] = { 0.0f, 1.0f, 0.0f };
+    cam_build_lookat(c->cam_view, c->cam_pos, eye, at, wup);
+    c->cam_fov = fov;
+    c->cam_near = 1.5f;
+    c->view = P.view;
+    c->mirror = 0;
+    return;
+  }
 
   /* Custom camera overrides (Hood, Dynamic Chase, Action, No Hesi 360, Drift & FPV Drone) during active driving */
   if ((P.view == CAR_VIEW_HOOD || P.view == CAR_VIEW_CHASE || P.view == CAR_VIEW_ACTION ||

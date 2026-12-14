@@ -171,4 +171,7 @@ void app_dlc_import_path(const char *path);
 /* Cycle global camera distance (NEAR (ARCADE) / MEDIUM / FAR / HIGH) in-race (default keyboard V). */
 void app_cam_dist_cycle(void);
 
+/* Toggle Stationary Cinematic Cam when stopped (keyboard B or gamepad SELECT/-; also auto-triggers on idle). */
+void app_cinematic_toggle(void);
+
 #endif
