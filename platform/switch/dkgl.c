@@ -26,9 +26,10 @@
 #define CODE_MEM_SZ (2 * 1024 * 1024)
 
 #define BUF_SLAB_SZ (16 * 1024 * 1024)
-#define BUF_MAX_SLABS 16
+#define BUF_MAX_SLABS 32
 #define IMG_SLAB_SZ (32 * 1024 * 1024)
-#define IMG_MAX_SLABS 16
+#define IMG_MAX_SLABS 32
+#define MAX_FREE_BLKS 4096
 
 #define ALIGN_UP(x, a) (((x) + ((a) - 1)) & ~((a) - 1))
 
@@ -62,6 +63,11 @@ typedef struct {
 } dksh_hdr;
 
 typedef struct {
+  int slab;
+  uint32_t off, sz;
+} free_blk;
+
+typedef struct {
   DkMemBlock mem;
   uint8_t *cpu;
   DkGpuAddr gpu;
@@ -82,6 +88,8 @@ typedef struct {
   int is_cube;
   int is_rt;
   int w, h, mips;
+  int slab;
+  uint32_t off, sz;
   DkImageFormat fmt;
   DkImage img;
   DkImageView view;
@@ -96,6 +104,8 @@ typedef struct {
   int alive;
   int has_image;
   int w, h;
+  int slab;
+  uint32_t off, sz;
   DkImageFormat fmt;
   DkImage img;
   DkImageView view;
@@ -206,11 +216,20 @@ static struct {
   DkGpuAddr samp_desc_gpu;
   int desc_dirty;
 
-  /* Resource slabs */
+  /* Resource slabs + coalescing free-lists & 2-frame deferred frees */
   mem_slab buf_slabs[BUF_MAX_SLABS];
   int n_buf_slabs;
+  free_blk buf_free[MAX_FREE_BLKS];
+  int n_buf_free;
+  free_blk buf_defer[FB_N][MAX_FREE_BLKS];
+  int n_buf_defer[FB_N];
+
   mem_slab img_slabs[IMG_MAX_SLABS];
   int n_img_slabs;
+  free_blk img_free[MAX_FREE_BLKS];
+  int n_img_free;
+  free_blk img_defer[FB_N][MAX_FREE_BLKS];
+  int n_img_defer[FB_N];
 
   /* GL objects (1-based IDs; 0 = default/none) */
   dk_buf bufs[MAX_BUF];
@@ -284,11 +303,104 @@ static void cmdbuf_add_mem_cb(void *user, DkCmdBuf cmdbuf, size_t minReqSize) {
   dkCmdBufAddMemory(cmdbuf, mb, 0, sz);
 }
 
+static void free_list_add(free_blk *list, int *n, int slab, uint32_t off, uint32_t sz) {
+  if (sz == 0 || slab < 0) return;
+  /* Coalesce with any adjacent block in the same slab */
+  for (int i = 0; i < *n; ++i) {
+    if (list[i].slab != slab) continue;
+    if (list[i].off + list[i].sz == off) {
+      list[i].sz += sz;
+      /* Check if this now touches another block after it */
+      for (int j = 0; j < *n; ++j) {
+        if (j != i && list[j].slab == slab && list[i].off + list[i].sz == list[j].off) {
+          list[i].sz += list[j].sz;
+          list[j] = list[--(*n)];
+          break;
+        }
+      }
+      return;
+    }
+    if (off + sz == list[i].off) {
+      list[i].off = off;
+      list[i].sz += sz;
+      for (int j = 0; j < *n; ++j) {
+        if (j != i && list[j].slab == slab && list[j].off + list[j].sz == list[i].off) {
+          list[j].sz += list[i].sz;
+          list[i] = list[--(*n)];
+          break;
+        }
+      }
+      return;
+    }
+  }
+  if (*n < MAX_FREE_BLKS) {
+    list[*n].slab = slab;
+    list[*n].off = off;
+    list[*n].sz = sz;
+    (*n)++;
+  }
+}
+
+static int free_list_take(free_blk *list, int *n, uint32_t sz, uint32_t align, int *slab_out, uint32_t *off_out) {
+  int best = -1;
+  uint32_t best_waste = 0xFFFFFFFFu;
+  uint32_t best_off = 0;
+  for (int i = 0; i < *n; ++i) {
+    uint32_t aoff = ALIGN_UP(list[i].off, align);
+    uint32_t end = list[i].off + list[i].sz;
+    if (aoff >= list[i].off && aoff + sz <= end) {
+      uint32_t waste = list[i].sz - sz;
+      if (waste < best_waste) {
+        best = i;
+        best_waste = waste;
+        best_off = aoff;
+        if (waste == 0) break;
+      }
+    }
+  }
+  if (best < 0) return 0;
+  free_blk b = list[best];
+  list[best] = list[--(*n)];
+  uint32_t head = best_off - b.off;
+  uint32_t tail = (b.off + b.sz) - (best_off + sz);
+  if (head >= 4096) free_list_add(list, n, b.slab, b.off, head);
+  if (tail >= 4096) free_list_add(list, n, b.slab, best_off + sz, tail);
+  *slab_out = b.slab;
+  *off_out = best_off;
+  return 1;
+}
+
+static void defer_img_free(int slab, uint32_t off, uint32_t sz) {
+  if (sz == 0 || slab < 0) return;
+  int s = D.slot;
+  if (D.n_img_defer[s] < MAX_FREE_BLKS) {
+    D.img_defer[s][D.n_img_defer[s]++] = (free_blk){ slab, off, sz };
+  }
+}
+
+static void defer_buf_free(int slab, uint32_t off, uint32_t sz) {
+  if (sz == 0 || slab < 0) return;
+  int s = D.slot;
+  if (D.n_buf_defer[s] < MAX_FREE_BLKS) {
+    D.buf_defer[s][D.n_buf_defer[s]++] = (free_blk){ slab, off, sz };
+  }
+}
+
+static void drain_defer_slot(int s) {
+  for (int i = 0; i < D.n_img_defer[s]; ++i)
+    free_list_add(D.img_free, &D.n_img_free, D.img_defer[s][i].slab, D.img_defer[s][i].off, D.img_defer[s][i].sz);
+  D.n_img_defer[s] = 0;
+  for (int i = 0; i < D.n_buf_defer[s]; ++i)
+    free_list_add(D.buf_free, &D.n_buf_free, D.buf_defer[s][i].slab, D.buf_defer[s][i].off, D.buf_defer[s][i].sz);
+  D.n_buf_defer[s] = 0;
+}
+
 static void flush_midframe(void) {
   if (!D.ready) return;
   DkCmdList list = dkCmdBufFinishList(D.cmdbuf);
   dkQueueSubmitCommands(D.queue, list);
   dkQueueWaitIdle(D.queue);
+  for (int s = 0; s < FB_N; ++s) drain_defer_slot(s);
   for (int i = 0; i < D.n_cmd_extra; ++i) dkMemBlockDestroy(D.cmd_extra[i]);
   D.n_cmd_extra = 0;
   dkCmdBufClear(D.cmdbuf);
@@ -328,6 +440,7 @@ static uint32_t ubo_alloc(uint32_t sz, uint8_t **cpu_out, DkGpuAddr *gpu_out) {
 }
 
 static int buf_slab_alloc(uint32_t sz, uint32_t align, int *slab_out, uint32_t *off_out) {
+  if (free_list_take(D.buf_free, &D.n_buf_free, sz, align, slab_out, off_out)) return 0;
   for (int i = 0; i < D.n_buf_slabs; ++i) {
     uint32_t off = ALIGN_UP(D.buf_slabs[i].used, align);
     if (off + sz <= D.buf_slabs[i].cap) {
@@ -336,6 +449,13 @@ static int buf_slab_alloc(uint32_t sz, uint32_t align, int *slab_out, uint32_t *
       *off_out = off;
       return 0;
     }
+  }
+  /* Reclaim any pending deleted buffers before allocating a new slab */
+  int pending = 0;
+  for (int s = 0; s < FB_N; ++s) pending += D.n_buf_defer[s];
+  if (pending > 0) {
+    flush_midframe();
+    if (free_list_take(D.buf_free, &D.n_buf_free, sz, align, slab_out, off_out)) return 0;
   }
   if (D.n_buf_slabs >= BUF_MAX_SLABS) return -1;
   uint32_t cap = ALIGN_UP(sz > BUF_SLAB_SZ ? sz : BUF_SLAB_SZ, DK_MEMBLOCK_ALIGNMENT);
@@ -354,14 +474,32 @@ static int buf_slab_alloc(uint32_t sz, uint32_t align, int *slab_out, uint32_t *
   return 0;
 }
 
-static int img_slab_alloc(uint32_t sz, uint32_t align, DkMemBlock *mem_out, uint32_t *off_out) {
+static int img_slab_alloc(uint32_t sz, uint32_t align, int *slab_out, DkMemBlock *mem_out, uint32_t *off_out) {
   if (align < DK_IMAGE_LINEAR_STRIDE_ALIGNMENT) align = DK_IMAGE_LINEAR_STRIDE_ALIGNMENT;
+  int sl = -1;
+  if (free_list_take(D.img_free, &D.n_img_free, sz, align, &sl, off_out)) {
+    if (slab_out) *slab_out = sl;
+    *mem_out = D.img_slabs[sl].mem;
+    return 0;
+  }
   for (int i = 0; i < D.n_img_slabs; ++i) {
     uint32_t off = ALIGN_UP(D.img_slabs[i].used, align);
     if (off + sz <= D.img_slabs[i].cap) {
       D.img_slabs[i].used = off + sz;
+      if (slab_out) *slab_out = i;
       *mem_out = D.img_slabs[i].mem;
       *off_out = off;
+      return 0;
+    }
+  }
+  /* Reclaim pending deleted textures (e.g. track switch in Story mode) before allocating another 32 MB slab */
+  int pending = 0;
+  for (int s = 0; s < FB_N; ++s) pending += D.n_img_defer[s];
+  if (pending > 0) {
+    flush_midframe();
+    if (free_list_take(D.img_free, &D.n_img_free, sz, align, &sl, off_out)) {
+      if (slab_out) *slab_out = sl;
+      *mem_out = D.img_slabs[sl].mem;
       return 0;
     }
   }
@@ -377,7 +515,8 @@ static int img_slab_alloc(uint32_t sz, uint32_t align, DkMemBlock *mem_out, uint
   s->gpu = dkMemBlockGetGpuAddr(s->mem);
   s->used = sz;
   s->cap = cap;
-  D.n_img_slabs++;
+  sl = D.n_img_slabs++;
+  if (slab_out) *slab_out = sl;
   *mem_out = s->mem;
   *off_out = 0;
   return 0;
@@ -441,11 +580,14 @@ static void make_white_tex(void) {
   DkImageLayout lay;
   dkImageLayoutInitialize(&lay, &lm);
   DkMemBlock mb;
+  int sl = -1;
   uint32_t off;
-  if (img_slab_alloc((uint32_t)dkImageLayoutGetSize(&lay), dkImageLayoutGetAlignment(&lay), &mb, &off) != 0) return;
+  uint32_t isz = (uint32_t)dkImageLayoutGetSize(&lay);
+  if (img_slab_alloc(isz, dkImageLayoutGetAlignment(&lay), &sl, &mb, &off) != 0) return;
   dkImageInitialize(&D.texs[0].img, &lay, mb, off);
   dkImageViewDefaults(&D.texs[0].view, &D.texs[0].img);
   D.texs[0].has_image = 1;
+  D.texs[0].slab = sl; D.texs[0].off = off; D.texs[0].sz = isz;
   D.texs[0].w = D.texs[0].h = D.texs[0].mips = 1;
   D.texs[0].fmt = DkImageFormat_RGBA8_Unorm;
   uint8_t *cpu; DkGpuAddr gpu;
@@ -655,6 +797,7 @@ void dkgl_present(void) {
   if (D.fence_armed[D.slot]) {
     dkFenceWait(&D.fence[D.slot], -1);
     D.fence_armed[D.slot] = 0;
+    drain_defer_slot(D.slot);
   }
   D.swap_slot = dkQueueAcquireImage(D.queue, D.swapchain);
   begin_frame_cmdbuf();
@@ -1121,6 +1264,7 @@ void dkgl_glBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum 
   b->alive = 1;
   uint32_t sz = (uint32_t)size;
   if (!b->cpu || sz > b->cap) {
+    if (b->cpu && b->cap > 0) defer_buf_free(b->slab, b->off, b->cap);
     int slab; uint32_t off;
     if (buf_slab_alloc(sz, 16, &slab, &off) != 0) return;
     b->slab = slab;
@@ -1235,8 +1379,14 @@ static void tex_alloc_image(GLuint id, DkImageFormat fmt, int w, int h, int mips
   else if (!is_cube && fmt == DkImageFormat_RGBA8_Unorm) lm.flags = DkImageFlags_Usage2DEngine;
   DkImageLayout lay;
   dkImageLayoutInitialize(&lay, &lm);
-  DkMemBlock mb; uint32_t off;
-  if (img_slab_alloc((uint32_t)dkImageLayoutGetSize(&lay), dkImageLayoutGetAlignment(&lay), &mb, &off) != 0) {
+  if (t->has_image && t->sz > 0) {
+    defer_img_free(t->slab, t->off, t->sz);
+    t->has_image = 0;
+    t->sz = 0;
+  }
+  DkMemBlock mb; int sl = -1; uint32_t off;
+  uint32_t isz = (uint32_t)dkImageLayoutGetSize(&lay);
+  if (img_slab_alloc(isz, dkImageLayoutGetAlignment(&lay), &sl, &mb, &off) != 0) {
     fprintf(stderr, "dkgl: out of image slab memory (%dx%d)\n", w, h);
     return;
   }
@@ -1246,6 +1396,7 @@ static void tex_alloc_image(GLuint id, DkImageFormat fmt, int w, int h, int mips
     for (int i = 0; i < 4; ++i) t->view.swizzle[i] = sw[i];
   }
   t->has_image = 1;
+  t->slab = sl; t->off = off; t->sz = isz;
   t->is_cube = is_cube;
   t->is_rt = is_rt;
   t->w = w; t->h = h; t->mips = mips; t->fmt = fmt;
@@ -1300,8 +1451,13 @@ void dkgl_glCullFace(GLenum mode) {
 }
 
 void dkgl_glDeleteBuffers(GLsizei n, const GLuint *buffers) {
-  for (GLsizei i = 0; i < n; ++i)
-    if (buffers[i] && buffers[i] < MAX_BUF) D.bufs[buffers[i]].alive = 0;
+  for (GLsizei i = 0; i < n; ++i) {
+    GLuint id = buffers[i];
+    if (id && id < MAX_BUF) {
+      if (D.bufs[id].cpu && D.bufs[id].cap > 0) defer_buf_free(D.bufs[id].slab, D.bufs[id].off, D.bufs[id].cap);
+      memset(&D.bufs[id], 0, sizeof(dk_buf));
+    }
+  }
 }
 
 void dkgl_glDeleteFramebuffers(GLsizei n, const GLuint *framebuffers) {
@@ -1314,16 +1470,23 @@ void dkgl_glDeleteProgram(GLuint program) {
 }
 
 void dkgl_glDeleteRenderbuffers(GLsizei n, const GLuint *renderbuffers) {
-  for (GLsizei i = 0; i < n; ++i)
-    if (renderbuffers[i] && renderbuffers[i] < MAX_RBO) D.rbos[renderbuffers[i]].alive = 0;
+  for (GLsizei i = 0; i < n; ++i) {
+    GLuint id = renderbuffers[i];
+    if (id && id < MAX_RBO) {
+      if (D.rbos[id].has_image && D.rbos[id].sz > 0) defer_img_free(D.rbos[id].slab, D.rbos[id].off, D.rbos[id].sz);
+      memset(&D.rbos[id], 0, sizeof(dk_rbo));
+    }
+  }
 }
 
 void dkgl_glDeleteTextures(GLsizei n, const GLuint *textures) {
   for (GLsizei i = 0; i < n; ++i) {
     GLuint id = textures[i];
     if (id && id < MAX_TEX) {
+      if (D.texs[id].has_image && D.texs[id].sz > 0) defer_img_free(D.texs[id].slab, D.texs[id].off, D.texs[id].sz);
       D.texs[id].alive = 0;
       D.texs[id].has_image = 0;
+      D.texs[id].sz = 0;
     }
   }
 }
@@ -1615,11 +1778,18 @@ void dkgl_glRenderbufferStorage(GLenum target, GLenum internalformat, GLsizei wi
   lm.dimensions[1] = (uint32_t)height;
   DkImageLayout lay;
   dkImageLayoutInitialize(&lay, &lm);
-  DkMemBlock mb; uint32_t off;
-  if (img_slab_alloc((uint32_t)dkImageLayoutGetSize(&lay), dkImageLayoutGetAlignment(&lay), &mb, &off) != 0) return;
+  if (r->has_image && r->sz > 0) {
+    defer_img_free(r->slab, r->off, r->sz);
+    r->has_image = 0;
+    r->sz = 0;
+  }
+  DkMemBlock mb; int sl = -1; uint32_t off;
+  uint32_t isz = (uint32_t)dkImageLayoutGetSize(&lay);
+  if (img_slab_alloc(isz, dkImageLayoutGetAlignment(&lay), &sl, &mb, &off) != 0) return;
   dkImageInitialize(&r->img, &lay, mb, off);
   dkImageViewDefaults(&r->view, &r->img);
   r->has_image = 1;
+  r->slab = sl; r->off = off; r->sz = isz;
   r->w = width; r->h = height; r->fmt = fmt;
 }
 
