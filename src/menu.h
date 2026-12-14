@@ -598,6 +598,7 @@ typedef struct {
   int lab_turn;          /* 0..5 -> 50% (HEAVY), 75% (WIDE), 100%, 135% (SHARP), 175% (RAZOR), 225% (MONSTER) */
   int lab_sim_spd;       /* 0..4 -> 50%, 75%, 100%, 125%, 150% */
   int lab_no_traffic;    /* 0 NORMAL, 1 OFF */
+  int lab_cam_fixed;     /* 0 SCALE WITH CAR, 1 FIXED (NORMAL) */
   int lab_row;           /* focused row on MENU_LAB */
   int lab_launch_req;    /* 1..4 when LAUNCH is pressed on MENU_LAB (mode + 1) */
   char local_pad_names[4][48]; /* connected SDL controller names for slots 0..3 */

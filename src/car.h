@@ -418,6 +418,7 @@ typedef struct {
   float turn_mul;       /* 0.50 .. 2.25 (1.0 = normal; scales yaw agility / steering sharpness) */
   float sim_speed;      /* 0.50 .. 1.50 (1.0 = normal) */
   int no_traffic;       /* 0 = NORMAL, 1 = OFF */
+  int cam_fixed;        /* 0 = SCALE WITH CAR, 1 = FIXED NORMAL (RC-on-highway / close monster look) */
 } car_lab_cfg;
 
 void car_lab_set(const car_lab_cfg *cfg);

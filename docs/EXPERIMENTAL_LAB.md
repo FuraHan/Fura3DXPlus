@@ -29,6 +29,7 @@
 | **PRESET** | `CUSTOM`, `MICRO RC`, `GIANT CARS`, `NO PENALTY`, `HYPER SPEED`, `ICE DRIFT`, `SLOW-MO CHAOS` |
 | **PLAYER CAR SIZE** | `35% (MICRO)` .. `225% (GIANT)` (also scales Hood Cam mount height cleanly) |
 | **RIVAL / TRAFFIC SIZE** | `MATCH PLAYER`, `35% (MICRO)` .. `200% (GIANT)` |
+| **CAMERA SCALE** | `SCALE WITH CAR` (car normal, world scales) or `FIXED (NORMAL)` (normal camera for tiny RC / giant car look) |
 | **SPEED PENALTY** | `NORMAL`, `REDUCED (50%)`, `NONE (0%)`, `BOUNCE BOOST` |
 | **POWER / TOP SPEED** | `50%` .. `200% (HYPER)` (up to ~600 km/h, safely capped for road-spline stability) |
 | **TIRE GRIP** | `ICE (35%)`, `SLIPPERY (65%)`, `NORMAL`, `SUPER GRIP`, `RAILS (200%)` |

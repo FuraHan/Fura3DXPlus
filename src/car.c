@@ -238,7 +238,7 @@ static struct {
 
 static int chase_feel_mode = 1; /* 0 = TIGHT, 1 = BALANCED, 2 = LOOSE */
 static int chase_dist_mode = 0; /* 0 = NEAR, 1 = MEDIUM, 2 = FAR, 3 = HIGH */
-static car_lab_cfg LAB = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
+static car_lab_cfg LAB = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0 };
 void car_lab_set(const car_lab_cfg *cfg) {
   if (!cfg || !cfg->active) { car_lab_reset(); return; }
   LAB = *cfg;
@@ -255,14 +255,14 @@ void car_lab_set(const car_lab_cfg *cfg) {
 }
 static int lab_test_inited = 0, lab_test_on = 0, lab_test_gas = 0;
 static float lab_test_steer = 0.0f;
-static car_lab_cfg lab_test_cfg = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
+static car_lab_cfg lab_test_cfg = { 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0 };
 static void lab_test_parse(void) {
   if (lab_test_inited) return;
   lab_test_inited = 1;
   const char *e = getenv("MT3DX_LAB_TEST");
   if (!e || !*e) return;
   lab_test_on = 1;
-  lab_test_cfg = (car_lab_cfg){ 1, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
+  lab_test_cfg = (car_lab_cfg){ 1, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0 };
   const char *p = e;
   while (*p) {
     if (!strncmp(p, "active=", 7)) lab_test_cfg.active = atoi(p + 7);
@@ -273,6 +273,7 @@ static void lab_test_parse(void) {
     else if (!strncmp(p, "turn=", 5)) lab_test_cfg.turn_mul = (float)atof(p + 5);
     else if (!strncmp(p, "speed=", 6)) lab_test_cfg.sim_speed = (float)atof(p + 6);
     else if (!strncmp(p, "notraf=", 7)) lab_test_cfg.no_traffic = atoi(p + 7);
+    else if (!strncmp(p, "camfix=", 7)) lab_test_cfg.cam_fixed = atoi(p + 7);
     else if (!strncmp(p, "gas=", 4)) lab_test_gas = atoi(p + 4);
     else if (!strncmp(p, "steer=", 6)) lab_test_steer = (float)atof(p + 6);
     while (*p && *p != ',') ++p;
@@ -283,7 +284,7 @@ static void lab_test_parse(void) {
 void car_lab_reset(void) {
   lab_test_parse();
   if (lab_test_on) { LAB = lab_test_cfg; return; }
-  LAB = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
+  LAB = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0 };
 }
 const car_lab_cfg *car_lab_get(void) { return &LAB; }
 void car_chase_feel(int feel) { chase_feel_mode = feel < 0 ? 0 : feel > 2 ? 2 : feel; }
@@ -1673,7 +1674,7 @@ static void lab_scale_cam(car_state *c) {
   /* Experimental Lab: scale camera eye around the car's ground origin by LAB.car_scale
    * so the player's car stays the EXACT same size on screen while the surrounding
    * highway, signs, and normal-sized traffic feel giant (Micro RC) or tiny (Giant Car). */
-  if (!LAB.active || LAB.car_scale == 1.0f || M32(STATE) >= 4) return;
+  if (!LAB.active || LAB.cam_fixed || LAB.car_scale == 1.0f || M32(STATE) >= 4) return;
   float cs = LAB.car_scale;
   const float *B = c->body;
   float px = B[12], py = B[13], pz = B[14];

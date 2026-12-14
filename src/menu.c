@@ -3111,7 +3111,7 @@ static void have_enter(menu_state *m);
 static void menu_lab_to_cfg(const menu_state *m, car_lab_cfg *out) {
   if (!out) return;
   if (!m || !m->lab_active) {
-    *out = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0 };
+    *out = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0 };
     return;
   }
   int cs = m->lab_car_scale >= 0 && m->lab_car_scale < 7 ? m->lab_car_scale : 3;
@@ -3129,6 +3129,7 @@ static void menu_lab_to_cfg(const menu_state *m, car_lab_cfg *out) {
   out->turn_mul      = LAB_TURNS[tn];
   out->sim_speed     = LAB_SIM_SPDS[ss];
   out->no_traffic    = m->lab_no_traffic != 0;
+  out->cam_fixed     = m->lab_cam_fixed != 0;
 }
 
 void menu_lab_apply(const menu_state *m) {
@@ -3168,6 +3169,7 @@ static void lab_reset_defaults(menu_state *m) {
   m->lab_turn = 2;       /* 100% */
   m->lab_sim_spd = 2;    /* 100% */
   m->lab_no_traffic = 0; /* NORMAL */
+  m->lab_cam_fixed = 0;  /* SCALE WITH CAR */
 }
 
 static int lab_rows(menu_state *m, orow r[14]) {
@@ -3175,6 +3177,7 @@ static int lab_rows(menu_state *m, orow r[14]) {
   static const char *const PRESETS[7] = { "CUSTOM", "MICRO RC", "GIANT CARS", "NO PENALTY", "HYPER SPEED", "ICE DRIFT", "SLOW-MO CHAOS" };
   static const char *const CSCL[7]    = { "35% (MICRO)", "50% (MINI)", "75%", "100% (NORMAL)", "135%", "175% (BIG)", "225% (GIANT)" };
   static const char *const TSCL[7]    = { "MATCH PLAYER", "35% (MICRO)", "50% (MINI)", "75%", "100% (NORMAL)", "150% (BIG)", "200% (GIANT)" };
+  static const char *const CAMS[2]    = { "SCALE WITH CAR", "FIXED (NORMAL)" };
   static const char *const PEN[4]     = { "NORMAL", "REDUCED (50%)", "NONE (0%)", "BOUNCE BOOST" };
   static const char *const PWR[7]     = { "50%", "75%", "100% (NORMAL)", "125%", "150%", "175%", "200% (HYPER)" };
   static const char *const GRP[5]     = { "ICE (35%)", "SLIPPERY (65%)", "NORMAL", "SUPER GRIP", "RAILS (200%)" };
@@ -3186,6 +3189,7 @@ static int lab_rows(menu_state *m, orow r[14]) {
   r[n++] = (orow){ "PRESET", "PICK A READY-MADE CHAOS PRESET OR TWEAK THE SLIDERS BELOW FOR CUSTOM", OK_STEP, &m->lab_preset, 6, PRESETS };
   r[n++] = (orow){ "PLAYER CAR SIZE", "SCALE PLAYER CAR MESH, WHEELS & CAMERAS (35% MICRO RC TO 225% MONSTER)", OK_STEP, &m->lab_car_scale, 6, CSCL };
   r[n++] = (orow){ "RIVAL / TRAFFIC SIZE", "SCALE TRAFFIC & AI RIVALS INDEPENDENTLY (OR MATCH PLAYER SIZE)", OK_STEP, &m->lab_traf_scale, 6, TSCL };
+  r[n++] = (orow){ "CAMERA SCALE", "SCALE WITH CAR KEEPS CAR NORMAL SIZE; FIXED KEEPS NORMAL CAMERA FOR TINY RC / GIANT LOOK", OK_STEP, &m->lab_cam_fixed, 1, CAMS };
   r[n++] = (orow){ "SPEED PENALTY", "WALL & TRAFFIC CRASH SLOWDOWN: NONE KEEPS FULL SPEED, BOUNCE BOOST ACCELERATES", OK_STEP, &m->lab_penalty, 3, PEN };
   r[n++] = (orow){ "POWER / TOP SPEED", "MULTIPLY ACCELERATION & TOP SPEED (UP TO ~600 KM/H AT 200%)", OK_STEP, &m->lab_power, 6, PWR };
   r[n++] = (orow){ "TIRE GRIP", "ICE FOR ENDLESS DRIFTS OR RAILS FOR EXTREME CORNERING GRIP", OK_STEP, &m->lab_grip, 4, GRP };
@@ -3196,7 +3200,7 @@ static int lab_rows(menu_state *m, orow r[14]) {
   r[n++] = (orow){ "LAUNCH EXPERIMENTAL LAB", "ENTER SELECTED LOCAL MODE WITH ALL LAB MODIFIERS ACTIVE", OK_ACT, &LAB_LAUNCH_ID };
   return n;
 }
-#define LAB_DY 17.8f
+#define LAB_DY 16.5f
 
 void menu_lab_open(menu_state *m) {
   go(m, MENU_LAB);
@@ -3218,14 +3222,15 @@ static void lab_step(menu_state *m, const menu_in *in) {
   orow r[14];
   int n = lab_rows(m, r);
   int prev_preset = m->lab_preset;
-  int prev_vals[8] = { m->lab_car_scale, m->lab_traf_scale, m->lab_penalty, m->lab_power, m->lab_grip, m->lab_turn, m->lab_sim_spd, m->lab_no_traffic };
+  int prev_vals[9] = { m->lab_car_scale, m->lab_traf_scale, m->lab_cam_fixed, m->lab_penalty, m->lab_power, m->lab_grip, m->lab_turn, m->lab_sim_spd, m->lab_no_traffic };
   int act = optl_step(m, r, n, &m->lab_row, in);
   if (m->lab_preset != prev_preset && m->lab_preset > 0) {
     lab_apply_preset(m, m->lab_preset);
   } else if (m->lab_car_scale != prev_vals[0] || m->lab_traf_scale != prev_vals[1] ||
-             m->lab_penalty != prev_vals[2] || m->lab_power != prev_vals[3] ||
-             m->lab_grip != prev_vals[4] || m->lab_turn != prev_vals[5] ||
-             m->lab_sim_spd != prev_vals[6] || m->lab_no_traffic != prev_vals[7]) {
+             m->lab_cam_fixed != prev_vals[2] || m->lab_penalty != prev_vals[3] ||
+             m->lab_power != prev_vals[4] || m->lab_grip != prev_vals[5] ||
+             m->lab_turn != prev_vals[6] || m->lab_sim_spd != prev_vals[7] ||
+             m->lab_no_traffic != prev_vals[8]) {
     m->lab_preset = 0; /* user tweaked a slider manually -> CUSTOM */
   }
   if (act && m->lab_row >= 0 && m->lab_row < n && r[m->lab_row].kind == OK_ACT) {
