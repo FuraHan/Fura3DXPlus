@@ -126,8 +126,9 @@ typedef struct {
   int mip;      /* the textures' sharpness (HUD OPTIONS): 0 soft .. 3 sharpest (the mip bias 0, -1, -2, -3), 2 by default */
   int rum[4];   /* the controller vibration (MENU_RUMBLE), each in tenths 0..10: overall, wall hits, expansion joints, tyre slip */
   int cam_shake; /* the camera shake in tenths 0..10 (CAMERA SHAKE in the game options): 10 is the arcade's own, 0 a steady view */
-  int default_cam; /* DEFAULT CAMERA (0 ARCADE CHASE, 1 DYNAMIC CHASE, 2 HOOD, 3 BUMPER) */
+  int default_cam; /* DEFAULT CAMERA (0 ARCADE CHASE, 1 DYNAMIC CHASE, 2 ACTION CAM, 3 HOOD, 4 BUMPER) */
   int chase_feel;  /* CHASE CAM FEEL (0 TIGHT, 1 BALANCED, 2 LOOSE) */
+  int chase_dist;  /* CHASE CAM DISTANCE (0 NEAR, 1 MEDIUM, 2 FAR, 3 HIGH) */
   int rum_row;  /* the vibration screen's row */
   int disp_row; /* the display options screen's row (MENU_DISPLAY, PC) */
   int gfx_row;  /* the graphics screen's row (MENU_GRAPHICS) */

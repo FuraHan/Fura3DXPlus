@@ -259,7 +259,8 @@ enum {
   CAR_VIEW_BEHIND = 1, /* Arcade Rigid Chase cam */
   CAR_VIEW_HOOD   = 2, /* Bonnet / Hood cam (renders own car hood) */
   CAR_VIEW_CHASE  = 3, /* Dynamic / Traditional spring-damped Chase cam */
-  CAR_VIEW_COUNT  = 4
+  CAR_VIEW_ACTION = 4, /* Experimental Need for Speed style Action Cam (swing, banking roll, speed pullback) */
+  CAR_VIEW_COUNT  = 5
 };
 
 /* The course cards of the arcade's course select (menu_layout_ta_course), in their order:
@@ -403,6 +404,7 @@ int car_title_list(const unsigned char *data, int n, int out[3]);
 void car_view(int view);
 /* Dynamic Chase Cam feel: 0 = TIGHT, 1 = BALANCED (default), 2 = LOOSE */
 void car_chase_feel(int feel);
+void car_chase_dist(int dist);
 /* how much of the camera's shake shows, in tenths 0..10 (10 the arcade's own, less is a camera smoothed over the car's own frame, 0 steady) */
 void car_shake(int tenths);
 void car_cam_split(int on);

@@ -220,14 +220,17 @@ static struct {
   float ai_target_sx, ai_steer_bias, ai_urgency, ai_steer;
   float ai_prev_psi, ai_dpsi;
   int ai_psi_ok;
-  /* Dynamic Chase Cam spring state (per-sim so 2P-4P split-screen is independent) */
+  /* Dynamic Chase & Action Cam spring state (per-sim so 2P-4P split-screen is independent) */
   float chase_yaw, chase_yaw_v, chase_dist, chase_fov;
+  float action_roll, action_lat, action_prev_kmh, action_phase;
   int chase_init;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
 
 static int chase_feel_mode = 1; /* 0 = TIGHT, 1 = BALANCED, 2 = LOOSE */
+static int chase_dist_mode = 0; /* 0 = NEAR, 1 = MEDIUM, 2 = FAR, 3 = HIGH */
 void car_chase_feel(int feel) { chase_feel_mode = feel < 0 ? 0 : feel > 2 ? 2 : feel; }
+void car_chase_dist(int dist) { chase_dist_mode = dist < 0 ? 0 : dist > 3 ? 3 : dist; }
 
 static uint32_t fbits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
@@ -1622,8 +1625,8 @@ static void read_camera(car_state *c) {
   c->cam_near = MF(P.cam + 0x44);
   c->cam_blur = fminf(1.0f, fmaxf(0.0f, MF(P.cam + 0x48)));
 
-  /* Custom camera overrides (Hood Cam & Dynamic/Traditional Chase Cam) during active driving */
-  if ((P.view == CAR_VIEW_HOOD || P.view == CAR_VIEW_CHASE) && M32(STATE) < 4) {
+  /* Custom camera overrides (Hood Cam, Dynamic Chase Cam & Experimental NFS Action Cam) during active driving */
+  if ((P.view == CAR_VIEW_HOOD || P.view == CAR_VIEW_CHASE || P.view == CAR_VIEW_ACTION) && M32(STATE) < 4) {
     const float *B = c->body;
     const float pos[3] = { B[12], B[13], B[14] };
     const float upv[3] = { B[4], B[5], B[6] };
@@ -1648,59 +1651,126 @@ static void read_camera(car_state *c) {
       c->cam_fov = 1.16f + 0.11f * sfrac;
       c->cam_near = 1.5f;
     } else {
-      /* Dynamic / Traditional Racing Chase Cam: critically-damped spring trailing velocity heading */
+      /* Distance presets: 0 NEAR, 1 MEDIUM, 2 FAR, 3 HIGH */
+      static const float DIST_BASE[4] = { 43.5f, 52.0f, 61.5f, 59.0f };
+      static const float DIST_HGT[4]  = { 14.8f, 16.8f, 19.0f, 25.5f };
+      static const float DIST_AT_Y[4] = {  8.6f,  9.4f, 10.2f,  9.0f };
+      int dm = chase_dist_mode < 0 ? 0 : chase_dist_mode > 3 ? 3 : chase_dist_mode;
+      int is_action = (P.view == CAR_VIEW_ACTION);
+
       float car_yaw = atan2f(fwd[0], fwd[2]);
       float target_yaw = car_yaw;
-      if (c->vel_ok && kmh > 30.0f) {
+      float slip_diff = 0.0f;
+      if (c->vel_ok && kmh > 25.0f) {
         float vh = sqrtf(c->vel[0] * c->vel[0] + c->vel[2] * c->vel[2]);
         if (vh > 0.5f) {
           float vyaw = atan2f(c->vel[0], c->vel[2]);
           float diff = cam_wrap_pi(vyaw - car_yaw);
           if (fabsf(diff) < 1.2f) { /* ignore reverse */
-            float blend = (kmh - 30.0f) / 60.0f;
+            float blend = (kmh - 25.0f) / 60.0f;
             if (blend > 1.0f) blend = 1.0f;
-            float w = (chase_feel_mode == 0) ? 0.45f : (chase_feel_mode == 2) ? 0.80f : 0.65f;
+            float w = is_action ? 0.82f : ((chase_feel_mode == 0) ? 0.45f : (chase_feel_mode == 2) ? 0.80f : 0.65f);
             target_yaw = cam_wrap_pi(car_yaw + diff * blend * w);
+            slip_diff = diff * blend;
           }
         }
       }
+      const float dt = 1.0f / 60.0f;
       if (!P.chase_init) {
         P.chase_yaw = car_yaw;
         P.chase_yaw_v = 0.0f;
-        P.chase_dist = 44.0f;
-        P.chase_fov = 1.14f;
+        P.chase_dist = DIST_BASE[dm];
+        P.chase_fov = is_action ? 1.18f : 1.14f;
+        P.action_roll = 0.0f;
+        P.action_lat = 0.0f;
+        P.action_prev_kmh = kmh;
+        P.action_phase = 0.0f;
         P.chase_init = 1;
       } else {
-        const float dt = 1.0f / 60.0f;
-        const float omega = (chase_feel_mode == 0) ? 10.5f : (chase_feel_mode == 2) ? 4.8f : 7.2f;
-        const float zeta = 0.92f;
+        float omega = (chase_feel_mode == 0) ? 10.5f : (chase_feel_mode == 2) ? 4.8f : 7.2f;
+        if (is_action) omega *= 0.72f; /* NFS Action Cam lags wider in corners for dramatic 3/4 view */
+        const float zeta = is_action ? 0.86f : 0.92f;
         float err = cam_wrap_pi(target_yaw - P.chase_yaw);
         P.chase_yaw_v += (omega * omega * err - 2.0f * zeta * omega * P.chase_yaw_v) * dt;
         P.chase_yaw = cam_wrap_pi(P.chase_yaw + P.chase_yaw_v * dt);
       }
-      float tdist = 43.5f + 7.5f * sfrac;
-      P.chase_dist += (tdist - P.chase_dist) * 0.08f;
-      float tfov = 1.14f + 0.16f * sfrac;
-      P.chase_fov += (tfov - P.chase_fov) * 0.08f;
 
-      float cfwd[3] = { sinf(P.chase_yaw), fwd[1] * 0.55f, cosf(P.chase_yaw) };
-      float cl = sqrtf(cfwd[0] * cfwd[0] + cfwd[1] * cfwd[1] + cfwd[2] * cfwd[2]);
-      if (cl > 1e-5f) { cfwd[0] /= cl; cfwd[1] /= cl; cfwd[2] /= cl; }
-      float eye[3] = {
-        pos[0] - cfwd[0] * P.chase_dist,
-        pos[1] - cfwd[1] * P.chase_dist + 14.8f,
-        pos[2] - cfwd[2] * P.chase_dist
-      };
-      float at[3] = {
-        pos[0] + fwd[0] * 16.0f,
-        pos[1] + fwd[1] * 16.0f + 8.6f,
-        pos[2] + fwd[2] * 16.0f
-      };
-      const float wup[3] = { 0.0f, 1.0f, 0.0f };
-      cam_build_lookat(c->cam_view, c->cam_pos, eye, at, wup);
-      c->cam_fov = P.chase_fov;
+      if (is_action) {
+        /* Experimental Need for Speed Action Cam: low aggressive stance, accel pullback, cornering swing & Dutch roll */
+        float accel = kmh - P.action_prev_kmh;
+        P.action_prev_kmh = kmh;
+        if (accel < -2.0f) accel = -2.0f;
+        if (accel > 4.0f) accel = 4.0f;
+        float yaw_lag = cam_wrap_pi(car_yaw - P.chase_yaw);
+        float turn_sig = yaw_lag * 1.4f - slip_diff * 0.7f;
+        if (turn_sig > 0.35f) turn_sig = 0.35f;
+        if (turn_sig < -0.35f) turn_sig = -0.35f;
+
+        float tdist = (DIST_BASE[dm] - 3.0f) + 13.5f * sfrac + accel * 2.2f;
+        P.chase_dist += (tdist - P.chase_dist) * 0.07f;
+        float tfov = 1.18f + 0.24f * sfrac + (accel > 0.0f ? accel * 0.018f : 0.0f);
+        P.chase_fov += (tfov - P.chase_fov) * 0.08f;
+
+        float tlat = -turn_sig * 22.0f; /* swing camera outside the corner to reveal side profile */
+        P.action_lat += (tlat - P.action_lat) * 0.08f;
+        float troll = turn_sig * 0.22f; /* subtle +/-4.4 deg Dutch-angle banking into turn */
+        P.action_roll += (troll - P.action_roll) * 0.08f;
+
+        P.action_phase += dt * (22.0f + 26.0f * sfrac);
+        float rumble = (kmh > 200.0f) ? ((kmh - 200.0f) / 140.0f) : 0.0f;
+        if (rumble > 1.0f) rumble = 1.0f;
+        float sh_y = sinf(P.action_phase * 1.7f) * 0.14f * rumble;
+        float sh_x = cosf(P.action_phase * 2.3f) * 0.10f * rumble;
+
+        float cfwd[3] = { sinf(P.chase_yaw), fwd[1] * 0.50f, cosf(P.chase_yaw) };
+        float cl = sqrtf(cfwd[0] * cfwd[0] + cfwd[1] * cfwd[1] + cfwd[2] * cfwd[2]);
+        if (cl > 1e-5f) { cfwd[0] /= cl; cfwd[1] /= cl; cfwd[2] /= cl; }
+        /* Right vector perpendicular to cfwd on XZ plane */
+        float crgt[3] = { cfwd[2], 0.0f, -cfwd[0] };
+        float rl = sqrtf(crgt[0] * crgt[0] + crgt[2] * crgt[2]);
+        if (rl > 1e-5f) { crgt[0] /= rl; crgt[2] /= rl; }
+
+        float h_eye = (DIST_HGT[dm] - 2.4f) - 1.2f * sfrac; /* drops lower at high speed */
+        float eye[3] = {
+          pos[0] - cfwd[0] * P.chase_dist + crgt[0] * (P.action_lat + sh_x),
+          pos[1] - cfwd[1] * P.chase_dist + h_eye + sh_y,
+          pos[2] - cfwd[2] * P.chase_dist + crgt[2] * (P.action_lat + sh_x)
+        };
+        float at[3] = {
+          pos[0] + fwd[0] * 22.0f + crgt[0] * (P.action_lat * 0.25f),
+          pos[1] + fwd[1] * 22.0f + (DIST_AT_Y[dm] - 0.8f),
+          pos[2] + fwd[2] * 22.0f + crgt[2] * (P.action_lat * 0.25f)
+        };
+        float sr = sinf(P.action_roll), cr = cosf(P.action_roll);
+        float rup[3] = { crgt[0] * sr, cr, crgt[2] * sr };
+        cam_build_lookat(c->cam_view, c->cam_pos, eye, at, rup);
+        c->cam_fov = P.chase_fov;
+      } else {
+        /* Dynamic / Traditional Racing Chase Cam */
+        float tdist = DIST_BASE[dm] + 7.5f * sfrac;
+        P.chase_dist += (tdist - P.chase_dist) * 0.08f;
+        float tfov = 1.14f + 0.16f * sfrac;
+        P.chase_fov += (tfov - P.chase_fov) * 0.08f;
+
+        float cfwd[3] = { sinf(P.chase_yaw), fwd[1] * 0.55f, cosf(P.chase_yaw) };
+        float cl = sqrtf(cfwd[0] * cfwd[0] + cfwd[1] * cfwd[1] + cfwd[2] * cfwd[2]);
+        if (cl > 1e-5f) { cfwd[0] /= cl; cfwd[1] /= cl; cfwd[2] /= cl; }
+        float eye[3] = {
+          pos[0] - cfwd[0] * P.chase_dist,
+          pos[1] - cfwd[1] * P.chase_dist + DIST_HGT[dm],
+          pos[2] - cfwd[2] * P.chase_dist
+        };
+        float at[3] = {
+          pos[0] + fwd[0] * 16.0f,
+          pos[1] + fwd[1] * 16.0f + DIST_AT_Y[dm],
+          pos[2] + fwd[2] * 16.0f
+        };
+        const float wup[3] = { 0.0f, 1.0f, 0.0f };
+        cam_build_lookat(c->cam_view, c->cam_pos, eye, at, wup);
+        c->cam_fov = P.chase_fov;
+      }
     }
-  } else if (P.view != CAR_VIEW_CHASE) {
+  } else if (P.view != CAR_VIEW_CHASE && P.view != CAR_VIEW_ACTION) {
     P.chase_init = 0;
   }
 

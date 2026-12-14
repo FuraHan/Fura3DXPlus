@@ -47,6 +47,29 @@ static void bgm_rebuild_sources(void) {
   }
 }
 
+static int is_supported_audio(const char *name) {
+  if (!name) return 0;
+  const char *dot = strrchr(name, '.');
+  if (!dot || dot == name) return 0;
+  static const char *const EXTS[] = {
+    ".ogg", ".wav",
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+    ".mp3", ".m4a", ".flac", ".aac", ".opus", ".wma",
+#endif
+    NULL
+  };
+  for (int i = 0; EXTS[i]; ++i) {
+    const char *a = dot, *b = EXTS[i];
+    int eq = 1;
+    while (*a || *b) {
+      if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) { eq = 0; break; }
+      a++; b++;
+    }
+    if (eq) return 1;
+  }
+  return 0;
+}
+
 static void pretty_track_name(const char *filename, char *out, size_t out_sz) {
   if (!filename || !out || out_sz == 0) return;
   const char *base = strrchr(filename, '/');
@@ -54,11 +77,10 @@ static void pretty_track_name(const char *filename, char *out, size_t out_sz) {
   const char *bs = strrchr(base, '\\');
   if (bs) base = bs + 1;
   size_t len = strlen(base);
-  if (len > 4 && tolower((unsigned char)base[len - 4]) == '.' &&
-      tolower((unsigned char)base[len - 3]) == 'o' &&
-      tolower((unsigned char)base[len - 2]) == 'g' &&
-      tolower((unsigned char)base[len - 1]) == 'g')
-    len -= 4;
+  if (is_supported_audio(base)) {
+    const char *dot = strrchr(base, '.');
+    if (dot && dot > base) len = (size_t)(dot - base);
+  }
   if (len >= out_sz) len = out_sz - 1;
   for (size_t i = 0; i < len; ++i) {
     char c = base[i];
@@ -80,13 +102,7 @@ static void scan_ogg_dir(const char *dir_path, dlc_track_entry *out, int *out_n,
   struct dirent *de;
   while ((de = readdir(d)) != NULL && *out_n < max_n) {
     if (de->d_name[0] == '.') continue;
-    size_t nl = strlen(de->d_name);
-    if (nl < 5) continue;
-    if (tolower((unsigned char)de->d_name[nl - 4]) != '.' ||
-        tolower((unsigned char)de->d_name[nl - 3]) != 'o' ||
-        tolower((unsigned char)de->d_name[nl - 2]) != 'g' ||
-        tolower((unsigned char)de->d_name[nl - 1]) != 'g')
-      continue;
+    if (!is_supported_audio(de->d_name)) continue;
     char full[1200];
     snprintf(full, sizeof full, "%s/%s", dir_path, de->d_name);
     if (is_dir(full)) continue;

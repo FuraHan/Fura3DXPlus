@@ -2033,7 +2033,11 @@ static void draw_cardset(const menu_state *m, int clock, int bars, float screen_
   }
   if (now[1] == 3) {
     char hint[180];
-    snprintf(hint, sizeof hint, "DROP .OGG FILES INTO: %s", dlc_bgm_root_dir());
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+    snprintf(hint, sizeof hint, "DROP .OGG/.MP3/.M4A/.WAV/.FLAC INTO: %s", dlc_bgm_root_dir());
+#else
+    snprintf(hint, sizeof hint, "DROP .OGG OR .WAV FILES INTO: %s", dlc_bgm_root_dir());
+#endif
     hud_ui_text(hint, 24.0f * k16, 352.0f * k16, 1.65f, 0.55f, 0.90f, 1.0f, 0.95f);
   } else if (now[1] >= 4) {
     char hint[180];
@@ -2539,8 +2543,9 @@ static int option_rows(menu_state *m, orow r[16]) {
 }
 
 static const char *const ASPECT_NAME[MENU_ASPECTS] = { "FREE", "4:3", "16:9" };
-static const char *const DEFCAM_NAME[4] = { "ARCADE CHASE", "DYNAMIC CHASE", "HOOD", "BUMPER" };
+static const char *const DEFCAM_NAME[5] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "HOOD", "BUMPER" };
 static const char *const CHASEFEEL_NAME[3] = { "TIGHT", "BALANCED", "LOOSE" };
+static const char *const CHASEDIST_NAME[4] = { "NEAR", "MEDIUM", "FAR", "HIGH" };
 
 /* a page of the game options (MENU_GRAPHICS, m->opt_page): GAMEPLAY how the game plays, DISPLAY how the picture reaches the screen, GRAPHICS what costs the GPU */
 static int page_rows(menu_state *m, int page, orow r[16]) {
@@ -2549,8 +2554,9 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     r[n++] = (orow){ "TIME LIMIT", "OFF: THE RACE TIMER STAYS AT 999 AND NEVER RUNS OUT. IN VERSUS THE HOST'S SETTING COUNTS", OK_SWITCH, &m->timer_on };
     r[n++] = (orow){ "MILEAGE SCREEN", "SHOW THE MILEAGE TALLY AFTER A SINGLE PLAYER GAME", OK_SWITCH, &m->milage_on };
     r[n++] = (orow){ "CAMERA SHAKE", "HOW MUCH THE VIEW SHAKES AT SPEED AND ON ROUGH ROAD. 0% KEEPS IT STEADY", OK_PCT, &m->cam_shake };
-    r[n++] = (orow){ "DEFAULT CAMERA", "STARTING CAMERA VIEW FOR RACES (CYCLE IN-RACE WITH VIEW BUTTON)", OK_STEP, &m->default_cam, 3, DEFCAM_NAME };
-    r[n++] = (orow){ "CHASE CAM FEEL", "SPRING STIFFNESS FOR DYNAMIC CHASE CAM: LOOSE SWINGS WIDER IN DRIFTS", OK_STEP, &m->chase_feel, 2, CHASEFEEL_NAME };
+    r[n++] = (orow){ "DEFAULT CAMERA", "STARTING CAMERA VIEW FOR RACES (CYCLE IN-RACE WITH VIEW BUTTON)", OK_STEP, &m->default_cam, 4, DEFCAM_NAME };
+    r[n++] = (orow){ "CHASE CAM FEEL", "SPRING STIFFNESS FOR DYNAMIC CHASE & ACTION CAM: LOOSE SWINGS WIDER IN DRIFTS", OK_STEP, &m->chase_feel, 2, CHASEFEEL_NAME };
+    r[n++] = (orow){ "CHASE CAM DISTANCE", "CAMERA DISTANCE FOR DYNAMIC CHASE & ACTION CAM: NEAR, MEDIUM, FAR OR HIGH", OK_STEP, &m->chase_dist, 3, CHASEDIST_NAME };
     r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER CAMERA", OK_SWITCH, &m->bm_on };
     r[n++] = (orow){ "BUMPER CAMERA FOV", "THE BUMPER CAMERA'S FIELD OF VIEW, IN DEGREES FROM TOP TO BOTTOM.\nARCADE IS THE ORIGINAL; HIGHER SEES MORE", OK_STEP, &m->roof_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
     r[n++] = (orow){ "ROTARY BUZZER", "THE TONE THE MAZDA ROTARY CARS SOUND AT THE REV LIMIT, AS IN THE ARCADE", OK_SWITCH, &m->rev_tone_on };
@@ -8618,7 +8624,7 @@ void menu_init(menu_state *m) {
   m->vol[6] = 3; /* (the traffic a little under the arcade's: its cars' engines, high and close, stood out) */
   m->vol[7] = 5; /* (the tyres' and brakes' squeal: the arcade's) */
   m->ten_beep = 1;
-  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->default_cam = 0, m->chase_feel = 1, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->key_alpha = 10;
+  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->default_cam = 0, m->chase_feel = 1, m->chase_dist = 0, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->key_alpha = 10;
   m->fog_lv = MENU_FOG_ARCADE, m->blur_pct = 10, m->roof_fov = 0, m->glow_on = 1; /* (FOG, SPEED BLUR, BUMPER CAMERA FOV: the arcade's) */
   m->mip = 2;
   /* (the SSAO off: its 20 ms on the Mi 6 cost the 60 fps) */
@@ -11796,6 +11802,11 @@ static void area_move(menu_state *m, int d) {
 }
 
 void menu_vs_song(menu_state *m, int pick) {
+  if (m->vs.me == m->vs.picker && bgm_set(m) >= 3) {
+    /* Free Drive or host using local Custom Music / DLC BGM pack: keep local track pick */
+    m->vs.song_set = 0;
+    return;
+  }
   int song = (pick & 31) - 2, set = pick >> 5 & 3;
   if (set > 2) set = 0;
   m->vs.song_set = set + 1;
@@ -13410,7 +13421,8 @@ int menu_update(menu_state *m, float dt) {
         m->story_pick = st_index(st_loop(m), m->story_n);
         if (m->story_pick > 111) m->story_pick = 111;
         tune_confirm_enter(m, MENU_ST_RIVAL);
-        m->song = 1 + rand() % (bgm_lines(m) - 2);
+        int bl = bgm_lines(m);
+        m->song = bl > 2 ? 1 + rand() % (bl - 2) : -1;
         menu_story_song(m, 0);
       } else if (m->screen == MENU_ST_TUNE) {
         /* the part going on (seqStTuneEff) */

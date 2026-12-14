@@ -49,10 +49,17 @@ static SDL_Thread *SDL_CreateThread(sdl_thread_fn fn, const char *name, void *ar
 #else
 #include <SDL.h>
 #endif
+#include <ctype.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(__SWITCH__) && !defined(__ANDROID__) && !defined(_WIN32)
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 #define STB_VORBIS_NO_PUSHDATA_API
 #include "stb_vorbis.c"
@@ -84,6 +91,250 @@ static struct {
 
 static void *xmalloc_frames(int frames) { return malloc((size_t)frames * 4 + 16); }
 
+static int has_ext_ci(const char *path, const char *ext) {
+  size_t pl = strlen(path), el = strlen(ext);
+  if (pl < el) return 0;
+  for (size_t i = 0; i < el; ++i)
+    if (tolower((unsigned char)path[pl - el + i]) != tolower((unsigned char)ext[i])) return 0;
+  return 1;
+}
+
+static uint16_t rd16le(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
+static uint32_t rd32le(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+/* Native RIFF/WAVE decoder (PCM 8/16/24/32-bit + IEEE float 32-bit, mono/stereo, any rate -> 44.1 kHz stereo). */
+static int decode_wav_to_bgm(const char *path, int my) {
+  FILE *f = fopen(path, "rb");
+  if (!f) return -1;
+  uint8_t hdr[12];
+  if (fread(hdr, 1, 12, f) != 12 || memcmp(hdr, "RIFF", 4) || memcmp(hdr + 8, "WAVE", 4)) {
+    fclose(f);
+    return -1;
+  }
+  uint16_t fmt_tag = 0, channels = 0, bits = 0;
+  uint32_t rate = 0, data_bytes = 0;
+  long data_pos = -1;
+  uint8_t chdr[8];
+  while (fread(chdr, 1, 8, f) == 8) {
+    uint32_t sz = rd32le(chdr + 4);
+    if (!memcmp(chdr, "fmt ", 4) && sz >= 16) {
+      uint8_t fb[16];
+      if (fread(fb, 1, 16, f) != 16) { fclose(f); return -1; }
+      fmt_tag = rd16le(fb);
+      channels = rd16le(fb + 2);
+      rate = rd32le(fb + 4);
+      bits = rd16le(fb + 14);
+      if (sz > 16) fseek(f, (long)(sz - 16), SEEK_CUR);
+    } else if (!memcmp(chdr, "data", 4)) {
+      data_pos = ftell(f);
+      data_bytes = sz;
+      break;
+    } else {
+      fseek(f, (long)(sz + (sz & 1)), SEEK_CUR);
+    }
+  }
+  if (data_pos < 0 || !rate || (channels != 1 && channels != 2) ||
+      !((fmt_tag == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32)) || (fmt_tag == 3 && bits == 32))) {
+    fclose(f);
+    return -1;
+  }
+  uint32_t bps = bits / 8;
+  uint32_t frame_bytes = channels * bps;
+  uint32_t total_src = data_bytes / frame_bytes;
+  if (total_src == 0) { fclose(f); return -1; }
+  double ratio = (double)rate / OUT_RATE;
+  int cap = (int)((double)total_src / ratio) + 64;
+  short *buf = xmalloc_frames(cap);
+  if (!buf) { fclose(f); return -1; }
+  SDL_LockMutex(B.m);
+  if (B.serial != my) { SDL_UnlockMutex(B.m); free(buf); fclose(f); return 0; }
+  free(B.buf);
+  B.buf = buf;
+  B.len = cap;
+  B.filled = B.pos = B.complete = 0;
+  B.fade = 0;
+  SDL_UnlockMutex(B.m);
+
+  static uint8_t raw[CHUNK * 8];
+  static short tmp[CHUNK * 2];
+  static short out[(CHUNK * 2 + 64) * 2];
+  uint32_t rem = total_src;
+  double rpos = 0;
+  short prev[2] = { 0, 0 };
+  while (rem > 0) {
+    uint32_t want = rem > CHUNK ? CHUNK : rem;
+    size_t got = fread(raw, frame_bytes, want, f);
+    if (got == 0) break;
+    rem -= (uint32_t)got;
+    for (size_t i = 0; i < got; ++i) {
+      for (int c = 0; c < 2; ++c) {
+        int sc = (channels == 1) ? 0 : c;
+        const uint8_t *p = raw + i * frame_bytes + (size_t)sc * bps;
+        int s16 = 0;
+        if (fmt_tag == 1 && bits == 8) s16 = ((int)p[0] - 128) << 8;
+        else if (fmt_tag == 1 && bits == 16) s16 = (int16_t)rd16le(p);
+        else if (fmt_tag == 1 && bits == 24) {
+          int32_t v = (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16));
+          if (v & 0x800000) v |= ~0xFFFFFF;
+          s16 = v >> 8;
+        } else if (fmt_tag == 1 && bits == 32) {
+          s16 = (int32_t)rd32le(p) >> 16;
+        } else {
+          float fv;
+          memcpy(&fv, p, 4);
+          if (fv > 1.0f) fv = 1.0f; else if (fv < -1.0f) fv = -1.0f;
+          s16 = (int)(fv * 32767.0f);
+        }
+        tmp[2 * i + c] = (short)s16;
+      }
+    }
+    int n = (int)got, m = 0;
+    if (rate == OUT_RATE) {
+      memcpy(out, tmp, (size_t)n * 4);
+      m = n;
+    } else {
+      for (;;) {
+        int i = (int)floor(rpos);
+        if (i + 1 > n - 1) break;
+        float frac = (float)(rpos - i);
+        for (int c = 0; c < 2; ++c) {
+          float a = i < 0 ? prev[c] : tmp[2 * i + c], b = tmp[2 * (i + 1) + c];
+          out[2 * m + c] = (short)(a + (b - a) * frac);
+        }
+        ++m;
+        rpos += ratio;
+      }
+      rpos -= n;
+      prev[0] = tmp[2 * (n - 1)];
+      prev[1] = tmp[2 * (n - 1) + 1];
+    }
+    SDL_LockMutex(B.m);
+    int aborted = (B.serial != my);
+    if (!aborted) {
+      if (m > B.len - B.filled) m = B.len - B.filled;
+      memcpy(B.buf + 2 * B.filled, out, (size_t)m * 4);
+      B.filled += m;
+    }
+    SDL_UnlockMutex(B.m);
+    if (aborted) break;
+  }
+  fclose(f);
+  SDL_LockMutex(B.m);
+  if (B.serial == my) { B.len = B.filled; B.complete = 1; }
+  SDL_UnlockMutex(B.m);
+  return 0;
+}
+
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+/* Desktop fallback decoder via ffmpeg pipe for .m4a, .mp3, .flac, .aac, .opus, .wma, etc. */
+static int decode_ffmpeg_to_bgm(const char *path, int my) {
+  FILE *fp = NULL;
+#ifdef _WIN32
+  char cmd[1400];
+  snprintf(cmd, sizeof cmd, "ffmpeg -v error -i \"%s\" -vn -f s16le -ac 2 -ar 44100 pipe:1", path);
+  fp = _popen(cmd, "rb");
+  if (!fp) return -1;
+#else
+  int pfd[2];
+  if (pipe(pfd) != 0) return -1;
+  pid_t pid = fork();
+  if (pid < 0) { close(pfd[0]); close(pfd[1]); return -1; }
+  if (pid == 0) {
+    close(pfd[0]);
+    dup2(pfd[1], STDOUT_FILENO);
+    close(pfd[1]);
+    char *const argv[] = {
+      "ffmpeg", "-v", "error", "-i", (char *)path, "-vn",
+      "-f", "s16le", "-ac", "2", "-ar", "44100", "pipe:1", NULL
+    };
+    execvp("ffmpeg", argv);
+    _exit(127);
+  }
+  close(pfd[1]);
+  fp = fdopen(pfd[0], "rb");
+  if (!fp) { close(pfd[0]); kill(pid, SIGTERM); waitpid(pid, NULL, 0); return -1; }
+#endif
+
+  int cap = OUT_RATE * 30; /* 30 seconds initial, grows dynamically */
+  short *buf = xmalloc_frames(cap);
+  if (!buf) {
+    fclose(fp);
+#ifndef _WIN32
+    kill(pid, SIGTERM); waitpid(pid, NULL, 0);
+#endif
+    return -1;
+  }
+  static short chunk[CHUNK * 2];
+  size_t first = fread(chunk, 4, CHUNK, fp);
+  if (first == 0) {
+    free(buf);
+#ifdef _WIN32
+    _pclose(fp);
+#else
+    fclose(fp); waitpid(pid, NULL, 0);
+#endif
+    return -1;
+  }
+  SDL_LockMutex(B.m);
+  if (B.serial != my) {
+    SDL_UnlockMutex(B.m);
+    free(buf);
+#ifdef _WIN32
+    _pclose(fp);
+#else
+    fclose(fp); kill(pid, SIGTERM); waitpid(pid, NULL, 0);
+#endif
+    return 0;
+  }
+  free(B.buf);
+  B.buf = buf;
+  B.len = cap;
+  B.filled = B.pos = B.complete = 0;
+  B.fade = 0;
+  memcpy(B.buf, chunk, first * 4);
+  B.filled = (int)first;
+  SDL_UnlockMutex(B.m);
+
+  int aborted = 0;
+  for (;;) {
+    size_t got = fread(chunk, 4, CHUNK, fp);
+    if (got == 0) break;
+    SDL_LockMutex(B.m);
+    if (B.serial != my) {
+      aborted = 1;
+    } else {
+      if (B.filled + (int)got > B.len) {
+        int ncap = B.len * 2;
+        if (ncap < B.filled + (int)got) ncap = B.filled + (int)got + OUT_RATE * 10;
+        if (ncap > OUT_RATE * 60 * 30) { aborted = 1; } /* 30 min safety cap */
+        else {
+          short *nb = realloc(B.buf, (size_t)ncap * 4 + 16);
+          if (nb) { B.buf = nb; B.len = ncap; }
+          else aborted = 1;
+        }
+      }
+      if (!aborted) {
+        memcpy(B.buf + 2 * B.filled, chunk, got * 4);
+        B.filled += (int)got;
+      }
+    }
+    SDL_UnlockMutex(B.m);
+    if (aborted) break;
+  }
+#ifdef _WIN32
+  _pclose(fp);
+#else
+  fclose(fp);
+  if (aborted) kill(pid, SIGTERM);
+  waitpid(pid, NULL, 0);
+#endif
+  SDL_LockMutex(B.m);
+  if (B.serial == my) { B.len = B.filled; B.complete = 1; }
+  SDL_UnlockMutex(B.m);
+  return 0;
+}
+#endif
+
 static int decoder(void *arg) {
   (void)arg;
   int done = 0;
@@ -102,10 +353,22 @@ static int decoder(void *arg) {
       snprintf(path, sizeof path, "%s", name);
     else
       snprintf(path, sizeof path, "%s/sound/bgm/%s.ogg", B.dir, name);
+
+    if (has_ext_ci(path, ".wav")) {
+      if (decode_wav_to_bgm(path, my) != 0)
+        fprintf(stderr, "bgm: cannot decode wav %s\n", path);
+      continue;
+    }
+
     int err = 0;
     stb_vorbis *v = stb_vorbis_open_filename(path, &err, NULL);
     if (!v) {
-      fprintf(stderr, "bgm: cannot play %s (no .ogg: run the BGM step of the converter) [%d]\n", name, err);
+#if !defined(__SWITCH__) && !defined(__ANDROID__)
+      if (decode_ffmpeg_to_bgm(path, my) == 0) continue;
+      fprintf(stderr, "bgm: cannot play %s (install ffmpeg for .m4a/.mp3/.flac or convert to .ogg/.wav) [%d]\n", name, err);
+#else
+      fprintf(stderr, "bgm: cannot play %s (Switch/Android supports .ogg and .wav) [%d]\n", name, err);
+#endif
       continue;
     }
     stb_vorbis_info info = stb_vorbis_get_info(v);
