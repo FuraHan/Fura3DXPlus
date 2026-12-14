@@ -1,15 +1,9 @@
-# Changelog
+# Upstream Super3DX+ Changelog
 
-What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
+> **Looking for Fura3DXPlus changes (`v1.0.0`, `v1.1.0`, Switch `deko3d`, Cameras, DLC, Custom BGM, Android Tabletop)?**
+> See **[`CHANGELOG_FURA.md`](CHANGELOG_FURA.md)**.
 
-## Nintendo Switch & Custom Features (Fura3DXPlus)
-
-- **Synced with Upstream Super3DX+ v1.2.3 (`8172c69`):** Preserves all Fura3DXPlus Switch, Android Tabletop, Local Split-Screen, Tactical AI, and networking features while pulling in all upstream v1.2.0–v1.2.3 improvements: async pipe-threaded log writer eliminating Versus input-lag spikes, smooth roof/bumper view with preserved 60 Hz shake in smooth motion, VPN LAN broadcast/reply (`net_ifs()` + `on_link()`, adapted for libnx `nifm` on Switch alongside `zerotier-nx`), per-car aero paint in Versus fly-in, double-Esc / Android Back quit confirmation, right-click BACK, `SPEED CAMERA FLASH` option, Free Drive lobby distance restore, Outrun `TOTAL TIME` + Yuuji's white R33 + whole JP cut-in lines, Story Ch. 14 ending accuracy, Gemballa Export support, `NEON GLOW`, 4 extra Time Attack courses, and `VS_BUILD 174`.
-- **Android Tabletop & Multi-Pad Support (`platform/android/`):** 16-finger touch Tabletop 2P/3P/4P split-screen with rotated/inverted player seats, 4 simultaneous Bluetooth/USB gamepads (`nativePadButtonP`/`nativePadAxisP`), native Android keyboard dialog for Online Versus host entry, and APK builder (`build.py android`).
-- **Switch `zerotier-nx` Dual-Socket Hosting & Cross-Platform Versus (`src/net.c`, `src/vs_host.c`):** Native `ztnx:ctl` IPC + dual-socket (`H.zt_fd`) room hosting on Nintendo Switch, `<save>/lan_peers.txt` unicast discovery, `yt::CBranch` Versus route-pick junction deadlock guard when a peer drops, and cross-platform LAN/Direct-IP play across Switch, Linux, Windows, macOS, and Android.
-- **2P–4P Local Split-Screen & Tactical AI (`NPC VERSUS` + CPU Seats):** Full Blur-style 2P/3P/4P split-screen with independent arcade car/map/tuning selection, full per-viewport original HUD, 3–50 km race lengths, pause (`PAUSED BY 1P..4P`), post-race `[NEW RACE | RESTART | EXIT]` spinning discs, and Story-NPC-caliber AI with traffic-gap planning, divider/traffic stuck recovery, and randomized personalities.
-- **Dedicated Switch Frontend (`platform/switch/main_switch.c`):** 8 MB main-thread stack for recompiled physics, Horizon OS `appletMainLoop()` lifecycle handling, dynamic SD folder discovery (`sdmc:/switch/Fura3DXPlus/`), safe official DVFS clock boost via `clkrst` (`sys-clk` compatible, restored on exit), native `libnx` HD Rumble, physical Switch button labels & A/B/X/Y swap detection, `nifmInitialize` + `socketInitializeDefault`, 64 KB buffered log with scrubbing, `rename()` EEXIST wrapper + `.tmp` save recovery, and touch-mouse deduplication.
-- **Unified Setup & Builders (`setup.py`, `build.py`, `tools/setup_switch.py`):** Shared `output/data/` layout across Linux, Windows, macOS, Nintendo Switch, and Android with fast incremental rebuilds.
+What upstream Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
 
 ---
 
