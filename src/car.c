@@ -223,6 +223,7 @@ static struct {
   /* Dynamic Chase & Action Cam spring state (per-sim so 2P-4P split-screen is independent) */
   float chase_yaw, chase_yaw_v, chase_dist, chase_fov;
   float action_roll, action_lat, action_prev_kmh, action_phase;
+  float hood_max_y, hood_max_z;
   int chase_init;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
@@ -231,6 +232,7 @@ static int chase_feel_mode = 1; /* 0 = TIGHT, 1 = BALANCED, 2 = LOOSE */
 static int chase_dist_mode = 0; /* 0 = NEAR, 1 = MEDIUM, 2 = FAR, 3 = HIGH */
 void car_chase_feel(int feel) { chase_feel_mode = feel < 0 ? 0 : feel > 2 ? 2 : feel; }
 void car_chase_dist(int dist) { chase_dist_mode = dist < 0 ? 0 : dist > 3 ? 3 : dist; }
+void car_hood_bounds(float max_y, float max_z) { P.hood_max_y = max_y; P.hood_max_z = max_z; }
 
 static uint32_t fbits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
 
@@ -1638,15 +1640,32 @@ static void read_camera(car_state *c) {
     if (sfrac > 1.15f) sfrac = 1.15f;
 
     if (P.view == CAR_VIEW_HOOD) {
+      /* Adapt hood camera height/forward offset to the car model's actual bounding box
+       * (prevents clipping inside tall vans like HIACE while keeping sports cars right on the hood). */
+      float my = P.hood_max_y > 8.0f ? P.hood_max_y : 13.0f;
+      float mz = P.hood_max_z > 10.0f ? P.hood_max_z : 22.0f;
+      float h_up, h_fwd, h_drop;
+      if (my > 15.0f) {
+        /* Tall cab-over van / kei (e.g. HIACE): mount cleanly above the front roof brow */
+        h_up = my + 1.4f;
+        h_fwd = mz * 0.45f;
+        h_drop = 6.8f;
+      } else {
+        /* Sports car / coupe / sedan: mount at windshield base looking out over the hood */
+        h_up = my - 1.5f;
+        if (h_up < 10.8f) h_up = 10.8f;
+        h_fwd = 4.2f;
+        h_drop = 4.8f;
+      }
       float eye[3] = {
-        pos[0] + upv[0] * 11.4f + fwd[0] * 4.2f,
-        pos[1] + upv[1] * 11.4f + fwd[1] * 4.2f,
-        pos[2] + upv[2] * 11.4f + fwd[2] * 4.2f
+        pos[0] + upv[0] * h_up + fwd[0] * h_fwd,
+        pos[1] + upv[1] * h_up + fwd[1] * h_fwd,
+        pos[2] + upv[2] * h_up + fwd[2] * h_fwd
       };
       float at[3] = {
-        eye[0] + fwd[0] * 140.0f - upv[0] * 4.8f,
-        eye[1] + fwd[1] * 140.0f - upv[1] * 4.8f,
-        eye[2] + fwd[2] * 140.0f - upv[2] * 4.8f
+        eye[0] + fwd[0] * 140.0f - upv[0] * h_drop,
+        eye[1] + fwd[1] * 140.0f - upv[1] * h_drop,
+        eye[2] + fwd[2] * 140.0f - upv[2] * h_drop
       };
       cam_build_lookat(c->cam_view, c->cam_pos, eye, at, upv);
       c->cam_fov = 1.16f + 0.11f * sfrac;

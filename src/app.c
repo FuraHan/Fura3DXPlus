@@ -2971,6 +2971,21 @@ void app_dlc_import_path(const char *path) {
   }
 }
 
+static void sync_hood_bounds(const wpk_scene *model) {
+  float max_y = 13.0f, max_z = 22.0f;
+  if (model && model->batches && model->n_batch > 0) {
+    max_y = 0.0f;
+    max_z = 0.0f;
+    for (uint32_t i = 0; i < model->n_batch; ++i) {
+      if (model->batches[i].hi[1] > max_y) max_y = model->batches[i].hi[1];
+      if (model->batches[i].hi[2] > max_z) max_z = model->batches[i].hi[2];
+    }
+    if (max_y < 8.0f) max_y = 13.0f;
+    if (max_z < 10.0f) max_z = 22.0f;
+  }
+  car_hood_bounds(max_y, max_z);
+}
+
 void app_cam_dist_cycle(void) {
   static const char *const DIST_TOAST[4] = {
     "CAM DIST: NEAR (ARCADE)",
@@ -6193,6 +6208,7 @@ static void menu_frame(float dt, double frame_start) {
         fclose(tz);
       }
       G.race_model = car_pack(col->pack);
+      sync_hood_bounds(G.race_model);
       wpk_paint(G.race_model, col->paint);
       int set = G.menu.aero[G.menu.maker][menu_slot(&G.menu)];
       if (pack_no_bodyparts(col->pack)) set = 0;
@@ -7149,6 +7165,7 @@ static void local_race_start(void) {
       return;
     }
     car_view(CAM_CYCLE_VIEW[G.local_cam[p] % CAM_CYCLE_COUNT]);
+    sync_hood_bounds(car_pack(G.local_pack[p]));
   }
   car_sim_select(0);
 

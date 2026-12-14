@@ -405,6 +405,7 @@ void car_view(int view);
 /* Dynamic Chase Cam feel: 0 = TIGHT, 1 = BALANCED (default), 2 = LOOSE */
 void car_chase_feel(int feel);
 void car_chase_dist(int dist);
+void car_hood_bounds(float max_y, float max_z);
 /* how much of the camera's shake shows, in tenths 0..10 (10 the arcade's own, less is a camera smoothed over the car's own frame, 0 steady) */
 void car_shake(int tenths);
 void car_cam_split(int on);
