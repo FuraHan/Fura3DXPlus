@@ -765,7 +765,7 @@ static int game(void *arg) {
   app_firewall_row(1); /* (the versus lobby's ALLOW THROUGH FIREWALL) */
 #endif
 #endif
-  app_dlc_pick_row(1); /* native OS file picker for importing .fura-dlc packs on PC */
+  app_dlc_pick_row(1); /* native OS file picker for importing .F3DLC packs on PC */
   bgm_init(P.data_dir);
   audio_open();
   if (P.load_ctx) {
@@ -871,7 +871,7 @@ static int game(void *arg) {
           OPENFILENAMEA ofn;
           memset(&ofn, 0, sizeof ofn);
           ofn.lStructSize = sizeof ofn;
-          ofn.lpstrFilter = "Fura3DXPlus DLC (*.fura-dlc;*.zip)\0*.fura-dlc;*.zip\0All Files (*.*)\0*.*\0";
+          ofn.lpstrFilter = "Fura3DXPlus DLC (*.F3DLC;*.f3dlc;*.zip)\0*.F3DLC;*.f3dlc;*.zip\0All Files (*.*)\0*.*\0";
           ofn.lpstrFile = picked;
           ofn.nMaxFile = (DWORD)sizeof picked;
           ofn.lpstrTitle = "Select Fura3DXPlus DLC Pack";
@@ -888,8 +888,8 @@ static int game(void *arg) {
       }
 #else
       const char *cmds[] = {
-        "zenity --file-selection --title=\"Select Fura3DXPlus DLC Pack\" --file-filter=\"Fura3DXPlus DLC (*.fura-dlc *.zip) | *.fura-dlc *.zip\" --file-filter=\"All files | *\" 2>/dev/null",
-        "kdialog --getopenfilename . \"*.fura-dlc *.zip | Fura3DXPlus DLC\" 2>/dev/null"
+        "zenity --file-selection --title=\"Select Fura3DXPlus DLC Pack\" --file-filter=\"Fura3DXPlus DLC (*.F3DLC *.f3dlc *.zip) | *.F3DLC *.f3dlc *.zip\" --file-filter=\"All files | *\" 2>/dev/null",
+        "kdialog --getopenfilename . \"*.F3DLC *.f3dlc *.zip | Fura3DXPlus DLC\" 2>/dev/null"
       };
       for (int ci = 0; ci < 2 && !ok; ++ci) {
         FILE *fp = popen(cmds[ci], "r");

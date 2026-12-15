@@ -1,4 +1,4 @@
-/* dlc.c: Cross-platform DLC / Content Pack loader, .fura-dlc ZIP extractor, and state persistence. */
+/* dlc.c: Cross-platform DLC / Content Pack loader, .F3DLC ZIP extractor, and state persistence. */
 #include "dlc.h"
 
 #include <ctype.h>
@@ -322,7 +322,7 @@ static int parse_type(const char *s) {
   return DLC_TYPE_OTHER;
 }
 
-/* ---------- Minimal ZIP (.fura-dlc) extractor via zlib ---------- */
+/* ---------- Minimal ZIP (.F3DLC) extractor via zlib ---------- */
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
 static uint32_t rd32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -510,14 +510,14 @@ int dlc_scan(void) {
   state_load();
   if (!DLC_ROOT[0] || !is_dir(DLC_ROOT)) return 0;
 
-  /* Pass 1: Auto-extract any dropped-in .fura-dlc archives, then remove extracted archive so uninstall stays clean */
+  /* Pass 1: Auto-extract any dropped-in .F3DLC archives, then remove extracted archive so uninstall stays clean */
   DIR *d = opendir(DLC_ROOT);
   if (d) {
     struct dirent *de;
     char full[1200];
     while ((de = readdir(d)) != NULL) {
       if (de->d_name[0] == '.') continue;
-      if (ends_with_ci(de->d_name, ".fura-dlc")) {
+      if (ends_with_ci(de->d_name, ".f3dlc")) {
         snprintf(full, sizeof full, "%s/%s", DLC_ROOT, de->d_name);
         if (!is_dir(full) && extract_fura_zip(full, DLC_ROOT) == 0) {
           fprintf(stderr, "dlc: auto-extracted %s\n", de->d_name);

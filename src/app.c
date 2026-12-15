@@ -2975,7 +2975,7 @@ void app_dlc_import_path(const char *path) {
     G.menu.dlc_row = 0;
     G.menu.dlc_confirm = 0;
   } else {
-    snprintf(G.menu.dlc_status, sizeof G.menu.dlc_status, "IMPORT FAILED: INVALID .FURA-DLC OR ZIP ARCHIVE");
+    snprintf(G.menu.dlc_status, sizeof G.menu.dlc_status, "IMPORT FAILED: INVALID .F3DLC OR ZIP ARCHIVE");
   }
 }
 

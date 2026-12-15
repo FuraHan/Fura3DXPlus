@@ -10,7 +10,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 | Feature | Category | Viability | Primary Technical Constraint |
 |---|---|---|---|
-| **DLC / Content Pack System** | Core Foundation | **Done (`v1.1.0`)** | `.fura-dlc` ZIP + unpacked folder loader, `DLC MANAGER` UI, PC native file picker, Custom Music & multi-track DLC BGM with native `.ogg`/`.flac`/`.mp3`/`.wav` on Switch/Android/PC (see [`docs/CAMERAS_AND_DLC.md`](docs/CAMERAS_AND_DLC.md)) |
+| **DLC / Content Pack System** | Core Foundation | **Done (`v1.1.0`)** | `.F3DLC` ZIP + unpacked folder loader, `DLC MANAGER` UI, PC native file picker, Custom Music & multi-track DLC BGM with native `.ogg`/`.flac`/`.mp3`/`.wav` on Switch/Android/PC (see [`docs/CAMERAS_AND_DLC.md`](docs/CAMERAS_AND_DLC.md)) |
 | **Custom Cars (Brands & Card Select)** | Main | **High** | Custom `.wpk` 3D mesh + textures bound to an existing `ECarType` physics base (plus optional C-level tuning modifiers) so `phys_rc.c` stays intact |
 | **Custom Routes (Existing Cities + Minimap)** | Main (Tier A) | **Medium–High** | Custom ramp/junction sequences, lighting, cards & minimaps on existing Tokyo/Osaka/Hakone/Nagoya/Fukuoka road networks |
 | **Scratch-Built Custom Tracks** | Main (Tier B / R&D) | **Hard** | `phys_rc.c` reads arcade binary road splines & wall collision directly from `phys.img`; requires either a custom spline compiler or a native C road-collision override |
@@ -44,7 +44,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
   - Added **Dynamic Chase** (`CAR_VIEW_CHASE`), experimental NFS-style **Action Cam** (`CAR_VIEW_ACTION` with cornering swing, Dutch-angle banking, and speed pullback), and adaptive **Hood Cam** (`CAR_VIEW_HOOD` with rearview mirror and automatic per-car mesh height for tall vehicles like HIACE).
   - Global **Camera Distance** (`NEAR (ARCADE)` / `MEDIUM` / `FAR` / `HIGH`) for all chase cameras, cyclable live in-race via keyboard `V`, plus `DEFAULT CAMERA` and `CHASE CAM FEEL` (`TIGHT` / `BALANCED` / `LOOSE`).
 - [x] **DLC / Content Pack System (`src/dlc.c`, `src/dlc.h`, `src/menu.c`, `platform/sdl2/bgm.c`)**
-  - Auto-detects unpacked `dlc/<pack_id>/manifest.json` folders and auto-extracts drop-in `.fura-dlc` ZIP archives via `zlib` across PC (`output/dlc/`), Switch (`sdmc:/switch/Fura3DXPlus/dlc/`), and Android.
+  - Auto-detects unpacked `dlc/<pack_id>/manifest.json` folders and auto-extracts drop-in `.F3DLC` ZIP archives via `zlib` across PC (`output/dlc/`), Switch (`sdmc:/switch/Fura3DXPlus/dlc/`), and Android.
   - In-game **DLC Manager** (`Options → DLC MANAGER >`) with `ON`/`OFF` toggles (`save/dlc_state.cfg`), `RESCAN`, and 2-step `UNINSTALL` confirmation, plus a working **BGM DLC hook** (`type: "bgm"`, `bgm_race`).
 
 ---

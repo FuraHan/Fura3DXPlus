@@ -2536,7 +2536,7 @@ static int option_rows(menu_state *m, orow r[16]) {
   r[n++] = (orow){ "VIBRATION", "CONTROLLER RUMBLE: WALL HITS, EXPANSION JOINTS AND TIRE SLIP", OK_RUMBLE, NULL };
   if (m->pad_pair_row) r[n++] = (orow){ "PAIR CONTROLLERS", "OPEN THE SYSTEM CONTROLLER PAIRING AND GRIP ORDER SCREEN (1P - 4P)", OK_ACT, &OPT_PAIR_ID };
   r[n++] = (orow){ "NETWORK OPTIONS", "TOOLS FOR FIXING VERSUS CONNECTION PROBLEMS", OK_NET, NULL };
-  r[n++] = (orow){ "DLC MANAGER", "ENABLE, DISABLE, SCAN OR UNINSTALL INSTALLED CONTENT PACKS (.FURA-DLC)", OK_DLC, NULL };
+  r[n++] = (orow){ "DLC MANAGER", "ENABLE, DISABLE, SCAN OR UNINSTALL INSTALLED CONTENT PACKS (.F3DLC)", OK_DLC, NULL };
   r[n++] = (orow){ "DEBUG OPTIONS", "ADDITIONAL INFORMATION READOUTS", OK_SUB, NULL };
   r[n++] = (orow){ "INFORMATION", "ABOUT THIS PORT", OK_INFO, NULL };
   return n;
@@ -3452,7 +3452,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
 
   if (cnt == 0) {
     hud_ui_text("NO DLC PACKS INSTALLED", 24.0f * k, 114.0f * k, 2.8f, 1.0f, 0.7f, 0.25f, 1);
-    hud_ui_text("DROP UNPACKED PACK FOLDERS OR .FURA-DLC ZIPS INTO:", 24.0f * k, 148.0f * k, 1.9f, 0.85f, 0.85f, 0.85f, 1);
+    hud_ui_text("DROP UNPACKED PACK FOLDERS OR .F3DLC ARCHIVES INTO:", 24.0f * k, 148.0f * k, 1.9f, 0.85f, 0.85f, 0.85f, 1);
     hud_ui_text(dlc_root_dir(), 24.0f * k, 170.0f * k, 1.8f, 0.55f, 0.9f, 1.0f, 1);
   }
 
@@ -3477,7 +3477,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
       float tw = hud_ui_text_width(st, 2.1f);
       hud_ui_text(st, 558.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.1f, 1, 1, 1, 1);
     } else if (idx == import_row) {
-      hud_ui_text("IMPORT .FURA-DLC FILE", 32.0f * k, (y - 6.0f) * k, 2.2f, 0.55f, 1.0f, 0.72f, 1);
+      hud_ui_text("IMPORT .F3DLC FILE", 32.0f * k, (y - 6.0f) * k, 2.2f, 0.55f, 1.0f, 0.72f, 1);
       hud_ui_rect(510.0f * k, (y - 11.0f) * k, 96.0f * k, 22.0f * k, 0.12f, 0.36f, 0.22f, 0.92f);
       float tw = hud_ui_text_width("BROWSE", 2.0f);
       hud_ui_text("BROWSE", 558.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.0f, 1, 1, 1, 1);
@@ -3506,10 +3506,10 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
     hud_ui_text(meta, 24.0f * k, 356.0f * k, 1.7f, 1.0f, 0.72f, 0.28f, 1);
     if (pk->desc[0]) hud_ui_text(pk->desc, 24.0f * k, 374.0f * k, 1.7f, 0.85f, 0.85f, 0.85f, 1);
   } else if (sel == import_row) {
-    hud_ui_text("OPEN SYSTEM FILE PICKER TO INSTALL A .FURA-DLC OR .ZIP PACK", 24.0f * k, 364.0f * k, 1.7f, 0.75f, 0.96f, 0.82f, 1);
+    hud_ui_text("OPEN SYSTEM FILE PICKER TO INSTALL A .F3DLC OR .ZIP PACK", 24.0f * k, 364.0f * k, 1.7f, 0.75f, 0.96f, 0.82f, 1);
   } else {
     char hint[180];
-    snprintf(hint, sizeof hint, "SCAN %s FOR NEW UNPACKED FOLDERS OR .FURA-DLC ZIPS", dlc_root_dir());
+    snprintf(hint, sizeof hint, "SCAN %s FOR NEW UNPACKED FOLDERS OR .F3DLC ARCHIVES", dlc_root_dir());
     hud_ui_text(hint, 24.0f * k, 364.0f * k, 1.7f, 0.85f, 0.85f, 0.85f, 1);
   }
   hud_ui_end();

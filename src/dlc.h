@@ -2,7 +2,7 @@
  *
  * Scans <dlc_root>/ for:
  *   1. Unpacked folders containing manifest.json (<dlc_root>/<pack_id>/manifest.json)
- *   2. Drop-in .fura-dlc (standard ZIP) archives, auto-extracted via zlib into <dlc_root>/<id>/
+ *   2. Drop-in .F3DLC (standard ZIP) archives, auto-extracted via zlib into <dlc_root>/<id>/
  *
  * Enable/disable state persists in <save_dir>/dlc_state.cfg. */
 #ifndef WMMT_DLC_H

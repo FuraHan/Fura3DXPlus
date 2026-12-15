@@ -37,11 +37,11 @@ Cycling **View Change** in-race (or selecting **Options → Gameplay → `DEFAUL
 - **DLC Directory:** `<data_dir>/../dlc/` (`output/dlc/` on PC, `sdmc:/switch/Fura3DXPlus/dlc/` on Switch) or `MT3DX_DLC_DIR`.
 - **Supported Formats:**
   1. **Unpacked folders:** `<dlc_root>/<pack_id>/manifest.json` (auto-detected on boot & rescan).
-  2. **Drop-in `.fura-dlc` (ZIP) archives:** auto-extracted via `zlib` (`extract_fura_zip()`) into `<dlc_root>/<pack_id>/` on scan.
+  2. **Drop-in `.F3DLC` (ZIP) archives:** auto-extracted via `zlib` (`extract_fura_zip()`) into `<dlc_root>/<pack_id>/` on scan.
 - **DLC Manager (`OPTIONS → DLC MANAGER` / `MENU_DLC`):**
   - Toggle any pack **ON / OFF** (persists in `<save_dir>/dlc_state.cfg`).
   - Uninstall packs safely (`VIEW` twice to confirm).
-  - **PC Native File Picker (`IMPORT .FURA-DLC FILE`):** enabled via capability flag `app_dlc_pick_row(1)` in `platform/sdl2/main_sdl.c` (`zenity` / `kdialog` on Linux, `GetOpenFileNameA` on Windows, `osascript` on macOS); cleanly omitted on Nintendo Switch.
+  - **PC Native File Picker (`IMPORT .F3DLC FILE`):** enabled via capability flag `app_dlc_pick_row(1)` in `platform/sdl2/main_sdl.c` (`zenity` / `kdialog` on Linux, `GetOpenFileNameA` on Windows, `osascript` on macOS); cleanly omitted on Nintendo Switch.
 
 ---
 
