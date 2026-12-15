@@ -944,15 +944,16 @@ static int hud_ticks = 1;
 /* ---- the route sign over the car (clSignConsole, cons_g_caution): the sign SAreaData::GetSign
  * gives for the road ahead, at the arcade's (289, 81) 64x64, as big against the screen as
  * there. The red ones and the caution blink in (frames 99..158), the rest stand (0..59). ---- */
-static int sign_shown, sign_t;
+static int sign_shown[4], sign_t[4];
 
 int hud_sign_blinks(int sign) { return (sign >= 1 && sign <= 4) || sign == 11; }
 
 static void draw_sign(const car_race *r) {
+  int sl = meter_slot_cur & 3;
   int sign = r->state == CAR_RACE_RUN && r->sign >= 1 && r->sign <= HUD_SIGNS ? r->sign : 0;
-  if (sign != sign_shown) {
-    sign_shown = sign;
-    sign_t = 0;
+  if (sign != sign_shown[sl]) {
+    sign_shown[sl] = sign;
+    sign_t[sl] = 0;
   }
   if (!sign) return;
   /* the blink loop's alpha (of 256): each 15 frames it comes back in over 5 or 6 */
@@ -961,8 +962,8 @@ static void draw_sign(const car_race *r) {
     0, 51, 102, 154, 205, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     0, 51, 102, 154, 205, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     0, 43, 85, 128, 171, 213, 255, 255, 255, 255, 255, 255, 255, 255, 255 };
-  float a = hud_sign_blinks(sign) ? BLINK[sign_t % 60] / 255.0f : 1.0f;
-  sign_t += hud_ticks;
+  float a = hud_sign_blinks(sign) ? BLINK[sign_t[sl] % 60] / 255.0f : 1.0f;
+  sign_t[sl] += hud_ticks;
   const float k = 1.6f; /* the arcade's 640x480 to the 1024x768 screen */
   tint(1, 1, 1, a);
   sprite_k(SPR_SIGN + sign - 1, (289 + 32) * k, (81 + 32) * k, 0, k);
@@ -1226,7 +1227,7 @@ static void draw_navi(const hud_state *h, const car_race *r) {
 static int ta_story;
 /* each rival mark's frames: cons_g_R's shown on the screen, the loops' off it and the leader's
  * place in its cons_g_R_tg (draw_rival_marks) */
-static struct { int pop, loop[3]; float phase; } mark_state[4];
+static struct { int pop, loop[3]; float phase; } mark_state[4][4];
 
 static int story_chara[3], story_n, story_sel = -1;
 static unsigned char story_shown[3];
@@ -1563,6 +1564,8 @@ static int jct_snd_tick[2] = { -1000, -1000 };
 
 void hud_reset_alarms(void) {
   for (int i = 0; i < 4; ++i) {
+    sign_shown[i] = 0;
+    sign_t[i] = 0;
     last_t0[i] = -1;
     last_alarm[i] = -1;
     remain_t0[i] = -1;
@@ -1924,7 +1927,7 @@ static void draw_mark(const car_state *car, const rival_mark *m, int lead) {
     sw[0] = (anm_swap){ anm_sprite(T_R_TEMPLATE), anm_sprite(MARK_R[m->mark]) };
     nsw = 1;
   }
-  typeof(mark_state[0]) *st = &mark_state[m->mark];
+  typeof(mark_state[0][0]) *st = &mark_state[meter_slot_cur & 3][m->mark];
   if (x > -1 && x < 1 && y > -1 && y < 1 && z > -1 && z < 1) {
     float scale = (q[2][0] - q[0][0]) * 100.0f * (half_w / 320.0f);
     scale = scale < 0 ? 0 : scale > 1.8f ? 1.8f : scale;
