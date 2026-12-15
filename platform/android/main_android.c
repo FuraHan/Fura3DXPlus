@@ -44,9 +44,11 @@ typedef struct { int player; int axis; int code; float v; } pad_ev;
 static struct {
   JavaVM *vm;
   jobject activity;
-  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, exit_app, rumble_p, prefer_refresh, show_vs_kbd, back_result;
+  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, exit_app, rumble_p, prefer_refresh, show_vs_kbd, back_result, pick_dlc;
   int exit_sent;
   char data_dir[512], save_dir[512];
+  char dlc_import_path[512];
+  int dlc_import_dirty;
   pthread_mutex_t mx;
   pthread_cond_t cv;
   ANativeWindow *window; /* the surface to draw on (NULL while there is none) */
@@ -479,6 +481,7 @@ static int start_game(void) {
   app_pad_only(1);
   app_tabletop_default(1);
   app_vs_kbd_row(1);
+  app_dlc_pick_row(1);
   /* the keys a little smaller than the iPhone's 1.3, under the meters' plate and the shift gate */
   app_wide(A.touch_edge, A.touch_edge > 0 ? 1.2f : 1.0f);
   if (app_init(A.data_dir, A.fb_w, A.fb_h, 1024, 768) != 0) {
@@ -659,6 +662,20 @@ static void *game(void *arg) {
     {
       char kbd_init[64];
       if (A.show_vs_kbd && app_vs_kbd_req(kbd_init, sizeof kbd_init)) call_str(A.show_vs_kbd, kbd_init);
+      if (A.pick_dlc && app_dlc_pick_req()) (*env_here())->CallVoidMethod(env_here(), A.activity, A.pick_dlc);
+      char imp_path[512];
+      int imp_go = 0;
+      pthread_mutex_lock(&A.mx);
+      if (A.dlc_import_dirty) {
+        snprintf(imp_path, sizeof imp_path, "%s", A.dlc_import_path);
+        A.dlc_import_dirty = 0;
+        imp_go = 1;
+      }
+      pthread_mutex_unlock(&A.mx);
+      if (imp_go && imp_path[0]) {
+        app_dlc_import_path(imp_path);
+        unlink(imp_path);
+      }
     }
     if (app_exit_requested() && !A.exit_sent) { /* the main menu's EXIT: MainActivity closes the app */
       A.exit_sent = 1;
@@ -744,6 +761,7 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   A.prefer_refresh = (*env)->GetMethodID(env, cls, "preferRefresh", "(I)V");
   A.show_vs_kbd = (*env)->GetMethodID(env, cls, "showVsKeyboard", "(Ljava/lang/String;)V");
   A.back_result = (*env)->GetMethodID(env, cls, "backResult", "(I)V");
+  A.pick_dlc = (*env)->GetMethodID(env, cls, "pickDlcFile", "()V");
   const char *d = (*env)->GetStringUTFChars(env, data, NULL), *s = (*env)->GetStringUTFChars(env, save, NULL);
   snprintf(A.data_dir, sizeof A.data_dir, "%s", d);
   snprintf(A.save_dir, sizeof A.save_dir, "%s", s);
@@ -833,6 +851,15 @@ JNIEXPORT void JNICALL JFN(nativeVsSetAddr)(JNIEnv *env, jclass cls, jstring add
   A.vs_addr_dirty = 1;
   pthread_mutex_unlock(&A.mx);
   if (s) (*env)->ReleaseStringUTFChars(env, addr, s);
+}
+
+JNIEXPORT void JNICALL JFN(nativeImportDlc)(JNIEnv *env, jclass cls, jstring path) {
+  const char *s = path ? (*env)->GetStringUTFChars(env, path, NULL) : NULL;
+  pthread_mutex_lock(&A.mx);
+  snprintf(A.dlc_import_path, sizeof A.dlc_import_path, "%s", s ? s : "");
+  A.dlc_import_dirty = 1;
+  pthread_mutex_unlock(&A.mx);
+  if (s) (*env)->ReleaseStringUTFChars(env, path, s);
 }
 
 /* the on-screen touch controls on or off (the race's keys and bars; the touch OPTION rows with them) */

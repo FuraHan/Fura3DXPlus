@@ -29,6 +29,7 @@
 
 #include "anm.h"
 #include "car.h"
+#include "collide.h"
 #include "cardb.h"
 #include "carwheel.h"
 #include "partdb.h"
@@ -272,6 +273,13 @@ static struct {
   int local_pkt_ok[4];
   int in_menu; /* the front end is up; the race starts once a course is chosen */
   int paused;  /* the race is frozen under its pause menu */
+  /* Open Free Roam state (v1.3.0: Stock City Unchained or Custom .F3DLC Open-World Map) */
+  wpk_scene fr_track;
+  col_world fr_col;
+  int fr_active;
+  int fr_custom_map;
+  int fr_spawn_idx;
+  char fr_pack_id[64];
   int flash_on; /* a headlight flash (three blinks) is running */
   unsigned flash_t0; /* the arcade frame it began on */
   int track_ready; /* as load_news.track: the loading's (the menus see seen.track) */
@@ -2587,7 +2595,17 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
     const char *env_dlc = getenv("MT3DX_DLC_DIR");
     char dlc_dir[1100];
     if (env_dlc && *env_dlc) snprintf(dlc_dir, sizeof dlc_dir, "%s", env_dlc);
-    else snprintf(dlc_dir, sizeof dlc_dir, "%s/../dlc", G.data_dir);
+    else {
+      /* Strip last component of G.data_dir so Android Scoped Storage FUSE never sees "/../" */
+      snprintf(dlc_dir, sizeof dlc_dir, "%s", G.data_dir);
+      size_t dl = strlen(dlc_dir);
+      while (dl > 1 && (dlc_dir[dl - 1] == '/' || dlc_dir[dl - 1] == '\\')) dlc_dir[--dl] = 0;
+      char *sl = strrchr(dlc_dir, '/');
+      char *bsl = strrchr(dlc_dir, '\\');
+      if (bsl && (!sl || bsl > sl)) sl = bsl;
+      if (sl) snprintf(sl + 1, sizeof(dlc_dir) - (size_t)(sl + 1 - dlc_dir), "dlc");
+      else snprintf(dlc_dir, sizeof dlc_dir, "%s/../dlc", G.data_dir);
+    }
     dlc_init(dlc_dir, G.save_dir);
     const char *env_bgm = getenv("MT3DX_BGM_DIR");
     char bgm_dir[1100];
@@ -3013,6 +3031,62 @@ void app_cinematic_toggle(void) {
   if (r == 1) cam_toast_text("CINEMATIC CAM");
   else if (r == 0) cam_toast_text("CINEMATIC OFF");
   else cam_toast_text("STOP CAR FOR CINEMATIC CAM");
+}
+
+static void freeroam_cleanup(void) {
+  car_custom_map_detach();
+  if (G.fr_custom_map) {
+    wpk_free(&G.fr_track);
+    memset(&G.fr_track, 0, sizeof G.fr_track);
+    col_free(&G.fr_col);
+  }
+  G.fr_active = 0;
+  G.fr_custom_map = 0;
+  G.fr_pack_id[0] = 0;
+  car_set_freeroam_unchained(0);
+  hud_set_hide_minimap(0);
+}
+
+void app_freeroam_reset(void) {
+  if (!G.in_menu && G.fr_active && G.fr_custom_map) {
+    car_custom_map_reset();
+    cam_toast_text("RESET TO ROAD");
+    fprintf(stderr, "freeroam: reset to road\n");
+  }
+}
+
+void app_freeroam_teleport_next(void) {
+  if (G.in_menu || !G.fr_active || !G.fr_custom_map) return;
+  int n_custom = dlc_freeroam_map_count();
+  for (int i = 0; i < n_custom; ++i) {
+    const dlc_pack *pk = dlc_freeroam_map_get(i);
+    if (pk && !strcmp(pk->id, G.fr_pack_id) && pk->n_spawns > 0) {
+      G.fr_spawn_idx = (G.fr_spawn_idx + 1) % pk->n_spawns;
+      car_custom_map_teleport(pk->spawns[G.fr_spawn_idx].pos, pk->spawns[G.fr_spawn_idx].yaw);
+      char msg[80];
+      snprintf(msg, sizeof msg, "WARP: %s", pk->spawns[G.fr_spawn_idx].name);
+      cam_toast_text(msg);
+      fprintf(stderr, "freeroam: teleport -> %s (%.1f, %.1f, %.1f)\n",
+              pk->spawns[G.fr_spawn_idx].name,
+              pk->spawns[G.fr_spawn_idx].pos[0], pk->spawns[G.fr_spawn_idx].pos[1], pk->spawns[G.fr_spawn_idx].pos[2]);
+      return;
+    }
+  }
+}
+
+void app_freeroam_log_coord(void) {
+  if (G.in_menu) return;
+  float xm = G.car.pos[0] * 0.1f, ym = G.car.pos[1] * 0.1f, zm = G.car.pos[2] * 0.1f;
+  float yaw_deg = G.car.yaw * (180.0f / 3.14159265f);
+  fprintf(stderr, "[F9 SPAWN] { \"name\": \"Point\", \"pos\": [%.2f, %.2f, %.2f], \"yaw\": %.1f }\n", xm, ym, zm, yaw_deg);
+  char path[1200];
+  snprintf(path, sizeof path, "%s/f9_spawns.txt", G.save_dir);
+  FILE *f = fopen(path, "a");
+  if (f) {
+    fprintf(f, "{ \"name\": \"Point\", \"pos\": [%.2f, %.2f, %.2f], \"yaw\": %.1f },\n", xm, ym, zm, yaw_deg);
+    fclose(f);
+  }
+  cam_toast_text("F9 COORD LOGGED");
 }
 
 static int vs_addr_char_ok(int ch) {
@@ -6008,6 +6082,107 @@ static void menu_frame(float dt, double frame_start) {
     }
     return;
   }
+  if (G.menu.fr_launch_req) {
+    G.menu.fr_launch_req = 0;
+    freeroam_cleanup();
+    if (G.menu.fr_map < 5) {
+      /* Stock City Free Roam (Unchained or Arcade Rules) */
+      static const int CITY_COURSE[5] = { 0, 7, 9, 6, 8 }; /* Tokyo C1, Osaka, Hakone, Nagoya, Fukuoka */
+      int c = CITY_COURSE[G.menu.fr_map < 0 ? 0 : G.menu.fr_map];
+      car_set_freeroam_unchained(G.menu.fr_rules == 0);
+      G.fr_active = 1;
+      G.fr_custom_map = 0;
+      G.menu.zone = G.menu.fr_tod ? 1 : 0;
+      G.menu.course = c;
+      G.menu.game = MENU_GAME_TA;
+      G.menu.screen = MENU_PRE;
+      G.menu.t = 0;
+      G.menu.bars = 1;
+      G.menu.ready = 1;
+      return;
+    }
+    /* Custom .F3DLC Open-World Map */
+    const dlc_pack *pk = dlc_freeroam_map_get(G.menu.fr_map - 5);
+    if (pk) {
+      char wpk_p[1200], wcl_p[1200];
+      const char *wpk_rel = (G.menu.fr_tod && pk->wpk_night[0]) ? pk->wpk_night : pk->wpk_day;
+      snprintf(wpk_p, sizeof wpk_p, "%s/%s", pk->dir, wpk_rel);
+      snprintf(wcl_p, sizeof wcl_p, "%s/%s", pk->dir, pk->wcl);
+      if (wpk_load(&G.fr_track, wpk_p) == 0 && col_load(&G.fr_col, wcl_p) == 0) {
+        G.fr_track.two_sided = 1; /* Custom maps & imported worlds may contain double-sided foliage/fences/roads */
+        const cardb_color *col = chosen_color();
+        int power = 0, handling = 0;
+        menu_tune(&G.menu, &power, &handling);
+        car_spec spec = { (unsigned)col->type, col->gears, { 0 }, (int)CARDB_TYRES[col->pack][6], power, handling };
+        for (int i = 0; i < 6; ++i) spec.tyres[i] = CARDB_TYRES[col->pack][i];
+        load_pause();
+        wpk_upload(&G.fr_track, (size_t)-1);
+        pack_load_now(col->pack, col->paint != 0);
+        int sp_i = (G.menu.fr_spawn >= 0 && G.menu.fr_spawn < pk->n_spawns) ? G.menu.fr_spawn : 0;
+        const float def_pos[3] = { 0.0f, 2.0f, 0.0f };
+        const float *sp_pos = pk->n_spawns > 0 ? pk->spawns[sp_i].pos : def_pos;
+        float sp_yaw = pk->n_spawns > 0 ? pk->spawns[sp_i].yaw : 0.0f;
+        car_set_ta_traffic(0);
+        car_set_freeroam_unchained(1);
+        car_set_rivals(NULL, 0);
+        car_set_ten(0, 0, NULL, 0);
+        if (car_start(&G.car, 4, G.menu.manual, &spec) != 0) {
+          fprintf(stderr, "freeroam: phys_rc car_start failed for custom map\n");
+          freeroam_cleanup();
+          return;
+        }
+        car_custom_map_attach(&G.fr_col, sp_pos, sp_yaw, pk->kill_y);
+        car_skip_countdown(&G.car);
+
+        G.fr_active = 1;
+        G.fr_custom_map = 1;
+        G.fr_spawn_idx = sp_i;
+        snprintf(G.fr_pack_id, sizeof G.fr_pack_id, "%s", pk->id);
+        G.track_zone = G.menu.fr_tod ? 1 : 0;
+        G.in_menu = 0;
+        G.race_frames = 0;
+        G.vs_race = 0;
+        G.n_rival = 0;
+        G.n_ten = 0;
+        G.rival = -1;
+        effects_reset();
+        load_pause();
+
+        int z = G.track_zone;
+        G.rp.fog_far = FOG[0][z].far * 2.0f;
+        G.rp.fog_near = FOG[0][z].near * 2.0f;
+        memcpy(G.rp.fog_color, FOG[0][z].color, sizeof G.rp.fog_color);
+        memcpy(G.rp.grade, MAP_GRADE[0][z], sizeof G.rp.grade);
+        G.rp.wet = 0.0f;
+        G.race_pack = col->pack;
+        G.race_model = car_pack(col->pack);
+        sync_hood_bounds(G.race_model);
+        wpk_paint(G.race_model, col->paint);
+        int set = G.menu.aero[G.menu.maker][menu_slot(&G.menu)];
+        if (pack_no_bodyparts(col->pack)) set = 0;
+        aero_model(col->pack, set);
+        wheel_model(G.menu.wheel[G.menu.maker][menu_slot(&G.menu)]);
+        snd_set_car((unsigned)col->type, power);
+        snd_set_rev_tone(G.menu.rev_tone_on);
+        hud_set_tune(car_tune_hp(CARDB_CARS[G.menu.maker][G.menu.car].hp, power), car_tune_grade(power, handling));
+        hud_set_class(G.menu.class_car[G.menu.maker][menu_slot(&G.menu)]);
+        hud_set_card(menu_title(&G.menu), G.menu.name);
+        hud_set_meter(menu_meter(&G.menu));
+        hud_set_car(col->pack, z == 1);
+        hud_set_story(0);
+        hud_set_ten(-1);
+        hud_set_free_drive(1);
+        hud_set_hide_minimap(1);
+        fprintf(stderr, "freeroam: launched custom map '%s' (%s) at spawn '%s'\n",
+                pk->name, wpk_p, pk->n_spawns > 0 ? pk->spawns[sp_i].name : "default");
+        return;
+      } else {
+        fprintf(stderr, "freeroam: failed to load custom map %s / %s\n", wpk_p, wcl_p);
+        freeroam_cleanup();
+      }
+    }
+    return;
+  }
   int vs = G.menu.screen == MENU_VS && G.menu.vs.state == MENU_VS_LOADING;
   /* the cars fly in first (MENU_VS_MATCH), once theirs are in, the course loading on under it
    *; then the loading page */
@@ -6185,11 +6360,13 @@ static void menu_frame(float dt, double frame_start) {
     if (G.menu.lab_active && lab_allowed) menu_lab_apply(&G.menu);
     else { G.menu.lab_active = 0; car_lab_reset(); }
     int race_manual = (vs && G.menu.vs.ai_driver > 0) ? 0 : G.menu.manual;
+    car_set_freeroam_unchained(vs && G.menu.vs.free && G.menu.fr_rules == 0);
     if (car_start(&G.car, course, race_manual, &spec) != 0) {
       fprintf(stderr, "course %d failed to start\n", course);
       if (vs) menu_vs_loading(&G.menu), G.menu.vs.state = MENU_VS_LOBBY;
       else menu_open(&G.menu);
     } else {
+      if (vs && G.menu.vs.free && G.menu.fr_rules == 0) car_skip_countdown(&G.car);
       effects_reset();
       G.vs_race = vs ? G.n_rival : 0;
       if (G.vs_race && G.menu.vs.ai_driver > 0) {
@@ -6274,6 +6451,7 @@ static void menu_frame(float dt, double frame_start) {
       }
       hud_set_ten(ten ? G.menu.ten_level : -1);
       hud_set_free_drive(vs && G.menu.vs.free);
+      hud_set_hide_minimap(0);
       {
         /* a versus: the other machines' boxes (clJoinConsole), in PCB order as car_set_versus has
          * them (a car this app does not know: its own, as the race has it); the tune's steps
@@ -6674,7 +6852,7 @@ static void draw_backmirror(const car_state *c, int movie) {
   mat4 ident = mat4_identity();
   for (int pass = 0; pass < WPK_PASSES; ++pass) {
     render_blend_pass(pass == WPK_BLEND);
-    wpk_draw(&G.track, &vp, &ident, eye, pass, &rp);
+    wpk_draw(G.fr_custom_map ? &G.fr_track : &G.track, &vp, &ident, eye, pass, &rp);
     /* not the player's own car: its body, wing or roof parts filled the view from the arcade's
      * mirror camera (a HIACE, an aero kit) */
     draw_race_cars(c, &vp, eye, pass, 0, 0, far_ground, &rp);
@@ -8536,6 +8714,7 @@ static void app_frame_body(float dt) {
       G.story_race = 0;
       car_carry_gear(0);
       car_lab_reset();
+      freeroam_cleanup();
       hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
       if (G.menu.lab_active) menu_lab_open(&G.menu);
       G.in_menu = 1;
@@ -8544,6 +8723,13 @@ static void app_frame_body(float dt) {
       return;
     }
     if (r == MENU_RESTART) {
+      if (G.fr_active && G.fr_custom_map) {
+        G.paused = 0;
+        G.hud.pause_pressed = 0;
+        car_custom_map_reset();
+        cam_toast_text("RESET TO ROAD");
+        return;
+      }
       /* the screen is black: the race again from its start, as the menus started it (the same course, car, rivals and time zone; a story select from
        * its first race, a 10-in-a-row from its first rival); nothing of this run counts (no result, no records, the win streak as it was) */
       fprintf(stderr, "race: restarted from the pause menu\n");
@@ -8814,11 +9000,13 @@ static void app_frame_body(float dt) {
     } else {
       spark_step(0, G.car.body, &G.car.effect);
     }
-    junction_step(&G.car.race, (G.vs_race || G.menu.vs.free) && G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f);
-    stagefx_player(car_kmh(&G.car), G.menu.game == MENU_GAME_TA && G.rival < 0 && !G.vs_race && !G.n_ten ? car_course_id(G.race_course) : -1,
-                   sqrtf(G.car.effect.vel[0] * G.car.effect.vel[0] + G.car.effect.vel[1] * G.car.effect.vel[1] + G.car.effect.vel[2] * G.car.effect.vel[2])); /* (the speed cameras', the shooting stars' and the Hakone birds' speeds) */
-    stagefx_step(G.car.race.play_state == 2, G.car.race.place, G.car.race.place_at, G.car.body + 12); /* (clStageEffectObjectManager::update: the place wakes what goes by) */
-    if (stagefx_orvis_fired() && G.menu.orvis_on) hud_orvis_flash(); /* (a speed camera passed fast enough; GAMEPLAY > SPEED CAMERA FLASH, issue 100) */
+    if (!G.fr_custom_map) {
+      junction_step(&G.car.race, (G.vs_race || G.menu.vs.free) && G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f);
+      stagefx_player(car_kmh(&G.car), G.menu.game == MENU_GAME_TA && G.rival < 0 && !G.vs_race && !G.n_ten ? car_course_id(G.race_course) : -1,
+                     sqrtf(G.car.effect.vel[0] * G.car.effect.vel[0] + G.car.effect.vel[1] * G.car.effect.vel[1] + G.car.effect.vel[2] * G.car.effect.vel[2])); /* (the speed cameras', the shooting stars' and the Hakone birds' speeds) */
+      stagefx_step(G.car.race.play_state == 2, G.car.race.place, G.car.race.place_at, G.car.body + 12); /* (clStageEffectObjectManager::update: the place wakes what goes by) */
+      if (stagefx_orvis_fired() && G.menu.orvis_on) hud_orvis_flash(); /* (a speed camera passed fast enough; GAMEPLAY > SPEED CAMERA FLASH, issue 100) */
+    }
     for (int k = 0; k < CAR_RIVALS; ++k) {
       if (fx_oth_s != 1.0f && G.car.rival_shown[k]) {
         float sb[16];
@@ -9173,14 +9361,16 @@ static void app_frame_body(float dt) {
   render_begin(&G.rp);
   for (int pass = 0; pass < WPK_PASSES; ++pass) {
     render_blend_pass(pass == WPK_BLEND);
-    wpk_draw(&G.track, &vp, &ident, c->cam_pos, pass, &G.rp);
-    if (G.track_city == CAR_HAKONE) { /* (Hakone's boards: their chevrons' chase, hk_arrow_uv) */
-      float u, v;
-      hk_arrow_uv(G.rp.time, &u, &v);
-      G.rp.uv_shift[0] = u, G.rp.uv_shift[1] = v;
+    wpk_draw(G.fr_custom_map ? &G.fr_track : &G.track, &vp, &ident, c->cam_pos, pass, &G.rp);
+    if (!G.fr_custom_map) {
+      if (G.track_city == CAR_HAKONE) { /* (Hakone's boards: their chevrons' chase, hk_arrow_uv) */
+        float u, v;
+        hk_arrow_uv(G.rp.time, &u, &v);
+        G.rp.uv_shift[0] = u, G.rp.uv_shift[1] = v;
+      }
+      wpk_draw(&G.arrows[G.track_zone], &vp, &ident, c->cam_pos, pass, &G.rp);
+      G.rp.uv_shift[0] = G.rp.uv_shift[1] = 0;
     }
-    wpk_draw(&G.arrows[G.track_zone], &vp, &ident, c->cam_pos, pass, &G.rp);
-    G.rp.uv_shift[0] = G.rp.uv_shift[1] = 0;
     draw_race_cars(c, &vp, c->cam_pos, pass, movie, CAM_CHASE() || movie, G.phone ? PHONE_TRAFFIC_FAR : 0.0f, &G.rp);
     if (pass == WPK_CUTOUT) draw_shadows(&vp, &car_m);
     SEG_END(SEG_OPAQUE + pass);
@@ -9250,16 +9440,20 @@ static void app_frame_body(float dt) {
     if (lp_oth_s != 1.0f) lab_scale_mat(&f, lp_oth_s);
     lights_draw_neon(&proj, &view, f.m, G.rival_pack[i], d->aero, d->neon, &G.rp);
   }
-  lights_draw(&proj, &view, G.track_zone == 1, G.rp.time, &G.rp);
-  lights_draw_goal(&proj, &view, &c->race, G.rp.time, &G.rp);
-  lights_draw_ten_line(&proj, &view, &c->race, G.rp.time, &G.rp);
+  if (!G.fr_custom_map) {
+    lights_draw(&proj, &view, G.track_zone == 1, G.rp.time, &G.rp);
+    lights_draw_goal(&proj, &view, &c->race, G.rp.time, &G.rp);
+    lights_draw_ten_line(&proj, &view, &c->race, G.rp.time, &G.rp);
+  }
   if (!movie && !getenv("WMMT_NO_SPARK")) spark_draw(&proj, &view, &G.rp), spark_draw_backfire(&proj, &view, &G.rp);
-  if (!movie) stagefx_draw_fireworks(&proj, &view, G.interp ? G.interp_alpha : 1.0f, &G.rp);
-  if (!movie) stagefx_draw_world(&proj, &view, &G.rp);
-  if (!movie && (G.vs_race || G.menu.vs.free)) junction_draw(&proj, &view, &G.rp);
+  if (!G.fr_custom_map) {
+    if (!movie) stagefx_draw_fireworks(&proj, &view, G.interp ? G.interp_alpha : 1.0f, &G.rp);
+    if (!movie) stagefx_draw_world(&proj, &view, &G.rp);
+    if (!movie && (G.vs_race || G.menu.vs.free)) junction_draw(&proj, &view, &G.rp);
+  }
   render_blend_pass(0);
   /* the fake bloom (clFlare): the map's flare models blurred and added over the frame, last of the 3D as clGraphicFrame::drawHigh has it */
-  if (G.menu.glow_on) render_flare(&G.track, &vp, c->cam_pos, &G.rp); /* (GRAPHICS > NEON GLOW) */
+  if (!G.fr_custom_map && G.menu.glow_on) render_flare(&G.track, &vp, c->cam_pos, &G.rp); /* (GRAPHICS > NEON GLOW) */
   SEG_END(SEG_LIGHTS);
   /* the first race frame draws all it can see; after it, whatever the menus left cold that
    * comes into reach, for WARM_MS a frame */

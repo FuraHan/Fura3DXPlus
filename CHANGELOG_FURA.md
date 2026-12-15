@@ -5,6 +5,22 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.3.0 (2026-12-15)
+
+### Open Free Roam & Custom `.F3DLC` Open-World Maps
+- **Unchained Stock City Free Roam (`src/car.c`, `src/menu.c`):** Added `OPEN ROAM` / `DLC MAPS` entry from Free Drive (`MENU_VS_AREA`), stripping route-pick barriers and wrong-way reversal blocks, removing the rolling countdown for instant driving, and adding smooth gradual standstill reverse (`0 → 15 km/h` backwards while holding Brake).
+- **Custom `.F3DLC` Open-World Maps on Authentic `phys_rc.c` Physics (`src/car.c`, `src/collide.c`, `src/app.c`):**
+  - Added `WCL2` memory-mapped 2D spatial-hash triangle collision (`src/collide.h`, `src/collide.c`) with overpass-safe downward ground probes (`col_ground_ex`), curb-clearing capsule wall pushout (`col_wall_push`), and surface material flags (`COL_SURF_*`).
+  - Runs 100% original arcade `CMachine` (`phys_rc.c`) car handling on an infinite virtual straightaway, projecting rigid-body linear momentum (`0xab0..0xab8`) directly onto `WCL2` ground/ramps/walls with 4-substep integration, 4-wheel seam bridging, ramp-lip launches, drift-free recenters, and smoothed camera/height tracking — zero teleports or speed spikes.
+  - Enabled two-sided custom world rendering (`G.fr_track.two_sided = 1`), optional custom minimap radar (`minimap.png` + `minimap_bounds`), and automatic kill-plane respawn.
+- **Arcade `DLC MAPS` Card Carousel & Filterable `DLC MANAGER` (`src/menu.c`, `src/dlc.c`):**
+  - Added horizontal arcade card selector (`MENU_FREEROAM`) displaying all enabled `.F3DLC` open-world maps with thumbnails (`"DLC"` fallback), spawn selector, Day/Night toggle, and `STOCK MAPS` switch.
+  - Upgraded `MENU_DLC` with clickable filter tabs (`ALL`, `BGM`, `MAPS`, `COURSES`), pack metadata previews, and `LIVE RELOAD DLC PACKS`.
+- **Map Authoring Tools (`tools/`):** Added [`tools/pack_custom_map.py`](tools/pack_custom_map.py) (`.obj`/`.glb`/`.gltf` → `.F3DLC` with automatic ground/wall `WCL2` collision + built-in `--sandbox` generator) and [`tools/blender_export_f3map.py`](tools/blender_export_f3map.py).
+- Added [`docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md).
+
+---
+
 ## v1.2.1 (2026-12-15)
 
 ### Split-Screen Audio & HUD Fixes

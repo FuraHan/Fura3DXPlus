@@ -1402,6 +1402,8 @@ static const unsigned char VS_GRADE_UV[5] = { 0x59, 0x58, 0x57, 0x5a, 0x5b };
 static hud_vs_box vs_box[CAR_RIVALS];
 static int vs_n;
 void hud_set_free_drive(int on) { free_drive = on != 0; }
+static int hide_minimap;
+void hud_set_hide_minimap(int on) { hide_minimap = on != 0; }
 static int ping_on = 1;
 void hud_set_ping(int on) { ping_on = on != 0; }
 
@@ -2560,17 +2562,19 @@ static void draw_ta(const hud_state *h, const car_state *car, const mat4 *proj) 
     draw_times(r);
     el_end();
   }
-  el_begin(HUD_EL_MAP);
-  map_blit(SPR_MAP_WAKU, 15, 262);
-  draw_navi(h, r);
-  glUseProgram(tex_prog);
-  el_apply(); /* (the projection again: the map's own drawing changed the program) */
-  glEnableVertexAttribArray(1);
-  /* the black box over the map: the course's name, in a story race the road's (S2DInfoMap +0x14) */
-  /* (issue 73's courses: their road's name, as the cards' own have it, with no way: setMapNameTa's cells for ids 5, 7 and 11 read the other way) */
-  if (!ta_story && ta_course >= 0 && ta_course < CAR_COURSES) map_blit(SPR_MAP_NAME + car_course_road(ta_course), 15, 266);
-  if (ta_story && r->map_text >= 1 && r->map_text <= 19) map_blit(SPR_MAP_TEXT + r->map_text - 1, 15, 266);
-  el_end();
+  if (!hide_minimap) {
+    el_begin(HUD_EL_MAP);
+    map_blit(SPR_MAP_WAKU, 15, 262);
+    draw_navi(h, r);
+    glUseProgram(tex_prog);
+    el_apply(); /* (the projection again: the map's own drawing changed the program) */
+    glEnableVertexAttribArray(1);
+    /* the black box over the map: the course's name, in a story race the road's (S2DInfoMap +0x14) */
+    /* (issue 73's courses: their road's name, as the cards' own have it, with no way: setMapNameTa's cells for ids 5, 7 and 11 read the other way) */
+    if (!ta_story && ta_course >= 0 && ta_course < CAR_COURSES) map_blit(SPR_MAP_NAME + car_course_road(ta_course), 15, 266);
+    if (ta_story && r->map_text >= 1 && r->map_text <= 19) map_blit(SPR_MAP_TEXT + r->map_text - 1, 15, 266);
+    el_end();
+  }
   if (!free_drive) { /* (FREE DRIVE: no time limit to show) */
     el_begin(HUD_EL_TIME);
     draw_time_left(r->time_left);
@@ -2583,7 +2587,7 @@ static void draw_ta(const hud_state *h, const car_state *car, const mat4 *proj) 
     el_end();
   }
   else if (ta_story && ten_level < 0 && STYLE == HUD_STYLE_ARCADE) draw_records(0);
-  draw_sign(r);
+  if (!hide_minimap) draw_sign(r);
   if (r->state == CAR_RACE_RUN) draw_time_extend(r->total);
   glDisableVertexAttribArray(1);
 }

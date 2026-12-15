@@ -144,6 +144,7 @@ typedef struct {
 void hud_set_vs(const hud_vs_box *box, int n);
 /* FREE DRIVE (a versus of this machine alone): the route choice shown without the boxes */
 void hud_set_free_drive(int on);
+void hud_set_hide_minimap(int on);
 /* the rivals' ping under their advantage (NETWORK OPTIONS' PING ON THE HUD): on by default */
 void hud_set_ping(int on);
 /* The 10-in-a-row rivals' lines (Cut::clCutIn): `frames` arcade frames of them, from the

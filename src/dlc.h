@@ -12,6 +12,7 @@
 
 #define DLC_MAX_PACKS 64
 #define DLC_MAX_TRACKS 64
+#define DLC_MAX_SPAWNS 16
 
 enum {
   DLC_TYPE_CARS   = 0,
@@ -19,13 +20,20 @@ enum {
   DLC_TYPE_ROUTES = 2,
   DLC_TYPE_MODE   = 3,
   DLC_TYPE_BGM    = 4,
-  DLC_TYPE_OTHER  = 5
+  DLC_TYPE_OTHER  = 5,
+  DLC_TYPE_MAP    = 6
 };
 
 typedef struct {
   char name[96];
   char file[160];
 } dlc_track_entry;
+
+typedef struct {
+  char name[48];
+  float pos[3]; /* meters (x, y, z) */
+  float yaw;    /* degrees */
+} dlc_spawn;
 
 typedef struct {
   char id[64];
@@ -38,6 +46,26 @@ typedef struct {
   char logo[128];     /* optional custom pack logo relative path (e.g. "logo.png") */
   dlc_track_entry tracks[DLC_MAX_TRACKS];
   int n_tracks;
+  /* Capabilities & Custom Map / Course fields (v1.3.0) */
+  int cap_freeroam;
+  int cap_course;
+  char wpk_day[128];
+  char wpk_night[128];
+  char sky_day[128];
+  char sky_night[128];
+  char wcl[128];
+  char minimap[128];
+  float minimap_bounds[4]; /* min_x, min_z, max_x, max_z (meters) */
+  float kill_y;            /* meters */
+  dlc_spawn spawns[DLC_MAX_SPAWNS];
+  int n_spawns;
+  /* Tier A custom route on stock city (cap_course && !wcl[0]) */
+  int route_city;          /* 0 Tokyo, 1 Osaka, 2 Hakone, 3 Nagoya, 4 Fukuoka */
+  int route_area;          /* EAreaId (1..73) */
+  float route_start_m;
+  float route_len_m;
+  int route_tod;           /* 0 day, 1 night */
+  int route_traffic;       /* 0 off, 1 on */
   int type;
   int enabled;
 } dlc_pack;
@@ -70,6 +98,12 @@ const char *dlc_bgm_source_logo(int src_idx);
 int dlc_bgm_track_count(int src_idx);
 const char *dlc_bgm_track_name(int src_idx, int track_idx);
 const char *dlc_bgm_track_path(int src_idx, int track_idx);
+
+/* Enabled Open-World Free Roam maps (cap_freeroam && wcl[0]) and DLC Courses (cap_course) */
+int dlc_freeroam_map_count(void);
+const dlc_pack *dlc_freeroam_map_get(int idx);
+int dlc_course_count(void);
+const dlc_pack *dlc_course_get(int idx);
 
 /* Legacy helper kept for compatibility */
 int dlc_race_bgm_path(char *out, size_t out_sz);

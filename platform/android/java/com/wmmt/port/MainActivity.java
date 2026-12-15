@@ -49,6 +49,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   static native void nativePadAxisP(int slot, int axis, float v);
   static native void nativePadInfo(int slot, String name);
   static native void nativeVsSetAddr(String addr);
+  static native void nativeImportDlc(String path);
+  private static final int REQ_PICK_DLC = 401;
   static native void nativeTouchUi(boolean on);
   static native void nativeTilt(float radians);
   static native boolean nativeWantsTilt();
@@ -750,6 +752,56 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
           .setOnDismissListener(d -> hideBars())
           .show();
     });
+  }
+
+  void pickDlcFile() {
+    runOnUiThread(() -> {
+      try {
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(intent, REQ_PICK_DLC);
+      } catch (Exception e) {
+        Toast.makeText(this, "No file picker available: " + e.getMessage(), Toast.LENGTH_LONG).show();
+      }
+    });
+  }
+
+  @Override
+  protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+    super.onActivityResult(requestCode, resultCode, data);
+    if (requestCode == REQ_PICK_DLC) {
+      hideBars();
+      if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+        final android.net.Uri uri = data.getData();
+        Toast.makeText(this, "Importing DLC pack...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+          try {
+            String fname = "import.F3DLC";
+            try (android.database.Cursor cur = getContentResolver().query(uri, null, null, null, null)) {
+              if (cur != null && cur.moveToFirst()) {
+                int idx = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                  String n = cur.getString(idx);
+                  if (n != null && !n.isEmpty()) fname = n.replace('/', '_').replace('\\', '_');
+                }
+              }
+            } catch (Exception ignored) {}
+            java.io.File out = new java.io.File(getCacheDir(), fname);
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                 java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+              if (in == null) throw new java.io.IOException("Cannot open selected file");
+              byte[] buf = new byte[65536];
+              int n;
+              while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            }
+            nativeImportDlc(out.getAbsolutePath());
+          } catch (Exception e) {
+            runOnUiThread(() -> Toast.makeText(this, "DLC import failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+          }
+        }, "dlc-import").start();
+      }
+    }
   }
 
   void fail(final String msg) {

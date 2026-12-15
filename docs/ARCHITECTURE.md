@@ -82,6 +82,7 @@ hooks in `src/app.h` rather than assuming a desktop PC keyboard or display:
 See [`docs/README.md`](README.md) for the complete documentation index:
 
 - **Features (`docs/features/`):**
+  - [Open Free Roam & Custom `.F3DLC` Open-World Maps (`v1.3.0`)](features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)
   - [Local Split-Screen Multiplayer (2P–4P)](features/LOCAL_MULTIPLAYER.md)
   - [Experimental Lab (`v1.2.0`)](features/EXPERIMENTAL_LAB.md)
   - [Custom Camera Modes & Stationary Cinematic Cam](features/CAMERA_MODES.md)

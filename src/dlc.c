@@ -312,11 +312,161 @@ static int json_get_str(const char *json, const char *key, char *out, size_t out
   return 0;
 }
 
+static int json_get_num(const char *json, const char *key, float *out) {
+  if (!json || !key || !out) return 0;
+  char pat[80];
+  snprintf(pat, sizeof pat, "\"%s\"", key);
+  const char *p = json;
+  while ((p = strstr(p, pat)) != NULL) {
+    p += strlen(pat);
+    while (*p && isspace((unsigned char)*p)) p++;
+    if (*p != ':') continue;
+    p++;
+    while (*p && isspace((unsigned char)*p)) p++;
+    char *end = NULL;
+    float v = strtof(p, &end);
+    if (end && end != p) {
+      *out = v;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static int parse_city_name(const char *s) {
+  if (!s || !*s) return 0;
+  if (!strcmp(s, "osaka") || !strcmp(s, "oosaka")) return 1;
+  if (!strcmp(s, "hakone")) return 2;
+  if (!strcmp(s, "nagoya")) return 3;
+  if (!strcmp(s, "fukuoka")) return 4;
+  return 0;
+}
+
+static void parse_manifest_map_course(const char *json, const char *dir_path, dlc_pack *pk) {
+  pk->kill_y = -20.0f;
+  pk->minimap_bounds[0] = -500.0f; pk->minimap_bounds[1] = -500.0f;
+  pk->minimap_bounds[2] =  500.0f; pk->minimap_bounds[3] =  500.0f;
+
+  /* Capabilities array: ["freeroam"], ["course"], or ["freeroam", "course"] */
+  const char *cap = strstr(json, "\"capabilities\"");
+  if (cap) {
+    const char *lb = strchr(cap, '[');
+    const char *rb = lb ? strchr(lb, ']') : NULL;
+    if (lb && rb) {
+      size_t len = (size_t)(rb - lb);
+      char cbuf[256];
+      if (len >= sizeof cbuf) len = sizeof(cbuf) - 1;
+      memcpy(cbuf, lb, len);
+      cbuf[len] = 0;
+      if (strstr(cbuf, "freeroam")) pk->cap_freeroam = 1;
+      if (strstr(cbuf, "course") || strstr(cbuf, "route")) pk->cap_course = 1;
+    }
+  }
+
+  /* Open-world map files */
+  json_get_str(json, "wpk_day", pk->wpk_day, sizeof pk->wpk_day);
+  if (!pk->wpk_day[0]) json_get_str(json, "wpk", pk->wpk_day, sizeof pk->wpk_day);
+  json_get_str(json, "wpk_night", pk->wpk_night, sizeof pk->wpk_night);
+  json_get_str(json, "sky_day", pk->sky_day, sizeof pk->sky_day);
+  if (!pk->sky_day[0]) json_get_str(json, "sky", pk->sky_day, sizeof pk->sky_day);
+  json_get_str(json, "sky_night", pk->sky_night, sizeof pk->sky_night);
+  json_get_str(json, "wcl", pk->wcl, sizeof pk->wcl);
+  json_get_str(json, "minimap", pk->minimap, sizeof pk->minimap);
+  if (!pk->minimap[0]) {
+    char mp[1100];
+    snprintf(mp, sizeof mp, "%s/minimap.png", dir_path);
+    if (path_exists(mp) && !is_dir(mp)) snprintf(pk->minimap, sizeof pk->minimap, "minimap.png");
+  }
+  float ky = -20.0f;
+  if (json_get_num(json, "kill_y", &ky)) pk->kill_y = ky;
+
+  /* minimap_bounds: [min_x, min_z, max_x, max_z] */
+  const char *mb = strstr(json, "\"minimap_bounds\"");
+  if (mb) {
+    const char *lb = strchr(mb, '[');
+    if (lb) {
+      float b0, b1, b2, b3;
+      if (sscanf(lb + 1, " %f , %f , %f , %f", &b0, &b1, &b2, &b3) == 4) {
+        pk->minimap_bounds[0] = b0; pk->minimap_bounds[1] = b1;
+        pk->minimap_bounds[2] = b2; pk->minimap_bounds[3] = b3;
+      }
+    }
+  }
+
+  /* spawns: [ { "name": "...", "pos": [x, y, z], "yaw": deg }, ... ] */
+  const char *sp = strstr(json, "\"spawns\"");
+  if (sp) {
+    const char *lb = strchr(sp, '[');
+    const char *rb = lb ? strchr(lb, ']') : NULL;
+    /* Note: pos has nested [...], so scan objects until closing ] at depth 0 */
+    if (lb) {
+      int depth = 0;
+      const char *p = lb;
+      while (*p) {
+        if (*p == '[') depth++;
+        else if (*p == ']') { depth--; if (depth == 0) { rb = p; break; } }
+        p++;
+      }
+    }
+    if (lb && rb) {
+      const char *p = lb;
+      while (p < rb && pk->n_spawns < DLC_MAX_SPAWNS) {
+        const char *ob = strchr(p, '{');
+        if (!ob || ob >= rb) break;
+        const char *oe = strchr(ob, '}');
+        if (!oe || oe >= rb) break;
+        size_t olen = (size_t)(oe - ob + 1);
+        char obj[512];
+        if (olen >= sizeof obj) olen = sizeof(obj) - 1;
+        memcpy(obj, ob, olen);
+        obj[olen] = 0;
+        dlc_spawn *s = &pk->spawns[pk->n_spawns];
+        memset(s, 0, sizeof *s);
+        if (!json_get_str(obj, "name", s->name, sizeof s->name) || !s->name[0])
+          snprintf(s->name, sizeof s->name, "Spawn %d", pk->n_spawns + 1);
+        const char *pp = strstr(obj, "\"pos\"");
+        if (pp) {
+          const char *plb = strchr(pp, '[');
+          if (plb) sscanf(plb + 1, " %f , %f , %f", &s->pos[0], &s->pos[1], &s->pos[2]);
+        }
+        float yw = 0.0f;
+        if (json_get_num(obj, "yaw", &yw)) s->yaw = yw;
+        pk->n_spawns++;
+        p = oe + 1;
+      }
+    }
+  }
+  if (pk->n_spawns == 0 && pk->wcl[0]) {
+    snprintf(pk->spawns[0].name, sizeof pk->spawns[0].name, "Default Start");
+    pk->spawns[0].pos[0] = 0.0f; pk->spawns[0].pos[1] = 2.0f; pk->spawns[0].pos[2] = 0.0f;
+    pk->spawns[0].yaw = 0.0f;
+    pk->n_spawns = 1;
+  }
+
+  /* Tier A custom route fields (for existing cities) */
+  char city_s[32] = { 0 }, tod_s[16] = { 0 }, traf_s[16] = { 0 };
+  if (json_get_str(json, "city", city_s, sizeof city_s)) pk->route_city = parse_city_name(city_s);
+  float fval = 0.0f;
+  if (json_get_num(json, "area_id", &fval)) pk->route_area = (int)fval;
+  if (json_get_num(json, "start_m", &fval)) pk->route_start_m = fval;
+  if (json_get_num(json, "length_m", &fval)) pk->route_len_m = fval;
+  if (json_get_str(json, "time_of_day", tod_s, sizeof tod_s) && !strcmp(tod_s, "night")) pk->route_tod = 1;
+  if (json_get_str(json, "traffic", traf_s, sizeof traf_s) && (!strcmp(traf_s, "on") || !strcmp(traf_s, "1") || !strcmp(traf_s, "true"))) pk->route_traffic = 1;
+  if (json_get_num(json, "traffic", &fval) && fval != 0.0f) pk->route_traffic = 1;
+
+  /* Default capabilities if omitted */
+  if (!pk->cap_freeroam && !pk->cap_course) {
+    if (pk->type == DLC_TYPE_MAP && pk->wcl[0]) pk->cap_freeroam = 1;
+    else if (pk->type == DLC_TYPE_ROUTES) pk->cap_course = 1;
+  }
+}
+
 static int parse_type(const char *s) {
   if (!s || !*s) return DLC_TYPE_OTHER;
   if (!strcmp(s, "cars") || !strcmp(s, "car")) return DLC_TYPE_CARS;
   if (!strcmp(s, "story")) return DLC_TYPE_STORY;
-  if (!strcmp(s, "routes") || !strcmp(s, "route") || !strcmp(s, "track") || !strcmp(s, "tracks")) return DLC_TYPE_ROUTES;
+  if (!strcmp(s, "routes") || !strcmp(s, "route") || !strcmp(s, "course") || !strcmp(s, "courses") || !strcmp(s, "track") || !strcmp(s, "tracks")) return DLC_TYPE_ROUTES;
+  if (!strcmp(s, "map") || !strcmp(s, "maps") || !strcmp(s, "freeroam")) return DLC_TYPE_MAP;
   if (!strcmp(s, "mode") || !strcmp(s, "modes")) return DLC_TYPE_MODE;
   if (!strcmp(s, "bgm") || !strcmp(s, "audio") || !strcmp(s, "music")) return DLC_TYPE_BGM;
   return DLC_TYPE_OTHER;
@@ -330,25 +480,36 @@ static uint32_t rd32(const uint8_t *p) {
 
 static int extract_fura_zip(const char *zip_path, const char *dest_root) {
   FILE *f = fopen(zip_path, "rb");
-  if (!f) return -1;
-  fseek(f, 0, SEEK_END);
+  if (!f) { fprintf(stderr, "dlc: zip fopen failed: %s\n", zip_path); return -1; }
+  if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
   long flen = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  if (flen < 22 || flen > 64 * 1024 * 1024) { fclose(f); return -1; }
-  uint8_t *buf = (uint8_t *)malloc((size_t)flen);
-  if (!buf) { fclose(f); return -1; }
-  if (fread(buf, 1, (size_t)flen, f) != (size_t)flen) { free(buf); fclose(f); return -1; }
-  fclose(f);
+  if (flen < 22) { fprintf(stderr, "dlc: zip too small (%ld): %s\n", flen, zip_path); fclose(f); return -1; }
 
-  /* Locate End of Central Directory (PK\x05\x06) */
-  long eocd = -1;
-  long min_off = flen > 65557 ? flen - 65557 : 0;
-  for (long i = flen - 22; i >= min_off; --i) {
-    if (rd32(buf + i) == 0x06054b50u) { eocd = i; break; }
+  /* Locate End of Central Directory (PK\x05\x06) by reading only the last <=64 KB */
+  long tail_len = flen > 65557 ? 65557 : flen;
+  long tail_off = flen - tail_len;
+  uint8_t *tail = (uint8_t *)malloc((size_t)tail_len);
+  if (!tail) { fclose(f); return -1; }
+  if (fseek(f, tail_off, SEEK_SET) != 0 || fread(tail, 1, (size_t)tail_len, f) != (size_t)tail_len) {
+    free(tail); fclose(f); return -1;
   }
-  if (eocd < 0) { free(buf); return -1; }
-  uint16_t n_entries = rd16(buf + eocd + 10);
-  uint32_t cd_off = rd32(buf + eocd + 16);
+  long eocd_rel = -1;
+  for (long i = tail_len - 22; i >= 0; --i) {
+    if (rd32(tail + i) == 0x06054b50u) { eocd_rel = i; break; }
+  }
+  if (eocd_rel < 0) { fprintf(stderr, "dlc: zip EOCD not found in %s (len=%ld)\n", zip_path, flen); free(tail); fclose(f); return -1; }
+  uint16_t n_entries = rd16(tail + eocd_rel + 10);
+  uint32_t cd_size = rd32(tail + eocd_rel + 12);
+  uint32_t cd_off = rd32(tail + eocd_rel + 16);
+  free(tail);
+  if (cd_size == 0 || (long)cd_off + (long)cd_size > flen) { fclose(f); return -1; }
+
+  /* Read ONLY the Central Directory table (a few KB, never the 270+ MB payload!) */
+  uint8_t *cd = (uint8_t *)malloc(cd_size);
+  if (!cd) { fclose(f); return -1; }
+  if (fseek(f, (long)cd_off, SEEK_SET) != 0 || fread(cd, 1, cd_size, f) != cd_size) {
+    free(cd); fclose(f); return -1;
+  }
 
   /* Determine whether entries already share a single top-level folder or sit at zip root */
   char fallback_dir[64] = { 0 };
@@ -360,31 +521,35 @@ static int extract_fura_zip(const char *zip_path, const char *dest_root) {
   if (!valid_id(fallback_dir)) snprintf(fallback_dir, sizeof fallback_dir, "dlc_pack");
 
   int has_root_manifest = 0;
-  uint32_t p = cd_off;
-  for (uint16_t i = 0; i < n_entries && p + 46 <= (uint32_t)flen; ++i) {
-    if (rd32(buf + p) != 0x02014b50u) break;
-    uint16_t nlen = rd16(buf + p + 28), elen = rd16(buf + p + 30), clen = rd16(buf + p + 32);
-    if (nlen == 13 && p + 46 + nlen <= (uint32_t)flen && !memcmp(buf + p + 46, "manifest.json", 13))
+  uint32_t p = 0;
+  for (uint16_t i = 0; i < n_entries && p + 46u <= cd_size; ++i) {
+    if (rd32(cd + p) != 0x02014b50u) break;
+    uint16_t nlen = rd16(cd + p + 28), elen = rd16(cd + p + 30), clen = rd16(cd + p + 32);
+    if (nlen == 13 && p + 46u + nlen <= cd_size && !memcmp(cd + p + 46, "manifest.json", 13))
       has_root_manifest = 1;
     p += 46u + nlen + elen + clen;
   }
 
+  enum { IO_CHUNK = 65536 };
+  uint8_t *in_chunk = (uint8_t *)malloc(IO_CHUNK);
+  uint8_t *out_chunk = (uint8_t *)malloc(IO_CHUNK);
+  if (!in_chunk || !out_chunk) { free(in_chunk); free(out_chunk); free(cd); fclose(f); return -1; }
+
   int extracted = 0;
-  p = cd_off;
-  for (uint16_t i = 0; i < n_entries && p + 46 <= (uint32_t)flen; ++i) {
-    if (rd32(buf + p) != 0x02014b50u) break;
-    uint16_t method = rd16(buf + p + 10);
-    uint32_t csize = rd32(buf + p + 20);
-    uint32_t usize = rd32(buf + p + 24);
-    uint16_t nlen = rd16(buf + p + 28);
-    uint16_t elen = rd16(buf + p + 30);
-    uint16_t clen = rd16(buf + p + 32);
-    uint32_t lhoff = rd32(buf + p + 42);
-    if (p + 46u + nlen > (uint32_t)flen) break;
+  p = 0;
+  for (uint16_t i = 0; i < n_entries && p + 46u <= cd_size; ++i) {
+    if (rd32(cd + p) != 0x02014b50u) break;
+    uint16_t method = rd16(cd + p + 10);
+    uint32_t csize = rd32(cd + p + 20);
+    uint16_t nlen = rd16(cd + p + 28);
+    uint16_t elen = rd16(cd + p + 30);
+    uint16_t clen = rd16(cd + p + 32);
+    uint32_t lhoff = rd32(cd + p + 42);
+    if (p + 46u + nlen > cd_size) break;
 
     char name[256];
     size_t copy_n = nlen < sizeof(name) - 1 ? nlen : sizeof(name) - 1;
-    memcpy(name, buf + p + 46, copy_n);
+    memcpy(name, cd + p + 46, copy_n);
     name[copy_n] = 0;
     p += 46u + nlen + elen + clen;
 
@@ -404,43 +569,62 @@ static int extract_fura_zip(const char *zip_path, const char *dest_root) {
     char *sl = strrchr(parent, '/');
     if (sl) { *sl = 0; mkdir_p(parent); }
 
-    if (lhoff + 30u > (uint32_t)flen || rd32(buf + lhoff) != 0x04034b50u) continue;
-    uint16_t lh_nlen = rd16(buf + lhoff + 26);
-    uint16_t lh_elen = rd16(buf + lhoff + 28);
-    uint32_t data_off = lhoff + 30u + lh_nlen + lh_elen;
-    if (data_off + csize > (uint32_t)flen) continue;
+    uint8_t lh[30];
+    if ((long)lhoff + 30L > flen || fseek(f, (long)lhoff, SEEK_SET) != 0 || fread(lh, 1, 30, f) != 30) continue;
+    if (rd32(lh) != 0x04034b50u) continue;
+    uint16_t lh_nlen = rd16(lh + 26);
+    uint16_t lh_elen = rd16(lh + 28);
+    long data_off = (long)lhoff + 30L + (long)lh_nlen + (long)lh_elen;
+    if (data_off + (long)csize > flen || fseek(f, data_off, SEEK_SET) != 0) continue;
 
-    uint8_t *out_buf = NULL;
+    if (method != 0 && method != 8) continue;
+    FILE *of = fopen(full, "wb");
+    if (!of) { fprintf(stderr, "dlc: zip cannot create %s\n", full); continue; }
+
+    int ok = 1;
     if (method == 0) {
-      out_buf = buf + data_off;
-      usize = csize;
-    } else if (method == 8) {
-      out_buf = (uint8_t *)malloc(usize > 0 ? usize : 1);
-      if (!out_buf) continue;
+      uint32_t rem = csize;
+      while (rem > 0) {
+        size_t want = rem > IO_CHUNK ? IO_CHUNK : rem;
+        if (fread(in_chunk, 1, want, f) != want || fwrite(in_chunk, 1, want, of) != want) { ok = 0; break; }
+        rem -= (uint32_t)want;
+      }
+    } else {
       z_stream zs;
       memset(&zs, 0, sizeof zs);
-      zs.next_in = buf + data_off;
-      zs.avail_in = csize;
-      zs.next_out = out_buf;
-      zs.avail_out = usize;
-      int rc = inflateInit2(&zs, -MAX_WBITS);
-      if (rc == Z_OK) rc = inflate(&zs, Z_FINISH);
-      inflateEnd(&zs);
-      if (rc != Z_STREAM_END) { free(out_buf); continue; }
-    } else {
-      continue;
+      if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) { ok = 0; }
+      else {
+        uint32_t rem = csize;
+        int rc = Z_OK;
+        while (rem > 0 && rc != Z_STREAM_END) {
+          size_t want = rem > IO_CHUNK ? IO_CHUNK : rem;
+          if (fread(in_chunk, 1, want, f) != want) { ok = 0; break; }
+          rem -= (uint32_t)want;
+          zs.next_in = in_chunk;
+          zs.avail_in = (uInt)want;
+          while (zs.avail_in > 0 && rc != Z_STREAM_END) {
+            zs.next_out = out_chunk;
+            zs.avail_out = IO_CHUNK;
+            rc = inflate(&zs, Z_NO_FLUSH);
+            if (rc != Z_OK && rc != Z_STREAM_END) { ok = 0; break; }
+            size_t have = IO_CHUNK - zs.avail_out;
+            if (have > 0 && fwrite(out_chunk, 1, have, of) != have) { ok = 0; break; }
+          }
+          if (!ok) break;
+        }
+        inflateEnd(&zs);
+        if (rc != Z_STREAM_END) ok = 0;
+      }
     }
-
-    FILE *of = fopen(full, "wb");
-    if (of) {
-      if (usize > 0) fwrite(out_buf, 1, usize, of);
-      fclose(of);
-      extracted++;
-    }
-    if (method == 8) free(out_buf);
+    fclose(of);
+    if (ok) extracted++;
+    else unlink(full);
   }
 
-  free(buf);
+  free(in_chunk);
+  free(out_chunk);
+  free(cd);
+  fclose(f);
   return extracted > 0 ? 0 : -1;
 }
 
@@ -494,6 +678,7 @@ static void load_manifest_dir(const char *folder_name, const char *dir_path) {
   }
   snprintf(pk->dir, sizeof pk->dir, "%s", dir_path);
   parse_manifest_tracks(buf, dir_path, pk);
+  parse_manifest_map_course(buf, dir_path, pk);
   pk->enabled = state_lookup(pk->id, 1);
   N_PACKS++;
 }
@@ -554,7 +739,8 @@ const char *dlc_type_name(int type) {
   switch (type) {
     case DLC_TYPE_CARS:   return "CARS";
     case DLC_TYPE_STORY:  return "STORY";
-    case DLC_TYPE_ROUTES: return "ROUTES";
+    case DLC_TYPE_ROUTES: return "COURSE";
+    case DLC_TYPE_MAP:    return "MAP";
     case DLC_TYPE_MODE:   return "MODE";
     case DLC_TYPE_BGM:    return "BGM";
     default:              return "PACK";
@@ -686,6 +872,42 @@ const char *dlc_bgm_track_path(int src_idx, int track_idx) {
     if (track_idx < 0 || track_idx >= pk->n_tracks) return NULL;
     snprintf(BGM_PATH_BUF, sizeof BGM_PATH_BUF, "%s/%s", pk->dir, pk->tracks[track_idx].file);
     return BGM_PATH_BUF;
+  }
+  return NULL;
+}
+
+int dlc_freeroam_map_count(void) {
+  int n = 0;
+  for (int i = 0; i < N_PACKS; ++i)
+    if (PACKS[i].enabled && PACKS[i].cap_freeroam && PACKS[i].wcl[0] && PACKS[i].wpk_day[0]) n++;
+  return n;
+}
+
+const dlc_pack *dlc_freeroam_map_get(int idx) {
+  int n = 0;
+  for (int i = 0; i < N_PACKS; ++i) {
+    if (PACKS[i].enabled && PACKS[i].cap_freeroam && PACKS[i].wcl[0] && PACKS[i].wpk_day[0]) {
+      if (n == idx) return &PACKS[i];
+      n++;
+    }
+  }
+  return NULL;
+}
+
+int dlc_course_count(void) {
+  int n = 0;
+  for (int i = 0; i < N_PACKS; ++i)
+    if (PACKS[i].enabled && PACKS[i].cap_course && PACKS[i].route_area > 0 && PACKS[i].route_len_m > 100.0f) n++;
+  return n;
+}
+
+const dlc_pack *dlc_course_get(int idx) {
+  int n = 0;
+  for (int i = 0; i < N_PACKS; ++i) {
+    if (PACKS[i].enabled && PACKS[i].cap_course && PACKS[i].route_area > 0 && PACKS[i].route_len_m > 100.0f) {
+      if (n == idx) return &PACKS[i];
+      n++;
+    }
   }
   return NULL;
 }

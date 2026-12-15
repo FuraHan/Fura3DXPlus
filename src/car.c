@@ -2,6 +2,7 @@
  * sequence (the player's car, the traffic and what they hit), recompiled to C
  * (src/phys/phys_rc.c). This file sets the race up and reads back what to draw. */
 #include "car.h"
+#include "collide.h"
 #include "netdiag.h"
 
 #include <math.h>
@@ -233,8 +234,159 @@ static struct {
   uint32_t lab_hb_pool;
   int lab_hb_n;
   float lab_orig_yaw_inv_i;
+  int freeroam_unchained;
+  int custom_route_on, custom_area, custom_traffic;
+  float custom_start_m, custom_len_m;
+  /* Custom Open-World Map overlay on original phys_rc.c CMachine physics */
+  int cmap_on;
+  const col_world *cmap_world;
+  float cmap_pos[3];      /* display units (10 du = 1 m) */
+  float cmap_vy;          /* display units / s */
+  float cmap_yaw, cmap_pitch, cmap_roll, cmap_yaw_rate, cmap_lat_ms, cmap_rev_ms;
+  float cmap_prev_phy_pos[3];
+  float cmap_prev_phy_yaw;
+  int cmap_prev_yaw_ok;
+  int cmap_recentered;
+  float cmap_last_fwd, cmap_last_lat, cmap_last_dyaw;
+  float cmap_vis_y, cmap_ride_h, cmap_ramp_vy;
+  float cmap_cam_yaw, cmap_cam_y, cmap_cam_at_y;
+  int cmap_cam_init;
+  /* Infinite-arena anchor on Wangan East straightaway (keeps original phys_rc.c steering/drift
+   * 100% active while preventing Wangan walls or LimitReverse from ever triggering!) */
+  int cmap_anchor_ok;
+  float cmap_anchor_pos[3];
+  float cmap_anchor_disp[3];
+  float cmap_anchor_e[3];
+  float cmap_anchor_q[4];
+  float cmap_anchor_m[16];
+  float cmap_anchor_inv[16];
+  uint16_t cmap_anchor_phi;
+  float cmap_anchor_yaw;
+  float cmap_anchor_odo;
+  float cmap_kill_y;
+  float cmap_safe_pos[3];
+  float cmap_safe_yaw;
+  float cmap_safe_t;
+  int cmap_on_ground;
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
+
+void car_set_freeroam_unchained(int on) { P.freeroam_unchained = on ? 1 : 0; }
+int car_freeroam_unchained(void) { return P.freeroam_unchained; }
+void car_set_custom_route(int area, float start_m, float length_m, int traffic) {
+  P.custom_route_on = (area > 0 && length_m > 100.0f) ? 1 : 0;
+  P.custom_area = area;
+  P.custom_start_m = start_m;
+  P.custom_len_m = length_m;
+  P.custom_traffic = traffic ? 1 : 0;
+}
+
+void car_custom_map_teleport(const float pos_m[3], float yaw_deg) {
+  float x = pos_m ? pos_m[0] * 10.0f : 0.0f;
+  float y = pos_m ? pos_m[1] * 10.0f : 20.0f;
+  float z = pos_m ? pos_m[2] * 10.0f : 0.0f;
+  if (P.cmap_world && P.cmap_world->map) {
+    float gy = 0.0f;
+    if (col_ground_ex(P.cmap_world, x, z, y + 60.0f, y - 500.0f, &gy, NULL, NULL)) y = gy;
+    else if (col_ground_ex(P.cmap_world, x, z, 1e5f, -1e5f, &gy, NULL, NULL)) y = gy;
+  }
+  P.cmap_pos[0] = x; P.cmap_pos[1] = y; P.cmap_pos[2] = z;
+  P.cmap_vy = 0.0f;
+  P.cmap_vis_y = y;
+  P.cmap_ride_h = 2.8f;
+  P.cmap_ramp_vy = 0.0f;
+  P.cmap_yaw = yaw_deg * (3.14159265f / 180.0f);
+  P.cmap_pitch = 0.0f;
+  P.cmap_roll = 0.0f;
+  P.cmap_yaw_rate = 0.0f;
+  P.cmap_lat_ms = 0.0f;
+  P.cmap_rev_ms = 0.0f;
+  P.cmap_on_ground = 1;
+  P.cmap_prev_yaw_ok = 0;
+  P.cmap_recentered = 0;
+  P.cmap_last_fwd = P.cmap_last_lat = P.cmap_last_dyaw = 0.0f;
+  P.cmap_cam_yaw = P.cmap_yaw;
+  P.cmap_cam_y = y + 2.8f;
+  P.cmap_cam_at_y = y + 2.8f;
+  P.cmap_cam_init = 0;
+  P.cmap_safe_pos[0] = x; P.cmap_safe_pos[1] = y; P.cmap_safe_pos[2] = z;
+  P.cmap_safe_yaw = P.cmap_yaw;
+  P.cmap_safe_t = 0.0f;
+}
+
+void car_custom_map_attach(const void *col_world_ptr, const float spawn_pos_m[3], float spawn_yaw_deg, float kill_y_m) {
+  P.cmap_world = (const col_world *)col_world_ptr;
+  P.cmap_on = (P.cmap_world && P.cmap_world->map) ? 1 : 0;
+  P.cmap_kill_y = kill_y_m * 10.0f;
+  if (P.cmap_on) car_custom_map_teleport(spawn_pos_m, spawn_yaw_deg);
+}
+
+void car_custom_map_detach(void) {
+  P.cmap_on = 0;
+  P.cmap_world = NULL;
+  P.cmap_anchor_ok = 0;
+}
+
+void car_custom_map_reset(void) {
+  if (!P.cmap_on) return;
+  P.cmap_pos[0] = P.cmap_safe_pos[0];
+  P.cmap_pos[1] = P.cmap_safe_pos[1] + 2.0f;
+  P.cmap_pos[2] = P.cmap_safe_pos[2];
+  P.cmap_vis_y = P.cmap_pos[1];
+  P.cmap_vy = 0.0f;
+  P.cmap_ramp_vy = 0.0f;
+  P.cmap_yaw = P.cmap_safe_yaw;
+  P.cmap_pitch = 0.0f;
+  P.cmap_roll = 0.0f;
+  P.cmap_prev_yaw_ok = 0;
+  P.cmap_recentered = 0;
+  P.cmap_last_fwd = P.cmap_last_lat = P.cmap_last_dyaw = 0.0f;
+  P.cmap_cam_init = 0;
+  if (P.ready && P.m) {
+    WF(P.m + 0xab0u, 0.0f); WF(P.m + 0xab4u, 0.0f); WF(P.m + 0xab8u, 0.0f);
+    WF(P.m + 0xac8u, 0.0f); WF(P.m + 0xad0u, 0.0f);
+    WF(P.m + 0x7a8u, 0.0f);
+  }
+}
+
+void car_skip_countdown(car_state *c) {
+  if (!P.ready || !P.m) return;
+  int was_cmap = P.cmap_on;
+  P.cmap_on = 0;
+  car_input zero_in;
+  memset(&zero_in, 0, sizeof zero_in);
+  for (int i = 0; i < 360; ++i) {
+    car_update(c, &zero_in);
+    if (c->race.play_state == 2 && c->race.countdown <= 0.0f) break;
+  }
+  /* Stop the rolling start momentum cleanly so the player launches from standstill immediately */
+  WF(P.m + 0xab0u, 0.0f); WF(P.m + 0xab4u, 0.0f); WF(P.m + 0xab8u, 0.0f);
+  WF(P.m + 0xac8u, 0.0f); WF(P.m + 0xad0u, 0.0f);
+  WF(P.m + 0x7a8u, 0.0f);
+  P.cmap_on = was_cmap;
+  P.cmap_prev_yaw_ok = 0;
+  P.cmap_anchor_ok = 0;
+  if (P.cmap_on) {
+    /* Capture Wangan East straightaway anchor for infinite-arena recentering */
+    P.cmap_anchor_pos[0] = MF(P.m + 0xa98u);
+    P.cmap_anchor_pos[1] = MF(P.m + 0xa9cu);
+    P.cmap_anchor_pos[2] = MF(P.m + 0xaa0u);
+    P.cmap_anchor_disp[0] = c->body[12];
+    P.cmap_anchor_disp[1] = c->body[13];
+    P.cmap_anchor_disp[2] = c->body[14];
+    for (int j = 0; j < 3; ++j) P.cmap_anchor_e[j] = MF(P.m + 0x798u + 4u * (uint32_t)j);
+    for (int j = 0; j < 4; ++j) P.cmap_anchor_q[j] = MF(P.m + 0x9f4u + 4u * (uint32_t)j);
+    for (int j = 0; j < 16; ++j) {
+      P.cmap_anchor_m[j] = MF(P.m + 0xa0cu + 4u * (uint32_t)j);
+      P.cmap_anchor_inv[j] = MF(P.m + 0xa4cu + 4u * (uint32_t)j);
+    }
+    P.cmap_anchor_phi = M16(P.m + 0xa94u);
+    P.cmap_anchor_yaw = c->yaw;
+    P.cmap_anchor_odo = MF(P.m + 0x970u);
+    P.cmap_anchor_ok = 1;
+    car_update(c, &zero_in);
+  }
+}
 
 static int chase_feel_mode = 1; /* 0 = TIGHT, 1 = BALANCED, 2 = LOOSE */
 static int chase_dist_mode = 0; /* 0 = NEAR, 1 = MEDIUM, 2 = FAR, 3 = HIGH */
@@ -1209,6 +1361,15 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   /* the time attack's traffic: off, as the arcade's (clThread_6_2_CourseSelect::run 0x8739b29:
    * setTaOtherCar(1) only with a hidden button, input bit 0x40, held as the course is decided), on with the course select's TRAFFIC key (car_set_ta_traffic) */
   W32(cfg + CFG_TA_TRAFFIC, P.ta_traffic ? 1u : 0u);
+  if (P.custom_route_on) {
+    W32(cfg + CFG_AREA, (uint32_t)P.custom_area);
+    WF(cfg + CFG_DIST, P.custom_start_m * 1000.0f);
+    WF(cfg + CFG_GOAL, (P.custom_start_m + P.custom_len_m) * 1000.0f);
+    W32(cfg + CFG_TA_TRAFFIC, P.custom_traffic ? 1u : 0u);
+    P.custom_route_on = 0;
+  } else if (P.freeroam_unchained) {
+    WF(cfg + CFG_GOAL, MF(cfg + CFG_DIST) + 1.0e9f);
+  }
   if (P.has_rival) { /* the story mode's race against its rivals */
     W32(cfg + CFG_MODE, MODE_STORY);
     W32(cfg + CFG_LEVEL, (uint32_t)P.rival[0].level);
@@ -1694,6 +1855,8 @@ static void lab_scale_cam(car_state *c) {
   c->cam_near = nc;
 }
 
+static void apply_custom_cameras(car_state *c, int from_arcade);
+
 static void read_camera(car_state *c) {
   /* Hood uses CAR_VIEW_ROOF for arcade physics so GetInfoCarMirror computes the clean roof rearview mirror */
   int phys_view = (P.view == CAR_VIEW_ROOF || P.view == CAR_VIEW_HOOD) ? CAR_VIEW_ROOF : CAR_VIEW_BEHIND;
@@ -1717,12 +1880,15 @@ static void read_camera(car_state *c) {
   c->cam_fov = MF(P.cam + 0x40);
   c->cam_near = MF(P.cam + 0x44);
   c->cam_blur = fminf(1.0f, fmaxf(0.0f, MF(P.cam + 0x48)));
+  apply_custom_cameras(c, 1);
+}
 
+static void apply_custom_cameras(car_state *c, int from_arcade) {
   /* Stationary Cinematic Cam: auto-triggers after 6s idle (kmh < 2.5) or manually via B / SELECT when stationary */
   float abs_kmh = fabsf(car_kmh(c));
-  float gas_in = P.m ? MF(P.m + 0xb04u + 4) : 0.0f;
+  float gas_in = (from_arcade && P.m) ? MF(P.m + 0xb04u + 4) : c->phys.in_gas;
   P.last_kmh = abs_kmh;
-  if (M32(STATE) < 4 && c->race.state == CAR_RACE_RUN) {
+  if ((!from_arcade || M32(STATE) < 4) && c->race.state == CAR_RACE_RUN) {
     if (abs_kmh < 2.5f && gas_in < 0.05f) {
       if (!P.cine_on && ++P.idle_frames >= 360) {
         P.cine_on = 1;
@@ -1799,7 +1965,7 @@ static void read_camera(car_state *c) {
 
   /* Custom camera overrides (Hood, Dynamic Chase, Action, No Hesi 360, Drift & FPV Drone) during active driving */
   if ((P.view == CAR_VIEW_HOOD || P.view == CAR_VIEW_CHASE || P.view == CAR_VIEW_ACTION ||
-       P.view == CAR_VIEW_NOHESI || P.view == CAR_VIEW_DRIFT || P.view == CAR_VIEW_DRONE) && M32(STATE) < 4) {
+       P.view == CAR_VIEW_NOHESI || P.view == CAR_VIEW_DRIFT || P.view == CAR_VIEW_DRONE) && (!from_arcade || M32(STATE) < 4)) {
     const float *B = c->body;
     const float pos[3] = { B[12], B[13], B[14] };
     const float rgt[3] = { B[0], B[1], B[2] };
@@ -2095,7 +2261,7 @@ static void read_camera(car_state *c) {
         c->cam_fov = P.chase_fov;
       }
     }
-  } else if (P.view == CAR_VIEW_BEHIND && M32(STATE) < 4) {
+  } else if (P.view == CAR_VIEW_BEHIND && (!from_arcade || M32(STATE) < 4)) {
     /* Global Camera Distance also applies to Original Arcade Chase (0 = NEAR (ARCADE) untouched) */
     int dm = chase_dist_mode < 0 ? 0 : chase_dist_mode > 3 ? 3 : chase_dist_mode;
     if (dm > 0) {
@@ -2121,14 +2287,43 @@ static void read_camera(car_state *c) {
   /* the back mirror's (clRaceThread::yield: CSeq::GetInfoMirrorCamera, CMachine's
    * GetInfoCarMirror: no sway), shown in Bumper/Roof cam and Hood cam */
   c->view = P.view;
-  c->mirror = (P.view == CAR_VIEW_ROOF || P.view == CAR_VIEW_HOOD) && P.mirror && (call(f_8982580, 1, P.mirror) & 0xff);
-  if (c->mirror) {
-    memcpy(c->mirror_view, VA(P.mirror), sizeof c->mirror_view);
-    float me[3];
-    view_clean(c->mirror_view, me);
-    c->mirror_fov = MF(P.mirror + 0x40);
-    c->mirror_near = MF(P.mirror + 0x44);
+  if (from_arcade) {
+    c->mirror = (P.view == CAR_VIEW_ROOF || P.view == CAR_VIEW_HOOD) && P.mirror && (call(f_8982580, 1, P.mirror) & 0xff);
+    if (c->mirror) {
+      memcpy(c->mirror_view, VA(P.mirror), sizeof c->mirror_view);
+      float me[3];
+      view_clean(c->mirror_view, me);
+      c->mirror_fov = MF(P.mirror + 0x40);
+      c->mirror_near = MF(P.mirror + 0x44);
+    }
+  } else {
+    if (P.view == CAR_VIEW_ROOF) {
+      /* Bumper/Roof view in open-world Free Roam */
+      const float *B = c->body;
+      float eye[3] = { B[12] + B[8] * 14.0f + B[4] * 9.5f, B[13] + B[9] * 14.0f + B[5] * 9.5f, B[14] + B[10] * 14.0f + B[6] * 9.5f };
+      float at[3]  = { eye[0] + B[8] * 60.0f, eye[1] + B[9] * 60.0f, eye[2] + B[10] * 60.0f };
+      const float wup[3] = { 0.0f, 1.0f, 0.0f };
+      cam_build_lookat(c->cam_view, c->cam_pos, eye, at, wup);
+      c->cam_fov = 1.15f;
+    }
+    c->mirror = (P.view == CAR_VIEW_ROOF || P.view == CAR_VIEW_HOOD);
+    if (c->mirror) {
+      const float *B = c->body;
+      float eye[3] = { B[12] - B[8] * 12.0f + B[4] * 12.0f, B[13] - B[9] * 12.0f + B[5] * 12.0f, B[14] - B[10] * 12.0f + B[6] * 12.0f };
+      float at[3]  = { eye[0] - B[8] * 80.0f, eye[1] - B[9] * 80.0f, eye[2] - B[10] * 80.0f };
+      const float wup[3] = { 0.0f, 1.0f, 0.0f };
+      float me[3];
+      cam_build_lookat(c->mirror_view, me, eye, at, wup);
+      c->mirror_fov = 1.05f;
+      c->mirror_near = 1.5f;
+    }
   }
+}
+
+void car_apply_freeroam_camera(car_state *c) {
+  if (!c) return;
+  for (int i = 0; i < 9; ++i) c->cam_shake[i] = i % 4 == 0 ? 1.0f : 0.0f;
+  apply_custom_cameras(c, 0);
 }
 
 void car_view(int view) {
@@ -2140,6 +2335,10 @@ void car_view(int view) {
 /* SInfoJctBlockDisp, as CSeq::GetInfoJctBlockDisp gets it for clCourseArrow: the two
  * junction blocks (arrow boards closing the branches off the course) to show now. */
 static void read_jct_blocks(car_state *c) {
+  if (P.freeroam_unchained) {
+    c->jct_block[0] = c->jct_block[1] = 0;
+    return;
+  }
   call(f_89c4000, 3, P.jct, M32(P.m + M_AREA_PROC), P.m + M_AREA_PROC + 4);
   for (int i = 0; i < 2; i++) c->jct_block[i] = (int)M32(P.jct + 4 * i);
 }
@@ -2320,7 +2519,7 @@ int car_title_list(const unsigned char *data, int n, int out[3]) {
 }
 
 const char *car_jct_block_name(int id) {
-  if (id <= 0 || id >= CAR_JCT_BLOCKS) return NULL;
+  if (!P.ready || id <= 0 || id >= CAR_JCT_BLOCKS) return NULL;
   const char *name = (const char *)VA(M32(JCT_BLOCK_NAMES + 4 * (uint32_t)id));
   /* a few carry the scene file's prefix ("yazirushi_all:..."); no strchr in the patched SDK */
   for (const char *p = name; *p; ++p)
@@ -2685,6 +2884,11 @@ static void first_frame(car_state *c) {
   }
   if (timer_off) WF(RCA(9802a6c), 999.0f), fprintf(stderr, "race: TIME LIMIT off: the time held at 999\n");
   read_race(&c->race);
+  if (P.freeroam_unchained || P.cmap_on) c->race.jct_state = 0;
+  if (P.cmap_on) {
+    c->race.extended = 0.0f;
+    c->race.lines = 0;
+  }
   c->manual = P.manual;
   c->gear = P.manual ? 2 : 1;
   { /* the gear SetFirstPos chose (CTransmission::SetFirst): the one the countdown asks for */
@@ -3163,8 +3367,8 @@ void car_update(car_state *c, const car_input *in) {
       WF(P.m + 0xad0u, -new_fwd * to_p);
     }
   }
-  /* GAME OPTIONS > TIME LIMIT off (a versus: the host's): the time left held at 999 after each frame, so it reads 999 and never runs out */
-  if (timer_off) WF(RCA(9802a6c), 999.0f);
+  /* GAME OPTIONS > TIME LIMIT off (or Open Free Roam / Custom Map): time left held at 999 */
+  if (timer_off || P.freeroam_unchained || P.cmap_on) WF(RCA(9802a6c), 999.0f);
   /* the headlights' flash: the machine's +0x3b5 (clCarDisp's spot light and flares are on while it is 0; the packet's byte 0x41 is its inverse) is cleared inside the arcade
    * frame, so it is set after it, for the packet (lx_record) and the display (read_body) of this step */
   W8(P.m + 0x3b5u, in->flash ? 1u : 0u); /* (any race: read_body's display of this step shows it) */
@@ -3174,21 +3378,318 @@ void car_update(car_state *c, const car_input *in) {
   float prev[3] = { c->pos[0], c->pos[1], c->pos[2] };
   float prev_speed = c->speed;
   read_body(c);
-  read_camera(c);
+  if (P.cmap_on && P.cmap_world && P.cmap_world->map) {
+    /* Overlay original phys_rc.c CMachine velocity & yaw rate onto open-world WCL2 geometry! */
+    const float dt = 1.0f / 60.0f;
+    float orig_B[16];
+    memcpy(orig_B, c->body, sizeof orig_B);
+    /* Exact arcade ride height above road surface, low-pass filtered so hidden Wangan East
+     * road ripples never jitter the open-world car height */
+    float road_y_du = MF(P.m + 0x984u) * 0.01f;
+    float raw_ride_h = orig_B[13] - road_y_du;
+    if (!isfinite(raw_ride_h) || raw_ride_h < 0.0f || raw_ride_h > 8.0f) raw_ride_h = P.cmap_ride_h;
+    P.cmap_ride_h += (raw_ride_h - P.cmap_ride_h) * 0.18f;
+    float ride_h = P.cmap_ride_h;
+
+    float inv_m = MF(P.m + 0x68u);
+    float fwd_ms = 0.0f, lat_ms = 0.0f;
+    if (inv_m > 1e-9f) {
+      /* Read CMachine's TRUE rigid-body velocity directly from linear momentum (P.m+0xab0 * inv_m * 0.001 = m/s).
+       * Unlike position differences, momentum NEVER spikes or teleports when P.m recenters on Wangan East! */
+      float s_ms = inv_m * 0.001f;
+      float vx_ms = MF(P.m + 0xab0u) * s_ms;
+      float vy_ms = MF(P.m + 0xab4u) * s_ms;
+      float vz_ms = MF(P.m + 0xab8u) * s_ms;
+      if (isfinite(vx_ms) && isfinite(vy_ms) && isfinite(vz_ms)) {
+        fwd_ms = vx_ms * orig_B[8] + vy_ms * orig_B[9] + vz_ms * orig_B[10];
+        lat_ms = vx_ms * orig_B[0] + vy_ms * orig_B[1] + vz_ms * orig_B[2];
+      }
+    }
+    /* Hard physical velocity bounds: mathematically impossible to ever teleport in 1 frame */
+    if (!isfinite(fwd_ms)) fwd_ms = 0.0f;
+    if (!isfinite(lat_ms)) lat_ms = 0.0f;
+    fwd_ms = fmaxf(-10.0f, fminf(120.0f, fwd_ms));
+    lat_ms = fmaxf(-50.0f, fminf(50.0f, lat_ms));
+
+    float dyaw = P.cmap_last_dyaw;
+    if (P.cmap_recentered) {
+      /* Seamless 1-frame yaw hold across infinite-arena recenter */
+      P.cmap_recentered = 0;
+      P.cmap_prev_phy_yaw = c->yaw;
+      P.cmap_prev_yaw_ok = 1;
+    } else {
+      dyaw = 0.0f;
+      if (P.cmap_prev_yaw_ok) {
+        dyaw = c->yaw - P.cmap_prev_phy_yaw;
+        while (dyaw > 3.14159265f) dyaw -= 6.28318530f;
+        while (dyaw < -3.14159265f) dyaw += 6.28318530f;
+        if (fabsf(dyaw) > 0.12f) dyaw = P.cmap_last_dyaw;
+      }
+      P.cmap_prev_phy_yaw = c->yaw;
+      P.cmap_prev_yaw_ok = 1;
+      P.cmap_last_dyaw = dyaw;
+    }
+    P.cmap_last_fwd = fwd_ms;
+    P.cmap_last_lat = lat_ms;
+    /* Gradual reverse on brake pedal when stopped: smoothly accelerates 0 -> 15 km/h (4.17 m/s) */
+    int reversing = 0;
+    if (in->brake > 0.15f && in->throttle < 0.05f && fwd_ms <= 0.35f) {
+      float target_rev = 4.167f * in->brake; /* 15 km/h max reverse */
+      if (P.cmap_rev_ms < target_rev) {
+        P.cmap_rev_ms += 3.6f * dt;
+        if (P.cmap_rev_ms > target_rev) P.cmap_rev_ms = target_rev;
+      } else {
+        P.cmap_rev_ms -= 4.5f * dt;
+        if (P.cmap_rev_ms < target_rev) P.cmap_rev_ms = target_rev;
+      }
+      fwd_ms = -P.cmap_rev_ms;
+      reversing = (P.cmap_rev_ms > 0.05f);
+    } else {
+      if (in->throttle > 0.05f) P.cmap_rev_ms = 0.0f;
+      else if (P.cmap_rev_ms > 0.0f) {
+        P.cmap_rev_ms -= 5.5f * dt;
+        if (P.cmap_rev_ms < 0.0f) P.cmap_rev_ms = 0.0f;
+        if (fwd_ms <= 0.35f && P.cmap_rev_ms > 0.05f) {
+          fwd_ms = -P.cmap_rev_ms;
+          reversing = 1;
+        }
+      }
+    }
+    if (reversing) dyaw = in->steer * 1.15f * (P.cmap_rev_ms / 4.167f) * dt;
+    P.cmap_yaw += dyaw;
+
+    /* Infinite-Arena Recenter: keep CMachine safely centered on Wangan East's straight center lane
+     * so it NEVER touches hidden Wangan walls or LimitReverse; invisible because velocity is read from momentum! */
+    if (P.cmap_anchor_ok) {
+      float sx_now = MF(P.m + 0x96cu);
+      float odo_now = MF(P.m + 0x970u);
+      float yaw_err = c->yaw - P.cmap_anchor_yaw;
+      while (yaw_err > 3.14159265f) yaw_err -= 6.28318530f;
+      while (yaw_err < -3.14159265f) yaw_err += 6.28318530f;
+      if (fabsf(sx_now) > 2000.0f || fabsf(yaw_err) > 0.28f || fabsf(odo_now - P.cmap_anchor_odo) > 25000.0f) {
+        /* Rotate world momentum (0xab0, 0xab8) by -yaw_err so local drift/fwd momentum stays 100% intact */
+        float c_r = cosf(-yaw_err), s_r = sinf(-yaw_err);
+        float px = MF(P.m + 0xab0u), pz = MF(P.m + 0xab8u);
+        WF(P.m + 0xab0u,  px * c_r + pz * s_r);
+        WF(P.m + 0xab8u, -px * s_r + pz * c_r);
+        /* Restore Wangan straightaway anchor pose */
+        WF(P.m + 0xa98u, P.cmap_anchor_pos[0]);
+        WF(P.m + 0xa9cu, P.cmap_anchor_pos[1]);
+        WF(P.m + 0xaa0u, P.cmap_anchor_pos[2]);
+        WF(P.m + 0x408u, P.cmap_anchor_pos[0]);
+        WF(P.m + 0x40cu, P.cmap_anchor_pos[1]);
+        WF(P.m + 0x410u, P.cmap_anchor_pos[2]);
+        for (int j = 0; j < 3; ++j) WF(P.m + 0x798u + 4u * (uint32_t)j, P.cmap_anchor_e[j]);
+        for (int j = 0; j < 4; ++j) WF(P.m + 0x9f4u + 4u * (uint32_t)j, P.cmap_anchor_q[j]);
+        for (int j = 0; j < 16; ++j) {
+          WF(P.m + 0xa0cu + 4u * (uint32_t)j, P.cmap_anchor_m[j]);
+          WF(P.m + 0xa4cu + 4u * (uint32_t)j, P.cmap_anchor_inv[j]);
+        }
+        W16(P.m + 0xa94u, P.cmap_anchor_phi);
+        P.cmap_recentered = 1;
+      }
+    }
+    if (getenv("MT3DX_CMAP_LOG")) {
+      static int clf;
+      if (++clf % 30 == 1)
+        fprintf(stderr, "cmap_tel: st=%u fwd=%.1f lat=%.1f dyaw=%.4f sx=%.0f pos=(%.1f,%.1f,%.1f) grd=%d\n",
+                (unsigned)M32(STATE), (double)fwd_ms, (double)lat_ms, (double)dyaw, (double)MF(P.m + 0x96cu),
+                (double)P.cmap_pos[0], (double)P.cmap_pos[1], (double)P.cmap_pos[2], P.cmap_on_ground);
+    }
+
+    /* Unified 4-substep XZ motion + slope/ramp ground tracking + curb-clearing wall push:
+     * Stepping ground & walls together in small (~1-2 du) increments guarantees the car climbs
+     * steep embankments/ramps smoothly without EVER phasing through them or snagging on curbs! */
+    float fx = sinf(P.cmap_yaw), fz = cosf(P.cmap_yaw);
+    float rx = cosf(P.cmap_yaw), rz = -sinf(P.cmap_yaw);
+    float step_dx = (fx * fwd_ms + rx * lat_ms) * 10.0f * dt;
+    float step_dz = (fz * fwd_ms + rz * lat_ms) * 10.0f * dt;
+    float sub_dt = dt * 0.25f;
+    float wnx_sum = 0.0f, wnz_sum = 0.0f;
+    int hit_wall = 0;
+    float last_gn[3] = { 0.0f, 1.0f, 0.0f };
+    int last_surf = COL_SURF_ASPHALT;
+    int any_ground = 0;
+
+    for (int sub = 0; sub < 4; ++sub) {
+      float sub_prev_y = P.cmap_pos[1];
+      P.cmap_pos[0] += step_dx * 0.25f;
+      P.cmap_pos[2] += step_dz * 0.25f;
+      P.cmap_vy -= 98.1f * sub_dt;
+      if (P.cmap_vy < -450.0f) P.cmap_vy = -450.0f;
+      P.cmap_pos[1] += P.cmap_vy * sub_dt;
+
+      float gy = 0.0f, gn[3] = { 0.0f, 1.0f, 0.0f };
+      int surf = COL_SURF_ASPHALT;
+      /* Generous 2.6 m upward search climbs steep embankments & ramps while staying below 4.5 m overpasses */
+      float y_hi = P.cmap_pos[1] + 26.0f, y_lo = P.cmap_pos[1] - 55.0f;
+      int hit_g = col_ground_ex(P.cmap_world, P.cmap_pos[0], P.cmap_pos[2], y_hi, y_lo, &gy, gn, &surf);
+      if (!hit_g) {
+        /* 4-wheel footprint fallback: bridges tiny hairline seams between adjacent road tiles */
+        static const float OFFS[4][2] = { { 7.0f, 0.0f }, { -7.0f, 0.0f }, { 0.0f, 7.0f }, { 0.0f, -7.0f } };
+        for (int k = 0; k < 4 && !hit_g; ++k)
+          hit_g = col_ground_ex(P.cmap_world, P.cmap_pos[0] + OFFS[k][0], P.cmap_pos[2] + OFFS[k][1], y_hi, y_lo, &gy, gn, &surf);
+      }
+      float snap_margin = P.cmap_on_ground ? 5.5f : 2.0f;
+      if (hit_g && P.cmap_pos[1] <= gy) {
+        /* Penetrating or climbing a slope/ramp: ALWAYS clamp onto surface (never phase through!) */
+        float climb_vy = (gy - sub_prev_y) / sub_dt;
+        P.cmap_pos[1] = gy;
+        P.cmap_vy = 0.0f;
+        P.cmap_on_ground = 1;
+        any_ground = 1;
+        last_gn[0] = gn[0]; last_gn[1] = gn[1]; last_gn[2] = gn[2];
+        last_surf = surf;
+        float clamped_climb = climb_vy > 0.0f ? fminf(climb_vy, 115.0f) : 0.0f;
+        P.cmap_ramp_vy += (clamped_climb - P.cmap_ramp_vy) * 0.45f;
+      } else if (hit_g && P.cmap_pos[1] <= gy + snap_margin) {
+        /* Slightly above ground: launch if cresting a real jump ramp, else follow downhill cleanly */
+        if (P.cmap_on_ground && P.cmap_ramp_vy > 36.0f && gy < sub_prev_y - 0.6f) {
+          P.cmap_vy = P.cmap_ramp_vy * 0.85f;
+          P.cmap_on_ground = 0;
+          P.cmap_ramp_vy = 0.0f;
+        } else if (P.cmap_vy <= 12.0f) {
+          P.cmap_pos[1] = gy;
+          P.cmap_vy = 0.0f;
+          P.cmap_on_ground = 1;
+          any_ground = 1;
+          last_gn[0] = gn[0]; last_gn[1] = gn[1]; last_gn[2] = gn[2];
+          last_surf = surf;
+          P.cmap_ramp_vy *= 0.80f;
+        } else {
+          P.cmap_on_ground = 0;
+        }
+      } else {
+        /* Left ground (ramp lip / cliff): carry upward ramp launch momentum into flight */
+        if (P.cmap_on_ground && P.cmap_ramp_vy > 22.0f) P.cmap_vy = P.cmap_ramp_vy * 0.90f;
+        P.cmap_on_ground = 0;
+        P.cmap_ramp_vy = 0.0f;
+      }
+
+      /* Wall push AFTER ground climb, starting 5.5 du (55 cm) above tarmac so sidewalks/curbs/ramps never snag */
+      float wnx = 0.0f, wnz = 0.0f;
+      if (col_walls(P.cmap_world, &P.cmap_pos[0], &P.cmap_pos[2], P.cmap_pos[1] + 5.5f, P.cmap_pos[1] + 16.0f, 12.5f, &wnx, &wnz)) {
+        wnx_sum += wnx; wnz_sum += wnz;
+        hit_wall = 1;
+      }
+    }
+
+    if (any_ground) {
+      float nf = last_gn[0] * fx + last_gn[2] * fz;
+      float nr = last_gn[0] * rx + last_gn[2] * rz;
+      float tp = fmaxf(-0.55f, fminf(0.55f, atan2f(nf, last_gn[1])));
+      float tr = fmaxf(-0.45f, fminf(0.45f, -atan2f(nr, last_gn[1])));
+      P.cmap_pitch += (tp - P.cmap_pitch) * 0.14f;
+      P.cmap_roll  += (tr - P.cmap_roll)  * 0.14f;
+      if (last_surf != COL_SURF_WATER) {
+        P.cmap_safe_t += dt;
+        if (P.cmap_safe_t >= 1.2f) {
+          P.cmap_safe_t = 0.0f;
+          P.cmap_safe_pos[0] = P.cmap_pos[0]; P.cmap_safe_pos[1] = P.cmap_pos[1]; P.cmap_safe_pos[2] = P.cmap_pos[2];
+          P.cmap_safe_yaw = P.cmap_yaw;
+        }
+      }
+    } else {
+      P.cmap_pitch *= 0.96f;
+      P.cmap_roll  *= 0.95f;
+    }
+
+    /* Smooth visual vertical suspension filter: absorbs tiny polygon tile seams without lagging on hills */
+    float dy_vis = P.cmap_pos[1] - P.cmap_vis_y;
+    if (fabsf(dy_vis) > 6.0f || !P.cmap_on_ground) P.cmap_vis_y = P.cmap_pos[1];
+    else P.cmap_vis_y += dy_vis * 0.42f;
+
+    /* Wall impact momentum feedback & sparks */
+    c->wall_hit = 0.0f;
+    c->effect.spark = 0.0f;
+    if (hit_wall) {
+      float wl = sqrtf(wnx_sum * wnx_sum + wnz_sum * wnz_sum);
+      if (wl > 1e-4f) {
+        float wnx = wnx_sum / wl, wnz = wnz_sum / wl;
+        float wvx = fx * fwd_ms + rx * lat_ms, wvz = fz * fwd_ms + rz * lat_ms;
+        float vn = wvx * wnx + wvz * wnz;
+        if (vn < 0.0f && inv_m > 1e-9f) {
+          float imp = -vn;
+          float damp = fmaxf(0.40f, 1.0f - imp * 0.015f);
+          WF(P.m + 0xab0u, MF(P.m + 0xab0u) * damp);
+          WF(P.m + 0xab8u, MF(P.m + 0xab8u) * damp);
+          WF(P.m + 0xac8u, MF(P.m + 0xac8u) * damp);
+          WF(P.m + 0xad0u, MF(P.m + 0xad0u) * damp);
+          c->wall_hit = fminf(1.0f, imp / 16.0f);
+          c->effect.spark = c->wall_hit;
+          c->effect.at[0] = P.cmap_pos[0] - wnx * 9.0f;
+          c->effect.at[1] = P.cmap_pos[1] + 6.0f;
+          c->effect.at[2] = P.cmap_pos[2] - wnz * 9.0f;
+          c->effect.dir[0] = wnx * 35.0f; c->effect.dir[1] = 16.0f; c->effect.dir[2] = wnz * 35.0f;
+        }
+      }
+    }
+    if (P.cmap_pos[1] < P.cmap_kill_y || (P.cmap_on_ground && last_surf == COL_SURF_WATER))
+      car_custom_map_reset();
+
+    /* Build flush open-world body matrix using phys_rc.c's exact ride height & suspension lean! */
+    float cy = cosf(P.cmap_yaw), sy = sinf(P.cmap_yaw);
+    float cp = cosf(P.cmap_pitch), sp = sinf(P.cmap_pitch);
+    float tot_roll = P.cmap_roll + c->roll;
+    float cr = cosf(tot_roll), sr = sinf(tot_roll);
+    float *B = c->body;
+    B[0] = cy * cr + sy * sp * sr;  B[1] = cp * sr;  B[2]  = -sy * cr + cy * sp * sr; B[3]  = 0.0f;
+    B[4] = -cy * sr + sy * sp * cr; B[5] = cp * cr;  B[6]  = sy * sr + cy * sp * cr;  B[7]  = 0.0f;
+    B[8] = sy * cp;                 B[9] = -sp;      B[10] = cy * cp;                 B[11] = 0.0f;
+    B[12] = P.cmap_pos[0]; B[13] = P.cmap_vis_y + ride_h; B[14] = P.cmap_pos[2];     B[15] = 1.0f;
+    c->pos[0] = B[12]; c->pos[1] = B[13]; c->pos[2] = B[14];
+    c->yaw = P.cmap_yaw; c->pitch = P.cmap_pitch; c->roll = tot_roll;
+    c->on_ground = P.cmap_on_ground;
+
+    /* Silky-smooth arcade chase camera (damped yaw & elevation eliminates polygon-seam jitter!),
+     * then apply all 8 camera modes + distance + Cinematic Cam */
+    if (!P.cmap_cam_init) {
+      P.cmap_cam_yaw = P.cmap_yaw;
+      P.cmap_cam_y = B[13];
+      P.cmap_cam_at_y = B[13];
+      P.cmap_cam_init = 1;
+    } else {
+      float yd = P.cmap_yaw - P.cmap_cam_yaw;
+      while (yd > 3.14159265f) yd -= 6.28318530f;
+      while (yd < -3.14159265f) yd += 6.28318530f;
+      P.cmap_cam_yaw += yd * 0.18f;
+      P.cmap_cam_y += (B[13] - P.cmap_cam_y) * 0.22f;
+      P.cmap_cam_at_y += (B[13] - P.cmap_cam_at_y) * 0.28f;
+    }
+    float cfx = sinf(P.cmap_cam_yaw), cfz = cosf(P.cmap_cam_yaw);
+    float eye[3] = { B[12] - cfx * 56.0f, P.cmap_cam_y + 16.5f, B[14] - cfz * 56.0f };
+    float at[3]  = { B[12] + fx * 30.0f,  P.cmap_cam_at_y + 9.0f, B[14] + fz * 30.0f };
+    const float wup[3] = { 0.0f, 1.0f, 0.0f };
+    cam_build_lookat(c->cam_view, c->cam_pos, eye, at, wup);
+    c->cam_fov = 1.16f;
+    c->cam_near = 1.5f;
+    car_apply_freeroam_camera(c);
+  } else {
+    read_camera(c);
+  }
   read_jct_blocks(c);
   read_traffic(c);
   read_traffic_se(c);
   read_oncomer(c);
-  if (LAB.active && LAB.no_traffic) {
+  if ((LAB.active && LAB.no_traffic) || P.cmap_on) {
     c->n_traffic = 0;
     c->n_oncomer = 0;
   }
   read_rival(c);
   rival_impacts(c);
   read_race(&c->race);
+  if (P.freeroam_unchained || P.cmap_on) c->race.jct_state = 0;
+  if (P.cmap_on) {
+    c->race.extended = 0.0f;
+    c->race.lines = 0;
+  }
   read_se(&c->se);
-  c->camfx[0] = MF(P.m + 0xb60 + 8), c->camfx[1] = MF(P.m + 0xb60 + 0xc);
-  c->camfx[2] = MF(P.m + 0xb60 + 0x14), c->camfx[3] = MF(P.m + 0xb60 + 0x18);
+  if (P.cmap_on) {
+    c->camfx[0] = c->camfx[1] = c->camfx[2] = c->camfx[3] = 0.0f;
+  } else {
+    c->camfx[0] = MF(P.m + 0xb60 + 8), c->camfx[1] = MF(P.m + 0xb60 + 0xc);
+    c->camfx[2] = MF(P.m + 0xb60 + 0x14), c->camfx[3] = MF(P.m + 0xb60 + 0x18);
+  }
   /* velocity from the frame's displacement (display units per frame -> m/s) */
   float v[3] = { (c->pos[0] - prev[0]) * 6.0f, (c->pos[1] - prev[1]) * 6.0f, (c->pos[2] - prev[2]) * 6.0f };
   const float *M = c->body;

@@ -1,7 +1,7 @@
 # Fura3DXPlus
 
 ![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Switch%201%20%7C%20Android-2F80ED?style=flat-square)
-![Release](https://img.shields.io/badge/Release-v1.2.1-brightgreen?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v1.3.0-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
 **FuraHan's multi-platform experimental feature fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus)** — an unofficial port of *Wangan Midnight Maximum Tune 3DX+* for **Linux, Windows, macOS, Nintendo Switch 1 (`deko3d`), and Android (`arm64-v8a` Vulkan)**, built on top of Super3DX+ (`v1.2.3`) and [Re3DX+](NOTICE.md).
@@ -28,6 +28,7 @@
 
 ### Exclusive Features in Fura3DXPlus
 
+- **Open Free Roam & Custom `.F3DLC` Open-World Maps (`v1.3.0`):** Unchained Free Roam (no route-pick walls or reverse blocks, instant drive, gradual `0 → 15 km/h` reverse) plus loadable `.F3DLC` open-world maps (`WPK2` + `WCL2` spatial-hash collision) driven by **100% authentic `phys_rc.c` arcade car physics**, arcade `DLC MAPS` card carousel with multi-spawn & Day/Night selection, filterable `DLC MANAGER`, and `.obj`/`.glb`/Blender map packing tools.
 - **Local Split-Screen Multiplayer (2P / 3P / 4P) & Tabletop Face-to-Face Mode:** Couch split-screen Versus (`2P` side-by-side, `3P` Blur-style, `4P` 2×2) plus **Tabletop Mode** (`2P` vertical `±90°` face-to-face, `3P`/`4P` `180°` top-row flip) with lockstep multi-instance physics, full arcade HUD per viewport (with per-slot blink timers), **per-player engine/gear-shift/turbo/panned FX audio** (`v1.2.1`), extended race distances up to **50 km**, always-available pause, and post-race `RESTART` / `NEW RACE` / `EXIT`.
 - **Experimental Lab (`v1.2.0`):** Sandboxed pre-race physics & scale playground (Local Split-Screen, 1P vs AI, Time Attack, Free Drive — Story excluded, zero save/record pollution) with presets (`MICRO RC`, `GIANT CARS`, `NO PENALTY`, `HYPER SPEED`, `ICE DRIFT`, `SLOW-MO CHAOS`) and sliders for Car Size (`35%–225%`), Rival/Traffic Size, Camera Scale (`Scale With Car` vs `Fixed Normal`), Speed Penalty, Power/Top Speed, Tire Grip, Turning Sharpness (`50%–225%`), Game Speed, Traffic toggle, and proportionally scaled hitboxes, shadows, exhaust, tire marks, and lamps.
 - **8 Camera Modes + Stationary Cinematic Cam (`v1.1.0`–`v1.1.1`):** `ARCADE CHASE`, `DYNAMIC CHASE` (`TIGHT`/`BALANCED`/`LOOSE`), NFS-style `ACTION CAM`, `MOUNTED CAM` (wide rear-boom), `DRIFT CAM`, `DRONE CAM` (FPV), adaptive `HOOD CAM` (with rearview mirror & tall-vehicle bounds), and `BUMPER CAM`, plus global `CAMERA DISTANCE` (`V` key) and 4-angle `Stationary Cinematic Cam` (`B` / `SELECT`).
@@ -90,6 +91,7 @@ Full index: [`docs/README.md`](docs/README.md). Each custom **Fura3DXPlus** subs
 ### Feature Guides (`docs/features/`)
 | Guide | Covers |
 |---|---|
+| [`docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md) | Open Free Roam & custom `.F3DLC` open-world maps (`v1.3.0`): `WCL2` collision, authentic `CMachine` momentum projection, `DLC MAPS` carousel, `pack_custom_map.py` & Blender exporter |
 | [`docs/features/LOCAL_MULTIPLAYER.md`](docs/features/LOCAL_MULTIPLAYER.md) | 2P/3P/4P split-screen architecture, per-player split-screen audio (`v1.2.1`), per-slot HUD & blink timers, Switch pad-only & controller pairing, handheld pacing fixes |
 | [`docs/features/EXPERIMENTAL_LAB.md`](docs/features/EXPERIMENTAL_LAB.md) | Sandboxed **Experimental Lab** (`v1.2.0`): presets & sliders for Car/Traffic Size, Camera Scale, Speed Penalty, Power, Tire Grip, Turning, Game Speed, scaled hitboxes/shadows/effects/lamps |
 | [`docs/features/CAMERA_MODES.md`](docs/features/CAMERA_MODES.md) | 8 Camera Modes (Dynamic Chase, Action, Mounted, Drift, FPV Drone, adaptive Hood + mirror), global Camera Distance (`V`), Stationary Cinematic Cam (`B` / `SELECT`) |

@@ -504,4 +504,24 @@ int car_read_traffic_road(car_ai_obs *out, int max_out);
  * while still taking throttle/brake from car_input. */
 void car_set_ai_pilot(int on, float target_sx, float steer_bias, float urgency);
 
+/* Open Free Roam & Tier A Custom Routes (v1.3.0):
+ * - car_set_freeroam_unchained(1): strips junction arrow boards, removes goal limit, and allows
+ *   unrestricted free exploration on stock arcade cities.
+ * - car_set_custom_route(): one-shot Tier A route override (EAreaId, start_m, length_m, traffic)
+ *   for the next car_start().
+ * - car_apply_freeroam_camera(): applies all 8 camera modes + global distance + Stationary
+ *   Cinematic Cam to an open-world car_state.
+ * - car_custom_map_*(): attaches a WCL2 open-world collision mesh directly onto phys_rc.c's
+ *   original CMachine physics so custom maps drive with 100% authentic WMMT3DX+ car physics! */
+struct col_world_s;
+void car_set_freeroam_unchained(int on);
+int car_freeroam_unchained(void);
+void car_set_custom_route(int area, float start_m, float length_m, int traffic);
+void car_apply_freeroam_camera(car_state *c);
+void car_custom_map_attach(const void *col_world_ptr, const float spawn_pos_m[3], float spawn_yaw_deg, float kill_y_m);
+void car_custom_map_detach(void);
+void car_custom_map_teleport(const float pos_m[3], float yaw_deg);
+void car_custom_map_reset(void);
+void car_skip_countdown(car_state *c);
+
 #endif

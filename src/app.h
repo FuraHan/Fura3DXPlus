@@ -174,4 +174,9 @@ void app_cam_dist_cycle(void);
 /* Toggle Stationary Cinematic Cam when stopped (keyboard B or gamepad SELECT/-; also auto-triggers on idle). */
 void app_cinematic_toggle(void);
 
+/* Open Free Roam helpers (R: reset to safe road, T: teleport to next spawn, F9: log current coords/yaw). */
+void app_freeroam_reset(void);
+void app_freeroam_teleport_next(void);
+void app_freeroam_log_coord(void);
+
 #endif

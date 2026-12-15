@@ -1,6 +1,6 @@
 # Fura3DXPlus Roadmap
 
-> **Current Release:** `v1.2.1` (engine base synced with upstream Super3DX+ `v1.2.3`; Linux / Windows / macOS / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Local Split-Screen + per-player audio, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, `.F3DLC` DLC Manager, Custom/DLC Multi-Format BGM, and **Experimental Lab**).
+> **Current Release:** `v1.3.0` (engine base synced with upstream Super3DX+ `v1.2.3`; Linux / Windows / macOS / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Open Free Roam & Custom `.F3DLC` Open-World Maps, Local Split-Screen + per-player audio, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, `.F3DLC` DLC Manager, Custom/DLC Multi-Format BGM, and **Experimental Lab**).
 
 This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine architecture (`phys_rc.c` statically recompiled i386 physics, `cardb.h` / `minicourse.h` / `story*.h`, `net.h`, `render.c`, and multi-platform Switch/Android/PC targets) and sequences them into realistic milestones.
 
@@ -14,10 +14,12 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 | **Custom Cameras & Cinematic Cam** | Experimental | **Done (`v1.1.0`–`v1.1.1`)** | 8 camera modes (`Arcade Chase`, `Dynamic Chase`, `Action`, `Mounted`, `Drift`, `Drone`, adaptive `Hood + mirror`, `Bumper`), global `CAMERA DISTANCE` (`V`), and 4-angle `Stationary Cinematic Cam` across 1P & 4P split-screen (see [`CAMERA_MODES.md`](docs/features/CAMERA_MODES.md)) |
 | **Switch `deko3d` Backend (`dkgl`)** | Experimental | **Done (Default Backend)** | Hardware-verified: **7.7× faster 1P draw** (`1.7 ms`), **locked 60 FPS in 4P split-screen** (`59.8 FPS` 1% low vs. `30–42 FPS` Mesa), **-5.1 MB** NRO (see [`DEKO3D_SWITCH.md`](docs/platforms/DEKO3D_SWITCH.md)) |
 | **Experimental Lab (Physics & Scale)** | Experimental | **Done (`v1.2.0`)** | Sandboxed Play hub mode with presets, car/traffic/camera scaling, momentum & turning modifiers, scaled hitboxes/shadows/effects/lamps (see [`EXPERIMENTAL_LAB.md`](docs/features/EXPERIMENTAL_LAB.md)) |
-| **Custom Cars (Brands & Card Select)** | Main | **High** | Custom `.wpk` 3D mesh + textures bound to an existing `ECarType` physics base (plus optional C-level tuning modifiers) so `phys_rc.c` stays intact |
-| **Custom Routes (Existing Cities + Minimap)** | Main (Tier A) | **Medium–High** | Custom ramp/junction sequences, lighting, cards & minimaps on existing Tokyo/Osaka/Hakone/Nagoya/Fukuoka road networks |
-| **Scratch-Built Custom Tracks** | Main (Tier B / R&D) | **Hard** | `phys_rc.c` reads arcade binary road splines & wall collision directly from `phys.img`; requires either a custom spline compiler or a native C road-collision override |
-| **Custom Story (Characters & Dialogue)** | Main | **High** | Story mode is already data-driven (`storyinfo.h`, `storycut.h`, `rivaldb.h`); custom JSON chapters + PNG portraits + `hud_ui_*` dialogue + `ai.c` rivals |
+| **Open Free Roam & Custom Open-World Maps** | Main (Open World) | **Done (`v1.3.0`)** | Unchained stock Free Roam + `.F3DLC` `WPK2`+`WCL2` open-world maps running on authentic `phys_rc.c` (`CMachine`) physics, arcade `DLC MAPS` carousel, `.obj`/`.glb` & Blender tools (see [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)) |
+| **Custom Routes (Existing Cities + Minimap)** | Main (Tier A) | **High** | `phys_rc.c` already exposes all 73 `EAreaId` road areas across Tokyo/Osaka/Hakone/Nagoya/Fukuoka; `.F3DLC` route packs + Course Select DLC tab + live minimap |
+| **Scratch-Built Custom Tracks & Blender Script** | Main (Tier B) | **Medium–High** | `phys_rc.c` reads road geometry from `yt::SAreaData` + `yt::CSection` slices (`CSlit::SetFirst`); compile custom splines into an injected `rc_alloc()` buffer + `.wpk` scenery + Blender export script |
+| **Lightweight Replay System & QoL Bundle** | Core / QoL | **High** | Compact 60 Hz input/state recorder (`src/replay.c`) with zero idle overhead, playback using all 8 camera modes + Cinematic Cam, plus Quick Restart, DLC filters/live reload, HUD/unit/FPS toggles & save backup |
+| **Custom Story & Cutscene Editor** | Main | **High** | Story & in-engine cutscenes are already data-driven (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`); JSON chapters + PNG portraits + cutscene camera/dialogue authoring + `ai.c` rivals |
+| **Custom Cars (Brands & Card Select)** | Main | **Medium–High** | Custom `.wpk` 3D mesh + textures (reusing Tier B's `.glb`/`.obj` → `.wpk` pipeline) bound to an existing `ECarType` physics base + scaled `CHitDriver` hitboxes/wheels & C-level tuning modifiers |
 | **SP / HP Battle & Blur-Style Power-Ups** | Experimental | **High / Med–High** | Pure C ruleset + HUD + 3D pickup rendering (`render.c`) + custom `net.c` packet extension; works in 1P AI, Local Split-Screen, and 2–4P VS |
 | **Big Lobby VS (8–10 Cars)** | Experimental | **Medium** | Arcade cabinet link (`phys_rc.c`) is hardcoded to 4 PCBs (`NET_PLAYERS = 4`); 8–10 cars requires networked ghost/entity interpolation + custom C collision outside the 4-slot link |
 
@@ -51,13 +53,45 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ## Upcoming Milestones
 
-### Phase 2 (`v1.3.0`) — Custom Car Integration (DLC Cars & Manufacturers)
-*First full 3D content vertical built on the `.F3DLC` system.*
+### Phase 2 (`v1.3.0`–`v1.3.2`) — Open Free Roam, Custom Open-World Maps, Courses, Replay System & QoL Bundle
+*Moves map & course creation up front so `.F3DLC` map/course UI, live minimaps, and the `.glb`/`.obj` → `.wpk` 3D pipeline are built cleanly and optimized first.*
+
+- [x] **`v1.3.0` — Open Free Roam + Custom `.F3DLC` Open-World Maps (`WPK2` + `WCL2`) + DLC Filter UI** *(Released)*
+  - Unchained stock city Free Roam (no route-pick walls or reverse blocks, instant drive, gradual `0 → 15 km/h` reverse).
+  - Custom `.F3DLC` open-world maps (`map.wpk` + `map.wcl` + `manifest.json` + optional `minimap.png`) driven by authentic `phys_rc.c` (`CMachine`) momentum projection with 4-substep `WCL2` ground/ramp/wall collision ([`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)).
+  - Arcade `DLC MAPS` card carousel (`MENU_FREEROAM`), filterable `DLC MANAGER` tabs (`ALL` / `BGM` / `MAPS` / `COURSES`) + live reload, `tools/pack_custom_map.py`, and `tools/blender_export_f3map.py`.
+- [ ] **`v1.3.1` — Tier A Custom Routes + Tier B Scratch-Built Racing Tracks**
+  - Reverse-engineer `yt::SAreaData` & `yt::CSection` road-slice layout in `phys_rc.c` and add runtime area injection (`rc_alloc()`) in `src/car.c` so scratch-built tracks run with authentic WMMT3DX+ driving physics, suspension, wall sparks, and AI navigation.
+  - Build `tools/pack_custom_course.py` (spline + optional `.glb`/`.obj` scenery → `track.f3road` + `track.wpk` + `sky.wpk` + `minimap.bin` → `.F3DLC`) and bundle a **Blender export script** (`tools/blender_export_f3course.py`) for visual curve/scenery authoring.
+  - Ship a clean proof-of-concept sample `.F3DLC` custom track to verify elevation, banking, walls, minimap, AI, and split-screen end-to-end.
+- [ ] **`v1.3.2` — Tier B Polish, Lightweight Replay System & QoL Batch 2**
+  - Multi-lap / circuit loop support, custom checkpoints/splits, custom skybox/fog/lighting, and optional traffic on Tier B tracks.
+  - **Lightweight Replay System (`src/replay.c`):** Compact, deterministic 60 Hz input/state recorder (zero idle overhead when off) with saved `.f3rep` replays, playback HUD (`PLAY`/`PAUSE`/`0.5×`/`1×`/`2×`/scrub), and free switching across all 8 camera modes + Stationary Cinematic Cam.
+  - **QoL Batch 2:** In-game HUD & Camera quick-toggles (per-camera distance persistence, optional mini FPS / frame-time counter, `km/h` / `mph` toggle), and one-click Save & Record Backup/Export in Options.
+
+---
+
+### Phase 3 (`v1.4.0`) — Custom Stories & Cutscene Editor
+*Exploring and extending the original game's data-driven story and in-engine cutscene systems (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`).*
+
+- [ ] **Original Story & Cutscene System Exploration**
+  - Document and expose the arcade's in-engine cutscene choreography (`storydemo.h`, `storypre.h`, `storycut.h`: camera tracks, rival car choreography, lighting/BGM cues, dialogue triggers).
+- [ ] **Custom Story Packs (`src/story_dlc.c`, `src/menu.c`, `src/hud.c`)**
+  - JSON-defined story campaigns (`story.json`): chapter list, stock or DLC course, time of day, BGM, goal distance, and 1–3 rivals powered by `src/ai.c`.
+  - Custom character portraits (PNG) and distance/event-triggered **in-race & pre/post-race dialogue cut-ins** rendered via `hud_ui_*` (no `menu.bin` repacking needed).
+  - Story selector ("Original 3DX+ Story" vs. installed DLC Stories) with independent per-pack save progress.
+- [ ] **Cutscene Authoring & Editor**
+  - Timeline/JSON cutscene format supporting camera keyframes, car spawn/formation cues, dialogue boxes, and BGM transitions — plus an in-game preview / lightweight authoring tool so creators can build and test cutscenes live.
+
+---
+
+### Phase 4 (`v1.5.0`) — Custom Car Integration (DLC Cars & Manufacturers)
+*Reuses the battle-tested `.glb`/`.obj` → `.wpk` pipeline from Phase 2.*
 
 - [ ] **Custom Car Asset Pipeline (`tools/pack_custom_car.py`)**
   - Convert standard 3D meshes (`.glb` / `.obj` + textures) into engine-ready `.wpk` car packs with wheel offsets, headlight/taillight/exhaust/neon anchors, paint swatches, and brand/car logo PNGs.
 - [ ] **Physics Binding Without Breaking `phys_rc.c`**
-  - Each DLC car declares a base `ECarType` for arcade-accurate handling, plus optional C-level tuning modifiers (stock HP/torque curve scaling, top-speed/grip/weight offsets).
+  - Each DLC car declares a base `ECarType` for arcade-accurate handling and engine sound, plus `CHitDriver` hitbox/wheel scaling (`STireDimension`) and optional C-level tuning modifiers (HP/torque/grip/turning offsets).
 - [ ] **Brand Select & Card Select UI (`src/menu.c`, `src/cardb.h` extension)**
   - Dedicated **DLC / Custom** manufacturer roster (divided by brand/manufacturer just like the original brands) alongside standard brands.
   - Full car card display, paint selection, and save-card persistence (extended save field storing `dlc_car_id`).
@@ -65,20 +99,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ---
 
-### Phase 3 (`v1.4.0`) — Custom Stories & Custom Routes (Tier A)
-*Expanding single-player and time-attack replayability via `.F3DLC` packs.*
-
-- [ ] **Custom Story Packs (`src/story_dlc.c`, `src/menu.c`, `src/hud.c`)**
-  - JSON-defined story campaigns (`story.json`): chapter list, route, time of day, BGM, goal distance, and 1–3 rivals powered by `src/ai.c`.
-  - Custom character portraits (PNG) and distance/event-triggered **in-race & pre/post-race dialogue cut-ins** rendered via `hud_ui_*` (no `menu.bin` repacking needed).
-  - Story selector ("Original 3DX+ Story" vs. installed DLC Stories) with independent per-pack save progress.
-- [ ] **Custom Route Packs — Tier A (Existing Cities)**
-  - Define custom routes on Tokyo, Osaka, Hakone, Nagoya, and Fukuoka (custom start ramp, forced junction sequences, endurance/reverse variations, custom sky/lighting/traffic density).
-  - Dedicated **DLC Routes** card list in Course Select with a **live route minimap** rendered directly on the menu.
-
----
-
-### Phase 4 (`v1.5.0`) — Alternative VS Modes
+### Phase 5 (`v1.6.0`) — Alternative VS Modes
 *Experimental party/arcade battle rulesets.*
 
 - [ ] **SP / HP Battle Mode (Tokyo Xtreme Racer–Style)**
@@ -86,17 +107,15 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
   - Custom SP gauge HUD (`hud.c`) + synced state in `net.c`.
 - [ ] **Power-Up VS Mode (Blur-Style Arcade Combat)**
   - Road-spline pickup orbs rendered in 3D (`render.c`) + HUD inventory slots (`hud.c`): Nitro Boost, Shunt/Projectile, Shock/EMP, Shield, Repair.
-  - Implemented as an optional VS ruleset / toggleable DLC pack so standard WMMT3DX+ purist VS remains untouched.
+  - Implemented as an optional VS ruleset / toggleable `.F3DLC` pack so standard WMMT3DX+ purist VS remains untouched.
 
 ---
 
-### Phase 5 (`v2.0.0`+) — Long-Term R&D
+### Phase 6 (`v2.0.0`+) — Long-Term R&D
 *High-complexity architecture expansions.*
 
 - [ ] **Big Lobby VS (8–10 Cars Simultaneously)**
   - Expand `net.h` / `vs_host.c` / `tools/vs_server.py` beyond `NET_PLAYERS = 4` to `8–10`, decoupling networked opponent rendering & collision from `phys_rc.c`'s 4-PCB cabinet link.
-- [ ] **Scratch-Built Custom Tracks — Tier B (Custom Geometry & Collision)**
-  - Research and build either a `phys.img` binary spline/wall compiler or a native C road-surface/wall-collision override in `car.c` / `collide.c`.
-- [ ] **Visual Story / DLC Maker & Online P2P NAT Traversal**
-  - Optional desktop GUI/CLI authoring tool for Custom Story & Car `.F3DLC` packs.
+- [ ] **Visual GUI DLC Maker & Online P2P NAT Traversal**
+  - Optional desktop GUI authoring suite unifying Custom Course, Story/Cutscene, and Car `.F3DLC` packs.
   - Revisit P2P online NAT traversal (deferred from earlier planning) alongside ZeroTier/LAN.

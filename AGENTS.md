@@ -29,7 +29,7 @@
 | `platform/android/` | Android `arm64-v8a` frontend (`main_android.c`, `MainActivity.java`), Vulkan-over-GLES translator (`vkgl.c`), APK builder (`build_apk.py`, `AndroidManifest.xml`). |
 | `platform/sdl2/` | Desktop Linux/Windows/macOS SDL2 frontend (`main_sdl.c`), BGM, movie, wheel helpers. |
 | `tools/` | Asset converters (`menupack.py`, `extrapack.py`), physics recompiler (`recomp/`), setup scripts (`setup_switch.py`). |
-| `docs/` | Developer & fork porting guides (index: [`docs/README.md`](docs/README.md)) — **`docs/features/`** (`LOCAL_MULTIPLAYER.md`, `EXPERIMENTAL_LAB.md`, `CAMERA_MODES.md`, `DLC_SYSTEM.md`, `CUSTOM_BGM.md`, `AI_NPC.md`, `CROSSPLATFORM_NET.md`), **`docs/platforms/`** (`UNIFIED_SETUP.md`, `SWITCH.md`, `DEKO3D_SWITCH.md`, `ANDROID.md`), and **`docs/`** references (`UI_REFERENCE.md`, `ARCHITECTURE.md`, `TESTING.md`). |
+| `docs/` | Developer & fork porting guides (index: [`docs/README.md`](docs/README.md)) — **`docs/features/`** (`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`, `LOCAL_MULTIPLAYER.md`, `EXPERIMENTAL_LAB.md`, `CAMERA_MODES.md`, `DLC_SYSTEM.md`, `CUSTOM_BGM.md`, `AI_NPC.md`, `CROSSPLATFORM_NET.md`), **`docs/platforms/`** (`UNIFIED_SETUP.md`, `SWITCH.md`, `DEKO3D_SWITCH.md`, `ANDROID.md`), and **`docs/`** references (`UI_REFERENCE.md`, `ARCHITECTURE.md`, `TESTING.md`). |
 | `ui-reference/` | Captured 1280×720 UI screenshots (`screenshots/`) + JSON catalogs (`catalog/menu_screens.json`, `ui_design_tokens.json`, `menu_animations.json`). |
 
 ---

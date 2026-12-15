@@ -89,7 +89,7 @@ typedef struct {
 
 /* The time attack ranking, the machine's (every save's runs): per course (the time attack slot, 0..14) the best runs, fastest first,
  * for the attract loop's ranking screen, the result's place and the console's RECORD TIME. */
-#define PORT_VERSION "1.2.1" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
+#define PORT_VERSION "1.3.0" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
 #define MENU_RANK_COURSES 16 /* the arcade's 15 slots (stage - 363) and the port's Hakone Outbound (car.c, issue 73) */
 #define MENU_RANK_KEEP 30
 typedef struct {
@@ -601,6 +601,14 @@ typedef struct {
   int lab_cam_fixed;     /* 0 SCALE WITH CAR, 1 FIXED (NORMAL) */
   int lab_row;           /* focused row on MENU_LAB */
   int lab_launch_req;    /* 1..4 when LAUNCH is pressed on MENU_LAB (mode + 1) */
+  /* Open Free Roam (MENU_FREEROAM: Stock Cities Unchained/Arcade + Custom .F3DLC Open-World Maps) */
+  int fr_row;            /* focused row on MENU_FREEROAM */
+  int fr_map;            /* 0..4 Stock Cities, 5.. Enabled DLC Free Roam maps (idx = fr_map - 5) */
+  int fr_rules;          /* 0 UNCHAINED (no barriers/reverse), 1 ARCADE */
+  int fr_spawn;          /* spawn index on custom map */
+  int fr_tod;            /* 0 DAY, 1 NIGHT */
+  int fr_launch_req;     /* 1 when LAUNCH is pressed on MENU_FREEROAM */
+  int dlc_filter;        /* 0 ALL, 1 BGM, 2 MAPS, 3 COURSES */
   char local_pad_names[4][48]; /* connected SDL controller names for slots 0..3 */
   int pad_only;          /* 1: console/handheld build with no keyboard (locks P1 to Pad 1, hides P1 INPUT) */
   int pad_pair_row;      /* 1: platform exposes a native OS controller pairing UI (e.g. Switch hidLa) */
@@ -637,7 +645,7 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_ST_LEVEL, MENU_ST_RIVAL, MENU_PRE, MENU_ST_TUNE, MENU_TEN_COURSE, MENU_TEN_LEVEL,
        MENU_TG_GET, MENU_TG_AERO, MENU_TG_PART, MENU_TG_WEAR, MENU_OPTION, MENU_SAVE, MENU_HAVE, MENU_GARAGE,
        MENU_CARD, MENU_LVUP, MENU_ST_EFF, MENU_TG_WHEEL, MENU_TG_SELECT, MENU_TG_MAKER, MENU_NAME,
-       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_LOCAL_SETUP, MENU_NPC_VS, MENU_DLC, MENU_LAB };
+       MENU_TG_VINYL, MENU_VS, MENU_VS_SEL, MENU_VS_AREA, MENU_VS_MATCH, MENU_SHOGO, MENU_VS_STAR, MENU_INFO, MENU_LAYOUT, MENU_POEM, MENU_BONUS, MENU_CARDSET, MENU_BINDINGS, MENU_HUDOPT, MENU_VOLUME, MENU_PORTINFO, MENU_RUMBLE, MENU_MILAGE, MENU_DISPLAY, MENU_NETWORK, MENU_GRAPHICS, MENU_LOCAL_SETUP, MENU_NPC_VS, MENU_DLC, MENU_LAB, MENU_FREEROAM };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS };
 /* ANISOTROPIC FILTERING's steps as the degree asked for (render_aniso: 1 off) */
 static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };

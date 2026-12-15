@@ -52,7 +52,7 @@ if [ ! -f "$OUT/obj/phys_rc.o" ] || [ src/phys/phys_rc.c -nt "$OUT/obj/phys_rc.o
 fi
 $CC -O2 -fPIC -ffp-contract=off -shared -std=gnu99 -Wall -Wno-unused-function -DRC_FPT=double -DWMMT_EGL $GFX \
   -mcpu=cortex-a73 -Isrc -Iplatform/android -Iplatform/sdl2 -Ithird_party/stb -Ithird_party/dr_libs \
-  platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/collide.c src/sound.c src/anm.c src/menu.c src/bind.c \
+  platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/dlc.c src/collide.c src/sound.c src/anm.c src/menu.c src/bind.c \
   src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/ztnx_ipc.c src/title.c \
   src/phys/rc_runtime.c "$OUT/obj/phys_rc.o" \
   -o "$OUT/apk/lib/arm64-v8a/libwmmt.so" \
