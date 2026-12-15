@@ -29,7 +29,7 @@
 | `platform/android/` | Android `arm64-v8a` frontend (`main_android.c`, `MainActivity.java`), Vulkan-over-GLES translator (`vkgl.c`), APK builder (`build_apk.py`, `AndroidManifest.xml`). |
 | `platform/sdl2/` | Desktop Linux/Windows/macOS SDL2 frontend (`main_sdl.c`), BGM, movie, wheel helpers. |
 | `tools/` | Asset converters (`menupack.py`, `extrapack.py`), physics recompiler (`recomp/`), setup scripts (`setup_switch.py`). |
-| `docs/` | Developer & fork porting guides — **`docs/UI_REFERENCE.md`**, `docs/LOCAL_MULTIPLAYER.md`, `docs/ANDROID.md`, `docs/AI_NPC.md`, `docs/CROSSPLATFORM_NET.md`, `docs/CUSTOM_ASSETS_AND_SETUP.md`, `docs/DEKO3D_SWITCH.md`, `docs/CAMERAS_AND_DLC.md`, `docs/EXPERIMENTAL_LAB.md`, `docs/ARCHITECTURE.md`, `docs/SWITCH.md`, `docs/TESTING.md`. |
+| `docs/` | Developer & fork porting guides (index: [`docs/README.md`](docs/README.md)) — **`docs/features/`** (`LOCAL_MULTIPLAYER.md`, `EXPERIMENTAL_LAB.md`, `CAMERA_MODES.md`, `DLC_SYSTEM.md`, `CUSTOM_BGM.md`, `AI_NPC.md`, `CROSSPLATFORM_NET.md`), **`docs/platforms/`** (`UNIFIED_SETUP.md`, `SWITCH.md`, `DEKO3D_SWITCH.md`, `ANDROID.md`), and **`docs/`** references (`UI_REFERENCE.md`, `ARCHITECTURE.md`, `TESTING.md`). |
 | `ui-reference/` | Captured 1280×720 UI screenshots (`screenshots/`) + JSON catalogs (`catalog/menu_screens.json`, `ui_design_tokens.json`, `menu_animations.json`). |
 
 ---
@@ -115,7 +115,7 @@ Before adding or editing any menu, read **[`docs/UI_REFERENCE.md`](docs/UI_REFER
 
 Whenever a new feature or subsystem **works** — or when a feature is researched and verified to be **theoretically possible** (e.g., an architecture/feasibility design worth preserving for future work or other Super3DX+ forks) — **create or update its own dedicated Markdown guide under `docs/`**:
 
-- Keep each feature in its own focused file (e.g., `docs/LOCAL_MULTIPLAYER.md`, `docs/AI_NPC.md`, `docs/CROSSPLATFORM_NET.md`, `docs/CUSTOM_ASSETS_AND_SETUP.md`) rather than burying details inside a single giant doc.
+- Keep each feature in its own focused file under `docs/features/` (e.g., `docs/features/LOCAL_MULTIPLAYER.md`, `docs/features/CAMERA_MODES.md`, `docs/features/DLC_SYSTEM.md`) and platform guides under `docs/platforms/` rather than burying unrelated systems inside a single giant doc.
 - Document architecture, key files & symbols, platform invariants, drop-in fork porting steps, and verification commands (and clearly label status as **Implemented & Verified** vs. **Theoretical / Planned** when documenting a researched design).
 - Always use **repo-relative links** inside `docs/*.md` and cross-link every new guide from `README.md`, `AGENTS.md`, and `docs/ARCHITECTURE.md`.
 

@@ -1,7 +1,7 @@
 # Fura3DXPlus — Nintendo Switch port
 
-`platform/switch/` builds `Fura3DXPlus.nro`, a Nintendo Switch homebrew port of
-**Fura3DXPlus** (synced with **Super3DX+ v1.2.1**) using **devkitA64 + libnx + switch-sdl2 + switch-mesa**.
+`platform/switch/` builds `Fura3DXPlus.nro`, a Nintendo Switch 1 homebrew port of
+**Fura3DXPlus** (engine synced with **Super3DX+ v1.2.3**) using **devkitA64 + libnx + deko3d (`dkgl`, default) + switch-sdl2** (with `switch-mesa` preserved as a `--mesa` developer fallback; see [`DEKO3D_SWITCH.md`](DEKO3D_SWITCH.md)).
 It includes a dedicated Switch frontend (`main_switch.c`), pad-only Local Split-Screen Multiplayer
 (1P–4P controllers + CPU racers), native Switch Controller Support pairing applet (`hidLaShowControllerSupport`),
 per-player HD Rumble, official Horizon OS DVFS clock boost via `clkrst` (`sys-clk` compatible), physical
@@ -9,8 +9,9 @@ Switch button labels, and POSIX/GLES shims (`nxport.h`, `include/sys/mman.h`).
 
 > Status: **tested on Switch hardware with the Export (English) build.** The
 > Japan (JPN) build has not been tried on Switch; use it at your own risk and
-> report problems. The Makefile tracks the current devkitPro packages
-> (devkitA64, libnx, switch-sdl2, switch-mesa, switch-zlib).
+> report problems. The Makefile defaults to native `deko3d` (`USE_DEKO3D ?= 1`)
+> using `devkitA64`, `libnx`, `deko3d`, `uam`, `switch-sdl2`, and `switch-zlib`
+> (optional `switch-mesa` only when building with `--mesa` / `USE_DEKO3D=0`).
 
 ## 1. Installing a prebuilt NRO (no build needed)
 
@@ -173,7 +174,7 @@ saved to `save/bindings`.
   - **LAN** (same Wi-Fi or phone hotspot, using subnet-directed broadcast discovery),
   - **Direct Online** (`HOST ONLINE` via UPnP 15-digit room code), or
   - **Dedicated Relay Server** (`python3 tools/vs_server.py [port]` — works behind CGNAT/mobile hotspots with `PING`/`PONG` clock sync).
-  On `ONLINE VERSUS`, press `X` (or tap the address box) to open the native Switch software keyboard (`swkbd`) for typing IPv4, `host:port`, DNS hostnames, or room codes. All machines must run the same `VS_BUILD`. For porting these Horizon OS networking fixes to other Super3DX+ forks, see [docs/CROSSPLATFORM_NET.md](CROSSPLATFORM_NET.md).
+  On `ONLINE VERSUS`, press `X` (or tap the address box) to open the native Switch software keyboard (`swkbd`) for typing IPv4, `host:port`, DNS hostnames, or room codes. All machines must run the same `VS_BUILD`. For porting these Horizon OS networking fixes to other Super3DX+ forks, see [`CROSSPLATFORM_NET.md`](../features/CROSSPLATFORM_NET.md).
 
 ## 6. Performance, Clocks & Known Limits
 
@@ -184,18 +185,28 @@ saved to `save/bindings`.
 - **Full RAM Mode Required:** Always launch via **Title Takeover** (hold `R` while
   launching an installed title) or a forwarder — Applet Mode does not have enough RAM.
 
-- The homebrew uses GLES2 through switch-mesa. If the screen stays black, check
-  `save/log.txt`; the first thing to try is removing the `-lEGL -lGLESv2` from
-  `LIBS` in `platform/switch/Makefile` if your switch-sdl2 already links them.
-- Music and movies come from `platform/sdl2/bgm.c` and `movie.c`; they need the
-  Ogg/Vorbis files that the converter puts in `data/`.
-- The Release NRO has a custom 256×256 icon. Source checkouts do not include
-  that artwork: add your own `platform/switch/icon.jpg` if you want a custom
-  Homebrew Menu tile; otherwise devkitPro's default icon is used.
-- This build has not been signed for retail firmware; run it through the
-  Homebrew Menu as usual.
+- **Graphics Backend (`deko3d` default):** Uses native Maxwell `deko3d` (`dkgl.c`, 51 precompiled `.dksh` shaders) for locked **60 FPS** in both 1P and 4P split-screen and a ~5 MB smaller NRO (see [`DEKO3D_SWITCH.md`](DEKO3D_SWITCH.md)). Pass `--mesa` (`USE_DEKO3D=0`) to build the legacy `switch-mesa` GLES2 fallback.
+- **Music & Movies:** `platform/sdl2/bgm.c` natively decodes `.ogg`, `.flac`, `.mp3`, and `.wav` on Switch (including `CUSTOM MUSIC` and `.F3DLC` BGM packs; see [`CUSTOM_BGM.md`](../features/CUSTOM_BGM.md)).
+- **Default Trademark-Free Icon + Custom `--icon` Override:**
+  - Horizon OS and Sphaira forwarders require **256×256, 8-bit RGB, non-progressive baseline JFIF JPEG** (< 128 KB).
+  - Tracked default: [`platform/switch/icon.jpg`](../../platform/switch/icon.jpg) (trademark-free bold black `FDX` on white).
+  - Local user override: run `python3 setup.py --icon <image.png|jpg|webp>` (or `build.py switch --icon <image>`) to center-crop and save a Horizon-safe JPEG to gitignored `output/switch/custom_icon.jpg`, or `--icon default` to revert.
 
-## 7. Publishing a fork
+## 7. Horizon OS Runtime Hardening (`platform/switch/`)
+
+| Feature | Implementation | Why It Matters |
+|---|---|---|
+| **8 MB Main Thread Stack** | `u32 __nx_main_thread_stack_size = 8 * 1024 * 1024;` (`main_switch.c`) | Required by statically recompiled `phys_rc.c` call depth. |
+| **Safe Official DVFS Clock Boost** | `nx_boost_clocks_init()` / `nx_boost_clocks_restore()` via `clkrst` | Hits locked 60 FPS while remaining `sys-clk` compatible and restoring clocks on exit. |
+| **Zero Missing-File Log Spam** | `--wrap=fopen` checking `stat()` before probing read-only files + blocking `perf.log` | Eliminates Horizon OS / Ryujinx `ServiceFs OpenFile failed (202)` spam and SD write stalls. |
+| **Safe Atomic Save Replacement** | `--wrap=rename` removing target before `rename()` + `recover_stranded_tmp_saves()` | Prevents Horizon OS `EEXIST` failures during atomic save writes and recovers `.tmp` saves. |
+| **64 KB RAM-Buffered Log** | `setvbuf(stderr, log_buf, _IOFBF, 65536)` to `<save_dir>/log.txt` | Prevents per-frame `fprintf` calls from stalling on synchronous FAT32 SD writes. |
+| **Physical Switch Button Labels** | `--wrap=bind_name` / `--wrap=bind_axis_name` + SDL A/B auto-detection (`PAD_SWAP`) | In-game Controls menu shows physical Switch `A/B/X/Y/L/R/ZL/ZR/+/-`. |
+| **Per-Player Native HD Rumble** | `nx_rumble_init()` / `nx_rumble_send_p(0..3, lo, hi)` | Full 4-player tactile feedback across Handheld, Pro, Dual Joy-Con, and Single Joy-Con. |
+| **Forwarder-Safe SD Discovery** | Strips quotes on `argv[0]`, ignores `.nro` args, scans `sdmc:/switch/*/data` (skipping `super3dx*`) | Works cleanly from hbmenu, Sphaira forwarders, renamed folders, and Ryujinx. |
+| **Hardware RNG** | `randomGet()` via libnx under `#ifdef __SWITCH__` (`src/net.c`) | Avoids failing `/dev/urandom` reads on Horizon OS. |
+
+## 8. Publishing a fork
 
 Keep the source tree source-only: keep the MIT license, `NOTICE` and credits,
 and never commit the converted `data/`, the arcade dump, generated game-derived

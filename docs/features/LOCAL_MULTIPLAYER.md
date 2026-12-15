@@ -35,12 +35,12 @@ In the original arcade cabinet, each seat runs its own i386 `CMachine` physics i
 
 | Component | File(s) | Responsibility |
 |---|---|---|
-| Multi-instance physics slots | [`src/car.h`](../src/car.h), [`src/car.c`](../src/car.c) | `car_sim_select(0..3)` swaps the active recompiled `rc_mem` / `P` simulation state across 4 independent `SIM_SLOTS[]`. `car_multi_sim()` detects active split-screen (`SIM_SLOTS[1].inited != 0`). |
-| 4-slot GPU HUD meter cache | [`src/hud.h`](../src/hud.h), [`src/hud.c`](../src/hud.c) | `hud_set_slot(0..3)` caches each player's car-specific tachometer, speedometer, and boost gauge textures so 4 different cars render simultaneously with zero disk reloads. |
-| Negative-`edge` viewport scaling | [`src/hud.c`](../src/hud.c) | `hud_wide_layout()` scales narrow 2P (`640×720`) viewports proportionally so circular gauges stay 1:1 and corner anchors never clip. |
-| Per-slot junction arrows | [`src/app.c`](../src/app.c), [`src/hud.c`](../src/hud.c) | `junction_step_slot(p, ...)` / `junction_draw_slot(p, ...)` maintain independent route-choice boards and outline flares per seat so multi-slot updates never overwrite or double-trigger each other. |
-| Per-player input & rumble | [`src/app.h`](../src/app.h), [`src/app.c`](../src/app.c) | `app_input_p(p, ...)`, `app_axis_p(p, ...)`, `app_rumble_p(p, &lo, &hi)`, `app_set_pad_info(slot, name)`, `app_local_active()`. |
-| Platform capability flags | [`src/app.h`](../src/app.h), [`src/menu.h`](../src/menu.h) | `app_pad_only(on)`, `app_pad_pair_row(on)`, `app_pad_pair_req(&min, &max)`. |
+| Multi-instance physics slots | [`src/car.h`](../../src/car.h), [`src/car.c`](../../src/car.c) | `car_sim_select(0..3)` swaps the active recompiled `rc_mem` / `P` simulation state across 4 independent `SIM_SLOTS[]`. `car_multi_sim()` detects active split-screen (`SIM_SLOTS[1].inited != 0`). |
+| 4-slot GPU HUD meter cache | [`src/hud.h`](../../src/hud.h), [`src/hud.c`](../../src/hud.c) | `hud_set_slot(0..3)` caches each player's car-specific tachometer, speedometer, and boost gauge textures so 4 different cars render simultaneously with zero disk reloads. |
+| Negative-`edge` viewport scaling | [`src/hud.c`](../../src/hud.c) | `hud_wide_layout()` scales narrow 2P (`640×720`) viewports proportionally so circular gauges stay 1:1 and corner anchors never clip. |
+| Per-slot junction arrows | [`src/app.c`](../../src/app.c), [`src/hud.c`](../../src/hud.c) | `junction_step_slot(p, ...)` / `junction_draw_slot(p, ...)` maintain independent route-choice boards and outline flares per seat so multi-slot updates never overwrite or double-trigger each other. |
+| Per-player input & rumble | [`src/app.h`](../../src/app.h), [`src/app.c`](../../src/app.c) | `app_input_p(p, ...)`, `app_axis_p(p, ...)`, `app_rumble_p(p, &lo, &hi)`, `app_set_pad_info(slot, name)`, `app_local_active()`. |
+| Platform capability flags | [`src/app.h`](../../src/app.h), [`src/menu.h`](../../src/menu.h) | `app_pad_only(on)`, `app_pad_pair_row(on)`, `app_pad_pair_req(&min, &max)`. |
 
 ---
 
@@ -51,14 +51,14 @@ In the original arcade cabinet, each seat runs its own i386 `CMachine` physics i
 | **2P** | Left (`640×720`) / Right (`640×720`) | Side-by-side vertical split; `hud_wide_layout()` applies negative-`edge` proportional scaling. |
 | **3P** | Top-Left (`640×360`) / Top-Right (`640×360`) / Bottom-Full (`1280×360`) | Blur-style 3-way layout giving 3P the full bottom half. |
 | **4P** | 2×2 Grid (`640×360` each) | `1P` top-left, `2P` top-right, `3P` bottom-left, `4P` bottom-right. |
-| **Tabletop Mode (`SCREEN LAYOUT: TABLETOP`)** | `2P` vertical `±90°` face-to-face; `3P`/`4P` bottom row `0°`, top row `180°` | Rotated offscreen FBO blit (`SIDES.prog`, zero new shaders) + per-seat resized touch controls, `TOUCH GAS: AUTO`, multi-touch pointer locking, and shared center `||` Pause button — see [`ANDROID.md`](ANDROID.md). |
+| **Tabletop Mode (`SCREEN LAYOUT: TABLETOP`)** | `2P` vertical `±90°` face-to-face; `3P`/`4P` bottom row `0°`, top row `180°` | Rotated offscreen FBO blit (`SIDES.prog`, zero new shaders) + per-seat resized touch controls, `TOUCH GAS: AUTO`, multi-touch pointer locking, and shared center `||` Pause button — see [`ANDROID.md`](../platforms/ANDROID.md). |
 | **View Mode = `AUTO (1P FULL)`** | Full-screen `1P` when `local_humans <= 1` | Lets a single human race 1–3 Local Multi CPUs full-screen, or switch to `SPLIT ALL` to watch every seat (including Full-CPU `0 humans` spectator mode). |
 
 ---
 
 ## 3. Full Arcade Local Match Flow
 
-1. **Play Mode Hub (`SELMENU_PLAY_TYPE`):** Appears after title/start when choosing between **Single Player** and **Local Multi** (uses custom baked arcade discs in `menu_extra.bin`; see [`CUSTOM_ASSETS_AND_SETUP.md`](CUSTOM_ASSETS_AND_SETUP.md)).
+1. **Play Mode Hub (`SELMENU_PLAY_TYPE`):** Appears after title/start when choosing between **Single Player**, **Local Multi**, and **Experimental Lab** (uses custom baked arcade discs in `menu_extra.bin`; see [`UI_REFERENCE.md`](../UI_REFERENCE.md)).
 2. **Local Multiplayer Setup (`MENU_LOCAL_SETUP`):** Built with `draw_optlist()` (`orow`) for full controller/touch/mouse parity:
    - `PLAYERS`: `2P`, `3P`, `4P`
    - `HUMAN PLAYERS`: `0..PLAYERS` (remaining seats become Tactical AI; `0` = Full-CPU spectator/benchmark mode)
@@ -108,7 +108,10 @@ If you port split-screen to Switch or another resource-constrained handheld, **d
 3. **Clear `c->impact` on Seats `2P–4P` (`src/app.c`):**
    - `snd_update()` only runs on `G.local_car[0]`, so `G.local_car[p].impact` (`p > 0`) would otherwise stay latched forever after a single bump (causing false infinite collision counts for AI/rumble). Explicitly clear `if (p > 0) G.local_car[p].impact = 0.0f;` each sim tick.
 4. **Scale Split-Screen Draw Range on Constrained GPUs (`#ifdef __SWITCH__`):**
-   - Reduce far draw distance modestly during 3P/4P multi-viewport rendering on Switch so `switch-mesa` sustains smooth frame pacing.
+   - Reduce far draw distance modestly during 3P/4P multi-viewport rendering on Switch so `switch-mesa` sustains smooth frame pacing (native `deko3d` runs at locked 60 FPS; see [`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md)).
+5. **Per-Player Split-Screen Audio & Per-Slot HUD Blink Isolation (`v1.2.1`):**
+   - **Multi-player audio (`src/sound.c`, `src/app.c`):** Every active split-screen player gets independent engine RPM synthesis, gear-shift cues, turbo blow-off, and stereo-panned FX (with clashing turn-sign chimes muted in split-screen so simultaneous warnings do not overlap harshly).
+   - **Per-slot HUD blink timers (`src/hud.c`):** `sign_shown[4]`, `sign_t[4]`, and `mark_state[4][4]` are indexed by `meter_slot_cur & 3` so hairpin/caution signs and rival markers blink at authentic 1× arcade speed instead of `2×–4×` faster in split-screen.
 
 ---
 
@@ -142,9 +145,9 @@ SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_LOCAL_TEST=3:race MT3DX_AUTOQU
 
 | File | Role |
 |---|---|
-| [`src/car.h`](../src/car.h), [`src/car.c`](../src/car.c) | `car_sim_select(0..3)`, `SIM_SLOTS[]`, `car_multi_sim()` guards |
-| [`src/hud.h`](../src/hud.h), [`src/hud.c`](../src/hud.c) | `hud_set_slot(0..3)` 4-slot meter cache, negative-`edge` scaling, per-slot junction & 1 km HUD |
-| [`src/app.h`](../src/app.h), [`src/app.c`](../src/app.c) | `local_race_start()`, `local_race_frame()`, per-seat input/rumble, capability flags, `MT3DX_LOCAL_TEST` |
-| [`src/menu.h`](../src/menu.h), [`src/menu.c`](../src/menu.c) | `SELMENU_PLAY_TYPE`, `MENU_LOCAL_SETUP`, simultaneous split car select, pause/finish overlays |
-| [`platform/switch/main_switch.c`](../platform/switch/main_switch.c) | `app_pad_only(1)`, `app_pad_pair_row(1)`, `nx_show_controller_support()`, per-slot HD Rumble |
-| [`platform/sdl2/main_sdl.c`](../platform/sdl2/main_sdl.c) | Desktop multi-pad + keyboard P1 routing |
+| [`src/car.h`](../../src/car.h), [`src/car.c`](../../src/car.c) | `car_sim_select(0..3)`, `SIM_SLOTS[]`, `car_multi_sim()` guards |
+| [`src/hud.h`](../../src/hud.h), [`src/hud.c`](../../src/hud.c) | `hud_set_slot(0..3)` 4-slot meter cache, negative-`edge` scaling, per-slot junction & 1 km HUD |
+| [`src/app.h`](../../src/app.h), [`src/app.c`](../../src/app.c) | `local_race_start()`, `local_race_frame()`, per-seat input/rumble, capability flags, `MT3DX_LOCAL_TEST` |
+| [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c) | `SELMENU_PLAY_TYPE`, `MENU_LOCAL_SETUP`, simultaneous split car select, pause/finish overlays |
+| [`platform/switch/main_switch.c`](../../platform/switch/main_switch.c) | `app_pad_only(1)`, `app_pad_pair_row(1)`, `nx_show_controller_support()`, per-slot HD Rumble |
+| [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) | Desktop multi-pad + keyboard P1 routing |

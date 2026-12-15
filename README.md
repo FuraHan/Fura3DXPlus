@@ -1,120 +1,116 @@
 # Fura3DXPlus
 
-![Platform](https://img.shields.io/badge/Platform-Nintendo%20Switch%201-E60012?style=flat-square&logo=nintendoswitch&logoColor=white)
+![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Switch%201%20%7C%20Android-2F80ED?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v1.2.1-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
-![Backend](https://img.shields.io/badge/Graphics-OpenGL%20ES%203.2%20(switch--mesa)-5586A4?style=flat-square)
 
-**FuraHan's experimental feature fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus) for research and educational purposes** — an unofficial **Nintendo Switch** (and Linux/PC) port of *Wangan Midnight Maximum Tune 3DX+*, built on top of Super3DX+ and [Re3DX+](NOTICE.md) using `devkitPro`, `libnx`, `SDL2`, and OpenGL ES (`switch-mesa`).
+**FuraHan's multi-platform experimental feature fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus)** — an unofficial port of *Wangan Midnight Maximum Tune 3DX+* for **Linux, Windows, macOS, Nintendo Switch 1 (`deko3d`), and Android (`arm64-v8a` Vulkan)**, built on top of Super3DX+ (`v1.2.3`) and [Re3DX+](NOTICE.md).
 
 > [!IMPORTANT]
 > - **No Copyrighted Assets Included:** This repository contains **source code and build tools only**. No ROMs, arcade dumps, or `menu.bin` files are provided. You must supply your own legal dump of *Wangan Midnight Maximum Tune 3DX+* (Export or Japan).
-> - **Switch 1 Family Only:** Built exclusively for modded Nintendo Switch 1 consoles (**V1, V2, Lite, and OLED** running CFW). **Nintendo Switch 2 is not supported**—please do not open issues or beg for Switch 2 ports.
+> - **Nintendo Switch 1 Family Only:** The Switch target supports modded Nintendo Switch 1 consoles (**V1, V2, Lite, and OLED** running CFW via Title Takeover). **Nintendo Switch 2 is not supported.**
+
+---
+
+## Supported Platforms
+
+| Platform | Graphics Backend | Highlights |
+|---|---|---|
+| **Linux / Windows / macOS** | OpenGL / GLES2 (`SDL2`) | Full keyboard + multi-gamepad + wheel/FFB, 2P–4P split-screen, native `.F3DLC` file picker, `ffmpeg` extended BGM formats |
+| **Nintendo Switch 1** | Native **`deko3d`** (`dkgl`, default) + `--mesa` fallback | Locked **60 FPS** in 1P & 4P split-screen (`5.9 ms` draw), native `hidLaShowControllerSupport` pairing, per-player HD Rumble, `clkrst` DVFS boost, `zerotier-nx` dual-socket hosting |
+| **Android (`arm64-v8a`)** | **Vulkan** (`vkgl.c`, default) + GLES3 fallback + **AAudio** | Standalone `--embed` APK (no `adb` needed), **Tabletop Face-to-Face** 2P–4P split-screen, 16-finger touch + `TOUCH GAS: AUTO`, 4 Bluetooth/USB gamepads |
 
 ---
 
 ## Features
 
-- **Up to Date with Super3DX+ v1.2.1:** Includes Gemballa Export support, neon night glow, fog/blur/FOV/mirror options, arcade camera shake, oncoming-lane traffic, stage effects, tail-lamp trails, Free Drive, Time Attack records, `VS_BUILD 174`, and audio/visual refinements.
-- **Native 60 FPS Switch Performance:** Runs via OpenGL ES (`switch-mesa`) with Switch-tuned performance shims (`nxport.h`), an 8 MB physics stack, and safe Horizon OS DVFS clock boost via `clkrst` (`sys-clk` compatible, original clocks restored on exit).
-- **Native Switch Controls & HD Rumble:** Physical Switch button labels (`A`/`B`/`X`/`Y`/`ZL`/`ZR`/`L`/`R`/`+`/`-`), rebindable buttons/axes, capacitive touch menu navigation, and `libnx` HD Rumble.
-- **Dynamic SD Card Folders:** `Fura3DXPlus.nro` automatically locates `data/` and `save/` beside itself regardless of folder name (plus scans `sdmc:/switch/*/` as a fallback for emulators like Ryujinx).
+- **Synced with Super3DX+ v1.2.3:** Gemballa Export support, neon night glow, fog/blur/FOV/mirror options, smooth roof/bumper view + 60 Hz arcade shake, oncoming-lane traffic, stage effects, tail-lamp trails, `SPEED CAMERA FLASH`, Free Drive, Time Attack records, VPN LAN discovery, `VS_BUILD 174`, and audio/visual refinements.
 
 ### Exclusive Features in Fura3DXPlus
 
-- **Local Split-Screen Multiplayer (2P / 3P / 4P) & Tabletop Face-to-Face Mode:** Couch split-screen Versus (`2P` side-by-side, `3P` Blur-style, `4P` 2×2) plus **Tabletop Mode** (`2P` vertical `±90°` face-to-face, `3P`/`4P` `180°` top-row flip) with per-seat resizable built-in touch controls, `TOUCH GAS: AUTO`, multi-touch pointer locking, lockstep multi-instance physics, full original arcade HUD per viewport, extended race distances up to **50 km**, always-available pause (including center `||` pause button in Tabletop), and post-race `RESTART` / `NEW RACE` / `EXIT`.
-- **Android (`arm64-v8a`, Vulkan + AAudio) Support:** Integrated self-contained `--embed` APK builder in `setup.py` / `build.py` (no `adb` required, persistent keystore, `-ffp-contract=off` physics parity), multi-gamepad (`0..3`) with per-pad vibration, Android software keyboard dialog for Online Versus, and Tabletop defaults tailored for tablets and phones (e.g., Xiaomi Pad 7 3:2 & Poco X5 Pro 5G 20:9).
-- **Tactical Battle AI & Single-Player `NPC VERSUS`:** Stabilized zero-lag Stanley + yaw-rate PD steering controller paired with a 5-layer tactical AI (`EASY`–`ACE`, randomized Smooth/Rough & Aggressive/Calm personalities, slipstream drafting, traffic weaving, and lane/pack diversity) — playable in full-screen 1P **NPC Versus** or mixed human/CPU split-screen (`0–4` humans).
-- **Course-Accurate WMMT 3DX+ HP Meta Tuning:** AI racers tune around the real 3DX+ course HP meta (825 HP max / 34-pt Full Tune: Wangan/Kiba 825 HP, Ariake/Osaka/Hakone Up 760 HP, Hakone Down/Fukuoka 740 HP, C1 700–720 HP), scaling symmetrically from razor-exact on `ACE` (`±0`) to loose on `EASY` (`±5`), with a `680 HP` floor in Local Match.
-- **Cross-Platform LAN & Online Versus (Switch ↔ PC / Android):** Direct Horizon OS BSD UDP (`bsd:u` + `nifm`) crossplay with **no `ldn_mitm` or Nintendo Switch Online required** (works even behind Atmosphere DNS MITM / Exosphere), featuring Switch + Linux subnet-directed LAN broadcasts, UPnP/NAT Horizon OS fixes, fast-PC vs. slow-Switch race-loading handshake sync, `PING`/`PONG` clock sync in `tools/vs_server.py`, DNS/`host:port` & dashed room-code parsing, and native Switch `swkbd` + desktop typing/`Ctrl+V` paste.
-- **LAN / Online `AI DRIVER` Benchmark Mode:** Toggle `DRIVER: HUMAN / AI (EASY..ACE)` directly inside any LAN or Online lobby (or pass `MT3DX_VS_AI=1..5`) so AI drives your car with live rival tracking and 5 s speed/RTT/sync telemetry for hands-free cross-platform netcode benchmarking.
-- **Native Switch Controller Pairing & Per-Player HD Rumble:** Console-adapted pad-only `1P–4P` mapping with Horizon OS's native **`PAIR CONTROLLERS`** (`hidLaShowControllerSupport`) grip/order applet in both Local Multi Setup and Options, plus independent per-player HD Rumble.
-- **Unified Cross-Platform Setup, Shared `output/` Layout & Custom Switch Icon:** Single interactive/CLI builder (`./setup.sh`, `setup.bat`, `python3 setup.py`) that builds shared `output/data/` once without duplicating it per platform, with `--icon <image|default>` support keeping a trademark-free `"FDX"` default icon tracked in git while letting users embed a custom 256×256 Horizon-safe icon locally.
-- **Standalone Fork Porting Guides (`docs/`):** Dedicated drop-in architecture & porting guides for every custom subsystem so features can be cleanly researched or incorporated into other Super3DX+ forks.
+- **Local Split-Screen Multiplayer (2P / 3P / 4P) & Tabletop Face-to-Face Mode:** Couch split-screen Versus (`2P` side-by-side, `3P` Blur-style, `4P` 2×2) plus **Tabletop Mode** (`2P` vertical `±90°` face-to-face, `3P`/`4P` `180°` top-row flip) with lockstep multi-instance physics, full arcade HUD per viewport (with per-slot blink timers), **per-player engine/gear-shift/turbo/panned FX audio** (`v1.2.1`), extended race distances up to **50 km**, always-available pause, and post-race `RESTART` / `NEW RACE` / `EXIT`.
+- **Experimental Lab (`v1.2.0`):** Sandboxed pre-race physics & scale playground (Local Split-Screen, 1P vs AI, Time Attack, Free Drive — Story excluded, zero save/record pollution) with presets (`MICRO RC`, `GIANT CARS`, `NO PENALTY`, `HYPER SPEED`, `ICE DRIFT`, `SLOW-MO CHAOS`) and sliders for Car Size (`35%–225%`), Rival/Traffic Size, Camera Scale (`Scale With Car` vs `Fixed Normal`), Speed Penalty, Power/Top Speed, Tire Grip, Turning Sharpness (`50%–225%`), Game Speed, Traffic toggle, and proportionally scaled hitboxes, shadows, exhaust, tire marks, and lamps.
+- **8 Camera Modes + Stationary Cinematic Cam (`v1.1.0`–`v1.1.1`):** `ARCADE CHASE`, `DYNAMIC CHASE` (`TIGHT`/`BALANCED`/`LOOSE`), NFS-style `ACTION CAM`, `MOUNTED CAM` (wide rear-boom), `DRIFT CAM`, `DRONE CAM` (FPV), adaptive `HOOD CAM` (with rearview mirror & tall-vehicle bounds), and `BUMPER CAM`, plus global `CAMERA DISTANCE` (`V` key) and 4-angle `Stationary Cinematic Cam` (`B` / `SELECT`).
+- **Cross-Platform `.F3DLC` DLC System & Multi-Format Custom BGM:** Toggleable/uninstallable `.F3DLC` ZIP archives and unpacked `manifest.json` packs (`OPTIONS → DLC MANAGER`), native PC file picker, `CUSTOM MUSIC` (`bgm/` folder), and multi-track BGM DLC packs integrated into **BGM sound source** with native zero-dependency `.ogg`, `.flac`, `.mp3`, and `.wav` decoding across Switch, Android, and PC (plus `.m4a`/`.aac`/`.opus`/`.wma` via `ffmpeg` on PC).
+- **Tactical Battle AI & Single-Player `NPC VERSUS`:** Zero-lag Stanley + yaw-rate PD steering controller paired with a 5-layer tactical AI (`EASY`–`ACE`, randomized Smooth/Rough & Aggressive/Calm personalities, slipstream drafting, traffic weaving, stuck escape, and course-accurate WMMT 3DX+ HP meta tuning) playable in 1P **NPC Versus** or mixed human/CPU split-screen.
+- **Cross-Platform LAN & Online Versus (PC ↔ Switch ↔ Android):** Wire-compatible `VS_BUILD 174` UDP crossplay with no `ldn_mitm` or Nintendo Switch Online required, Switch `zerotier-nx` dual-socket hosting & `ztnx:ctl` IPC, `<save>/lan_peers.txt` unicast discovery, `vs_server.py` `PING`/`PONG` clock sync, native Switch `swkbd` / Android software keyboard / PC typing & `Ctrl+V` paste, and `AI DRIVER` lobby benchmark mode.
+- **Unified Multi-Platform Setup & Shared `output/` Layout:** Single interactive/CLI builder (`./setup.sh`, `setup.bat`, `python3 setup.py`) that converts shared `output/data/` once and stages Linux, Windows, macOS, Switch `.nro`, and Android `.apk` outputs without duplicating game data.
 
 ---
 
 ## Requirements
 
-### Nintendo Switch
-- A modded **Nintendo Switch 1** (V1, V2, Lite, or OLED) running **Atmosphère** CFW.
-- **Title Takeover (Full RAM Mode) is required:** Hold `R` while launching any installed game to open the Homebrew Menu. **Applet Mode is not supported.**
-
-### PC (for Building from Source)
-- [Python 3.9+](https://www.python.org/downloads/)
-- [devkitPro](https://devkitpro.org/) with the following packages installed:
-  - `switch-dev`
-  - `switch-sdl2`
-  - `switch-mesa`
-  - `switch-glad`
-  - `switch-zlib`
-- Your own *Wangan Midnight Maximum Tune 3DX+* arcade dump (containing the `main` binary and `data/` folder).
+- **Your own legal dump** of *Wangan Midnight Maximum Tune 3DX+* (`main` + `data/`, Export or Japan).
+- **Host PC for building:** [Python 3.9+](https://www.python.org/downloads/) (portable `.super3dx/venv`, Zig for Windows cross-compile, and portable `devkitPro` on Linux x86_64 are fetched automatically by `setup.py`).
+- **Target-specific notes:**
+  - **Nintendo Switch 1:** Atmosphère CFW with **Title Takeover** (hold `R` while launching a title — Applet Mode is not supported).
+  - **Android:** 64-bit `arm64-v8a` device with Vulkan 1.1+ (or OpenGL ES 3 fallback).
 
 ---
 
-## Building from Source (Unified Setup)
+## Building from Source (Unified Multi-Platform Setup)
 
-1. Clone or download this repository.
-2. Run the unified setup command for your OS:
+1. Clone this repository.
+2. Run the unified setup script:
    - **Linux / macOS:** `./setup.sh`
    - **Windows:** Double-click **`setup.bat`** (or run `python setup.py`)
-3. Inside the menu (or via CLI flags), choose:
+3. Choose an action from the menu (or pass CLI flags):
    - **1) Convert / update game data ONLY** → writes shared `output/data/` + generated C sources once.
-   - **2) Build platform output(s) ONLY** → builds Linux, Windows, macOS, and/or Nintendo Switch `.nro` into `output/<platform>/` without duplicating `output/data/`.
-   - **3) Do BOTH** → converts/updates `output/data/` and builds all chosen platforms.
-   - **4) Check / install required tools** → automatically downloads/checks `.super3dx/venv`, Zig, SDL2, `ffmpeg`, and portable `devkitPro`.
+   - **2) Build platform output(s) ONLY** → builds any combination of `linux`, `windows`, `macos`, `switch`, and `android` reusing `output/data/`.
+   - **3) Do BOTH** → converts data and builds selected platforms.
+   - **4) Check / install required tools** → verifies/installs `.super3dx/venv`, Zig, SDL2, `ffmpeg`, and portable `devkitPro`.
+   - **5) Set / reset custom Switch icon** → optional local 256×256 icon override (`output/switch/custom_icon.jpg`).
 
 CLI examples:
 ```bash
-python3 setup.py --mode build --platforms linux,switch
+# Convert shared game data once
 python3 setup.py --mode data /path/to/3dxplus_dump --gemballa /path/to/jp_dump
+
+# Build Linux, Switch (.nro), and Android (.apk) reusing output/data/
+python3 setup.py --mode build --platforms linux,switch,android
 ```
 
 > [!WARNING]
-> Always keep `Fura3DXPlus.nro` and `output/data/phys.img` from the **exact same build**. Mixing files from different builds will cause `rc: bad address` crashes when entering a race.
+> Always keep your built binary (`Fura3DXPlus`, `Fura3DXPlus.nro`, or `Fura3DXPlus.apk`) and `output/data/phys.img` from the **exact same build**. Mixing files from different builds causes `rc: bad address` crashes when entering a race.
 
 ---
 
-## Installation on Switch
+## Running on Each Platform
 
-Copy `output/switch/Fura3DXPlus/Fura3DXPlus.nro` and the shared `output/data/` folder to your Nintendo Switch SD card so the layout matches:
-
-```text
-sdmc:/
-└── switch/
-    └── Fura3DXPlus/
-        ├── Fura3DXPlus.nro
-        └── data/
-            ├── menu.bin
-            ├── phys.img
-            └── (converted game assets...)
-```
-
-1. Boot into **Atmosphère**.
-2. Open the Homebrew Menu via **Title Takeover** (hold `R` while launching any installed title).
-3. Launch **Fura3DXPlus**.
+- **Linux / Windows / macOS:** Launch directly from `output/linux/`, `output/windows/`, or `output/macos/` (automatically references shared `output/data/` and `output/save/`).
+- **Nintendo Switch 1:** Copy `output/switch/Fura3DXPlus/Fura3DXPlus.nro` and `output/data/` to `sdmc:/switch/Fura3DXPlus/` (`Fura3DXPlus.nro` + `data/`), then launch via Homebrew Menu (**Title Takeover**). Full guide: [`docs/platforms/SWITCH.md`](docs/platforms/SWITCH.md).
+- **Android:** Install `output/android/Fura3DXPlus.apk` (self-contained `--embed` APK, no `adb` needed) or use `--no-embed` with `output/data/` pushed to `/sdcard/Android/data/com.furahan.fura3dxplus/files/wmmt`. Full guide: [`docs/platforms/ANDROID.md`](docs/platforms/ANDROID.md).
 
 ---
 
-## Feature & Fork Porting Documentation
+## Documentation (`docs/`)
 
-Each custom **Fura3DXPlus** subsystem has its own standalone architecture and porting guide under `docs/` so individual features can be understood or incorporated into other Super3DX+ forks:
+Full index: [`docs/README.md`](docs/README.md). Each custom **Fura3DXPlus** subsystem has its own standalone architecture and fork-porting guide:
 
+### Feature Guides (`docs/features/`)
 | Guide | Covers |
 |---|---|
-| [`docs/LOCAL_MULTIPLAYER.md`](docs/LOCAL_MULTIPLAYER.md) | 2P/3P/4P split-screen architecture (`car_sim_select`, `hud_set_slot`), arcade flow, Switch pad-only & native controller pairing (`hidLaShowControllerSupport`), handheld pacing fixes |
-| [`docs/ANDROID.md`](docs/ANDROID.md) | Android `arm64-v8a` Vulkan/GLES3 APK pipeline (`--embed` & `--no-embed`), **Tabletop Face-to-Face** rotated FBO split-screen (`2P` `±90°`, `3P`/`4P` `180°`), resizable per-seat touch controls + `TOUCH GAS: AUTO`, 4-gamepad & multi-touch routing |
-| [`docs/AI_NPC.md`](docs/AI_NPC.md) | 5-layer tactical AI (`ai.c`), zero-lag Stanley + yaw-rate PD controller (`car.c`), WMMT 3DX+ course HP meta & difficulty accuracy, pack diversity, `NPC VERSUS` |
-| [`docs/CROSSPLATFORM_NET.md`](docs/CROSSPLATFORM_NET.md) | Switch ↔ PC/Android cross-platform LAN & Online over Horizon OS `bsd:u`/`nifm` (without `ldn_mitm`), UPnP `select(0)` & subnet broadcast fixes, `vs_server.py` `PING`/`PONG` sync, `swkbd`/DNS input |
-| [`docs/CUSTOM_ASSETS_AND_SETUP.md`](docs/CUSTOM_ASSETS_AND_SETUP.md) | Unified `setup.py` & shared `output/` layout, default `FDX` + `--icon` custom Switch icon pipeline, `extrapack.py` baked disc art, Switch hardening (`clkrst`, `nxport.h`, `--wrap`), standalone bugfixes (B-398, junction arrows) |
-| [`docs/DEKO3D_SWITCH.md`](docs/DEKO3D_SWITCH.md) | **Implemented & Hardware-Verified (Default Switch Backend):** Native Switch `deko3d` (`dkgl`) backend, `uam` `.dksh` shader pipeline (51/51 shaders), locked 60 FPS in 4P split-screen (`5.9–6.3 ms` draw vs `19.6–28.5 ms` Mesa) |
-| [`docs/CAMERAS_AND_DLC.md`](docs/CAMERAS_AND_DLC.md) | **Implemented & Verified (`v1.1.0`–`v1.1.1`):** 8 Camera Modes (Dynamic Chase, Action, Mounted, Drift, FPV Drone, adaptive Hood + mirror), Stationary Cinematic Cam, global Camera Distance (`V`), `.F3DLC` DLC Manager + PC file picker, Custom Music & multi-track DLC BGM (`.ogg`/`.flac`/`.mp3`/`.wav` native) |
-| [`docs/EXPERIMENTAL_LAB.md`](docs/EXPERIMENTAL_LAB.md) | **Implemented (`v1.2.0`):** Sandboxed **Experimental Lab** Play hub mode (Split-Screen, 1P vs AI, Time Attack, Free Drive — no Story) with presets & sliders for Car Size, Traffic Size, Wall/Crash Speed Penalty, Power/Top Speed, Tire Grip, Game Speed, and Traffic toggle |
-| [`docs/UI_REFERENCE.md`](docs/UI_REFERENCE.md) & [`docs/SWITCH.md`](docs/SWITCH.md) | Complete menu/UI developer reference and Nintendo Switch build/install guide |
+| [`docs/features/LOCAL_MULTIPLAYER.md`](docs/features/LOCAL_MULTIPLAYER.md) | 2P/3P/4P split-screen architecture, per-player split-screen audio (`v1.2.1`), per-slot HUD & blink timers, Switch pad-only & controller pairing, handheld pacing fixes |
+| [`docs/features/EXPERIMENTAL_LAB.md`](docs/features/EXPERIMENTAL_LAB.md) | Sandboxed **Experimental Lab** (`v1.2.0`): presets & sliders for Car/Traffic Size, Camera Scale, Speed Penalty, Power, Tire Grip, Turning, Game Speed, scaled hitboxes/shadows/effects/lamps |
+| [`docs/features/CAMERA_MODES.md`](docs/features/CAMERA_MODES.md) | 8 Camera Modes (Dynamic Chase, Action, Mounted, Drift, FPV Drone, adaptive Hood + mirror), global Camera Distance (`V`), Stationary Cinematic Cam (`B` / `SELECT`) |
+| [`docs/features/DLC_SYSTEM.md`](docs/features/DLC_SYSTEM.md) | Cross-platform `.F3DLC` ZIP + unpacked `manifest.json` loader, `DLC MANAGER` UI, PC native file picker, `dlc_state.cfg` persistence |
+| [`docs/features/CUSTOM_BGM.md`](docs/features/CUSTOM_BGM.md) | `CUSTOM MUSIC` (`bgm/` folder), multi-track DLC BGM packs, native `.ogg`/`.flac`/`.mp3`/`.wav` decoders (`dr_libs` + `stb_vorbis`) & PC `ffmpeg` pipe |
+| [`docs/features/AI_NPC.md`](docs/features/AI_NPC.md) | 5-layer tactical AI (`ai.c`), Stanley + yaw-rate PD controller (`car.c`), WMMT 3DX+ course HP meta & difficulty accuracy, pack diversity, `NPC VERSUS` |
+| [`docs/features/CROSSPLATFORM_NET.md`](docs/features/CROSSPLATFORM_NET.md) | Switch ↔ PC/Android LAN & Online over Horizon OS `bsd:u`/`nifm`, `zerotier-nx` dual-socket hosting & `ztnx:ctl` IPC, UPnP & subnet broadcast fixes, `vs_server.py` sync |
+
+### Platform & Reference Guides
+| Guide | Covers |
+|---|---|
+| [`docs/platforms/UNIFIED_SETUP.md`](docs/platforms/UNIFIED_SETUP.md) | Unified `setup.py` / `setup.sh` / `setup.bat`, shared `output/` layout, portable toolchains |
+| [`docs/platforms/SWITCH.md`](docs/platforms/SWITCH.md) | Nintendo Switch 1 build/install, controls, custom `--icon` pipeline, and Horizon OS runtime hardening (`clkrst`, `nxport.h`, `--wrap`) |
+| [`docs/platforms/DEKO3D_SWITCH.md`](docs/platforms/DEKO3D_SWITCH.md) | Native Switch `deko3d` (`dkgl`) backend, `uam` `.dksh` shaders (51/51), locked 60 FPS 4P split-screen benchmarks |
+| [`docs/platforms/ANDROID.md`](docs/platforms/ANDROID.md) | Android `arm64-v8a` Vulkan/GLES3 APK pipeline, **Tabletop Face-to-Face** split-screen, resizable touch controls + `TOUCH GAS: AUTO`, 4-gamepad routing |
+| [`docs/UI_REFERENCE.md`](docs/UI_REFERENCE.md) & [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Menu/UI developer reference (`pack_fura_discs.py` baked discs), engine architecture, and [upstream docs](docs/README.md) |
 
 ---
 
-### 📜 Credits & License
+### Credits & License
 - **Fura3DXPlus:** FuraHan
-- **Nintendo Switch Port (Super3DXPlus-NX / NSwitch3DX+):** Holymagi, FuraHan (dedicated Switch frontend, HD Rumble, `clkrst`, v1.2.1 sync, desktop-build-reusing Switch setup)
-- **Upstream Projects (Super3DX+ & Re3DX+):** [smolderyguest](<https://github.com/smolderyguest/Super3DXPlus>), [Allannn-sudo](<https://github.com/Allannn-sudo>), & other contributors — see `NOTICE.md` for full attributions.
-- **License:** Distributed under the **MIT License** — see `LICENSE` for details.
+- **Nintendo Switch Port (Super3DXPlus-NX / NSwitch3DX+):** Holymagi, FuraHan
+- **Upstream Projects (Super3DX+ & Re3DX+):** [smolderyguest](https://github.com/smolderyguest/Super3DXPlus), [Allannn-sudo](https://github.com/Allannn-sudo), & other contributors — see [`NOTICE.md`](NOTICE.md) for full attributions.
+- **License:** Distributed under the **MIT License** — see [`LICENSE`](LICENSE) for details.

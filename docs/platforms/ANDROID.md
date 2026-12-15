@@ -11,8 +11,8 @@ This guide documents **Fura3DXPlus**'s **Android (`arm64-v8a`, Vulkan via `vkgl.
 | Component | Implementation | Notes |
 |---|---|---|
 | **Architecture & API** | `aarch64-linux-android28` (`arm64-v8a`), Android 9+ | Built directly with Android SDK (`aapt2`, `d8`, `zipalign -P 16`, `apksigner`) and NDK Clang — no Gradle required. |
-| **Graphics Backend** | Vulkan via [`platform/android/vkgl.c`](../platform/android/vkgl.c) (default) or OpenGL ES 3 (`--novk`) | Translates `src/` GLES2 calls to Vulkan using precompiled SPIR-V shaders from [`tools/vkprogs/`](../tools/vkprogs/). |
-| **Audio** | Low-latency **AAudio** (`main_android.c`) + sample-accurate OGG loop via [`platform/sdl2/bgm.c`](../platform/sdl2/bgm.c) | Avoids Android `MediaPlayer` loop gaps; `--embed` automatically skips duplicate `.m4a` files when `.ogg` exists (saving ~150 MB). |
+| **Graphics Backend** | Vulkan via [`platform/android/vkgl.c`](../../platform/android/vkgl.c) (default) or OpenGL ES 3 (`--novk`) | Translates `src/` GLES2 calls to Vulkan using precompiled SPIR-V shaders from [`tools/vkprogs/`](../../tools/vkprogs/). |
+| **Audio** | Low-latency **AAudio** (`main_android.c`) + sample-accurate OGG loop via [`platform/sdl2/bgm.c`](../../platform/sdl2/bgm.c) | Avoids Android `MediaPlayer` loop gaps; `--embed` automatically skips duplicate `.m4a` files when `.ogg` exists (saving ~150 MB). |
 | **Physics Determinism** | `-ffp-contract=off -DRC_FPT=double` on both `phys_rc.c` and `libwmmt.so` | Matches Linux and Nintendo Switch builds for deterministic cross-platform LAN/Online races. |
 | **Package & Keystore** | Default package `com.furahan.fura3dxplus`, label `Fura3DXPlus`, keystore `.super3dx/android/debug.keystore` | Persistent debug keystore allows installing updated APKs directly over previous builds without wiping saves. |
 
@@ -49,23 +49,23 @@ Because `vkgl.c` uses precompiled SPIR-V shaders from `tools/vkprogs/`, Tabletop
 
 ## 3. Resizable Built-In Touch Controls, `TOUCH GAS: AUTO` & Multi-Touch Routing
 
-Rather than creating a separate touch UI, Fura3DXPlus reuses the built-in touch buttons in [`src/hud.c`](../src/hud.c) (`HUD_STYLE_TOUCH`):
+Rather than creating a separate touch UI, Fura3DXPlus reuses the built-in touch buttons in [`src/hud.c`](../../src/hud.c) (`HUD_STYLE_TOUCH`):
 
-- **Per-seat touch state isolation ([`src/hud.h`](../src/hud.h), [`src/hud.c`](../src/hud.c)):** Moved `SHIFT_ID[2]` / `SHIFT_FLASH[2]` into `hud_state` (`shift_id[2]`, `shift_flash[2]`) and added `hide_touch_keys`, `hide_pause_key`, `auto_gas`, and `local_split`. CPU viewports set `hide_touch_keys = 1` so they display clean arcade gauges with no buttons.
+- **Per-seat touch state isolation ([`src/hud.h`](../../src/hud.h), [`src/hud.c`](../../src/hud.c)):** Moved `SHIFT_ID[2]` / `SHIFT_FLASH[2]` into `hud_state` (`shift_id[2]`, `shift_flash[2]`) and added `hide_touch_keys`, `hide_pause_key`, `auto_gas`, and `local_split`. CPU viewports set `hide_touch_keys = 1` so they display clean arcade gauges with no buttons.
 - **Viewport-proportional resizing (`local_key_k` + `hud_wide_layout`):**
   - `local_key_k(rw, rh, n_players)` computes per-viewport button scale (`~1.05` on Pad 7 2P 4:3, `~1.15` on Pad 7 4P 3:2, `~0.84` on Poco X5 Pro 2P 9:10) so left steering and right pedal/shift groups never overlap even on tall 20:9 phone halves.
   - `hud_wide_layout()` scales `HUD_K`, `SHIFT_K`, `CLUSTER_X`, `SHIFT_X`, and top keys proportionally when `edge < 0` (`HUD_STYLE_TOUCH`).
 - **`TOUCH GAS: MANUAL / AUTO` (`m->local_auto_gas`):** Holds full throttle (`in->throttle = 1.0f`) whenever brake is not pressed, visually lighting the throttle button while active — ideal for 2-finger phone play on Poco X5 Pro 5G.
-- **Multi-touch pointer locking (`app_touch` in [`src/app.c`](../src/app.c)):** Tracks up to 16 simultaneous fingers (`LOCAL_PTR[16]`). On `TOUCH_BEGAN`, each finger ID is locked to the viewport under it (or triggers the center `||` Pause button), inverse-rotated by `-rot_deg` into that seat's upright `1024 × 768` space, and forwarded to `menu_touch(&G.local_menu[seat], ...)` or `hud_touch(&G.local_hud[seat], ...)` with matching `hud_wide(v_edge, local_key_k(...))`.
+- **Multi-touch pointer locking (`app_touch` in [`src/app.c`](../../src/app.c)):** Tracks up to 16 simultaneous fingers (`LOCAL_PTR[16]`). On `TOUCH_BEGAN`, each finger ID is locked to the viewport under it (or triggers the center `||` Pause button), inverse-rotated by `-rot_deg` into that seat's upright `1024 × 768` space, and forwarded to `menu_touch(&G.local_menu[seat], ...)` or `hud_touch(&G.local_hud[seat], ...)` with matching `hud_wide(v_edge, local_key_k(...))`.
 
 ---
 
 ## 4. Multi-Gamepad, Software Keyboard & Crossplay on Android
 
-- **Up to 4 Bluetooth / USB Gamepads ([`MainActivity.java`](../platform/android/java/com/wmmt/port/MainActivity.java), [`main_android.c`](../platform/android/main_android.c)):** Assigns each `InputDevice` ID to slots `0..3` (`padSlot`), publishes controller names via `nativePadInfo` → `app_set_pad_info()`, routes buttons/axes to `app_input_p` / `app_axis_p`, and drives per-controller vibration via Android 12+ `VibratorManager` (`rumbleP`, falling back to device vibrator on slot `0`).
+- **Up to 4 Bluetooth / USB Gamepads ([`MainActivity.java`](../../platform/android/java/com/wmmt/port/MainActivity.java), [`main_android.c`](../../platform/android/main_android.c)):** Assigns each `InputDevice` ID to slots `0..3` (`padSlot`), publishes controller names via `nativePadInfo` → `app_set_pad_info()`, routes buttons/axes to `app_input_p` / `app_axis_p`, and drives per-controller vibration via Android 12+ `VibratorManager` (`rumbleP`, falling back to device vibrator on slot `0`).
 - **Capability Flags (`start_game()`):** Calls `app_pad_only(1)`, `app_tabletop_default(1)`, and `app_vs_kbd_row(1)`.
 - **Online Versus Address Input (`showVsKeyboard`):** Pressing `VIEW` / tapping the address row in `ONLINE VERSUS` opens a native Android `AlertDialog` with an `EditText` for typing an IP, `hostname:port`, or room code (`nativeVsSetAddr` → `app_vs_set_addr()`).
-- **Cross-Platform LAN & Online:** Android uses the same `VS_BUILD 174` protocol and `-ffp-contract=off` physics as Linux, Windows, macOS, and Nintendo Switch (see [`CROSSPLATFORM_NET.md`](CROSSPLATFORM_NET.md)).
+- **Cross-Platform LAN & Online:** Android uses the same `VS_BUILD 174` protocol and `-ffp-contract=off` physics as Linux, Windows, macOS, and Nintendo Switch (see [`CROSSPLATFORM_NET.md`](../features/CROSSPLATFORM_NET.md)).
 
 ---
 

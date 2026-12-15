@@ -29,8 +29,8 @@ Under Mesa GLES2, **83%–89% of CPU frame time** was spent translating OpenGL E
 
 | Area | Legacy Mesa GLES2 (`-DWMMT_EGL`) | Native `deko3d` (`-DWMMT_DK`, Default) |
 |---|---|---|
-| **Graphics Stack** | `libEGL` + `libGLESv2` + `libglapi` + `libdrm_nouveau` via SDL2/EGL (`~10 MB` static libs) | [`platform/switch/dkgl.c`](../platform/switch/dkgl.c) + `libdeko3d.a` (`55 KB`) + dead-code EGL stubs so Mesa is completely omitted |
-| **Shader Compilation** | Runtime GLSL ES 1.0 compilation on Switch CPU (causes first-draw stutters) | All **51** shader programs precompiled ahead-of-time via [`tools/vkglsl.py`](../tools/vkglsl.py) `dksh` + `uam` into `platform/switch/dkgl_dksh.c` (`99.6 KB`, 8-byte aligned) |
+| **Graphics Stack** | `libEGL` + `libGLESv2` + `libglapi` + `libdrm_nouveau` via SDL2/EGL (`~10 MB` static libs) | [`platform/switch/dkgl.c`](../../platform/switch/dkgl.c) + `libdeko3d.a` (`55 KB`) + dead-code EGL stubs so Mesa is completely omitted |
+| **Shader Compilation** | Runtime GLSL ES 1.0 compilation on Switch CPU (causes first-draw stutters) | All **51** shader programs precompiled ahead-of-time via [`tools/vkglsl.py`](../../tools/vkglsl.py) `dksh` + `uam` into `platform/switch/dkgl_dksh.c` (`99.6 KB`, 8-byte aligned) |
 | **Window / Swapchain** | `SDL_INIT_VIDEO` + `SDL_CreateWindow(SDL_WINDOW_OPENGL)` + `SDL_GL_SwapWindow()` | Skips `SDL_INIT_VIDEO` / `SDL_CreateWindow`; `dkgl` owns `nwindowGetDefault()` directly via `dkSwapchainCreate` (double-buffered `RGBA8_Unorm` + `Z24S8`) |
 | **Coordinate & Depth Space** | Native OpenGL | `DkDeviceFlags_OriginLowerLeft \| DkDeviceFlags_DepthMinusOneToOne` — preserves OpenGL bottom-left origin, winding, and `[-1, 1]` clip depth with **zero** Y-flip or shader remaps |
 | **RGB565 Textures** | Handled by Mesa | Maxwell `DkImageFormat_RGB565_Unorm` has inverted R/B bit order vs. `GL_UNSIGNED_SHORT_5_6_5`; `dkgl.c` applies a zero-cost hardware `DkImageSwizzle` (`Blue, Green, Red, One`) |
@@ -47,7 +47,7 @@ Under Mesa GLES2, **83%–89% of CPU frame time** was spent translating OpenGL E
 
 **Decision: Yes — keep Mesa as a compile-time developer fallback (`USE_DEKO3D=0` / `--mesa`), NOT as a second shipped release binary.**
 
-- **Near-zero maintenance cost:** All shared engine code (`src/`) already maintains GLES2 for Linux, Windows, macOS, and Android. The Switch Mesa fallback is only ~40 lines of `#ifdef WMMT_DK` in [`platform/switch/main_switch.c`](../platform/switch/main_switch.c) and [`platform/switch/Makefile`](../platform/switch/Makefile).
+- **Near-zero maintenance cost:** All shared engine code (`src/`) already maintains GLES2 for Linux, Windows, macOS, and Android. The Switch Mesa fallback is only ~40 lines of `#ifdef WMMT_DK` in [`platform/switch/main_switch.c`](../../platform/switch/main_switch.c) and [`platform/switch/Makefile`](../../platform/switch/Makefile).
 - **Reference oracle for new shaders & features:** When adding future shaders (e.g., Custom Cars, Custom Routes, Power-Up 3D pickups), building `--mesa` provides an instant Switch visual reference to distinguish game-shader bugs from `dkgl.c` / missing `tools/vkprogs/` shader entries.
 - **Zero cost to release users:** The default `Fura3DXPlus.nro` links only `libdeko3d.a` (`9.9 MB`) with zero Mesa code included.
 

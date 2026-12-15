@@ -157,7 +157,7 @@ After redirecting `stderr` to `save/log.txt`, log the active IP/mask/gateway/con
    - Dotted IPv4 (`192.168.1.50` → default `NET_PORT`, or `192.168.1.50:27099`)
    - DNS hostname (`vs.example.com` or `vs.example.com:27099`) resolved to dotted IPv4 via `net_sock_init()` + `getaddrinfo()`
 
-Reference implementation: [`src/net.c`](../src/net.c).
+Reference implementation: [`src/net.c`](../../src/net.c).
 
 ---
 
@@ -167,7 +167,7 @@ Reference implementation: [`src/net.c`](../src/net.c).
 
 **Fix:** Store `uint32_t self_ip` from `nifmGetCurrentIpConfigInfo()` in `vs_host_open()` under `#ifdef __SWITCH__`, and allow `loopback_addr()` to match either `127.0.0.0/8` or `H.self_ip` (still rejecting any remote machine).
 
-Reference implementation: [`src/vs_host.c`](../src/vs_host.c).
+Reference implementation: [`src/vs_host.c`](../../src/vs_host.c).
 
 ---
 
@@ -180,7 +180,7 @@ Reference implementation: [`src/vs_host.c`](../src/vs_host.c).
 2. Add `TIMEOUT_RACED = 5.0` (matching `vs_host.c`) once `sender.raced = True` so a disconnected racer drops cleanly in 5 s instead of ghost-coasting for 20 s.
 3. Add `TAKEOVER_AFTER = 3.0` anti-hijack protection, `RACE_PACKET_MAX = 5 + 0x278 + 3` packet size validation, race-membership check before relaying, and switch from `time.time()` to `time.monotonic()`.
 
-Reference implementation: [`tools/vs_server.py`](../tools/vs_server.py).
+Reference implementation: [`tools/vs_server.py`](../../tools/vs_server.py).
 
 ---
 
@@ -272,12 +272,12 @@ wait
 
 | File | Role |
 |---|---|
-| [`platform/switch/main_switch.c`](../platform/switch/main_switch.c) | Custom `SocketInitConfig`, `nifm` startup diagnostics, `swkbd` applet |
-| [`src/nat.c`](../src/nat.c) | `nat_sleep_ms()`, `nifm` `local_ip()`, real gateway in `ssdp()` |
-| [`src/net.c`](../src/net.c) | Switch subnet-directed `DISCOVER`, DNS `getaddrinfo`, extended `net_room_parse()` |
-| [`src/vs_host.c`](../src/vs_host.c) | Switch `self_ip` loopback guard |
-| [`tools/vs_server.py`](../tools/vs_server.py) | `PING`/`PONG` echo, `TIMEOUT_RACED`, `TAKEOVER_AFTER`, `time.monotonic()` |
-| [`src/app.h`](../src/app.h), [`src/app.c`](../src/app.c), [`src/menu.h`](../src/menu.h), [`src/menu.c`](../src/menu.c), [`platform/sdl2/main_sdl.c`](../platform/sdl2/main_sdl.c) | 64-byte `vs.ip`, `VS_ADDRBOX`, Switch `swkbd` hook, desktop typing & `Ctrl+V` paste |
+| [`platform/switch/main_switch.c`](../../platform/switch/main_switch.c) | Custom `SocketInitConfig`, `nifm` startup diagnostics, `swkbd` applet |
+| [`src/nat.c`](../../src/nat.c) | `nat_sleep_ms()`, `nifm` `local_ip()`, real gateway in `ssdp()` |
+| [`src/net.c`](../../src/net.c) | Switch subnet-directed `DISCOVER`, DNS `getaddrinfo`, extended `net_room_parse()` |
+| [`src/vs_host.c`](../../src/vs_host.c) | Switch `self_ip` loopback guard |
+| [`tools/vs_server.py`](../../tools/vs_server.py) | `PING`/`PONG` echo, `TIMEOUT_RACED`, `TAKEOVER_AFTER`, `time.monotonic()` |
+| [`src/app.h`](../../src/app.h), [`src/app.c`](../../src/app.c), [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c), [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) | 64-byte `vs.ip`, `VS_ADDRBOX`, Switch `swkbd` hook, desktop typing & `Ctrl+V` paste |
 
 
 ---
@@ -345,19 +345,19 @@ Extends the `WV\x01` UDP protocol with message types `12..17` (keeping types `1.
 
 1. **Wildcard `0.0.0.0` Bind Bypassed `zerotier-nx` (`SetEagerDualUdp(false)`):**
    - `zerotier-nx`'s Switch `bsd:u` MITM disables eager dual-stack UDP binding on `INADDR_ANY` sockets, so a single host socket bound to `0.0.0.0:27015` never binds inside `zerotier-nx`'s `smoltcp` UDP stack (`ztnx_net_udp_bind` is never called) and incoming ZeroTier packets are dropped.
-   - **Fix ([`src/vs_host.c`](../src/vs_host.c)):** On Switch, `vs_host_open()` queries `ztnx:ctl` for Switch's active ZeroTier IPv4 (`10.147.17.x`) and opens a **second UDP socket `H.zt_fd`** bound explicitly to `<zt_ip>:<port>`. This sets `virtual_only = true` inside `zerotier-nx`'s `VSock::Bind()` and eagerly binds `ztnx_net_udp_bind(port)`. Both `H.fd` (loopback `127.0.0.1` + physical LAN) and `H.zt_fd` (ZeroTier peers) are polled in `vs_host_poll()`, and each `player` records `via_zt` so all replies (`OFFER`, `LOBBY`, `GO`, `RACE`, `PONG`, `CLOSED`) go out the matching socket — allowing **hybrid LAN + ZeroTier lobbies hosted directly from a Switch**.
+   - **Fix ([`src/vs_host.c`](../../src/vs_host.c)):** On Switch, `vs_host_open()` queries `ztnx:ctl` for Switch's active ZeroTier IPv4 (`10.147.17.x`) and opens a **second UDP socket `H.zt_fd`** bound explicitly to `<zt_ip>:<port>`. This sets `virtual_only = true` inside `zerotier-nx`'s `VSock::Bind()` and eagerly binds `ztnx_net_udp_bind(port)`. Both `H.fd` (loopback `127.0.0.1` + physical LAN) and `H.zt_fd` (ZeroTier peers) are polled in `vs_host_poll()`, and each `player` records `via_zt` so all replies (`OFFER`, `LOBBY`, `GO`, `RACE`, `PONG`, `CLOSED`) go out the matching socket — allowing **hybrid LAN + ZeroTier lobbies hosted directly from a Switch**.
 2. **Broadcast `DISCOVER` Dropped by `zerotier-nx` (`deliver_udp`):**
    - `zerotier-nx`'s userspace netstack only delivers UDP packets whose destination IP matches the node's own address (`self.addrs.contains(&d.dst.ip())`), dropping `255.255.255.255` and `10.147.17.255`.
-   - **Fix ([`src/net.c`](../src/net.c)):** `net_scan()` sends **unicast** `DISCOVER` packets to every active ZeroTier leaf peer reported by `ztnx:ctl` (`GetPeers`) on Switch, plus any IPv4 addresses listed (one per line) in an optional cross-platform `<save>/lan_peers.txt` file (checked with `stat()` first on Switch to avoid Horizon OS `ServiceFs` 202 log spam).
+   - **Fix ([`src/net.c`](../../src/net.c)):** `net_scan()` sends **unicast** `DISCOVER` packets to every active ZeroTier leaf peer reported by `ztnx:ctl` (`GetPeers`) on Switch, plus any IPv4 addresses listed (one per line) in an optional cross-platform `<save>/lan_peers.txt` file (checked with `stat()` first on Switch to avoid Horizon OS `ServiceFs` 202 log spam).
 
 ### 8.2 Key Files & Drop-In Fork Porting
 
 | File | Role |
 |---|---|
-| [`src/ztnx_ipc.h`](../src/ztnx_ipc.h), [`src/ztnx_ipc.c`](../src/ztnx_ipc.c) | Pure MIT `libnx` IPC client for `"ztnx:ctl"` (uses Atmosphère `HasService` TIPC cmd `65100` first so Switches without `zerotier-nx` never block; calls `serviceDispatchImpl` cmd `0` `GetStatus` and cmd `4` `GetPeers` on short-lived sessions; no-op stubs on non-Switch platforms). |
-| [`src/vs_host.c`](../src/vs_host.c) | Dual-socket `H.fd` (`INADDR_ANY`) + `H.zt_fd` (`<zt_ip>:<port>`) hosting, per-player `via_zt` routing, and `via_zt`-aware `DISCOVER`/`HELLO` checks. |
-| [`src/net.h`](../src/net.h), [`src/net.c`](../src/net.c) | `net_set_save_dir()`, `ztnx_get_peers()` + `<save>/lan_peers.txt` unicast `DISCOVER` scanning. |
-| [`src/app.c`](../src/app.c), [`src/menu.c`](../src/menu.c), [`platform/switch/main_switch.c`](../platform/switch/main_switch.c) | Startup `zerotier-nx` log line, `ZEROTIER: <ip>` in Network Options & `LAN VERSUS` hosting screen, and automatic ZeroTier IP + room-code fallback in `ONLINE VERSUS` when router UPnP fails (CGNAT/hotspot). |
+| [`src/ztnx_ipc.h`](../../src/ztnx_ipc.h), [`src/ztnx_ipc.c`](../../src/ztnx_ipc.c) | Pure MIT `libnx` IPC client for `"ztnx:ctl"` (uses Atmosphère `HasService` TIPC cmd `65100` first so Switches without `zerotier-nx` never block; calls `serviceDispatchImpl` cmd `0` `GetStatus` and cmd `4` `GetPeers` on short-lived sessions; no-op stubs on non-Switch platforms). |
+| [`src/vs_host.c`](../../src/vs_host.c) | Dual-socket `H.fd` (`INADDR_ANY`) + `H.zt_fd` (`<zt_ip>:<port>`) hosting, per-player `via_zt` routing, and `via_zt`-aware `DISCOVER`/`HELLO` checks. |
+| [`src/net.h`](../../src/net.h), [`src/net.c`](../../src/net.c) | `net_set_save_dir()`, `ztnx_get_peers()` + `<save>/lan_peers.txt` unicast `DISCOVER` scanning. |
+| [`src/app.c`](../../src/app.c), [`src/menu.c`](../../src/menu.c), [`platform/switch/main_switch.c`](../../platform/switch/main_switch.c) | Startup `zerotier-nx` log line, `ZEROTIER: <ip>` in Network Options & `LAN VERSUS` hosting screen, and automatic ZeroTier IP + room-code fallback in `ONLINE VERSUS` when router UPnP fails (CGNAT/hotspot). |
 
 ### 8.3 Usage (Switch Hosting Over ZeroTier)
 

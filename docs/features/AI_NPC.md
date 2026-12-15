@@ -85,7 +85,7 @@ To prevent bots from getting trapped behind ~100 km/h highway traffic or wedged 
 
 ## 4. WMMT 3DX+ Course HP Meta & Difficulty Tuning Accuracy
 
-`ai_pick_car()` in [`src/ai.c`](../src/ai.c) selects random **standard** cars only (excluding hidden/secret `CARDB_HIDDEN` cars, using `used_mask` to prevent duplicates) and tunes each CPU to the **WMMT 3DX+ course HP meta** (adapted from the WMMT6 community HP guide to 3DX+'s **825 HP / 34-point Full Tune** table: `14=680, 15=700, 16=720, 17=740, 18=760, 19=780, 20=800, 21=810, 22=815, 23=820, 24=825 MAX`):
+`ai_pick_car()` in [`src/ai.c`](../../src/ai.c) selects random **standard** cars only (excluding hidden/secret `CARDB_HIDDEN` cars, using `used_mask` to prevent duplicates) and tunes each CPU to the **WMMT 3DX+ course HP meta** (adapted from the WMMT6 community HP guide to 3DX+'s **825 HP / 34-point Full Tune** table: `14=680, 15=700, 16=720, 17=740, 18=760, 19=780, 20=800, 21=810, 22=815, 23=820, 24=825 MAX`):
 
 | 3DX+ Course / VS Ramp | Ideal 3DX+ Meta | `ideal_pw` Step |
 |---|---|---|
@@ -115,7 +115,7 @@ In Local Match (`local_match = 1`), power is always floored at `pw >= 14` (`680 
 
 ## 5. Single-Player `NPC VERSUS` Mode
 
-- Added as the **3rd disc** in `MENU_VS_SEL` alongside `LAN versus` and `Server versus` (with matching baked disc art via [`tools/pack_fura_discs.py`](../tools/pack_fura_discs.py)).
+- Added as the **3rd disc** in `MENU_VS_SEL` alongside `LAN versus` and `Server versus` (with matching baked disc art via [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py)).
 - Opens `MENU_NPC_VS` (`draw_optlist`) to choose:
   - `RIVALS`: `1`, `2`, or `3` CPU opponents
   - `DIFFICULTY`: `EASY`..`ACE`
@@ -172,8 +172,8 @@ done
 
 | File | Role |
 |---|---|
-| [`src/ai.h`](../src/ai.h), [`src/ai.c`](../src/ai.c) | 5-layer tactical AI, personality/pack diversity, 3DX+ course HP meta (`ai_course_ideal_pw`), `ai_pick_car()` |
-| [`src/car.h`](../src/car.h), [`src/car.c`](../src/car.c) | `car_read_road()`, `car_read_traffic_road()`, `car_set_ai_pilot()`, Stanley + yaw-rate PD controller |
-| [`src/app.c`](../src/app.c) | `NPC VERSUS` launch, `ai_step()` loop, `MT3DX_AI_LOG` & `MT3DX_BENCH_RAMP` benchmark hooks |
-| [`src/menu.h`](../src/menu.h), [`src/menu.c`](../src/menu.c) | `MENU_VS_NPC` disc & `MENU_NPC_VS` setup screen |
-| [`tools/pack_fura_discs.py`](../tools/pack_fura_discs.py) | Baked `NPC versus` arcade disc & topbar headline |
+| [`src/ai.h`](../../src/ai.h), [`src/ai.c`](../../src/ai.c) | 5-layer tactical AI, personality/pack diversity, 3DX+ course HP meta (`ai_course_ideal_pw`), `ai_pick_car()` |
+| [`src/car.h`](../../src/car.h), [`src/car.c`](../../src/car.c) | `car_read_road()`, `car_read_traffic_road()`, `car_set_ai_pilot()`, Stanley + yaw-rate PD controller |
+| [`src/app.c`](../../src/app.c) | `NPC VERSUS` launch, `ai_step()` loop, `MT3DX_AI_LOG` & `MT3DX_BENCH_RAMP` benchmark hooks |
+| [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c) | `MENU_VS_NPC` disc & `MENU_NPC_VS` setup screen |
+| [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py) | Baked `NPC versus` arcade disc & topbar headline |

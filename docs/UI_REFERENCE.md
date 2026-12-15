@@ -211,3 +211,12 @@ Useful test hooks (see [`docs/TESTING.md`](TESTING.md) for the full list):
 - `MT3DX_SCRIPT="<screen>:<@ACTION|x,y>[+];..."` — Automate multi-step navigation (`@LEFT`, `@RIGHT`, `@UP`, `@DOWN`, `@OK`, `@BACK`, `@VIEW`, `@PAUSE`).
 - `--hud touch` — Switch to Touch HUD layout (including `MENU_LAYOUT` editor).
 - `MT3DX_PAUSEAT=<frame>` — Automatically open the in-race pause overlay.
+
+---
+
+## 7. Custom Baked Arcade Discs & Topbar Headlines
+
+Fura3DXPlus bakes custom arcade selector discs (**`Single Player`**, **`Local Multi`**, **`NPC versus`**, **`Experimental Lab`**) and glowing red topbar headlines (**`"Select play mode"`**, **`"Local multiplayer"`**, **`"NPC versus battle"`**, **`"Experimental lab"`**) into `output/data/menu_extra.bin` using [`tools/pack_fura_discs.py`](../tools/pack_fura_discs.py) (called automatically by [`tools/extrapack.py`](../tools/extrapack.py)):
+
+- `build_fura_sprites()` generates supersampled (`SS = vsdiscs.SS`) disc icons, translucent description bands, and glowing red headlines into `EX_DISC_BASE` (`116000+`) and `EX_TITLE_BASE` (`116100+`).
+- Calling it inside `extrapack.py` ensures custom discs never revert when rebuilding `output/data/` for Export, Japan, or Gemballa dumps; `tools/pack_fura_discs.py` can also patch an existing `menu_extra.bin` in-place during rapid UI iteration.

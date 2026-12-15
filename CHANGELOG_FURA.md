@@ -5,6 +5,35 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.2.1 (2026-12-15)
+
+### Split-Screen Audio & HUD Fixes
+- **Per-player split-screen audio (`src/sound.c`, `src/app.c`):** Every player seat in 2P–4P Local Split-Screen now renders independent engine synthesis, gear-shift cues, turbo blow-off, and stereo-panned FX (clashing turn-sign chimes are muted in split-screen).
+- **Per-slot HUD blink timer isolation (`src/hud.c`):** Indexed `sign_shown[4]`, `sign_t[4]`, and `mark_state[4][4]` by `meter_slot_cur & 3` so hairpin/caution signs and rival markers blink at authentic 1× arcade speed instead of `2×–4×` faster in split-screen.
+
+### DLC Format Rename
+- Renamed the DLC archive format from `.fura-dlc` to **`.F3DLC`** across the scanner (`src/dlc.c`), in-game DLC Manager (`src/menu.c`), desktop file pickers (`platform/sdl2/main_sdl.c`), and documentation.
+
+---
+
+## v1.2.0 (2026-12-14)
+
+### Experimental Lab
+- Added sandboxed **Experimental Lab** (`MENU_LAB`, Play hub 3rd disc `EX_DISC + 23` + headline `EX_TITLE + 38` via `tools/pack_fura_discs.py`) supporting Local Split-Screen, 1P vs AI (`NPC VERSUS`), Time Attack, and Free Drive (Story Mode excluded; `records_save()` and `garage_save()` strictly blocked during Lab sessions).
+- Added 6 one-click presets (`MICRO RC`, `GIANT CARS`, `NO PENALTY`, `HYPER SPEED`, `ICE DRIFT`, `SLOW-MO CHAOS`) and sliders for **Player Car Size** (`35%–225%`), **Rival/Traffic Size**, **Camera Scale** (`SCALE WITH CAR` vs `FIXED (NORMAL)` RC/Giant look), **Speed Penalty** (`NORMAL` / `REDUCED` / `NONE` / `BOUNCE BOOST` along horizontal wall tangent with zero vertical lift), **Power/Top Speed**, **Tire Grip**, **Turning** (`50% Heavy` to `225% Monster` via `CEulerGeoAngle` `0x7a4`), **Game Speed**, and **Traffic** toggle.
+- Scaled player/rival/traffic shadows and `CHitDriver` collision hitboxes (pre-allocated `64 × 0x48` pool, capped at `1.55×`, with turn-wall anti-fly & `NaN`/`Inf` recovery guard), plus exhaust backfire, tire marks, headlight pools/flares, tail trails, neon, and oncoming lamps proportionally with car size.
+- Added [`docs/features/EXPERIMENTAL_LAB.md`](docs/features/EXPERIMENTAL_LAB.md).
+
+---
+
+## v1.1.1 (2026-12-14)
+
+### Experimental Camera Modes & Stationary Cinematic Cam
+- Added **Mounted Cam** (`CAR_VIEW_NOHESI`, rigid rear-boom GoPro/360-style wide FOV), **Drift Cam** (`CAR_VIEW_DRIFT`, velocity-locked corner-exit framing), and **Drone Cam** (`CAR_VIEW_DRONE`, 3D world-space FPV spring flight with horizon banking).
+- Added **Stationary Cinematic Cam** (`B` on keyboard, `SELECT`/`-` on controllers, or auto-activates after 6 s idling stopped) cycling 4 HUD-free showcase angles across PC, Switch, and Android.
+
+---
+
 ## v1.1.0 (2026-12-14)
 
 ### Nintendo Switch Native `deko3d` Backend (`dkgl`)
@@ -25,8 +54,8 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - Fixed 4P split-screen car/shadow visibility across all new camera modes.
 
 ### Cross-Platform DLC System & Multi-Format Custom BGM
-- Added **DLC Manager** (`OPTIONS → DLC MANAGER`, `src/dlc.h` / `src/dlc.c`) supporting auto-extracted `.fura-dlc` ZIP archives (`zlib`) and unpacked pack folders (`manifest.json`), with persistent ON/OFF toggling (`dlc_state.cfg`) and double-confirm uninstall.
-- Added native **PC DLC File Picker** (`IMPORT .FURA-DLC FILE` via `zenity`/`kdialog` on Linux, `GetOpenFileNameA` on Windows, `osascript` on macOS; cleanly hidden on Switch).
+- Added **DLC Manager** (`OPTIONS → DLC MANAGER`, `src/dlc.h` / `src/dlc.c`) supporting auto-extracted ZIP archives (`zlib`, initially `.fura-dlc`, renamed `.F3DLC` in `v1.2.1`) and unpacked pack folders (`manifest.json`), with persistent ON/OFF toggling (`dlc_state.cfg`) and double-confirm uninstall.
+- Added native **PC DLC File Picker** (`zenity`/`kdialog` on Linux, `GetOpenFileNameA` on Windows, `osascript` on macOS; cleanly hidden on Switch).
 - Added **`CUSTOM MUSIC`** (`bgm/` folder) and **multi-track DLC Music Packs** directly into **`Meter & BGM` → `BGM sound source`** (`MENU_CARDSET`) with horizontal `<` / `>` scrolling and arcade-identical **`VIEW CHANGE`** track cycling (`RANDOM` → exact tracks with live preview → `NO BGM`) across Time Attack, Story, and Free Drive.
 - Added native zero-dependency **`.flac`** (`dr_flac`), **`.mp3`** (`dr_mp3`), and **`.wav`** decoding alongside **`.ogg`** (`stb_vorbis`) on **Nintendo Switch, Android, and PC**, plus **`ffmpeg` pipe decoding** for `.m4a`/`.aac`/`.opus`/`.wma` on desktop PC.
 - Persisted selected BGM sound source by stable pack ID (`cbgmid`) and last track (`lastbgm`) across reboots, falling back cleanly if a pack/file is removed.
@@ -34,7 +63,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 ### Android & Setup Fixes
 - Fixed Android Vulkan (`vkgl.c`) car paint reflection static flashes by guarding illegal scaled `vkCmdResolveImage` blits and clearing newly created `senv`/`blur` FBOs.
 - Fixed `setup.sh` / `setup.bat` / `setup.py` venv reuse, Android `--no-embed` detection, and interactive platform prompts.
-- Added [`ROADMAP.md`](ROADMAP.md), [`docs/DEKO3D_SWITCH.md`](docs/DEKO3D_SWITCH.md), and [`docs/CAMERAS_AND_DLC.md`](docs/CAMERAS_AND_DLC.md).
+- Added [`ROADMAP.md`](ROADMAP.md), [`docs/platforms/DEKO3D_SWITCH.md`](docs/platforms/DEKO3D_SWITCH.md), and camera/DLC/BGM docs.
 
 ---
 

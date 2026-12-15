@@ -11,7 +11,7 @@ stay mostly unmodified.
   `make -C platform/switch` (requires `DEVKITPRO`, `switch-sdl2`, `switch-mesa`, `switch-zlib`)
 - **Direct NRO build (portable Linux x86_64 toolchain — no system devkitPro required):**
   `python3 platform/switch/build_switch.py`
-- **Full instructions, controls, and SD-card layout:** [`docs/SWITCH.md`](../../docs/SWITCH.md)
+- **Full instructions, controls, and SD-card layout:** [`docs/platforms/SWITCH.md`](../../docs/platforms/SWITCH.md)
 - **Output:** `platform/switch/Fura3DXPlus.nro`, installed as `sdmc:/switch/Fura3DXPlus/Fura3DXPlus.nro`
 
 No copyrighted game data or assets are stored here; copy your own converted

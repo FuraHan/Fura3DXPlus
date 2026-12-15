@@ -77,16 +77,23 @@ hooks in `src/app.h` rather than assuming a desktop PC keyboard or display:
   region and Gemballa state). Platform builds stage binaries only into `output/<platform>/` (`linux`, `windows`,
   `macos`, `switch/Fura3DXPlus`) without duplicating `output/data/`.
 
-## Custom Feature Guides (For Fork Porting)
+## Custom Feature & Platform Guides (For Fork Porting)
 
-- [Local Split-Screen Multiplayer (2P–4P)](LOCAL_MULTIPLAYER.md)
-- [Android Support & Tabletop Face-to-Face Split-Screen](ANDROID.md)
-- [Tactical AI Racers & NPC Versus](AI_NPC.md)
-- [Cross-Platform Online & LAN Versus (Switch ↔ PC)](CROSSPLATFORM_NET.md)
-- [Unified Setup, Custom Assets & Switch Hardening](CUSTOM_ASSETS_AND_SETUP.md)
-- [Nintendo Switch `deko3d` Backend (`dkgl`, Implemented & Default)](DEKO3D_SWITCH.md)
-- [Custom Camera Modes, DLC System & Custom BGM (`v1.1.0`–`v1.1.1`)](CAMERAS_AND_DLC.md)
-- [Experimental Lab (`v1.2.0`)](EXPERIMENTAL_LAB.md)
+See [`docs/README.md`](README.md) for the complete documentation index:
+
+- **Features (`docs/features/`):**
+  - [Local Split-Screen Multiplayer (2P–4P)](features/LOCAL_MULTIPLAYER.md)
+  - [Experimental Lab (`v1.2.0`)](features/EXPERIMENTAL_LAB.md)
+  - [Custom Camera Modes & Stationary Cinematic Cam](features/CAMERA_MODES.md)
+  - [Cross-Platform DLC System (`.F3DLC`)](features/DLC_SYSTEM.md)
+  - [Custom Music & Multi-Track DLC BGM](features/CUSTOM_BGM.md)
+  - [Tactical AI Racers & NPC Versus](features/AI_NPC.md)
+  - [Cross-Platform Online & LAN Versus (Switch ↔ PC / Android)](features/CROSSPLATFORM_NET.md)
+- **Platforms (`docs/platforms/`):**
+  - [Unified Multi-Platform Setup & Shared `output/` Layout](platforms/UNIFIED_SETUP.md)
+  - [Nintendo Switch 1 Port, Icon & Runtime Hardening](platforms/SWITCH.md)
+  - [Nintendo Switch `deko3d` Backend (`dkgl`, Default)](platforms/DEKO3D_SWITCH.md)
+  - [Android Support & Tabletop Face-to-Face Split-Screen](platforms/ANDROID.md)
 
 ## Conventions
 
