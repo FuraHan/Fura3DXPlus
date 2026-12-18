@@ -1,4 +1,4 @@
-"""The Nintendo Switch setup (`python build.py switch-setup [build_folder]`, or setup-switch.bat / ./setup-switch.sh):
+"""The Nintendo Switch setup (`python build.py switch-setup [build_folder]`, or scripts\\setup-switch.bat / ./scripts/setup-switch.sh):
 run it AFTER building a desktop port (Windows, Linux, or macOS) with setup.bat / ./setup.sh.
 
 It reuses the already-converted `data/` folder from an existing desktop build

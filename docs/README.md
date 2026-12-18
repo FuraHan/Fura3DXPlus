@@ -1,6 +1,6 @@
 # Fura3DXPlus Documentation Index
 
-Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **platform build & backend guides** (`platforms/`), and **engine & upstream references** (`docs/` root and `upstream/`).
+Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **platform build & backend guides** (`platforms/`), **Fura developer references** (`dev/`), **Fura planning** (`fura/`), and **engine & upstream references** (`docs/` root and `upstream/`).
 
 ---
 
@@ -31,11 +31,27 @@ Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **
 
 ---
 
-## Engine, UI & Upstream References (`docs/`)
+## Fura Developer References (`docs/dev/`)
 
 | Guide | Covers |
 |---|---|
-| [`UI_REFERENCE.md`](UI_REFERENCE.md) | Menu state machine, `hud_ui_*` primitives, `anm` sprites, `pack_fura_discs.py` custom baked arcade discs/headlines, screenshot catalogs |
+| [`UI_REFERENCE.md`](dev/UI_REFERENCE.md) | Menu state machine, `hud_ui_*` primitives, `anm` sprites, `pack_fura_discs.py` custom baked arcade discs/headlines, screenshot catalogs |
+| [`OPTIMIZATION.md`](dev/OPTIMIZATION.md) | Optimization audit: implemented build speedups, planned Switch runtime work (deko3d barriers, background loader), and measured non-wins |
+
+---
+
+## Fura Planning (`docs/fura/`)
+
+| Doc | Covers |
+|---|---|
+| [`ROADMAP.md`](fura/ROADMAP.md) | Released milestones and upcoming phases (custom routes & tracks, replays, stories, custom cars, alt VS modes) with feasibility notes |
+
+---
+
+## Engine & Upstream References (`docs/`)
+
+| Guide | Covers |
+|---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Static i386 recompilation architecture, build-independent address maps, platform capability hooks |
 | [`BUILDING.md`](BUILDING.md) | Upstream manual build reference (Windows/Linux/macOS/Pi/Android) |
 | [`ANDROID_ON_DEVICE.md`](ANDROID_ON_DEVICE.md) | Building the entire game directly on an Android device via Termux |
@@ -43,7 +59,6 @@ Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **
 | [`INPUT.md`](INPUT.md) | Keyboard, gamepad, steering wheel / FFB, touch, and HUD options reference |
 | [`VERSUS.md`](VERSUS.md) | LAN/Online Versus hosting, netcode, protocol versions, and firewall notes |
 | [`TESTING.md`](TESTING.md) | Headless test hooks (`MT3DX_*`), local multi-client VS testing, C unit tests |
-| [`OPTIMIZATION.md`](OPTIMIZATION.md) | Optimization audit: implemented build speedups, planned Switch runtime work (deko3d barriers, background loader), and measured non-wins |
 | [`BUILDS.md`](BUILDS.md) | Known arcade dump builds (Japan vs Export 3DX+), address maps, and engine notes |
 | [`RECORDS.md`](RECORDS.md) | Sharing Time Attack `.rec` record files |
 | [`STAGEFX.md`](STAGEFX.md) | Oncoming traffic and moving stage scenery (`src/stagefx.c`) |

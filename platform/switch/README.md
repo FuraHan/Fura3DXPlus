@@ -6,7 +6,7 @@ POSIX/GLES shims (`nxport.h`, `include/sys/mman.h`), and build scripts for
 stay mostly unmodified.
 
 - **Guided Switch setup (recommended — reuses an already-built Linux/Windows/macOS port):**
-  `./setup-switch.sh [path/to/Fura3DXPlus-Export]` (or `setup-switch.bat` on Windows)
+  `./scripts/setup-switch.sh [path/to/Fura3DXPlus-Export]` (or `scripts\setup-switch.bat` on Windows)
 - **Direct NRO build (devkitPro `make` — Windows MSYS2 / Linux / macOS):**
   `make -C platform/switch` (requires `DEVKITPRO`, `switch-sdl2`, `switch-mesa`, `switch-zlib`)
 - **Direct NRO build (portable Linux x86_64 toolchain — no system devkitPro required):**

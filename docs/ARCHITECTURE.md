@@ -96,7 +96,7 @@ See [`docs/README.md`](README.md) for the complete documentation index:
   - [Nintendo Switch 1 Port, Icon & Runtime Hardening](platforms/SWITCH.md)
   - [Nintendo Switch `deko3d` Backend (`dkgl`, Default)](platforms/DEKO3D_SWITCH.md)
   - [Android Support & Tabletop Face-to-Face Split-Screen](platforms/ANDROID.md)
-- **Performance:** [Optimization Audit (build time & runtime)](OPTIMIZATION.md)
+- **Performance:** [Optimization Audit (build time & runtime)](dev/OPTIMIZATION.md)
 
 ## Conventions
 

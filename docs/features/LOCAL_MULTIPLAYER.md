@@ -58,7 +58,7 @@ In the original arcade cabinet, each seat runs its own i386 `CMachine` physics i
 
 ## 3. Full Arcade Local Match Flow
 
-1. **Play Mode Hub (`SELMENU_PLAY_TYPE`):** Appears after title/start when choosing between **Single Player**, **Local Multi**, and **Experimental Lab** (uses custom baked arcade discs in `menu_extra.bin`; see [`UI_REFERENCE.md`](../UI_REFERENCE.md)).
+1. **Play Mode Hub (`SELMENU_PLAY_TYPE`):** Appears after title/start when choosing between **Single Player**, **Local Multi**, and **Experimental Lab** (uses custom baked arcade discs in `menu_extra.bin`; see [`UI_REFERENCE.md`](../dev/UI_REFERENCE.md)).
 2. **Local Multiplayer Setup (`MENU_LOCAL_SETUP`):** Built with `draw_optlist()` (`orow`) for full controller/touch/mouse parity:
    - `PLAYERS`: `2P`, `3P`, `4P`
    - `HUMAN PLAYERS`: `0..PLAYERS` (remaining seats become Tactical AI; `0` = Full-CPU spectator/benchmark mode)

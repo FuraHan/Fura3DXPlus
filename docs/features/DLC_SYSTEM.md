@@ -6,7 +6,7 @@
 
 ## 1. Overview & Directory Layout
 
-Fura3DXPlus includes a built-in, toggleable, uninstallable DLC package loader (`src/dlc.h`, `src/dlc.c`) designed as the foundation for modular content packs (BGM packs today; custom cars, stories, routes, and party rulesets on the [Roadmap](../../ROADMAP.md)).
+Fura3DXPlus includes a built-in, toggleable, uninstallable DLC package loader (`src/dlc.h`, `src/dlc.c`) designed as the foundation for modular content packs (BGM packs today; custom cars, stories, routes, and party rulesets on the [Roadmap](../fura/ROADMAP.md)).
 
 - **DLC Directory:** `<data_dir>/../dlc/`
   - **PC (Linux / Windows / macOS):** `output/dlc/`

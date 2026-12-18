@@ -2,11 +2,11 @@
 
 This guide documents how menus, arcade animations, custom port UI screens, and race HUDs are built in **Fura3DXPlus**, so you can recreate existing screens or build brand-new custom menus cleanly across Linux/PC and Nintendo Switch.
 
-Visual captures and machine-readable catalogs live in [`ui-reference/`](../ui-reference/):
-- [`ui-reference/screenshots/`](../ui-reference/screenshots/) — 1280×720 screenshots of menus, settings, car/mode selectors, and race HUDs captured from the Linux build.
-- [`ui-reference/catalog/menu_screens.json`](../ui-reference/catalog/menu_screens.json) — All 56 `MENU_*` screens with IDs, draw functions, and categories.
-- [`ui-reference/catalog/ui_design_tokens.json`](../ui-reference/catalog/ui_design_tokens.json) — Exact colors, font scales, coordinates, and reusable component metrics.
-- [`ui-reference/catalog/menu_animations.json`](../ui-reference/catalog/menu_animations.json) — All 347 animations in `data/menu.bin` and 61 animations / 1,117 sprites in `data/menu_extra.bin`.
+Visual captures and machine-readable catalogs live in [`ui-reference/`](../../ui-reference/):
+- [`ui-reference/screenshots/`](../../ui-reference/screenshots/) — 1280×720 screenshots of menus, settings, car/mode selectors, and race HUDs captured from the Linux build.
+- [`ui-reference/catalog/menu_screens.json`](../../ui-reference/catalog/menu_screens.json) — All 56 `MENU_*` screens with IDs, draw functions, and categories.
+- [`ui-reference/catalog/ui_design_tokens.json`](../../ui-reference/catalog/ui_design_tokens.json) — Exact colors, font scales, coordinates, and reusable component metrics.
+- [`ui-reference/catalog/menu_animations.json`](../../ui-reference/catalog/menu_animations.json) — All 347 animations in `data/menu.bin` and 61 animations / 1,117 sprites in `data/menu_extra.bin`.
 
 ---
 
@@ -206,7 +206,7 @@ MT3DX_AUTOQUIT=18 \
 ./build/linux/super3dx Super3DXPlus-Export/data --save /tmp/test_save --size 1280x720
 ```
 
-Useful test hooks (see [`docs/TESTING.md`](TESTING.md) for the full list):
+Useful test hooks (see [`docs/TESTING.md`](../TESTING.md) for the full list):
 - `MT3DX_GOTO=<enum_id>` — Jump directly to any `MENU_*` screen after boot logos finish (~14 s).
 - `MT3DX_SCRIPT="<screen>:<@ACTION|x,y>[+];..."` — Automate multi-step navigation (`@LEFT`, `@RIGHT`, `@UP`, `@DOWN`, `@OK`, `@BACK`, `@VIEW`, `@PAUSE`).
 - `--hud touch` — Switch to Touch HUD layout (including `MENU_LAYOUT` editor).
@@ -216,7 +216,7 @@ Useful test hooks (see [`docs/TESTING.md`](TESTING.md) for the full list):
 
 ## 7. Custom Baked Arcade Discs & Topbar Headlines
 
-Fura3DXPlus bakes custom arcade selector discs (**`Single Player`**, **`Local Multi`**, **`NPC versus`**, **`Experimental Lab`**) and glowing red topbar headlines (**`"Select play mode"`**, **`"Local multiplayer"`**, **`"NPC versus battle"`**, **`"Experimental lab"`**) into `output/data/menu_extra.bin` using [`tools/pack_fura_discs.py`](../tools/pack_fura_discs.py) (called automatically by [`tools/extrapack.py`](../tools/extrapack.py)):
+Fura3DXPlus bakes custom arcade selector discs (**`Single Player`**, **`Local Multi`**, **`NPC versus`**, **`Experimental Lab`**) and glowing red topbar headlines (**`"Select play mode"`**, **`"Local multiplayer"`**, **`"NPC versus battle"`**, **`"Experimental lab"`**) into `output/data/menu_extra.bin` using [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py) (called automatically by [`tools/extrapack.py`](../../tools/extrapack.py)):
 
 - `build_fura_sprites()` generates supersampled (`SS = vsdiscs.SS`) disc icons, translucent description bands, and glowing red headlines into `EX_DISC_BASE` (`116000+`) and `EX_TITLE_BASE` (`116100+`).
 - Calling it inside `extrapack.py` ensures custom discs never revert when rebuilding `output/data/` for Export, Japan, or Gemballa dumps; `tools/pack_fura_discs.py` can also patch an existing `menu_extra.bin` in-place during rapid UI iteration.

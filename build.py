@@ -9,7 +9,7 @@
     python build.py package [--target T]         build/<target>/ with the player, its libraries, data/ and play.bat/play.sh, to zip up
     python build.py all <arcade root>            data, exe and package in one go
     python build.py switch                       Switch homebrew: platform/switch/Fura3DXPlus.nro (needs devkitPro, see docs/SWITCH.md)
-    python build.py switch-setup [build folder]  guided Switch setup reusing an already-built desktop port (./setup-switch.sh)
+    python build.py switch-setup [build folder]  guided Switch setup reusing an already-built desktop port (./scripts/setup-switch.sh)
 
 Targets: `windows` (default on Windows), `linux` (default on Linux; the Raspberry Pi 5 is the same build, made on the Pi or
 with --target pi from another machine with a sysroot, see docs/PI.md), `macos` (default on macOS: the same GLES2 sources over

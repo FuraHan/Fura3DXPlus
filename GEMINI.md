@@ -6,7 +6,7 @@ Read **[`AGENTS.md`](AGENTS.md)** for full project instructions, build commands,
 
 ## Quick Reference for UI & Menu Work
 
-- **Full UI Developer Guide:** [`docs/UI_REFERENCE.md`](docs/UI_REFERENCE.md)
+- **Full UI Developer Guide:** [`docs/dev/UI_REFERENCE.md`](docs/dev/UI_REFERENCE.md)
 - **Visual Reference Gallery & Catalogs:** [`ui-reference/README.md`](ui-reference/README.md)
   - Screenshots (`1280×720`): `ui-reference/screenshots/`
   - Screen Index (all 56 `MENU_*` screens): `ui-reference/catalog/menu_screens.json`

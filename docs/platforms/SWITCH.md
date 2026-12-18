@@ -65,7 +65,7 @@ Run the unified setup command (`./setup.sh` on Linux/macOS, `setup.bat` on Windo
 ```bash
 ./setup.sh                                      # Interactive menu (Data only / Build platform(s) / Both / Tools)
 python3 setup.py --mode build --platforms switch # Build Switch NRO only (reuses shared output/data/)
-./setup-switch.sh                               # Shortcut for the Switch build command above
+./scripts/setup-switch.sh                       # Shortcut for the Switch build command above
 ```
 
 Shared converted game data is generated **once** in `output/data/` and is **never duplicated** inside platform folders.

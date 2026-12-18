@@ -2,7 +2,7 @@
 
 This folder holds visual screenshots and structured catalogs extracted from the Linux build (`1280×720`, 16:9 Switch resolution) for designing and implementing custom menus and UI changes.
 
-See [`docs/UI_REFERENCE.md`](../docs/UI_REFERENCE.md) for the full architectural and coding guide.
+See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full architectural and coding guide.
 
 ## Catalogs (`catalog/`)
 - [`menu_screens.json`](catalog/menu_screens.json) — Complete index of all 56 `MENU_*` screens (`0..55`), their C draw functions, categories, and types.

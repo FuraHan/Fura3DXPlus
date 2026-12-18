@@ -21,7 +21,7 @@ The project rules live in the files imported below. Gemini/Antigravity, Claude a
   - the macOS plist in `build.py`
   - `tools/setup_gui/Cargo.toml` + `Cargo.lock` + `src/main.rs`
   - the README badge
-  - `ROADMAP.md` + `CHANGELOG_FURA.md`
+  - `docs/fura/ROADMAP.md` + `CHANGELOG_FURA.md`
 - When one file mixes features, split it by hunk:
   - Feed `git diff FILE` through a filter into `git apply --cached --recount -`.
   - Keep any hunk that is only a lone `#endif` / `#else` in the same commit as its `#ifdef`, and check that the `#if` / `#endif` counts of the staged diff balance.

@@ -280,7 +280,7 @@ def run(cmd, **kw):
 def build_nro(opt="-O3", jobs=None):
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
-            die("missing %s: run `python3 build.py data <arcade dump>` or `./setup-switch.sh <arcade dump>` first" % f)
+            die("missing %s: run `python3 build.py data <arcade dump>` or `./scripts/setup-switch.sh <arcade dump>` first" % f)
 
     dkp = setup_dkp()
     gcc = os.path.join(dkp, "devkitA64", "bin", "aarch64-none-elf-gcc")

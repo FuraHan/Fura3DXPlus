@@ -11,7 +11,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **Switch:** `build.py switch` runs `make -j<cpus>` (header-touch rebuild 28 s → 14 s).
 - **Desktop:** `build.py exe` tracks real header dependencies (`-MMD` `.d` files), so touching a header rebuilds only the files that include it.
 - **Android:** `build_apk.py` compiles one object per source in parallel and reuses unchanged ones (17 s → 7 s cold, 2 s with nothing changed).
-- Added [`docs/OPTIMIZATION.md`](docs/OPTIMIZATION.md) and the agent manual `CLAUDE.md`.
+- Added [`docs/dev/OPTIMIZATION.md`](docs/dev/OPTIMIZATION.md) and the agent manual `CLAUDE.md`.
 
 ---
 
@@ -109,7 +109,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 ### Android & Setup Fixes
 - Fixed Android Vulkan (`vkgl.c`) car paint reflection static flashes by guarding illegal scaled `vkCmdResolveImage` blits and clearing newly created `senv`/`blur` FBOs.
 - Fixed `setup.sh` / `setup.bat` / `setup.py` venv reuse, Android `--no-embed` detection, and interactive platform prompts.
-- Added [`ROADMAP.md`](ROADMAP.md), [`docs/platforms/DEKO3D_SWITCH.md`](docs/platforms/DEKO3D_SWITCH.md), and camera/DLC/BGM docs.
+- Added [`ROADMAP.md`](docs/fura/ROADMAP.md), [`docs/platforms/DEKO3D_SWITCH.md`](docs/platforms/DEKO3D_SWITCH.md), and camera/DLC/BGM docs.
 
 ---
 

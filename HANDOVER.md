@@ -15,12 +15,17 @@
 - `phys.img` and the binary must come from the same `gensrc` build (else `rc: bad address`).
 - Switch: touch comes from libnx (`main_switch.c`, `WMMT_DK`); renderer is `platform/switch/dkgl.c` (deko3d GLES2 shim). Descriptor limits: `MAX_TEX 16384`, `MAX_SAMPLERS 256` (deduplicated, `dk_tex.samp_id`).
 - `src/fura_discs_bin.h` is generated (`python3 tools/pack_fura_discs.py --gen-header src/fura_discs_bin.h`) from original PIL art (no arcade content) and tracked. Regenerate if disc/title art changes.
-- Menus: use `menu_in`, `draw_optlist`, touch hitboxes must exist for every custom button (see `docs/UI_REFERENCE.md`).
+- Menus: use `menu_in`, `draw_optlist`, touch hitboxes must exist for every custom button (see `docs/dev/UI_REFERENCE.md`).
 
 ## Session log
+### Repo tidy (2026-12-18)
+- Upstream-safe reorganization: every path shared with upstream Super3DX+ (`tools/`, flat `docs/*.md`, `build.py`, `setup.*`) stays put so `git merge upstream` keeps working. Fura-only files were grouped: `ROADMAP.md` → `docs/fura/ROADMAP.md`; `docs/UI_REFERENCE.md` and `docs/OPTIMIZATION.md` → `docs/dev/`; `setup-switch.sh/.bat` → `scripts/` (they now `cd` to the repo root). All links and mentions updated; `docs/README.md` has new `dev/` and `fura/` sections.
+- Local-only cleanup (untracked): stale Switch debug `.nro/.elf/.nacp`, `platform/switch/build-debug*/`, old `build/backup-pre-*.tar.gz`, a stray root PNG.
+- Pushing: never push unless the user explicitly asks (usually after a tag).
+
 ### Agent manuals + optimization audit (2026-12-18)
 - Added `CLAUDE.md` (imports `AGENTS.md` + `HANDOVER.md`, plus Claude-only rules: commit policy, reading budget, build/test facts). `AGENTS.md` gained an editions note, a **Task → docs** routing table, a large/generated-files list and repo-map rows for `tools/setup_gui/` and `test/`.
-- New `docs/OPTIMIZATION.md` (linked from README, docs/README, ARCHITECTURE, AGENTS).
+- New `docs/dev/OPTIMIZATION.md` (linked from README, docs/README, ARCHITECTURE, AGENTS).
 - Build speedups (verified): Switch `make -j` (header-touch rebuild 28 s → 14 s); `build.py exe` uses `-MMD` `.d` files (touching `collide.h` recompiles 3 files instead of 42); Android `build_apk.py` compiles per-object in parallel into `build/android*/obj/game/` (17 s → 7 s cold, 2 s no-op).
 - Observed in a headless Linux shot of MENU_VS_SEL (37): a noisy strip at the very top of the frame; not investigated (unrelated to the build-script changes).
 
@@ -40,8 +45,8 @@
 ## Open items / ideas
 - Hardware-verify Switch fixes above (white UI, DLC map textures, route indicator).
 - P2P online NAT traversal deferred by the user.
-- Runtime optimizations awaiting hardware tests (see `docs/OPTIMIZATION.md` R1–R4): narrower deko3d copy barriers, one batched upload barrier, Switch background loader, menu sprite pre-warm. Do R1/R2 only after the white-texture fix is confirmed on hardware.
-- Roadmap: see `ROADMAP.md`.
+- Runtime optimizations awaiting hardware tests (see `docs/dev/OPTIMIZATION.md` R1–R4): narrower deko3d copy barriers, one batched upload barrier, Switch background loader, menu sprite pre-warm. Do R1/R2 only after the white-texture fix is confirmed on hardware.
+- Roadmap: see `docs/fura/ROADMAP.md`.
 
 ## Handy commands
 ```bash
