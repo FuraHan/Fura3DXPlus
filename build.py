@@ -225,6 +225,17 @@ def newer(src, dst):
     return not os.path.exists(dst) or os.path.getmtime(src) > os.path.getmtime(dst)
 
 
+def depfile_deps(d):
+    """the files a compiler -MMD .d file lists (its target dropped), or None when there is no readable .d"""
+    try:
+        text = open(d, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return None
+    text = text.replace("\\\n", " ")
+    _, _, rest = text.partition(": ")
+    return [p.replace("\\ ", " ") for p in re.split(r"(?<!\\)\s+", rest.strip()) if p]
+
+
 def run(cmd, **kw):
     try:
         r = subprocess.run(cmd, **kw)
@@ -328,13 +339,22 @@ def build_exe(target, cc, opt, jobs, lite=False):
     objs = [phys]
     hdrs = glob.glob(os.path.join(ROOT, "src", "*.h")) + glob.glob(os.path.join(ROOT, "platform", "sdl2", "*.h")) + glob.glob(os.path.join(ROOT, "src", "phys", "*.h"))
     newest_hdr = max(os.path.getmtime(h) for h in hdrs)
+    newest_zhdr = max([os.path.getmtime(h) for h in glob.glob(os.path.join(ROOT, "third_party", "zlib", "*.h"))] or [0])
     zl = sorted(glob.glob(os.path.join(ROOT, "third_party", "zlib", "*.c")))
     mac_srcs = ["platform/macos/gl_mac.c"] if mac else []  # (the GLES2-over-desktop-GL layer)
     src_list = [s for s in SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c"))]
     for s in src_list + mac_srcs + [os.path.relpath(z, ROOT).replace(os.sep, "/") for z in zl]:
         o = os.path.join(obj, s.replace("/", "_") + ".o")
         objs.append(o)
-        stale = not os.path.exists(o) or newer(os.path.join(ROOT, s), o) or os.path.getmtime(o) < newest_hdr
+        if not os.path.exists(o) or newer(os.path.join(ROOT, s), o):
+            stale = True
+        else:  # the headers it includes, from its .d (-MMD); without one, any header newer than it (the old rule)
+            deps = depfile_deps(o[:-2] + ".d")
+            mt = os.path.getmtime(o)
+            if deps is None:
+                stale = mt < (newest_zhdr if s.startswith("third_party") else newest_hdr)
+            else:
+                stale = any(not os.path.exists(d) or os.path.getmtime(d) > mt for d in (p if os.path.isabs(p) else os.path.join(ROOT, p) for p in deps))
         if stale:
             jobs_list.append((s, o, ["-w"] if s.startswith("third_party") else []))
 
@@ -380,7 +400,7 @@ def build_exe(target, cc, opt, jobs, lite=False):
     def compile_one(job):
         s, o, extra = job
         src = s if os.path.isabs(s) else os.path.join(ROOT, s)
-        cmd = tc.cc + ["-c", src, "-o", o] if src.lower().endswith(".s") else tc.cc + cflags + extra + ["-c", src, "-o", o]  # (an assembly file takes none of the C flags)
+        cmd = tc.cc + ["-c", src, "-o", o] if src.lower().endswith(".s") else tc.cc + cflags + extra + ["-MMD", "-MF", o[:-2] + ".d", "-c", src, "-o", o]  # (an assembly file takes none of the C flags; C ones write their header list to a .d)
         r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         return s, r
 
@@ -1339,7 +1359,7 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
         project = msys2_path(ROOT)
         icon_msys = msys2_path(icon_path)
         extra_str = (" " + " ".join(make_extra)) if make_extra else ""
-        run([bash, "--login", "-c", 'cd "%s" && make -C platform/switch%s ICON="%s"' % (project, extra_str, icon_msys)], cwd=ROOT)
+        run([bash, "--login", "-c", 'cd "%s" && make -j%d -C platform/switch%s ICON="%s"' % (project, os.cpu_count() or 2, extra_str, icon_msys)], cwd=ROOT)
     elif which("make") and (os.environ.get("DEVKITPRO") or os.path.isdir(os.path.join(local_dkp, "libnx"))):
         env = dict(os.environ)
         if not env.get("DEVKITPRO"):
@@ -1352,7 +1372,7 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
                 + os.pathsep
                 + env.get("PATH", "")
             )
-        run(["make", "-C", os.path.join(ROOT, "platform", "switch")] + make_extra + ["ICON=" + icon_path], cwd=ROOT, env=env)
+        run(["make", "-j%d" % (os.cpu_count() or 2), "-C", os.path.join(ROOT, "platform", "switch")] + make_extra + ["ICON=" + icon_path], cwd=ROOT, env=env)
     elif platform.system() == "Linux" and platform.machine() in ("x86_64", "AMD64"):
         env = dict(os.environ, FURA_SWITCH_ICON=icon_path)
         run([sys.executable, os.path.join(ROOT, "platform", "switch", "build_switch.py"), "build"], cwd=ROOT, env=env)

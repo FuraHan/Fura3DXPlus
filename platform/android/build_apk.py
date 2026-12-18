@@ -72,6 +72,32 @@ def newer(a, b):
     return not os.path.exists(b) or os.path.getmtime(a) > os.path.getmtime(b)
 
 
+def depfile_deps(d):
+    """the files a compiler -MMD .d file lists (its target dropped), or None when there is no readable .d"""
+    try:
+        text = open(d, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return None
+    text = text.replace("\\\n", " ")
+    _, _, rest = text.partition(": ")
+    return [p.replace("\\ ", " ") for p in re.split(r"(?<!\\)\s+", rest.strip()) if p]
+
+
+def obj_stale(src, obj):
+    """an object needs compiling: missing, older than its source, or older than a header its .d names (no .d: compile)"""
+    if newer(src, obj):
+        return True
+    deps = depfile_deps(obj[:-2] + ".d")
+    if deps is None:
+        return True
+    mt = os.path.getmtime(obj)
+    for p in deps:
+        full = p if os.path.isabs(p) else os.path.join(ROOT, p)
+        if not os.path.exists(full) or os.path.getmtime(full) > mt:
+            return True
+    return False
+
+
 PLATFORM_URL = "https://dl.google.com/android/repository/platform-34-ext7_r03.zip"  # the SDK's "platforms;android-34" (the same file for every host)
 PLATFORM_SHA1 = "1f2e9478d6a7601425ceaa553311dc43191f103d"
 
@@ -179,9 +205,33 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
     say("compiling the game%s..." % (" (lite)" if lite else ""))
     so = os.path.join(work, "apk", "lib", "arm64-v8a", "libwmmt.so")
     srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c"))]
+    srcs += [g for g in gfx if not g.startswith("-")]  # (vkgl.c and its SPIR-V table)
     extra_defs = ["-DFURA_LITE"] if lite else []
-    run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-shared", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + extra_defs + gfx +
-        ["-mcpu=cortex-a73", "-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs"] + srcs + [phys_o, "-o", so,
+    cflags = clang + ["-O2", "-fPIC", "-ffp-contract=off", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + extra_defs + \
+        [g for g in gfx if g.startswith("-")] + ["-mcpu=cortex-a73", "-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs"]
+    # one object per source, compiled in parallel and only when it or a header it includes (its .d file) changed
+    obj_dir = os.path.join(work, "obj", "game")
+    os.makedirs(obj_dir, exist_ok=True)
+    key_file, key = os.path.join(obj_dir, "cflags.txt"), " ".join(str(c) for c in cflags)
+    flags_changed = not os.path.isfile(key_file) or open(key_file, encoding="utf-8").read() != key
+    objs, todo = [], []
+    for s in srcs:
+        o = os.path.join(obj_dir, s.replace("/", "_").replace("\\", "_") + ".o")
+        objs.append(o)
+        if flags_changed or obj_stale(os.path.join(ROOT, s), o):
+            todo.append((s, o))
+    say("compiling the game%s: %d of %d files..." % (" (lite)" if lite else "", len(todo), len(srcs)))
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+        def cc(job):
+            s, o = job
+            return s, subprocess.run([str(c) for c in cflags + ["-MMD", "-MF", o[:-2] + ".d", "-c", s, "-o", o]], cwd=ROOT, env=env)
+        with ThreadPoolExecutor(max_workers=jobs or os.cpu_count() or 2) as ex:
+            bad = [s for s, r in ex.map(cc, todo) if r.returncode]
+        if bad:
+            raise SystemExit("compiling failed: %s\n  Its own message is just above." % ", ".join(bad))
+        open(key_file, "w", encoding="utf-8").write(key)
+    run(clang + ["-shared"] + objs + [phys_o, "-o", so,
          "-landroid"] + gfx_libs + ["-laaudio", "-llog", "/system/lib64/libz.so" if ndk is None else "-lz", "-lm", "-Wl,-z,max-page-size=16384"], env=env)
 
     say("the Java side...")
