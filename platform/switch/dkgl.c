@@ -10,9 +10,10 @@
 #include <string.h>
 
 #define FB_N 2
-#define MAX_TEX 2048
-#define MAX_BUF 4096
-#define MAX_VAO 1024
+#define MAX_TEX 16384
+#define MAX_SAMPLERS 256
+#define MAX_BUF 16384
+#define MAX_VAO 2048
 #define MAX_FBO 64
 #define MAX_RBO 64
 #define MAX_PROG 128
@@ -28,8 +29,8 @@
 #define BUF_SLAB_SZ (16 * 1024 * 1024)
 #define BUF_MAX_SLABS 32
 #define IMG_SLAB_SZ (32 * 1024 * 1024)
-#define IMG_MAX_SLABS 32
-#define MAX_FREE_BLKS 4096
+#define IMG_MAX_SLABS 48
+#define MAX_FREE_BLKS 16384
 
 #define ALIGN_UP(x, a) (((x) + ((a) - 1)) & ~((a) - 1))
 
@@ -83,7 +84,7 @@ typedef struct {
 } dk_buf;
 
 typedef struct {
-  int alive;
+  int alive; /* 0 = free, 1 = active, 2 = retiring (waiting for GPU fence) */
   int has_image;
   int is_cube;
   int is_rt;
@@ -93,12 +94,17 @@ typedef struct {
   DkImageFormat fmt;
   DkImage img;
   DkImageView view;
-  DkSampler samp;
+  uint16_t samp_id;
   int samp_dirty;
   int desc_dirty;
   GLenum min_f, mag_f, wrap_s, wrap_t;
   float aniso;
 } dk_tex;
+
+typedef struct {
+  GLenum min_f, mag_f, wrap_s, wrap_t;
+  uint8_t aniso_q;
+} dk_samp_key;
 
 typedef struct {
   int alive;
@@ -208,12 +214,14 @@ static struct {
   uint8_t *code_cpu;
   uint32_t code_used;
 
-  /* Descriptor heaps */
+  /* Descriptor heaps (MAX_TEX images, MAX_SAMPLERS deduplicated immutable samplers) */
   DkMemBlock desc_mem;
   DkImageDescriptor *img_desc;
   DkSamplerDescriptor *samp_desc;
   DkGpuAddr img_desc_gpu;
   DkGpuAddr samp_desc_gpu;
+  dk_samp_key samplers[MAX_SAMPLERS];
+  int n_samplers;
   int desc_dirty;
 
   /* Resource slabs + coalescing free-lists & 2-frame deferred frees */
@@ -230,6 +238,9 @@ static struct {
   int n_img_free;
   free_blk img_defer[FB_N][MAX_FREE_BLKS];
   int n_img_defer[FB_N];
+  GLuint tex_defer[FB_N][MAX_FREE_BLKS];
+  int n_tex_defer[FB_N];
+  int tex_next_id;
 
   /* GL objects (1-based IDs; 0 = default/none) */
   dk_buf bufs[MAX_BUF];
@@ -393,6 +404,11 @@ static void drain_defer_slot(int s) {
   for (int i = 0; i < D.n_buf_defer[s]; ++i)
     free_list_add(D.buf_free, &D.n_buf_free, D.buf_defer[s][i].slab, D.buf_defer[s][i].off, D.buf_defer[s][i].sz);
   D.n_buf_defer[s] = 0;
+  for (int i = 0; i < D.n_tex_defer[s]; ++i) {
+    GLuint tid = D.tex_defer[s][i];
+    if (tid && tid < MAX_TEX && D.texs[tid].alive == 2) D.texs[tid].alive = 0;
+  }
+  D.n_tex_defer[s] = 0;
 }
 
 static void flush_midframe(void) {
@@ -407,8 +423,9 @@ static void flush_midframe(void) {
   dkCmdBufAddMemory(D.cmdbuf, D.cmd_mem[D.slot], 0, CMD_MEM_SZ);
   D.ubo_used = 0;
   D.vtx_used = 0;
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_None, DkInvalidateFlags_L2Cache | DkInvalidateFlags_Descriptors | DkInvalidateFlags_Image);
   dkCmdBufBindImageDescriptorSet(D.cmdbuf, D.img_desc_gpu, MAX_TEX);
-  dkCmdBufBindSamplerDescriptorSet(D.cmdbuf, D.samp_desc_gpu, MAX_TEX);
+  dkCmdBufBindSamplerDescriptorSet(D.cmdbuf, D.samp_desc_gpu, MAX_SAMPLERS);
   D.bound_prog = 0;
   D.bound_fbo = -1;
   D.dirty = DIRTY_ALL;
@@ -528,12 +545,20 @@ static DkWrapMode gl_wrap(GLenum w) {
   return DkWrapMode_Repeat;
 }
 
-static void tex_update_sampler(GLuint id) {
-  dk_tex *t = &D.texs[id];
+static uint16_t sampler_intern(GLenum min_f, GLenum mag_f, GLenum wrap_s, GLenum wrap_t, float aniso) {
+  int aq = aniso <= 1.0f ? 1 : (aniso >= 16.0f ? 16 : (int)(aniso + 0.5f));
+  for (int i = 0; i < D.n_samplers; ++i) {
+    const dk_samp_key *k = &D.samplers[i];
+    if (k->min_f == min_f && k->mag_f == mag_f && k->wrap_s == wrap_s && k->wrap_t == wrap_t && k->aniso_q == (uint8_t)aq)
+      return (uint16_t)i;
+  }
+  if (D.n_samplers >= MAX_SAMPLERS) return 0;
+  int idx = D.n_samplers++;
+  D.samplers[idx] = (dk_samp_key){ min_f, mag_f, wrap_s, wrap_t, (uint8_t)aq };
   DkSampler s;
   dkSamplerDefaults(&s);
-  s.magFilter = (t->mag_f == GL_NEAREST) ? DkFilter_Nearest : DkFilter_Linear;
-  switch (t->min_f) {
+  s.magFilter = (mag_f == GL_NEAREST) ? DkFilter_Nearest : DkFilter_Linear;
+  switch (min_f) {
     case GL_NEAREST:                s.minFilter = DkFilter_Nearest; s.mipFilter = DkMipFilter_None;    break;
     case GL_LINEAR:                 s.minFilter = DkFilter_Linear;  s.mipFilter = DkMipFilter_None;    break;
     case GL_NEAREST_MIPMAP_NEAREST: s.minFilter = DkFilter_Nearest; s.mipFilter = DkMipFilter_Nearest; break;
@@ -541,14 +566,19 @@ static void tex_update_sampler(GLuint id) {
     case GL_NEAREST_MIPMAP_LINEAR:  s.minFilter = DkFilter_Nearest; s.mipFilter = DkMipFilter_Linear;  break;
     default:                        s.minFilter = DkFilter_Linear;  s.mipFilter = DkMipFilter_Linear;  break;
   }
-  s.wrapMode[0] = gl_wrap(t->wrap_s);
-  s.wrapMode[1] = gl_wrap(t->wrap_t);
-  s.wrapMode[2] = gl_wrap(t->wrap_t);
-  if (t->aniso > 1.0f) s.maxAnisotropy = t->aniso > 16.0f ? 16.0f : t->aniso;
-  t->samp = s;
-  dkSamplerDescriptorInitialize(&D.samp_desc[id], &t->samp);
-  t->samp_dirty = 0;
+  s.wrapMode[0] = gl_wrap(wrap_s);
+  s.wrapMode[1] = gl_wrap(wrap_t);
+  s.wrapMode[2] = gl_wrap(wrap_t);
+  if (aq > 1) s.maxAnisotropy = (float)aq;
+  dkSamplerDescriptorInitialize(&D.samp_desc[idx], &s);
   D.desc_dirty = 1;
+  return (uint16_t)idx;
+}
+
+static void tex_update_sampler(GLuint id) {
+  dk_tex *t = &D.texs[id];
+  t->samp_id = sampler_intern(t->min_f, t->mag_f, t->wrap_s, t->wrap_t, t->aniso);
+  t->samp_dirty = 0;
 }
 
 static void tex_init_defaults(GLuint id) {
@@ -596,7 +626,7 @@ static void make_white_tex(void) {
   DkCopyBuf cb = { gpu, 0, 0 };
   DkImageRect rc = { 0, 0, 0, 1, 1, 1 };
   dkCmdBufCopyBufferToImage(D.cmdbuf, &cb, &D.texs[0].view, &rc, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
   dkImageDescriptorInitialize(&D.img_desc[0], &D.texs[0].view, false, false);
   tex_update_sampler(0);
   D.has_white = 1;
@@ -672,8 +702,9 @@ static void begin_frame_cmdbuf(void) {
   dkCmdBufAddMemory(D.cmdbuf, D.cmd_mem[D.slot], 0, CMD_MEM_SZ);
   D.ubo_used = 0;
   D.vtx_used = 0;
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_None, DkInvalidateFlags_L2Cache | DkInvalidateFlags_Descriptors | DkInvalidateFlags_Image);
   dkCmdBufBindImageDescriptorSet(D.cmdbuf, D.img_desc_gpu, MAX_TEX);
-  dkCmdBufBindSamplerDescriptorSet(D.cmdbuf, D.samp_desc_gpu, MAX_TEX);
+  dkCmdBufBindSamplerDescriptorSet(D.cmdbuf, D.samp_desc_gpu, MAX_SAMPLERS);
   D.bound_prog = 0;
   D.bound_fbo = -1;
   D.dirty = DIRTY_ALL;
@@ -729,10 +760,10 @@ int dkgl_create(int w, int h) {
   D.code_cpu = (uint8_t *)dkMemBlockGetCpuAddr(D.code_mem);
 
   uint32_t img_desc_sz = ALIGN_UP(MAX_TEX * (uint32_t)sizeof(DkImageDescriptor), DK_IMAGE_DESCRIPTOR_ALIGNMENT);
-  uint32_t samp_desc_sz = ALIGN_UP(MAX_TEX * (uint32_t)sizeof(DkSamplerDescriptor), DK_SAMPLER_DESCRIPTOR_ALIGNMENT);
+  uint32_t samp_desc_sz = ALIGN_UP(MAX_SAMPLERS * (uint32_t)sizeof(DkSamplerDescriptor), DK_SAMPLER_DESCRIPTOR_ALIGNMENT);
   DkMemBlockMaker dsm;
   dkMemBlockMakerDefaults(&dsm, D.dev, ALIGN_UP(img_desc_sz + samp_desc_sz, DK_MEMBLOCK_ALIGNMENT));
-  dsm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuCached | DkMemBlockFlags_ZeroFillInit;
+  dsm.flags = DkMemBlockFlags_CpuUncached | DkMemBlockFlags_GpuUncached | DkMemBlockFlags_ZeroFillInit;
   D.desc_mem = dkMemBlockCreate(&dsm);
   if (!D.desc_mem) { fprintf(stderr, "dkgl: desc_mem failed\n"); fflush(stderr); return -1; }
   uint8_t *dcpu = (uint8_t *)dkMemBlockGetCpuAddr(D.desc_mem);
@@ -1036,7 +1067,7 @@ static void sync_state_before_draw(void) {
     }
   }
   if (D.desc_dirty) {
-    dkCmdBufBarrier(D.cmdbuf, DkBarrier_None, DkInvalidateFlags_Descriptors | DkInvalidateFlags_Image);
+    dkCmdBufBarrier(D.cmdbuf, DkBarrier_Primitives, DkInvalidateFlags_Descriptors | DkInvalidateFlags_Image);
     D.desc_dirty = 0;
   }
   if (D.dirty & DIRTY_RAST) {
@@ -1122,7 +1153,7 @@ static void sync_state_before_draw(void) {
         if (p->unif[u].off == bind && p->unif[u].code == 8) { is_cube = 1; break; }
       GLuint tid = is_cube ? D.tex_cube[unit] : D.tex_2d[unit];
       if (tid >= MAX_TEX || !D.texs[tid].has_image) tid = 0;
-      DkResHandle h = dkMakeTextureHandle(tid, tid);
+      DkResHandle h = dkMakeTextureHandle(tid, D.texs[tid].samp_id);
       dkCmdBufBindTexture(D.cmdbuf, DkStage_Fragment, (uint32_t)bind, h);
     }
   }
@@ -1426,7 +1457,7 @@ void dkgl_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalform
   DkCopyBuf cb = { gpu, 0, 0 };
   DkImageRect rc = { 0, 0, is_cube ? (uint32_t)(target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) : 0u, (uint32_t)width, (uint32_t)height, 1 };
   dkCmdBufCopyBufferToImage(D.cmdbuf, &cb, &v, &rc, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
 }
 
 void dkgl_glCopyTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y, GLsizei width, GLsizei height) {
@@ -1436,14 +1467,14 @@ void dkgl_glCopyTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint y
   DkImageView const *cv = NULL, *dv = NULL;
   get_fbo_views(D.cur_fbo, &cv, &dv, NULL, NULL);
   if (!cv) return;
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
   DkImageView dstv = D.texs[id].view;
   dstv.mipLevelOffset = (uint8_t)level;
   dstv.mipLevelCount = 1;
   DkImageRect sr = { (uint32_t)x, (uint32_t)y, 0, (uint32_t)width, (uint32_t)height, 1 };
   DkImageRect dr = { (uint32_t)xoffset, (uint32_t)yoffset, 0, (uint32_t)width, (uint32_t)height, 1 };
   dkCmdBufBlitImage(D.cmdbuf, cv, &sr, &dstv, &dr, DkBlitFlag_FilterNearest, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
 }
 
 void dkgl_glCullFace(GLenum mode) {
@@ -1484,9 +1515,20 @@ void dkgl_glDeleteTextures(GLsizei n, const GLuint *textures) {
     GLuint id = textures[i];
     if (id && id < MAX_TEX) {
       if (D.texs[id].has_image && D.texs[id].sz > 0) defer_img_free(D.texs[id].slab, D.texs[id].off, D.texs[id].sz);
-      D.texs[id].alive = 0;
+      for (int u = 0; u < MAX_TEX_UNITS; ++u) {
+        if (D.tex_2d[u] == id) D.tex_2d[u] = 0;
+        if (D.tex_cube[u] == id) D.tex_cube[u] = 0;
+      }
       D.texs[id].has_image = 0;
       D.texs[id].sz = 0;
+      if (D.texs[id].alive == 1) {
+        if (D.n_tex_defer[D.slot] < MAX_FREE_BLKS) {
+          D.texs[id].alive = 2;
+          D.tex_defer[D.slot][D.n_tex_defer[D.slot]++] = id;
+        } else {
+          D.texs[id].alive = 0;
+        }
+      }
     }
   }
 }
@@ -1644,8 +1686,35 @@ void dkgl_glGenRenderbuffers(GLsizei n, GLuint *renderbuffers) {
 void dkgl_glGenTextures(GLsizei n, GLuint *textures) {
   for (GLsizei i = 0; i < n; ++i) {
     textures[i] = 0;
-    for (int id = 1; id < MAX_TEX; ++id)
-      if (!D.texs[id].alive) { tex_init_defaults((GLuint)id); textures[i] = (GLuint)id; break; }
+    int start = D.tex_next_id;
+    if (start < 1 || start >= MAX_TEX) start = 1;
+    int found = 0;
+    for (int step = 0; step < MAX_TEX - 1; ++step) {
+      int id = start + step;
+      if (id >= MAX_TEX) id -= (MAX_TEX - 1);
+      if (!D.texs[id].alive) {
+        tex_init_defaults((GLuint)id);
+        textures[i] = (GLuint)id;
+        D.tex_next_id = (id + 1 < MAX_TEX) ? (id + 1) : 1;
+        found = 1;
+        break;
+      }
+    }
+    if (!found) {
+      int pending = 0;
+      for (int s = 0; s < FB_N; ++s) pending += D.n_tex_defer[s];
+      if (pending > 0) {
+        flush_midframe();
+        for (int id = 1; id < MAX_TEX; ++id) {
+          if (!D.texs[id].alive) {
+            tex_init_defaults((GLuint)id);
+            textures[i] = (GLuint)id;
+            D.tex_next_id = (id + 1 < MAX_TEX) ? (id + 1) : 1;
+            break;
+          }
+        }
+      }
+    }
   }
 }
 
@@ -1664,11 +1733,11 @@ void dkgl_glGenerateMipmap(GLenum target) {
     dv.mipLevelOffset = (uint8_t)m;       dv.mipLevelCount = 1;
     DkImageRect sr = { 0, 0, 0, (uint32_t)mw, (uint32_t)mh, 1 };
     DkImageRect dr = { 0, 0, 0, (uint32_t)nw, (uint32_t)nh, 1 };
-    dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+    dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
     dkCmdBufBlitImage(D.cmdbuf, &sv, &sr, &dv, &dr, DkBlitFlag_FilterLinear, 0);
     mw = nw; mh = nh;
   }
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
 }
 
 void dkgl_glGetBooleanv(GLenum pname, GLboolean *data) {
@@ -1693,7 +1762,21 @@ void dkgl_glGetFloatv(GLenum pname, GLfloat *data) {
 void dkgl_glGetIntegerv(GLenum pname, GLint *data) {
   if (!data) return;
   switch (pname) {
+    case GL_CURRENT_PROGRAM:       *data = (GLint)D.cur_prog; break;
     case GL_FRAMEBUFFER_BINDING:   *data = (GLint)D.cur_fbo; break;
+    case GL_DEPTH_FUNC:            *data = (GLint)D.depth_func; break;
+    case GL_BLEND_SRC_RGB:
+    case GL_BLEND_SRC_ALPHA:       *data = (GLint)D.blend_src; break;
+    case GL_BLEND_DST_RGB:
+    case GL_BLEND_DST_ALPHA:       *data = (GLint)D.blend_dst; break;
+    case GL_CULL_FACE_MODE:        *data = (GLint)D.cull_face; break;
+    case GL_FRONT_FACE:            *data = (GLint)D.front_face; break;
+    case GL_ACTIVE_TEXTURE:        *data = (GLint)(GL_TEXTURE0 + D.active_unit); break;
+    case GL_TEXTURE_BINDING_2D:    *data = (GLint)D.tex_2d[D.active_unit]; break;
+    case GL_TEXTURE_BINDING_CUBE_MAP: *data = (GLint)D.tex_cube[D.active_unit]; break;
+    case GL_ARRAY_BUFFER_BINDING:  *data = (GLint)D.cur_arr_buf; break;
+    case GL_ELEMENT_ARRAY_BUFFER_BINDING: *data = (GLint)D.vaos[D.cur_vao < MAX_VAO ? D.cur_vao : 0].elem_buf; break;
+    case GL_SCISSOR_BOX:           data[0] = D.sc_x; data[1] = D.sc_y; data[2] = D.sc_w; data[3] = D.sc_h; break;
     case GL_MAX_TEXTURE_SIZE:      *data = 4096; break;
     case GL_MAX_CUBE_MAP_TEXTURE_SIZE: *data = 2048; break;
     case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS:
@@ -1914,7 +1997,7 @@ void dkgl_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei
   DkCopyBuf cb = { gpu, 0, 0 };
   DkImageRect rc = { 0, 0, is_cube ? (uint32_t)(target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) : 0u, (uint32_t)width, (uint32_t)height, 1 };
   dkCmdBufCopyBufferToImage(D.cmdbuf, &cb, &v, &rc, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
 }
 
 void dkgl_glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *data) {
@@ -1951,7 +2034,7 @@ void dkgl_glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffs
   DkCopyBuf cb = { gpu, 0, 0 };
   DkImageRect rc = { (uint32_t)xoffset, (uint32_t)yoffset, 0, (uint32_t)width, (uint32_t)height, 1 };
   dkCmdBufCopyBufferToImage(D.cmdbuf, &cb, &v, &rc, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
 }
 
 void dkgl_glTexParameterf(GLenum target, GLenum pname, GLfloat param) {
@@ -2066,12 +2149,12 @@ void dkgl_glBlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx
   get_fbo_views(D.cur_read_fbo, &scv, &sdv, NULL, NULL);
   get_fbo_views(D.cur_fbo, &dcv, &ddv, NULL, NULL);
   if (!scv || !dcv) return;
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
   DkImageRect sr = { (uint32_t)sx0, (uint32_t)sy0, 0, (uint32_t)(sx1 - sx0), (uint32_t)(sy1 - sy0), 1 };
   DkImageRect dr = { (uint32_t)dx0, (uint32_t)dy0, 0, (uint32_t)(dx1 - dx0), (uint32_t)(dy1 - dy0), 1 };
   uint32_t flags = (filter == GL_LINEAR) ? DkBlitFlag_FilterLinear : DkBlitFlag_FilterNearest;
   dkCmdBufBlitImage(D.cmdbuf, scv, &sr, dcv, &dr, flags, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image);
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
 }
 
 /* Stub unused GLSL runtime compiler symbols (referenced by movie.c attract helper)

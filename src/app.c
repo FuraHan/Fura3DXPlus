@@ -9150,7 +9150,7 @@ static void app_frame_body(float dt) {
     G.count_shown = count;
     /* the route sign's sound (clSignConsole::draw): as it comes, and the blinking ones' every
      * 20 frames while they stay; turning2 for those, turning3 for the green arrows */
-    int sign = race->state == CAR_RACE_RUN ? race->sign : 0;
+    int sign = (race->state == CAR_RACE_RUN && !G.fr_custom_map) ? race->sign : 0;
     if (sign != G.sign) {
       G.sign = sign;
       G.sign_t = 0;
