@@ -439,6 +439,12 @@ void car_lab_reset(void) {
   LAB = (car_lab_cfg){ 0, 1.0f, 1.0f, 0, 1.0f, 1.0f, 1.0f, 1.0f, 0, 0 };
 }
 const car_lab_cfg *car_lab_get(void) { return &LAB; }
+#ifdef FURA_LITE
+void car_chase_feel(int feel) { (void)feel; chase_feel_mode = 1; }
+void car_chase_dist(int dist) { (void)dist; chase_dist_mode = 0; }
+void car_hood_bounds(float max_y, float max_z) { (void)max_y; (void)max_z; }
+int car_cinematic_toggle(void) { return -1; }
+#else
 void car_chase_feel(int feel) { chase_feel_mode = feel < 0 ? 0 : feel > 2 ? 2 : feel; }
 void car_chase_dist(int dist) { chase_dist_mode = dist < 0 ? 0 : dist > 3 ? 3 : dist; }
 void car_hood_bounds(float max_y, float max_z) { P.hood_max_y = max_y; P.hood_max_z = max_z; }
@@ -447,6 +453,7 @@ int car_cinematic_toggle(void) {
   if (P.last_kmh < 4.5f) { P.cine_on = 1; P.cine_t = 0.0f; return 1; }
   return -1; /* moving too fast */
 }
+#endif
 void car_cinematic_clear(void) { P.cine_on = 0; P.idle_frames = 0; }
 
 static uint32_t fbits(float v) { uint32_t u; memcpy(&u, &v, 4); return u; }
@@ -1888,6 +1895,7 @@ static void apply_custom_cameras(car_state *c, int from_arcade) {
   float abs_kmh = fabsf(car_kmh(c));
   float gas_in = (from_arcade && P.m) ? MF(P.m + 0xb04u + 4) : c->phys.in_gas;
   P.last_kmh = abs_kmh;
+#ifndef FURA_LITE
   if ((!from_arcade || M32(STATE) < 4) && c->race.state == CAR_RACE_RUN) {
     if (abs_kmh < 2.5f && gas_in < 0.05f) {
       if (!P.cine_on && ++P.idle_frames >= 360) {
@@ -1902,6 +1910,10 @@ static void apply_custom_cameras(car_state *c, int from_arcade) {
     P.cine_on = 0;
     P.idle_frames = 0;
   }
+#else
+  P.cine_on = 0;
+  P.idle_frames = 0;
+#endif
   c->cinematic = P.cine_on;
 
   if (P.cine_on) {

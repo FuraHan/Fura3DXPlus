@@ -59,6 +59,25 @@ typedef struct {
   int ticks;
 } ai_slot;
 
+#ifdef FURA_LITE
+static inline const char *ai_diff_name(int diff) { (void)diff; return "OFF"; }
+static inline const char *ai_style_name(const ai_slot *a) { (void)a; return ""; }
+static inline void ai_reset(ai_slot *a, int s, int d, int b, unsigned seed) { (void)a; (void)s; (void)d; (void)b; (void)seed; }
+static inline void ai_step(ai_slot *a, const car_state *c, const car_road_info *r,
+                           const car_ai_obs *o, int n, car_input *in,
+                           float *sx, float *bi, float *u) {
+  (void)a; (void)c; (void)r; (void)o; (void)n; (void)in; (void)sx; (void)bi; (void)u;
+}
+static inline void ai_pick_car(int s, int d, int co, int ra, int lm, unsigned *rng,
+                               unsigned long long *um, int *mk, int *ca, int *cl, int *pw, int *hn) {
+  (void)s; (void)d; (void)co; (void)ra; (void)lm; (void)rng; (void)um;
+  if (mk) *mk = 0;
+  if (ca) *ca = 0;
+  if (cl) *cl = 0;
+  if (pw) *pw = 0;
+  if (hn) *hn = 0;
+}
+#else
 const char *ai_diff_name(int diff);
 const char *ai_style_name(const ai_slot *a);
 
@@ -80,5 +99,6 @@ void ai_pick_car(int seat, int diff, int course, int ramp, int local_match, unsi
                  unsigned long long *used_mask,
                  int *out_maker, int *out_car, int *out_color,
                  int *out_power, int *out_handling);
+#endif
 
 #endif

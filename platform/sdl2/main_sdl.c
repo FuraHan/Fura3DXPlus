@@ -765,7 +765,9 @@ static int game(void *arg) {
   app_firewall_row(1); /* (the versus lobby's ALLOW THROUGH FIREWALL) */
 #endif
 #endif
+#ifndef FURA_LITE
   app_dlc_pick_row(1); /* native OS file picker for importing .F3DLC packs on PC */
+#endif
   bgm_init(P.data_dir);
   audio_open();
   if (P.load_ctx) {
@@ -825,10 +827,12 @@ static int game(void *arg) {
         if (clip) { app_vs_set_addr(clip); SDL_free(clip); }
       }
       else if (ev[i].kind == 10) { if (!app_bind_capturing() && !app_racing()) app_menu_action(BM_BACK); } /* a right click: BACK in the menus, the pause menu and the results */
+#ifndef FURA_LITE
       else if (ev[i].kind == 11) { if (!app_bind_capturing() && app_racing()) app_cam_dist_cycle(); } /* V key: cycle global camera distance in-race */
       else if (ev[i].kind == 12) { if (!app_bind_capturing() && app_racing()) app_cinematic_toggle(); } /* B key: toggle stationary cinematic cam */
       else if (ev[i].kind == 13) { if (!app_bind_capturing() && app_racing()) app_freeroam_reset(); } /* R key: Open Free Roam reset to road */
       else if (ev[i].kind == 14) { if (!app_bind_capturing() && app_racing()) app_freeroam_teleport_next(); } /* T key: Open Free Roam teleport next spawn */
+#endif
       else if (ev[i].kind == 15) { if (!app_bind_capturing() && app_racing()) app_freeroam_log_coord(); } /* F9 key: log current world coords/yaw JSON */
       else if (ev[i].kind == 2) app_input_p(ev[i].player, ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
@@ -1672,7 +1676,12 @@ int main(int argc, char **argv) {
   Uint32 flags = SDL_WINDOW_OPENGL | (check_amd ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN) | SDL_WINDOW_RESIZABLE | (fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
   if (P.angle) fprintf(stderr, "--angle: skipping the driver's OpenGL ES, using ANGLE\n");
   if (getenv("MT3DX_ANGLE_AUTO")) fprintf(stderr, "ANGLE chosen automatically: the graphics card is an AMD one (--native-gl or MT3DX_NATIVE_GL=1 keeps the driver's own OpenGL ES)\n");
-  P.win = P.angle || getenv("MT3DX_NOGL") ? NULL : SDL_CreateWindow("Fura3DXPlus", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags); /* (MT3DX_NOGL=1: test the no-driver message) */
+#ifdef FURA_LITE
+#define APP_WIN_TITLE "Fura3DXPlus Lite"
+#else
+#define APP_WIN_TITLE "Fura3DXPlus"
+#endif
+  P.win = P.angle || getenv("MT3DX_NOGL") ? NULL : SDL_CreateWindow(APP_WIN_TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags); /* (MT3DX_NOGL=1: test the no-driver message) */
   if (!P.win) {
     /* the graphics driver offers no OpenGL ES (a virtual machine, a remote desktop, a very old or generic driver): try the EGL route (it finds an
      * ANGLE next to the game, if one is there), then say what is wrong instead of just closing */
@@ -1681,13 +1690,13 @@ int main(int argc, char **argv) {
     fprintf(stderr, "no window: %s\n", first);
     if (P.angle || getenv("MT3DX_NOGL")) snprintf(first, sizeof first, "test: no driver"), !P.angle && atoi(getenv("MT3DX_NOGL")) == 2 ? SDL_setenv("SDL_VIDEO_EGL_DRIVER", "bogus_egl.dll", 1) : 0; /* (2: and no ANGLE either) */
     SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
-    P.win = SDL_CreateWindow("Fura3DXPlus", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
+    P.win = SDL_CreateWindow(APP_WIN_TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
 #if defined(_WIN32) && !defined(WMMT_NO_AUTO_ANGLE)
     if (!P.win && !strcmp(angle_platform, "vulkan")) { /* (Vulkan was there but ANGLE could not start on it: Direct3D 11, as before) */
       fprintf(stderr, "GRAPHICS API: ANGLE over Vulkan did not start (%s): ANGLE over Direct3D 11\n", SDL_GetError());
       angle_platform_set("d3d11");
       vk_on = 0, vk_guard_clear(); /* (a failure it came back from, not a crash) */
-      P.win = SDL_CreateWindow("Fura3DXPlus", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
+      P.win = SDL_CreateWindow(APP_WIN_TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h, flags);
     }
 #endif
     if (!P.win) {

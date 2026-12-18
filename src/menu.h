@@ -626,7 +626,11 @@ typedef struct {
   int local_back_lobby;  /* 1: P1 pressed BACK on MENU_MAKER to return to MENU_LOCAL_SETUP */
 } menu_state;
 enum { MENU_VS_OFF, MENU_VS_CONNECTING, MENU_VS_LOBBY, MENU_VS_LOADING, MENU_VS_RACE };
+#ifdef FURA_LITE
+enum { MENU_VS_LAN, MENU_VS_NET, MENU_VS_KINDS, MENU_VS_NPC = 99 };
+#else
 enum { MENU_VS_LAN, MENU_VS_NET, MENU_VS_NPC, MENU_VS_KINDS };
+#endif
 #define MENU_VS_RAMPS 22
 
 /* The attract loop (mseqDemo) runs MOVIE, TITLE, RANKING, LOGO, PROLOGUE and round again; a tap

@@ -20,6 +20,8 @@
 /platform/switch/build-mesa/
 /platform/switch/build-dk/
 /platform/switch/build-dk-debug/
+/platform/switch/build-lite/
+/platform/switch/build-lite-mesa/
 /platform/switch/dkgl_dksh.c
 /platform/switch/out/
 /platform/switch/.devkitpro/

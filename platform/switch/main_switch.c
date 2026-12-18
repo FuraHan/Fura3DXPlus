@@ -883,8 +883,14 @@ static int is_root_dir(const char *p) {
 
 static int scan_switch_dir_for_data(char *data_out, size_t data_sz, char *save_out, size_t save_sz) {
   static const char *const preferred[] = {
+#ifdef FURA_LITE
+    "sdmc:/switch/Fura3DXPlusLite",
+    "sdmc:/switch/fura3dxpluslite",
+    "sdmc:/switch/Fura3DXPlus",
+#else
     "sdmc:/switch/Fura3DXPlus",
     "sdmc:/switch/fura3dxplus",
+#endif
   };
   for (size_t i = 0; i < sizeof preferred / sizeof preferred[0]; ++i) {
     if (try_base_dir(preferred[i], data_out, data_sz, save_out, save_sz)) return 1;
@@ -1063,7 +1069,11 @@ int main(int argc, char **argv) {
     }
     if (!found) {
       /* Put fallback error log beside the .nro if its SD directory is known, else in default folder. */
+#ifdef FURA_LITE
+      const char *fallback_base = "sdmc:/switch/Fura3DXPlusLite";
+#else
       const char *fallback_base = "sdmc:/switch/Fura3DXPlus";
+#endif
       if (nro_dir[0] && (!strncmp(nro_dir, "sdmc:/", 6) || nro_dir[0] == '/')) fallback_base = nro_dir;
       join_path(resolved_data, sizeof resolved_data, fallback_base, "data");
       if (save_dst) join_path(resolved_save, sizeof resolved_save, fallback_base, "save");
@@ -1092,7 +1102,11 @@ int main(int argc, char **argv) {
     if (freopen(lp, "w", stderr)) setvbuf(stderr, log_buf, _IOFBF, sizeof log_buf);
   }
 
+#ifdef FURA_LITE
+  fprintf(stderr, "Fura3DXPlus Lite Nintendo Switch build starting\n");
+#else
   fprintf(stderr, "Fura3DXPlus Nintendo Switch build starting\n");
+#endif
   fprintf(stderr, "argv[0]:  %s\n", (argc > 0 && argv[0]) ? argv[0] : "(none)");
   fprintf(stderr, "cwd:      %s\n", cwd[0] ? cwd : "(none)");
   fprintf(stderr, "data_dir: %s\n", P.data_dir);
@@ -1208,7 +1222,11 @@ int main(int argc, char **argv) {
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
   SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
 
+#ifdef FURA_LITE
+  P.win = SDL_CreateWindow("Fura3DXPlus Lite", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
+#else
   P.win = SDL_CreateWindow("Fura3DXPlus", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
+#endif
                            SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN);
   if (!P.win) {
     fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());

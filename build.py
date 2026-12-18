@@ -245,20 +245,23 @@ def gl_names():
     return sorted(used & declared)
 
 
-def build_exe(target, cc, opt, jobs):
+def build_exe(target, cc, opt, jobs, lite=False):
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
             die("missing %s: run `python build.py data <arcade root>` first (the tables and the recompiled physics are made from your copy of the game)" % f)
     tc = Toolchain(target, cc)
     win = target == "windows"
     mac = target == "macos"
-    out = os.path.join(ROOT, "build", target)
+    out = os.path.join(ROOT, "build", target + ("-lite" if lite else ""))
     obj = os.path.join(out, "obj")
     os.makedirs(obj, exist_ok=True)
     inc = ["-Isrc", "-Isrc/phys", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs", "-Ithird_party/zlib", "-Ithird_party/khronos"]
     flags = [opt, "-std=gnu99", "-Wall", "-Wno-unused-function", "-ffp-contract=off", "-DRC_FPT=double", "-DWMMT_EGL"]
+    if lite:
+        flags += ["-DFURA_LITE"]
     if mac:
         flags += ["-DWMMT_MACOS"]
+    bin_base = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
     link = []
     if win:
         sdl = sdl2_mingw()
@@ -273,7 +276,7 @@ def build_exe(target, cc, opt, jobs):
         link += ["-luser32", "-lgdi32", "-lwinmm", "-limm32", "-lversion", "-lsetupapi", "-lole32", "-loleaut32", "-lcfgmgr32", "-lshell32", "-luuid"]
         if tc.kind == "gcc":
             link += ["-static-libgcc", "-Wl,-Bstatic,--whole-archive", "-lwinpthread", "-Wl,--no-whole-archive,-Bdynamic"]
-        exe = os.path.join(out, "Fura3DXPlus.exe")
+        exe = os.path.join(out, bin_base + ".exe")
     else:
         flags += ["-fPIC"]
         if target == "pi":
@@ -304,7 +307,7 @@ def build_exe(target, cc, opt, jobs):
             link = sdll + ["-lEGL", "-lGLESv2", "-lm", "-lpthread"]
         if sysroot:
             link = ["--sysroot=" + sysroot] + link  # (the link too: libm.so's script names /lib/... inside the sysroot)
-        exe = os.path.join(out, "Fura3DXPlus")
+        exe = os.path.join(out, bin_base)
     cflags = flags + inc
     key = " ".join(tc.cc + cflags)
     kf = os.path.join(out, "cflags.txt")
@@ -315,6 +318,10 @@ def build_exe(target, cc, opt, jobs):
 
     jobs_list = []  # (source, object, extra flags)
     phys = os.path.join(obj, "phys_rc.o")
+    shared_phys = os.path.join(ROOT, "build", target, "obj", "phys_rc.o")
+    if lite and (newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys) or newer(os.path.join(ROOT, "src/phys/rc_runtime.h"), phys)):
+        if os.path.isfile(shared_phys) and not newer(os.path.join(ROOT, "src/phys/phys_rc.c"), shared_phys) and not newer(os.path.join(ROOT, "src/phys/rc_runtime.h"), shared_phys):
+            shutil.copy2(shared_phys, phys)
     if newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys) or newer(os.path.join(ROOT, "src/phys/rc_runtime.h"), phys):
         say("compiling the arcade physics (a minute or two)...")
         jobs_list.append(("src/phys/phys_rc.c", phys, ["-w"]))
@@ -323,7 +330,8 @@ def build_exe(target, cc, opt, jobs):
     newest_hdr = max(os.path.getmtime(h) for h in hdrs)
     zl = sorted(glob.glob(os.path.join(ROOT, "third_party", "zlib", "*.c")))
     mac_srcs = ["platform/macos/gl_mac.c"] if mac else []  # (the GLES2-over-desktop-GL layer)
-    for s in SRCS + mac_srcs + [os.path.relpath(z, ROOT).replace(os.sep, "/") for z in zl]:
+    src_list = [s for s in SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c"))]
+    for s in src_list + mac_srcs + [os.path.relpath(z, ROOT).replace(os.sep, "/") for z in zl]:
         o = os.path.join(obj, s.replace("/", "_") + ".o")
         objs.append(o)
         stale = not os.path.exists(o) or newer(os.path.join(ROOT, s), o) or os.path.getmtime(o) < newest_hdr
@@ -398,77 +406,82 @@ def build_exe(target, cc, opt, jobs):
 
 
 # -------------------------------------------------------------------------------------------------------- package
-def package(target):
-    """Stage the built player for `target` into output/<target>/ without duplicating output/data/."""
-    out = os.path.join(ROOT, "build", target)
-    exe = os.path.join(out, "Fura3DXPlus.exe" if target == "windows" else "Fura3DXPlus")
+def package(target, lite=False):
+    """Stage the built player for `target` into output/[lite/]<target>/ without duplicating output/data/."""
+    bin_base = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
+    title = "Fura3DXPlus Lite" if lite else "Fura3DXPlus"
+    out = os.path.join(ROOT, "build", target + ("-lite" if lite else ""))
+    exe = os.path.join(out, bin_base + (".exe" if target == "windows" else ""))
     if not os.path.isfile(exe):
-        die("no player: python build.py exe --target %s" % target)
+        die("no player: python build.py exe --target %s%s" % (target, " --lite" if lite else ""))
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     os.makedirs(os.path.join(OUTPUT_DIR, "save"), exist_ok=True)
-    pk = os.path.join(OUTPUT_DIR, target)
+    pk = os.path.join(OUTPUT_DIR, "lite", target) if lite else os.path.join(OUTPUT_DIR, target)
     os.makedirs(pk, exist_ok=True)
+    rel_up = "../.." if lite else ".."
+    win_up = "..\\.." if lite else ".."
     if target == "windows":
-        shutil.copy2(exe, os.path.join(pk, "Fura3DXPlus.exe"))
+        shutil.copy2(exe, os.path.join(pk, bin_base + ".exe"))
         shutil.copy2(os.path.join(out, "SDL2.dll"), os.path.join(pk, "SDL2.dll"))
         for f in ANGLE_DLLS:
             shutil.copy2(os.path.join(out, f), os.path.join(pk, f))
         open(os.path.join(pk, "play.bat"), "w", newline="\r\n").write(
-            '@echo off\nrem Launches Fura3DXPlus using the shared output\\data and output\\save folders.\n'
-            'cd /d "%~dp0"\nif not exist "..\\save" mkdir "..\\save"\n'
-            'Fura3DXPlus.exe "%~dp0..\\data" --save "%~dp0..\\save" %*\n')
+            '@echo off\nrem Launches %s using the shared output\\data and output\\save folders.\n'
+            'cd /d "%%~dp0"\nif not exist "%s\\save" mkdir "%s\\save"\n'
+            '%s.exe "%%~dp0%s\\data" --save "%%~dp0%s\\save" %%*\n' % (title, win_up, win_up, bin_base, win_up, win_up))
     elif target == "macos":
-        app = os.path.join(pk, "Fura3DXPlus.app", "Contents")
+        app = os.path.join(pk, bin_base + ".app", "Contents")
         os.makedirs(os.path.join(app, "MacOS"), exist_ok=True)
         os.makedirs(os.path.join(app, "Resources"), exist_ok=True)
-        shutil.copy2(exe, os.path.join(app, "MacOS", "Fura3DXPlus"))
-        os.chmod(os.path.join(app, "MacOS", "Fura3DXPlus"), 0o755)
-        open(os.path.join(app, "MacOS", "Fura3DXPlus-launcher"), "w", newline="\n").write(
+        shutil.copy2(exe, os.path.join(app, "MacOS", bin_base))
+        os.chmod(os.path.join(app, "MacOS", bin_base), 0o755)
+        mac_up = "../../../../.." if lite else "../../../.."
+        open(os.path.join(app, "MacOS", bin_base + "-launcher"), "w", newline="\n").write(
             '#!/bin/sh\n'
-            '# Resolves shared output/data/ (or bundled data/) and stores saves in ~/Library/Application Support/Fura3DXPlus/save.\n'
+            '# Resolves shared output/data/ (or bundled data/) and stores saves in ~/Library/Application Support/%s/save.\n'
             'D="$(cd "$(dirname "$0")" && pwd)"\n'
-            'S="$HOME/Library/Application Support/Fura3DXPlus/save"\n'
+            'S="$HOME/Library/Application Support/%s/save"\n'
             'mkdir -p "$S"\n'
             'if [ -f "$D/../Resources/data/menu.bin" ]; then DATA="$D/../Resources/data"\n'
-            'elif [ -f "$D/../../../../data/menu.bin" ]; then DATA="$D/../../../../data"\n'
+            'elif [ -f "$D/%s/data/menu.bin" ]; then DATA="$D/%s/data"\n'
             'else DATA="$D/../Resources/data"; fi\n'
-            'exec "$D/Fura3DXPlus" "$DATA" --save "$S" "$@"\n')
-        os.chmod(os.path.join(app, "MacOS", "Fura3DXPlus-launcher"), 0o755)
+            'exec "$D/%s" "$DATA" --save "$S" "$@"\n' % (bin_base, bin_base, mac_up, mac_up, bin_base))
+        os.chmod(os.path.join(app, "MacOS", bin_base + "-launcher"), 0o755)
         cmd = os.path.join(pk, "play.command")
-        open(cmd, "w", newline="\n").write('#!/bin/sh\nexec "$(dirname "$0")/Fura3DXPlus.app/Contents/MacOS/Fura3DXPlus-launcher" "$@"\n')
+        open(cmd, "w", newline="\n").write('#!/bin/sh\nexec "$(dirname "$0")/%s.app/Contents/MacOS/%s-launcher" "$@"\n' % (bin_base, bin_base))
         os.chmod(cmd, 0o755)
         open(os.path.join(app, "Info.plist"), "w", newline="\n").write(
             '<?xml version="1.0" encoding="UTF-8"?>\n'
             '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
             '<plist version="1.0"><dict>\n'
-            '  <key>CFBundleName</key><string>Fura3DXPlus</string>\n'
-            '  <key>CFBundleDisplayName</key><string>Fura3DXPlus</string>\n'
-            '  <key>CFBundleIdentifier</key><string>net.fura3dxplus.port</string>\n'
-            '  <key>CFBundleExecutable</key><string>Fura3DXPlus-launcher</string>\n'
+            '  <key>CFBundleName</key><string>%s</string>\n'
+            '  <key>CFBundleDisplayName</key><string>%s</string>\n'
+            '  <key>CFBundleIdentifier</key><string>%s</string>\n'
+            '  <key>CFBundleExecutable</key><string>%s-launcher</string>\n'
             '  <key>CFBundlePackageType</key><string>APPL</string>\n'
             '  <key>CFBundleVersion</key><string>1.3.0</string>\n'
             '  <key>CFBundleShortVersionString</key><string>1.3.0</string>\n'
             '  <key>NSHighResolutionCapable</key><true/>\n'
             '  <key>LSMinimumSystemVersion</key><string>10.13</string>\n'
-            '</dict></plist>\n')
+            '</dict></plist>\n' % (title, title, "net.fura3dxplus.lite" if lite else "net.fura3dxplus.port", bin_base))
     else:
-        shutil.copy2(exe, os.path.join(pk, "Fura3DXPlus"))
-        os.chmod(os.path.join(pk, "Fura3DXPlus"), 0o755)
+        shutil.copy2(exe, os.path.join(pk, bin_base))
+        os.chmod(os.path.join(pk, bin_base), 0o755)
         p = os.path.join(pk, "play.sh")
         open(p, "w", newline="\n").write(
             '#!/bin/sh\n'
             'cd "$(dirname "$0")"\n'
-            'mkdir -p ../save\n'
-            '[ -f ../save/log.txt ] && mv -f ../save/log.txt ../save/log-prev.txt\n'
-            './Fura3DXPlus ../data --save ../save "$@" 2>&1 | tee ../save/log.txt\n'
+            'mkdir -p %s/save\n'
+            '[ -f %s/save/log.txt ] && mv -f %s/save/log.txt %s/save/log-prev.txt\n'
+            './%s %s/data --save %s/save "$@" 2>&1 | tee %s/save/log.txt\n' % (rel_up, rel_up, rel_up, rel_up, bin_base, rel_up, rel_up, rel_up)
         )
         os.chmod(p, 0o755)
     open(os.path.join(pk, "README.txt"), "w", encoding="utf-8", newline="\n").write(
-        "Fura3DXPlus (%s build)\n"
-        "Shared game data lives once at: ../data/\n"
-        "Shared saves live at:           ../save/\n"
-        "For personal use only: never share output/data/.\n" % target)
-    say("staged %s build -> %s (uses shared %s)" % (target, pk, DATA_DIR))
+        "%s (%s build)\n"
+        "Shared game data lives once at: %s/data/\n"
+        "Shared saves live at:           %s/save/\n"
+        "For personal use only: never share output/data/.\n" % (title, target, rel_up, rel_up))
+    say("staged %s%s build -> %s (uses shared %s)" % (target, " (lite)" if lite else "", pk, DATA_DIR))
 
 
 # --------------------------------------------------------------------------------------------------------- doctor
@@ -1274,8 +1287,8 @@ def make_debug_switch_icon(src_icon):
     return dst
 
 
-def switch_build(icon_arg=None, debug=False, deko3d=True):
-    """Build the Switch NRO (default: native deko3d; pass --mesa for legacy Mesa GLES2 fallback)."""
+def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
+    """Build the Switch NRO (default: native deko3d; pass --mesa for legacy Mesa GLES2 fallback; --lite for vanilla Lite)."""
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
             die("missing %s: run `python build.py data <arcade root>` first" % f)
@@ -1298,15 +1311,27 @@ def switch_build(icon_arg=None, debug=False, deko3d=True):
 
     if deko3d and debug:
         nro_name = "Fura3DXPlus-dk-debug.nro"
+    elif deko3d and lite:
+        nro_name = "Fura3DXPlusLite.nro"
     elif deko3d:
         nro_name = "Fura3DXPlus.nro"
     elif debug:
         nro_name = "Fura3DXPlus-debug.nro"
+    elif lite:
+        nro_name = "Fura3DXPlusLite-mesa.nro"
     else:
         nro_name = "Fura3DXPlus-mesa.nro"
     make_extra = ["USE_DEKO3D=%d" % (1 if deko3d else 0)]
     if debug:
         make_extra.append("DEBUG_BENCH=1")
+    if lite:
+        make_extra.append("FURA_LITE=1")
+        src_phys_o = os.path.join(ROOT, "platform", "switch", "build", "phys_rc.o")
+        dst_phys_dir = os.path.join(ROOT, "platform", "switch", "build-lite" if deko3d else "build-lite-mesa")
+        dst_phys_o = os.path.join(dst_phys_dir, "phys_rc.o")
+        if os.path.isfile(src_phys_o) and not os.path.isfile(dst_phys_o) and not newer(os.path.join(ROOT, "src/phys/phys_rc.c"), src_phys_o):
+            os.makedirs(dst_phys_dir, exist_ok=True)
+            shutil.copy2(src_phys_o, dst_phys_o)
 
     bash = msys2_bash() if os.name == "nt" else None
     local_dkp = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
@@ -1336,8 +1361,9 @@ def switch_build(icon_arg=None, debug=False, deko3d=True):
             die("make not found: use devkitPro's MSYS2 shell, or build on Linux/macOS (see docs/SWITCH.md)")
         die("DEVKITPRO is not set: install devkitPro, devkitA64, libnx, switch-sdl2, switch-mesa and switch-zlib (see docs/SWITCH.md)")
     say("Switch build: platform/switch/%s" % nro_name)
-    # Stage into output/switch/Fura3DXPlus/ without duplicating output/data/
-    sw_dir = os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus")
+    # Stage into output/[lite/]switch/Fura3DXPlus[Lite]/ without duplicating output/data/
+    sw_folder = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
+    sw_dir = os.path.join(OUTPUT_DIR, "lite", "switch", sw_folder) if lite else os.path.join(OUTPUT_DIR, "switch", sw_folder)
     os.makedirs(sw_dir, exist_ok=True)
     shutil.copy2(os.path.join(ROOT, "platform", "switch", nro_name), os.path.join(sw_dir, nro_name))
     if debug:
@@ -1348,14 +1374,15 @@ def switch_build(icon_arg=None, debug=False, deko3d=True):
     else:
         with open(os.path.join(sw_dir, "README.txt"), "w", encoding="utf-8", newline="\n") as f:
             f.write(
-                "Fura3DXPlus — Nintendo Switch Build\n"
+                "%s — Nintendo Switch Build\n"
                 "Shared converted game data lives once at: output/data/\n\n"
                 "To install on your Switch SD card:\n"
-                "  1. Copy Fura3DXPlus.nro -> sdmc:/switch/Fura3DXPlus/Fura3DXPlus.nro\n"
-                "  2. Copy output/data/    -> sdmc:/switch/Fura3DXPlus/data/\n"
+                "  1. Copy %s -> sdmc:/switch/%s/%s\n"
+                "  2. Copy output/data/    -> sdmc:/switch/%s/data/\n"
                 "  3. Launch via Title Takeover / Sphaira (Full RAM mode).\n"
+                % ("Fura3DXPlus Lite" if lite else "Fura3DXPlus", nro_name, sw_folder, nro_name, sw_folder)
             )
-        say("staged switch build -> %s (uses shared %s)" % (sw_dir, DATA_DIR))
+        say("staged switch%s build -> %s (uses shared %s)" % (" (lite)" if lite else "", sw_dir, DATA_DIR))
 
 
 def find_android_sdk():
@@ -1392,8 +1419,8 @@ def find_jdk():
     return None
 
 
-def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None):
-    """Build arm64-v8a Android APK (Vulkan + GLES3) into output/android/Fura3DXPlus.apk."""
+def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, lite=False):
+    """Build arm64-v8a Android APK (Vulkan + GLES3) into output/[lite/]android/."""
     sdk = find_android_sdk()
     jdk = find_jdk()
     if not sdk:
@@ -1403,15 +1430,18 @@ def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None):
         die("JDK (javac + keytool) not found. Set JAVA_HOME or install OpenJDK 17+.")
     if embed and not os.path.isfile(os.path.join(DATA_DIR, "menu.bin")):
         die("output/data/ is not built yet — run data conversion first, or pass --no-embed for a lightweight APK.")
-    out_dir = os.path.join(OUTPUT_DIR, "android")
+    out_dir = os.path.join(OUTPUT_DIR, "lite", "android") if lite else os.path.join(OUTPUT_DIR, "android")
     os.makedirs(out_dir, exist_ok=True)
-    out_apk = os.path.join(out_dir, "Fura3DXPlus.apk" if embed else "Fura3DXPlus-noembed.apk")
+    base_apk = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
+    out_apk = os.path.join(out_dir, (base_apk + ".apk") if embed else (base_apk + "-noembed.apk"))
     cmd = [
         sys.executable, os.path.join(ROOT, "platform", "android", "build_apk.py"),
         "--sdk", sdk, "--jdk", jdk, "--out", out_apk,
-        "--pkg", pkg or "com.furahan.fura3dxplus",
-        "--label", label or "Fura3DXPlus",
+        "--pkg", pkg or ("com.furahan.fura3dxplus.lite" if lite else "com.furahan.fura3dxplus"),
+        "--label", label or ("Fura3DXPlus Lite" if lite else "Fura3DXPlus"),
     ]
+    if lite:
+        cmd.append("--lite")
     if embed:
         cmd += ["--embed", DATA_DIR]
     if novk:
@@ -1445,6 +1475,7 @@ def main():
     ap.add_argument("--novk", action="store_true", help="android: use OpenGL ES 3 instead of Vulkan")
     ap.add_argument("--debug", action="store_true", help="switch: build separate debug/benchmark NRO with 180-deg flipped icon and distinct Title ID")
     ap.add_argument("--mesa", action="store_true", help="switch: use legacy Mesa GLES2 backend instead of default native deko3d")
+    ap.add_argument("--lite", action="store_true", help="build Fura3DXPlus Lite (100%% vanilla Super3DX+ + platform/net fixes)")
     a = ap.parse_args()
     if a.gemballa and a.cmd != "wizard":
         why = gemballa.problem(a.gemballa)
@@ -1480,10 +1511,10 @@ def main():
         _guided(a.cmd, a.jobs, a.arcade, a.auto_yes)
         return
     if a.cmd == "android":
-        android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk)
+        android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk, lite=a.lite)
         return
     if a.cmd == "switch":
-        switch_build(a.icon, debug=a.debug, deko3d=not a.mesa)
+        switch_build(a.icon, debug=a.debug, deko3d=not a.mesa, lite=a.lite)
         return
     if a.cmd == "refresh":
         if not a.arcade:
@@ -1502,9 +1533,9 @@ def main():
         pipeline("gen", a.arcade, "--phys")
         pipeline("convert", a.arcade, *(["--no-media"] if a.no_media else []))
     if a.cmd in ("exe", "all"):
-        build_exe(a.target, a.cc, a.opt, a.jobs)
+        build_exe(a.target, a.cc, a.opt, a.jobs, lite=a.lite)
     if a.cmd in ("package", "all"):
-        package(a.target)
+        package(a.target, lite=a.lite)
 
 
 if __name__ == "__main__":

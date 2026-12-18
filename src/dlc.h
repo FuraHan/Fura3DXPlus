@@ -70,6 +70,37 @@ typedef struct {
   int enabled;
 } dlc_pack;
 
+#ifdef FURA_LITE
+static inline void dlc_init(const char *r, const char *s) { (void)r; (void)s; }
+static inline int dlc_scan(void) { return 0; }
+static inline const char *dlc_root_dir(void) { return ""; }
+static inline int dlc_count(void) { return 0; }
+static inline const dlc_pack *dlc_get(int idx) { (void)idx; return NULL; }
+static inline const char *dlc_type_name(int type) { (void)type; return ""; }
+static inline int dlc_is_enabled(const char *id) { (void)id; return 0; }
+static inline int dlc_set_enabled(int idx, int on) { (void)idx; (void)on; return 0; }
+static inline int dlc_uninstall(int idx) { (void)idx; return 0; }
+static inline int dlc_import_file(const char *path) { (void)path; return 0; }
+static inline int dlc_resolve_path(const char *id, const char *rel, char *out, size_t n) {
+  (void)id; (void)rel; (void)out; (void)n; return 0;
+}
+static inline void dlc_bgm_init(const char *r) { (void)r; }
+static inline int dlc_bgm_scan(void) { return 0; }
+static inline const char *dlc_bgm_root_dir(void) { return ""; }
+static inline int dlc_bgm_source_count(void) { return 0; }
+static inline const char *dlc_bgm_source_name(int i) { (void)i; return ""; }
+static inline const char *dlc_bgm_source_key(int i) { (void)i; return ""; }
+static inline int dlc_bgm_find_source(const char *k) { (void)k; return -1; }
+static inline const char *dlc_bgm_source_logo(int i) { (void)i; return ""; }
+static inline int dlc_bgm_track_count(int i) { (void)i; return 0; }
+static inline const char *dlc_bgm_track_name(int i, int t) { (void)i; (void)t; return ""; }
+static inline const char *dlc_bgm_track_path(int i, int t) { (void)i; (void)t; return ""; }
+static inline int dlc_freeroam_map_count(void) { return 0; }
+static inline const dlc_pack *dlc_freeroam_map_get(int idx) { (void)idx; return NULL; }
+static inline int dlc_course_count(void) { return 0; }
+static inline const dlc_pack *dlc_course_get(int idx) { (void)idx; return NULL; }
+static inline int dlc_race_bgm_path(char *out, size_t n) { (void)out; (void)n; return 0; }
+#else
 void dlc_init(const char *dlc_root, const char *save_dir);
 int dlc_scan(void);
 const char *dlc_root_dir(void);
@@ -107,5 +138,6 @@ const dlc_pack *dlc_course_get(int idx);
 
 /* Legacy helper kept for compatibility */
 int dlc_race_bgm_path(char *out, size_t out_sz);
+#endif
 
 #endif

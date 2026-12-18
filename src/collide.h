@@ -35,6 +35,19 @@ typedef struct {
   int version; /* 1 or 2 */
 } col_world;
 
+#ifdef FURA_LITE
+static inline int col_load(col_world *w, const char *path) { (void)w; (void)path; return 0; }
+static inline void col_free(col_world *w) { (void)w; }
+static inline int col_ground(const col_world *w, float x, float z, float yt, float *y, float *n) {
+  (void)w; (void)x; (void)z; (void)yt; (void)y; (void)n; return 0;
+}
+static inline int col_ground_ex(const col_world *w, float x, float z, float yt, float yb, float *y, float *n, int *s) {
+  (void)w; (void)x; (void)z; (void)yt; (void)yb; (void)y; (void)n; (void)s; return 0;
+}
+static inline int col_walls(const col_world *w, float *x, float *z, float y0, float y1, float r, float *nx, float *nz) {
+  (void)w; (void)x; (void)z; (void)y0; (void)y1; (void)r; (void)nx; (void)nz; return 0;
+}
+#else
 int col_load(col_world *w, const char *path);
 void col_free(col_world *w);
 
@@ -50,5 +63,6 @@ int col_ground_ex(const col_world *w, float x, float z, float y_top, float y_bot
  * Returns 1 if it touched a wall; nx/nz get the summed push direction. */
 int col_walls(const col_world *w, float *x, float *z, float y0, float y1, float r,
               float *nx, float *nz);
+#endif
 
 #endif

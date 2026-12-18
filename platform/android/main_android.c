@@ -479,9 +479,13 @@ static int start_game(void) {
   app_console();
   app_frame_lock_row(1);
   app_pad_only(1);
+#ifndef FURA_LITE
   app_tabletop_default(1);
+#endif
   app_vs_kbd_row(1);
+#ifndef FURA_LITE
   app_dlc_pick_row(1);
+#endif
   /* the keys a little smaller than the iPhone's 1.3, under the meters' plate and the shift gate */
   app_wide(A.touch_edge, A.touch_edge > 0 ? 1.2f : 1.0f);
   if (app_init(A.data_dir, A.fb_w, A.fb_h, 1024, 768) != 0) {

@@ -124,8 +124,8 @@ def icon_mipmaps(path, res):
         im.resize((n, n), Image.LANCZOS).save(os.path.join(d, "icon.png"), optimize=True)
 
 
-def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keystore=None, work=None, jobs=None, android_jar=None, icon=None):
-    work = work or os.path.join(ROOT, "build", "android")
+def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keystore=None, work=None, jobs=None, android_jar=None, icon=None, lite=False):
+    work = work or os.path.join(ROOT, "build", "android-lite" if lite else "android")
     if icon:
         icon_picture(icon)  # (a picture that will not do: said now, not after the compile)
         say("app icon: " + icon)
@@ -170,13 +170,18 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
         gfx_libs = ["/system/lib64/libvulkan.so" if ndk is None else "-lvulkan"]  # (Termux's own libvulkan is another loader, with another soname)
 
     phys_o = os.path.join(work, "obj", "phys_rc.o")
+    shared_phys_o = os.path.join(ROOT, "build", "android", "obj", "phys_rc.o")
+    if lite and newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys_o) and os.path.isfile(shared_phys_o) and not newer(os.path.join(ROOT, "src/phys/phys_rc.c"), shared_phys_o):
+        shutil.copy2(shared_phys_o, phys_o)
     if newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys_o):
         say("compiling the arcade physics (a minute or two)...")
         run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-DRC_FPT=double", "-w", "-Isrc/phys", "-c", "src/phys/phys_rc.c", "-o", phys_o], env=env)
-    say("compiling the game...")
+    say("compiling the game%s..." % (" (lite)" if lite else ""))
     so = os.path.join(work, "apk", "lib", "arm64-v8a", "libwmmt.so")
-    run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-shared", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + gfx +
-        ["-mcpu=cortex-a73", "-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs"] + NATIVE_SRCS + [phys_o, "-o", so,
+    srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c"))]
+    extra_defs = ["-DFURA_LITE"] if lite else []
+    run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-shared", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + extra_defs + gfx +
+        ["-mcpu=cortex-a73", "-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs"] + srcs + [phys_o, "-o", so,
          "-landroid"] + gfx_libs + ["-laaudio", "-llog", "/system/lib64/libz.so" if ndk is None else "-lz", "-lm", "-Wl,-z,max-page-size=16384"], env=env)
 
     say("the Java side...")
@@ -203,8 +208,8 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
     res_zip = os.path.join(work, "res.zip")
     run([tool(bt, "aapt2"), "compile", "--dir", os.path.join(work, "res"), "-o", res_zip], env=env)
     manifest = os.path.join(ROOT, "platform", "android", "AndroidManifest.xml")
-    pkg = pkg or "com.furahan.fura3dxplus"
-    label = label or "Fura3DXPlus"
+    pkg = pkg or ("com.furahan.fura3dxplus.lite" if lite else "com.furahan.fura3dxplus")
+    label = label or ("Fura3DXPlus Lite" if lite else "Fura3DXPlus")
     text = open(manifest, encoding="utf-8").read()
     text = text.replace('package="com.wmmt.port"', 'package="%s"' % pkg).replace('android:name=".MainActivity"', 'android:name="com.wmmt.port.MainActivity"')
     text = re.sub(r'android:label="[^"]*"', 'android:label="%s"' % label, text)
@@ -277,12 +282,13 @@ def main():
     ap.add_argument("--keystore")
     ap.add_argument("--icon", help="a picture for the app's icon (PNG, JPG or WebP; cropped to a square from its middle). Without it: a plain placeholder")
     ap.add_argument("--android-jar", help="Termux only: the Android platform's android.jar (downloaded to .super3dx/android/ when not given)")
+    ap.add_argument("--lite", action="store_true", help="build Fura3DXPlus Lite (100%% vanilla Super3DX+ + platform/net fixes)")
     a = ap.parse_args()
     if TERMUX and not a.jdk:
         a.jdk = os.environ.get("JAVA_HOME") or os.path.join(os.environ["PREFIX"], "lib", "jvm", "java-17-openjdk")
     if not a.jdk or (not a.sdk and not TERMUX):
         raise SystemExit("give --sdk (or set ANDROID_HOME) and --jdk (or set JAVA_HOME)")
-    build(a.sdk, a.jdk, a.out, a.pkg, a.label, a.embed, not a.novk, a.keystore, android_jar=a.android_jar, icon=a.icon)
+    build(a.sdk, a.jdk, a.out, a.pkg, a.label, a.embed, not a.novk, a.keystore, android_jar=a.android_jar, icon=a.icon, lite=a.lite)
 
 
 if __name__ == "__main__":

@@ -504,7 +504,11 @@ enum { SELMENU_VS, SELMENU_MAIN, SELMENU_SETTINGS, SELMENU_TUNE, SELMENU_TRANS /
        SELMENU_MODE /* after the car's card: SOLO, VERSUS / BATTLE, CAR / SETTINGS */, SELMENU_CAR /* TRANSMISSION, DRESS-UP / PARTS, METER & BGM, DELETE CAR */,
        SELMENU_DEL /* DELETE CAR's question: KEEP or DELETE */, SELMENU_CUSTOM /* CUSTOMIZE: DRESS-UP / PARTS, PAINT COLOR */,
        SELMENU_PLAY_TYPE /* PLAY: Single Player, Local Multi, or Experimental Lab */ };
+#ifdef FURA_LITE
+#define SEL_TWO(m) ((m)->sel_menu == SELMENU_VS || (m)->sel_menu == SELMENU_TUNE || (m)->sel_menu == SELMENU_TRANS || (m)->sel_menu == SELMENU_DEL || (m)->sel_menu == SELMENU_CUSTOM)
+#else
 #define SEL_TWO(m) ((m)->sel_menu == SELMENU_TUNE || (m)->sel_menu == SELMENU_TRANS || (m)->sel_menu == SELMENU_DEL || (m)->sel_menu == SELMENU_CUSTOM) /* (the selectors of two discs) */
+#endif
 static void selmenu_enter(menu_state *m, int kind, int sel);
 static void tg_select_open(menu_state *m);
 static void cardset_open(menu_state *m);
@@ -1263,7 +1267,11 @@ static void draw_topbar(int bars, float fade, const anm_swap *mes) {
  * source, src/storybgm.h; clSeqStdDayTimeSelectThread sets the BGM line to it): the select's
  * race's line, the random one kept where it has none */
 static int bgm_set(const menu_state *m);
+#ifdef FURA_LITE
+static int bgm_source_count(void) { return 3; }
+#else
 static int bgm_source_count(void) { return 3 + dlc_bgm_source_count(); }
+#endif
 void menu_story_song(menu_state *m, int race) {
   if (m->story_pick < 0 || m->story_pick > 111 || race < 0 || race > 1) return;
   int s = bgm_set(m);
@@ -2536,16 +2544,20 @@ static int option_rows(menu_state *m, orow r[16]) {
   r[n++] = (orow){ "VIBRATION", "CONTROLLER RUMBLE: WALL HITS, EXPANSION JOINTS AND TIRE SLIP", OK_RUMBLE, NULL };
   if (m->pad_pair_row) r[n++] = (orow){ "PAIR CONTROLLERS", "OPEN THE SYSTEM CONTROLLER PAIRING AND GRIP ORDER SCREEN (1P - 4P)", OK_ACT, &OPT_PAIR_ID };
   r[n++] = (orow){ "NETWORK OPTIONS", "TOOLS FOR FIXING VERSUS CONNECTION PROBLEMS", OK_NET, NULL };
+#ifndef FURA_LITE
   r[n++] = (orow){ "DLC MANAGER", "ENABLE, DISABLE, SCAN OR UNINSTALL INSTALLED CONTENT PACKS (.F3DLC)", OK_DLC, NULL };
+#endif
   r[n++] = (orow){ "DEBUG OPTIONS", "ADDITIONAL INFORMATION READOUTS", OK_SUB, NULL };
   r[n++] = (orow){ "INFORMATION", "ABOUT THIS PORT", OK_INFO, NULL };
   return n;
 }
 
 static const char *const ASPECT_NAME[MENU_ASPECTS] = { "FREE", "4:3", "16:9" };
+#ifndef FURA_LITE
 static const char *const DEFCAM_NAME[8] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "MOUNTED CAM", "DRIFT CAM", "DRONE CAM", "HOOD", "BUMPER" };
 static const char *const CHASEFEEL_NAME[3] = { "TIGHT", "BALANCED", "LOOSE" };
 static const char *const CHASEDIST_NAME[4] = { "NEAR (ARCADE)", "MEDIUM", "FAR", "HIGH" };
+#endif
 
 /* a page of the game options (MENU_GRAPHICS, m->opt_page): GAMEPLAY how the game plays, DISPLAY how the picture reaches the screen, GRAPHICS what costs the GPU */
 static int page_rows(menu_state *m, int page, orow r[16]) {
@@ -2554,10 +2566,14 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     r[n++] = (orow){ "TIME LIMIT", "OFF: THE RACE TIMER STAYS AT 999 AND NEVER RUNS OUT. IN VERSUS THE HOST'S SETTING COUNTS", OK_SWITCH, &m->timer_on };
     r[n++] = (orow){ "MILEAGE SCREEN", "SHOW THE MILEAGE TALLY AFTER A SINGLE PLAYER GAME", OK_SWITCH, &m->milage_on };
     r[n++] = (orow){ "CAMERA SHAKE", "HOW MUCH THE VIEW SHAKES AT SPEED AND ON ROUGH ROAD. 0% KEEPS IT STEADY", OK_PCT, &m->cam_shake };
+#ifdef FURA_LITE
+    r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER CAMERA", OK_SWITCH, &m->bm_on };
+#else
     r[n++] = (orow){ "DEFAULT CAMERA", "STARTING CAMERA VIEW FOR RACES (CYCLE IN-RACE WITH VIEW BUTTON)", OK_STEP, &m->default_cam, 7, DEFCAM_NAME };
     r[n++] = (orow){ "CAMERA DISTANCE", "GLOBAL DISTANCE FOR ALL CHASE CAMERAS (ARCADE, DYNAMIC & ACTION). PRESS V IN-RACE TO CYCLE", OK_STEP, &m->chase_dist, 3, CHASEDIST_NAME };
     r[n++] = (orow){ "CHASE CAM FEEL", "SPRING STIFFNESS FOR DYNAMIC CHASE & ACTION CAM: LOOSE SWINGS WIDER IN DRIFTS", OK_STEP, &m->chase_feel, 2, CHASEFEEL_NAME };
     r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER AND HOOD CAMERAS", OK_SWITCH, &m->bm_on };
+#endif
     r[n++] = (orow){ "BUMPER CAMERA FOV", "THE BUMPER CAMERA'S FIELD OF VIEW, IN DEGREES FROM TOP TO BOTTOM.\nARCADE IS THE ORIGINAL; HIGHER SEES MORE", OK_STEP, &m->roof_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
     r[n++] = (orow){ "ROTARY BUZZER", "THE TONE THE MAZDA ROTARY CARS SOUND AT THE REV LIMIT, AS IN THE ARCADE", OK_SWITCH, &m->rev_tone_on };
     r[n++] = (orow){ "SPEED CAMERA FLASH", "THE RED FLASH OF THE SPEED CAMERAS IN TIME ATTACK WHEN PASSED FAST, AS IN THE ARCADE", OK_SWITCH, &m->orvis_on };
@@ -3749,13 +3765,21 @@ static void draw_portinfo(const menu_state *m, int clock, int bars, float screen
   if (!tb) hud_ui_text("INFORMATION", 24.0f * k, 40.0f * k, 4.0f, 1, 1, 1, 1);
   /* (a line starting with # is a heading) */
   static const char *const lines[] = {
+#ifdef FURA_LITE
+    "#FURA3DXPLUS LITE Ver. " PORT_VERSION, /* (the version is in the first heading) */
+#else
     "#FURA3DXPLUS Ver. " PORT_VERSION, /* (the version is in the first heading) */
+#endif
     "A NATIVE, CONSOLE-STYLE PORT OF WANGAN MIDNIGHT MAXIMUM TUNE",
     "3DX+ WITH CONTROLLER SUPPORT, OVERHAULED MENUS AND GARAGE,",
     "A MOUNTAIN OF BUGFIXES, RESTORATIONS, AND MORE.",
     "",
     "#CREDITS",
+#ifdef FURA_LITE
+    "FURA3DXPLUS LITE BY FURAHAN. BASED ON SUPER3DX+ BY SMOLDERYGUEST",
+#else
     "FURA3DXPLUS BY FURAHAN. BASED ON SUPER3DX+ BY SMOLDERYGUEST",
+#endif
     "AND RE3DX+ BY ALLANNN-SUDO (MIT LICENCE).",
     "GITHUB.COM/SMOLDERYGUEST/SUPER3DXPLUS",
     "",
@@ -5826,7 +5850,14 @@ static void selmenu_decide(menu_state *m) {
   switch (m->sel_menu) {
   case SELMENU_MAIN:
     if (m->sel == 0) {
+#ifdef FURA_LITE
+      m->lab_active = 0;
+      m->sel_menu = SELMENU_VS;
+      if (m->n_own) have_enter(m);
+      else car_select_enter(m, MENU_MAKER), m->bars = 1;
+#else
       selmenu_enter(m, SELMENU_PLAY_TYPE, 0);
+#endif
     } else if (m->sel == 1) {
       selmenu_enter(m, SELMENU_SETTINGS, 0);
     } else {
@@ -7724,20 +7755,27 @@ static const float *openroam_key(void) { return hud_style() == HUD_STYLE_TOUCH ?
  * FREE DRIVE = VIEW / DOWN / tap; OPEN ROAM = TAB / UP / tap ---- */
 static int free_key_on(const menu_state *m) { return m->screen == MENU_GAME; }
 static void draw_free_key(float screen_w, float screen_h) {
-  const float k = 1.6f, *r = traffic_key(), *o = openroam_key();
+  const float k = 1.6f, *r = traffic_key();
   const char *t = "FREE DRIVE";
-  const char *ot = "OPEN ROAM";
-  float px = 3.0f, opx = 3.0f;
+  float px = 3.0f;
   hud_ui_begin(screen_w, screen_h);
   while (px > 1.6f && hud_ui_text_width(t, px) > (r[2] - 10.0f) * k) px -= 0.2f;
   hud_ui_button(r[0] * k, r[1] * k, r[2] * k, r[3] * k, 0);
   hud_ui_text(t, (r[0] + 0.5f * r[2]) * k - 0.5f * hud_ui_text_width(t, px), (r[1] + 0.5f * r[3]) * k - 3.5f * px, px, 1, 1, 1, 1);
+#ifndef FURA_LITE
+  const float *o = openroam_key();
+  const char *ot = "OPEN ROAM";
+  float opx = 3.0f;
   while (opx > 1.6f && hud_ui_text_width(ot, opx) > (o[2] - 10.0f) * k) opx -= 0.2f;
   hud_ui_button(o[0] * k, o[1] * k, o[2] * k, o[3] * k, 0);
   hud_ui_text(ot, (o[0] + 0.5f * o[2]) * k - 0.5f * hud_ui_text_width(ot, opx), (o[1] + 0.5f * o[3]) * k - 3.5f * opx, opx, 0.72f, 0.95f, 1.0f, 1);
+#endif
   hud_ui_end();
 }
 static void draw_dlc_maps_key(float screen_w, float screen_h) {
+#ifdef FURA_LITE
+  (void)screen_w; (void)screen_h;
+#else
   const float k = 1.6f, *o = openroam_key();
   char ot[32];
   int nm = dlc_freeroam_map_count();
@@ -7748,6 +7786,7 @@ static void draw_dlc_maps_key(float screen_w, float screen_h) {
   hud_ui_button(o[0] * k, o[1] * k, o[2] * k, o[3] * k, 0);
   hud_ui_text(ot, (o[0] + 0.5f * o[2]) * k - 0.5f * hud_ui_text_width(ot, opx), (o[1] + 0.5f * o[3]) * k - 3.5f * opx, opx, 0.72f, 0.95f, 1.0f, 1);
   hud_ui_end();
+#endif
 }
 static void draw_traffic(const menu_state *m, float screen_w, float screen_h) {
   const float k = 1.6f, *r = traffic_key();
@@ -11691,7 +11730,12 @@ static int vs_visible(const menu_state *m, int b) {
   if (b < VS_KEYS && m->vs.kind != MENU_VS_NET && b >= m->vs.n_found) return 0;
   if (b == VS_HOSTNET) return m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF;
   if (b == VS_ADDRBOX) return m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF;
+#ifdef FURA_LITE
+  if (b == VS_AI) return 0;
+  if (b == VS_GARAGE || b == VS_CUSTOM) return m->vs.state == MENU_VS_LOBBY && !m->vs.area_go;
+#else
   if (b == VS_GARAGE || b == VS_CUSTOM || b == VS_AI) return m->vs.state == MENU_VS_LOBBY && !m->vs.area_go; /* (anyone in the lobby) */
+#endif
   if (b == VS_START || b == VS_AUTO) return m->vs.state == MENU_VS_LOBBY && (b == VS_START || m->vs.me != m->vs.host); /* (a player's READY takes the host's START's place) */
   if (b > VS_CONNECT && !vs_host(m)) return 0;
   return b != VS_RAMP_L && b != VS_RAMP_R; /* the area is voted (MENU_VS_AREA) */
@@ -12010,6 +12054,7 @@ static void draw_vs(const menu_state *m, int clock, int bars, float screen_w, fl
     vs_centred("HOST ONLINE", r, 2.6f, 1, 1, 1, 0.95f);
   }
   if (m->vs.state == MENU_VS_LOBBY && !m->vs.area_go) { /* AI DRIVER, CHANGE CAR and CUSTOMIZE CAR, above LEAVE / STOP HOSTING */
+#ifndef FURA_LITE
     static const char *const VS_AI_LAB[6] = {
       "DRIVER: HUMAN", "DRIVER: AI (EASY)", "DRIVER: AI (NORMAL)",
       "DRIVER: AI (HARD)", "DRIVER: AI (EXPERT)", "DRIVER: AI (ACE)"
@@ -12018,6 +12063,7 @@ static void draw_vs(const menu_state *m, int clock, int bars, float screen_w, fl
     vs_button(m, VS_AI, r);
     hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_AI));
     vs_centred(VS_AI_LAB[aid], r, 2.5f, aid ? O[0] : 1.0f, aid ? O[1] : 1.0f, aid ? O[2] : 1.0f, 0.95f);
+#endif
     vs_button(m, VS_GARAGE, r);
     hud_ui_button(r[0], r[1], r[2], r[3], vs_lit(m, VS_GARAGE));
     vs_centred("CHANGE CAR", r, 2.8f, 1, 1, 1, 0.95f);
@@ -12316,11 +12362,13 @@ static void vs_area_step(menu_state *m, const menu_in *in) {
     m->vs.timer = 0; /* (decided: the bar's timer at its 0) */
     return;
   }
+#ifndef FURA_LITE
   if (m->vs.free && !m->vs.voted && m->vs.area_final < 0 && in->tab >= 0) {
     snd_menu(SND_SELECT);
     freeroam_enter(m, MENU_VS_AREA);
     return;
   }
+#endif
   /* the 20 s (debug_time_keep aside): the shown second's ti_count from 9 down */
   if (m->vs.timer > 0 && !m->vs.free) { /* (free drive: no time limit) */
     int was = (m->vs.timer + 59) / 60;
@@ -12701,10 +12749,12 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
       in->view = 1;
       return 1;
     }
+#ifndef FURA_LITE
     if (free_key_on(m) && ch_hit(m, openroam_key())) { /* OPEN ROAM button next to FREE DRIVE */
       in->tab = 1;
       return 1;
     }
+#endif
     if (m->screen == MENU_GAME || m->screen == MENU_VS_SEL) { /* the discs: the one tapped is chosen (on the one already on, decided); between them, nothing */
       int h = disc_hit(m);
       if (h >= 0) in->select = h;
@@ -12721,22 +12771,28 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     return 1;
   }
   if (m->screen == MENU_VS_AREA) { /* DLC MAPS button in Free Drive / Open Roam, or the strip's card */
+#ifndef FURA_LITE
     if (m->vs.free && !m->vs.voted && m->vs.area_final < 0 && ch_hit(m, openroam_key())) {
       in->tab = 1;
       return 1;
     }
+#endif
     int d = area_tap_dir(m);
     if (d == 0) in->ok = 1;
     else if (d != 2) in->dx = d;
     return 1;
   }
-  if (m->screen == MENU_DLC) { /* clickable filter tabs + clickable pack/action rows */
+  if (m->screen == MENU_DLC) { /* clickable filter tabs, scroll buttons, toggle & DEL pills, confirm banner */
     for (int fi = 0; fi < 4; ++fi) {
       float fx = 24.0f + fi * 92.0f;
-      if (x >= fx && x < fx + 84.0f && y >= 66.0f && y < 90.0f) {
+      if (x >= fx && x < fx + 84.0f && y >= 64.0f && y < 92.0f) {
         in->tab = fi;
         return 1;
       }
+    }
+    if (x >= 406.0f && x < 524.0f && y >= 64.0f && y < 92.0f) {
+      in->tab = (m->dlc_filter + 1) & 3;
+      return 1;
     }
     int fidx[DLC_MAX_PACKS];
     int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
@@ -12744,16 +12800,31 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     int sel = m->dlc_row < 0 ? 0 : (m->dlc_row >= rows ? rows - 1 : m->dlc_row);
     int max_vis = 6;
     int start = sel >= max_vis ? sel - max_vis + 1 : 0;
+    if (rows > max_vis && y >= 306.0f && y < 336.0f) {
+      if (x >= 542.0f && x < 582.0f) { in->dy = -1; return 1; }
+      if (x >= 582.0f && x < 622.0f) { in->dy = 1; return 1; }
+    }
+    if (m->dlc_confirm > 0 && m->dlc_confirm <= cnt && x >= 20.0f && x < 620.0f && y >= 352.0f && y < 392.0f) {
+      in->select = m->dlc_confirm - 1;
+      in->view = 1;
+      return 1;
+    }
     float y0 = cnt == 0 ? 220.0f : 112.0f;
     float dy = 33.0f;
     for (int vi = 0; vi < max_vis && start + vi < rows; ++vi) {
       float ry = y0 + vi * dy;
       if (x >= 20.0f && x < 620.0f && y >= ry - 15.0f && y < ry + 15.0f) {
-        in->select = start + vi;
-        in->ok = 1;
+        int idx = start + vi;
+        in->select = idx;
+        if (idx < cnt && x >= 540.0f) in->view = 1;
+        else in->ok = 1;
         return 1;
       }
     }
+    return 1;
+  }
+  if (m->screen == MENU_PORTINFO) {
+    in->ok = 1;
     return 1;
   }
   if (m->screen == MENU_VOLUME) { /* a row, and a level on its bar */
@@ -13707,6 +13778,7 @@ static void step(menu_state *m) {
       return;
     }
   }
+#ifndef FURA_LITE
   if (m->screen == MENU_GAME && (in.tab >= 0 || in.dy < 0)) { /* OPEN ROAM: Unchained Free Drive flow (no barriers + DLC Maps tab) */
     snd_menu(SND_TIME_EXTEND);
     fprintf(stderr, "open roam: on (unchained free drive)\n");
@@ -13721,6 +13793,7 @@ static void step(menu_state *m) {
     m->vs.held = 0;
     return;
   }
+#endif
   if (m->screen == MENU_GAME && (in.view || in.dy > 0)) { /* FREE DRIVE button / VIEW / DOWN on MENU_GAME */
     m->fr_rules = 1; /* ARCADE */
     /* FREE DRIVE (experimental, hidden: the view button on the game mode select, whichever mode is chosen): a versus game of this machine alone (app.c vs_menu), the area and
@@ -14092,6 +14165,39 @@ static int layout_frame(const menu_state *m, int *arrow) {
  * Uses the native 3-disc AT positions with baked sprites for LAN/ONLINE and a matching
  * vector-rendered arcade disc for NPC VERSUS. */
 static void draw_vs_discs(const menu_state *m, int clock, float fade, float screen_w, float screen_h) {
+#ifdef FURA_LITE
+  (void)screen_w; (void)screen_h;
+  const int GLOW = anm_sprite(JID(6378)), DISC = anm_sprite(JID(950)), RIM = anm_sprite(JID(3403));
+  float rcx = 0, rcy = 0, edge[2][2];
+  int resting = 0;
+  for (int i = 0; i < MENU_VS_KINDS; ++i) {
+    const float BIG = 236.0f, SMALL = 118.0f, X0 = 320.0f - 118.0f, X1 = 320.0f + 118.0f;
+    float p = m->from >= 0 ? (float)m->t / MOVE_MODE : 1.0f, so = i == m->sel ? 1.0f : 0.0f;
+    if (m->from >= 0) so = i == m->sel ? p : (i == m->from ? 1.0f - p : 0.0f);
+    float d = SMALL + (BIG - SMALL) * so, box = d * (256.0f / 236.0f);
+    float cx = i == 0 ? X0 - 20.0f * so + 10.0f : X1 + 20.0f * so - 10.0f, cy = 190.6f;
+    edge[i][0] = cx - d * 0.5f, edge[i][1] = cx + d * 0.5f;
+    const float dst[4] = { cx - box * 0.5f, cy - box * 0.5f, cx + box * 0.5f, cy + box * 0.5f }, src[4] = { 0, 0, 256, 256 };
+    const float dim = 0.5f + 0.5f * so, mul[4] = { dim, dim, dim, 1 }, add[4] = { 0, 0, 0, 0 };
+    for (int q = 0; q < 3; ++q) {
+      const int pc = q == 0 ? GLOW : q == 1 ? DISC : RIM;
+      float xf[6], mu[4], ad[4];
+      if (pc < 0 || (q != 1 && so <= 0.0f)) continue;
+      if (q == 1 || !anm_sprite_xf(ID.vs_sel, clock % 60, pc, xf, mu, ad)) {
+        anm_draw_part(pc, src, dst, (q == 1 ? 1.0f : so) * fade);
+        continue;
+      }
+      float sc = box / 256.0f, t[6] = { 0, 0, xf[2] * sc, xf[3] * sc, xf[4] * sc, xf[5] * sc };
+      t[0] = cx - 128.0f * (t[2] + t[4]), t[1] = cy - 128.0f * (t[3] + t[5]);
+      anm_draw_sprite_xf(pc, t, so * mu[3] * fade);
+    }
+    if (i == m->sel && so >= 1.0f) rcx = cx, rcy = cy, resting = 1;
+    int pic = anm_sprite(VS_ICON + 1 + i);
+    if (pic >= 0) anm_draw_part_col(pic, src, dst, mul, add);
+  }
+  if (resting && m->from < 0 && !m->deciding && m->t < 60) anm_draw_ex(ID.vs_sel_ring, m->t, fade, rcx - 138.6f, rcy - 191.7f, NULL, 0);
+  if (edge[0][1] < edge[1][0]) arrows_pair(clock, edge[0][1] + 12.0f, edge[1][0] - 12.0f, 190.6f, fade, m->sel > 0, m->sel < MENU_VS_KINDS - 1);
+#else
   static const float AT[3][3] = { { 139.0f, 376.0f, 554.0f }, { 84.0f, 320.0f, 554.0f }, { 84.0f, 272.0f, 503.0f } };
   const int GLOW = anm_sprite(JID(6378)), DISC = anm_sprite(JID(950)), RIM = anm_sprite(JID(3403));
   const float k = 1.6f;
@@ -14149,6 +14255,7 @@ static void draw_vs_discs(const menu_state *m, int clock, float fade, float scre
   }
   if (resting && m->from < 0 && !m->deciding && m->t < 60) anm_draw_ex(ID.vs_sel_ring, m->t, fade, rcx - 138.6f, rcy - 191.7f, NULL, 0);
   if (sel_d > 0.0f) arrows_pair(clock, rcx - sel_d * 0.5f + 12.0f, rcx + sel_d * 0.5f - 12.0f, rcy, fade, m->sel > 0, m->sel < MENU_VS_KINDS - 1);
+#endif
 }
 
 void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3d)(void *), void *ctx,

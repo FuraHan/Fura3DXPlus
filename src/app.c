@@ -422,6 +422,15 @@ static struct {
 /* whether the camera the picture is drawn from is the chase one (the view the last arcade step read: G.camera is the player's press, which a frame in two (120 Hz) comes before the step that moves the camera, and the car, its halos and the reflections were drawn for the new view from the old one) */
 #define CAM_CHASE() (G.car.view != CAR_VIEW_ROOF || G.car.cinematic)
 /* Map cycle index 0..7 (ARCADE, DYNAMIC, ACTION, NO HESI, DRIFT, DRONE, HOOD, BUMPER) <-> CAR_VIEW_* */
+#ifdef FURA_LITE
+#define CAM_CYCLE_COUNT 2
+static const int CAM_CYCLE_VIEW[CAM_CYCLE_COUNT] = {
+  CAR_VIEW_BEHIND, CAR_VIEW_ROOF
+};
+static const char *const CAM_CYCLE_NAME[CAM_CYCLE_COUNT] = {
+  "CHASE CAM", "BUMPER CAM"
+};
+#else
 #define CAM_CYCLE_COUNT 8
 static const int CAM_CYCLE_VIEW[CAM_CYCLE_COUNT] = {
   CAR_VIEW_BEHIND, CAR_VIEW_CHASE, CAR_VIEW_ACTION, CAR_VIEW_NOHESI,
@@ -431,6 +440,7 @@ static const char *const CAM_CYCLE_NAME[CAM_CYCLE_COUNT] = {
   "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "MOUNTED CAM",
   "DRIFT CAM", "DRONE CAM", "HOOD CAM", "BUMPER CAM"
 };
+#endif
 static double cam_toast_at = 0.0;
 static char cam_toast_msg[48] = { 0 };
 static double now_ms(void);
@@ -1882,11 +1892,19 @@ static int options_load(void) {
   int of = 1; /* (SPEED CAMERA FLASH, after it: on unless the file says otherwise) */
   if (n >= 3 && fscanf(f, " orvisflash %d", &of) == 1) G.menu.orvis_on = of != 0;
   int dc = 0, cf = 1, cd = 0, lb = 0;
+#ifdef FURA_LITE
+  (void)dc; (void)cf; (void)cd; (void)lb;
+  G.menu.default_cam = 0;
+  G.menu.chase_feel = 1;
+  G.menu.chase_dist = 0;
+  G.camera = 0;
+#else
   if (n >= 3 && fscanf(f, " defaultcam %d", &dc) == 1 && dc >= 0 && dc < CAM_CYCLE_COUNT) G.menu.default_cam = dc;
   if (n >= 3 && fscanf(f, " chasefeel %d", &cf) == 1 && cf >= 0 && cf < 3) G.menu.chase_feel = cf;
   if (n >= 3 && fscanf(f, " chasedist %d", &cd) == 1 && cd >= 0 && cd < 4) G.menu.chase_dist = cd;
   if (n >= 3 && fscanf(f, " lastbgm %d", &lb) == 1 && lb >= 0 && lb < 128) G.menu.bgm = lb;
   G.camera = G.menu.default_cam % CAM_CYCLE_COUNT;
+#endif
   car_view(CAM_CYCLE_VIEW[G.camera]);
   car_chase_feel(G.menu.chase_feel);
   car_chase_dist(G.menu.chase_dist);
@@ -3012,6 +3030,10 @@ static void sync_hood_bounds(const wpk_scene *model) {
   car_hood_bounds(max_y, max_z);
 }
 
+#ifdef FURA_LITE
+void app_cam_dist_cycle(void) {}
+void app_cinematic_toggle(void) {}
+#else
 void app_cam_dist_cycle(void) {
   static const char *const DIST_TOAST[4] = {
     "CAM DIST: NEAR (ARCADE)",
@@ -3032,6 +3054,7 @@ void app_cinematic_toggle(void) {
   else if (r == 0) cam_toast_text("CINEMATIC OFF");
   else cam_toast_text("STOP CAR FOR CINEMATIC CAM");
 }
+#endif
 
 static void freeroam_cleanup(void) {
   car_custom_map_detach();
@@ -3273,7 +3296,9 @@ void app_input(int kind, int code, int down, int repeat) {
   if (race >= 0 && !repeat) kb_track(RACE_KEY[race], down);
   if (app_racing()) {
     if (race >= 0 && !repeat) app_key(RACE_KEY[race], down); /* (app_key lets go always, presses only in a race) */
+#ifndef FURA_LITE
     else if (down && !repeat && kind == BIND_PAD && code == BP_BACK) app_cinematic_toggle(); /* SELECT / Switch - : stationary cinematic cam */
+#endif
     return;
   }
   if (race >= 0 && !down) app_key(RACE_KEY[race], 0); /* a key let go after the race has ended */
@@ -8794,7 +8819,7 @@ static void app_frame_body(float dt) {
   hud_input(&G.hud, &in);
   { /* test: MT3DX_ROOF=1 starts in the roof view; MT3DX_CAM=0..7 starts in ARCADE/DYNAMIC/ACTION/NOHESI/DRIFT/DRONE/HOOD/BUMPER */
     static int roof_done;
-    if (getenv("MT3DX_ROOF") && !roof_done && app_racing()) roof_done = 1, G.camera = 7, car_view(CAR_VIEW_ROOF);
+    if (getenv("MT3DX_ROOF") && !roof_done && app_racing()) roof_done = 1, G.camera = CAM_CYCLE_COUNT - 1, car_view(CAR_VIEW_ROOF);
     const char *cam_env = getenv("MT3DX_CAM");
     if (cam_env && !roof_done && app_racing()) {
       int ci = atoi(cam_env) % CAM_CYCLE_COUNT;
@@ -8809,13 +8834,17 @@ static void app_frame_body(float dt) {
     if (tg == -2) tg = getenv("MT3DX_CAMTOGGLE") ? atoi(getenv("MT3DX_CAMTOGGLE")) : -1;
     if (tg >= 0 && app_racing() && G.race_frames == tg) G.hud.camera_pressed++;
   }
+#ifndef FURA_LITE
   car_chase_feel(G.menu.chase_feel);
   car_chase_dist(G.menu.chase_dist);
+#endif
   if (G.hud.camera_pressed) {
     car_cinematic_clear();
     G.camera = (G.camera + 1) % CAM_CYCLE_COUNT;
     car_view(CAM_CYCLE_VIEW[G.camera]);
+#ifndef FURA_LITE
     cam_toast_show(G.camera);
+#endif
     G.hud.camera_pressed = 0;
   }
   if (G.hud.trans_pressed) {

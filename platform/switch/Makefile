@@ -36,6 +36,7 @@ include $(DEVKITPRO)/libnx/switch_rules
 # project metadata and sources
 # ----------------------------------------------------------------------------
 USE_DEKO3D	?=	1
+FURA_LITE	?=	0
 
 ifeq ($(USE_DEKO3D),1)
 ifeq ($(DEBUG_BENCH),1)
@@ -44,6 +45,12 @@ APP_TITLEID	:=	0100F4A03D00DC00
 TARGET	:=	Fura3DXPlus-dk-debug
 BUILD	:=	build-dk-debug
 DEFINES	+=	-DFURA_SWITCH_DEBUG
+else ifeq ($(FURA_LITE),1)
+APP_TITLE	:=	Fura3DXPlus Lite
+APP_TITLEID	:=	0100F4A03D000001
+TARGET	:=	Fura3DXPlusLite
+BUILD	:=	build-lite
+DEFINES	+=	-DFURA_LITE
 else
 APP_TITLE	:=	Fura3DXPlus
 APP_TITLEID	:=	0100F4A03D000000
@@ -60,6 +67,12 @@ APP_TITLEID	:=	0100F4A03D00DB00
 TARGET	:=	Fura3DXPlus-debug
 BUILD	:=	build-debug
 DEFINES	+=	-DFURA_SWITCH_DEBUG
+else ifeq ($(FURA_LITE),1)
+APP_TITLE	:=	Fura3DXPlus Lite
+APP_TITLEID	:=	0100F4A03D000001
+TARGET	:=	Fura3DXPlusLite-mesa
+BUILD	:=	build-lite-mesa
+DEFINES	+=	-DFURA_LITE
 else
 APP_TITLE	:=	Fura3DXPlus-mesa
 APP_TITLEID	:=	0100F4A03D000000
@@ -69,6 +82,9 @@ endif
 GFX_DEF		:=	-DWMMT_EGL
 GFX_LIBS	:=	$(SDL_LIBS) -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lz -lnx -lm -lpthread -lstdc++
 EXCL_CFILES	:=	main_sdl.c net_stub.c dkgl.c dkgl_dksh.c
+endif
+ifeq ($(FURA_LITE),1)
+EXCL_CFILES	+=	ai.c dlc.c collide.c
 endif
 APP_AUTHOR	:=	FuraHan
 APP_VERSION	:=	1.3.0
