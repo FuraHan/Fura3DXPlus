@@ -73,16 +73,24 @@ def data_status():
     return ready, info
 
 
-def platform_status():
-    android_dir = os.path.join(OUTPUT_DIR, "android")
+def gui_step(cur, total, msg):
+    """Emit structured progress marker for the Fura3DXPlus Setup GUI when FURA_GUI=1."""
+    if os.environ.get("FURA_GUI"):
+        print("[FURA_STEP %d/%d] %s" % (cur, total, msg), flush=True)
+
+
+def platform_status(lite=False):
+    base = os.path.join(OUTPUT_DIR, "lite") if lite else OUTPUT_DIR
+    bin_base = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
+    android_dir = os.path.join(base, "android")
     checks = {
-        "linux": os.path.isfile(os.path.join(OUTPUT_DIR, "linux", "Fura3DXPlus")),
-        "windows": os.path.isfile(os.path.join(OUTPUT_DIR, "windows", "Fura3DXPlus.exe")),
-        "macos": os.path.isfile(os.path.join(OUTPUT_DIR, "macos", "Fura3DXPlus.app", "Contents", "MacOS", "Fura3DXPlus")),
-        "switch": os.path.isfile(os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus", "Fura3DXPlus.nro")),
+        "linux": os.path.isfile(os.path.join(base, "linux", bin_base)),
+        "windows": os.path.isfile(os.path.join(base, "windows", bin_base + ".exe")),
+        "macos": os.path.isfile(os.path.join(base, "macos", bin_base + ".app", "Contents", "MacOS", bin_base)),
+        "switch": os.path.isfile(os.path.join(base, "switch", bin_base, bin_base + ".nro")),
         "android": (
-            os.path.isfile(os.path.join(android_dir, "Fura3DXPlus.apk"))
-            or os.path.isfile(os.path.join(android_dir, "Fura3DXPlus-noembed.apk"))
+            os.path.isfile(os.path.join(android_dir, bin_base + ".apk"))
+            or os.path.isfile(os.path.join(android_dir, bin_base + "-noembed.apk"))
         ),
     }
     return checks
@@ -320,8 +328,8 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
     return 0
 
 
-def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None, embed=True, novk=False):
-    """Compile and stage each selected platform into output/<platform>/ without duplicating output/data/."""
+def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None, embed=True, novk=False, lite=False):
+    """Compile and stage each selected platform into output/[lite/]<platform>/ without duplicating output/data/."""
     if not jobs:
         jobs = os.cpu_count() or 2
     missing_gen = [f for f in B.GENERATED if not os.path.isfile(os.path.join(ROOT, f))]
@@ -330,33 +338,39 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
         say("Run Data conversion first (Mode 1 or Mode 3) so generated headers & phys_rc.c exist.")
         return 1
 
-    say("\n--- Step: Build Platform Outputs (%s) ---" % ", ".join(targets))
+    ed = "Lite" if lite else "Full"
+    say("\n--- Step: Build Platform Outputs [%s] (%s) ---" % (ed, ", ".join(targets)))
+    total_steps = len(targets) + 1
+    gui_step(1, total_steps, "Checking tools for %s..." % ", ".join(targets))
     if not ensure_platform_tools(targets, auto_yes=auto_yes):
         return 1
 
-    for t in targets:
-        say("\n>>> Building target: %s" % t)
+    for idx, t in enumerate(targets, 1):
+        gui_step(idx + 1, total_steps, "Building %s (%s)..." % (t, ed))
+        say("\n>>> Building target: %s (%s)" % (t, ed))
         t0 = time.time()
         if t == "switch":
-            B.switch_build(icon_arg)
+            B.switch_build(icon_arg, lite=lite)
         elif t == "android":
-            B.android_build(embed=embed, icon_arg=icon_arg, novk=novk)
+            B.android_build(embed=embed, icon_arg=icon_arg, novk=novk, lite=lite)
         else:
-            B.build_exe(t, None, opt, jobs)
-            B.package(t)
-        say("<<< %s finished in %.1f s" % (t, time.time() - t0))
+            B.build_exe(t, None, opt, jobs, lite=lite)
+            B.package(t, lite=lite)
+        say("<<< %s (%s) finished in %.1f s" % (t, ed, time.time() - t0))
 
+    base_out = os.path.join(OUTPUT_DIR, "lite") if lite else OUTPUT_DIR
+    bin_base = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
     say("\n============================================================")
-    say("All requested platform builds are ready under: %s" % OUTPUT_DIR)
+    say("All requested %s platform builds are ready under: %s" % (ed, base_out))
     say("  Shared data : %s" % DATA_DIR)
     say("  Shared save : %s" % SAVE_DIR)
     for t in targets:
         if t == "switch":
-            say("  switch      : %s" % os.path.join(OUTPUT_DIR, "switch", "Fura3DXPlus", "Fura3DXPlus.nro"))
+            say("  switch      : %s" % os.path.join(base_out, "switch", bin_base, bin_base + ".nro"))
         elif t == "android":
-            say("  android     : %s" % os.path.join(OUTPUT_DIR, "android", "Fura3DXPlus.apk" if embed else "Fura3DXPlus-noembed.apk"))
+            say("  android     : %s" % os.path.join(base_out, "android", (bin_base + ".apk") if embed else (bin_base + "-noembed.apk")))
         else:
-            say("  %-11s : %s" % (t, os.path.join(OUTPUT_DIR, t)))
+            say("  %-11s : %s" % (t, os.path.join(base_out, t)))
     say("============================================================")
     return 0
 
@@ -525,6 +539,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("arcade", nargs="?", help="Optional path to WMMT 3DX+ arcade dump folder (with main and data/)")
     ap.add_argument("--mode", choices=["data", "build", "both", "tools"], help="Non-interactive action mode")
+    ap.add_argument("--edition", choices=["full", "lite"], default="full", help="Edition to build: full (all features) or lite (100%% vanilla Super3DX+ + platform/net fixes)")
+    ap.add_argument("--lite", action="store_true", help="Alias for --edition lite")
     ap.add_argument("--platforms", default="host", help="Comma-separated targets: host, linux, windows, macos, switch, android, all")
     ap.add_argument("--embed", action="store_true", help="Android: embed output/data/ inside standalone APK (default)")
     ap.add_argument("--no-embed", action="store_true", help="Android: lightweight APK without embedded data (push via adb)")
@@ -537,6 +553,7 @@ def main():
     ap.add_argument("-y", "--yes", dest="auto_yes", action="store_true", help="Auto-confirm tool download prompts")
     ap.add_argument("--icon", metavar="IMAGE_PATH", help="Optional custom Switch icon image (PNG/JPG/WEBP -> 256x256 baseline JPEG), or 'default'")
     args = ap.parse_args()
+    is_lite = bool(args.lite or args.edition == "lite")
 
     try:
         if not args.mode:
@@ -546,21 +563,29 @@ def main():
             sys.exit(interactive_main(args))
         if args.mode == "tools":
             plats = parse_platforms_arg(args.platforms)
+            gui_step(1, 3, "Checking Python & media tools...")
             ensure_data_tools(auto_yes=args.auto_yes)
+            gui_step(2, 3, "Checking platform compilers & SDKs...")
             ok = ensure_platform_tools(plats, auto_yes=args.auto_yes)
+            gui_step(3, 3, "Running doctor check...")
             B.doctor()
             sys.exit(0 if ok else 1)
         if args.mode == "data":
-            sys.exit(run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes))
+            gui_step(1, 2, "Converting shared game data (output/data/)...")
+            rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
+            if rc == 0:
+                gui_step(2, 2, "Game data ready!")
+            sys.exit(rc)
         if args.mode == "build":
             plats = parse_platforms_arg(args.platforms)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite))
         if args.mode == "both":
             plats = parse_platforms_arg(args.platforms)
+            gui_step(1, len(plats) + 2, "Converting shared game data (output/data/)...")
             rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
             if rc != 0:
                 sys.exit(rc)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite))
     except KeyboardInterrupt:
         sys.exit("\nStopped. Nothing is broken: run setup again whenever you like.")
 

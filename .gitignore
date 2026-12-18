@@ -77,3 +77,8 @@ __pycache__/
 # local loose reference/icon source files and captured UI screenshots not part of the repo
 /*.png
 /ui-reference/screenshots/
+
+# Rust Setup GUI build artifacts
+/tools/setup_gui/target/
+/Fura3DXPlus-Setup
+/Fura3DXPlus-Setup.exe

@@ -91,6 +91,7 @@ Full index: [`docs/README.md`](docs/README.md). Each custom **Fura3DXPlus** subs
 ### Feature Guides (`docs/features/`)
 | Guide | Covers |
 |---|---|
+| [`docs/features/LITE_EDITION_AND_SETUP_GUI.md`](docs/features/LITE_EDITION_AND_SETUP_GUI.md) | **`Fura3DXPlus Lite`** (`-DFURA_LITE`, 100% vanilla Super3DX+ v1.2.3 + Switch `deko3d` & net fixes) & cross-platform Rust `eframe`/`egui` Setup GUI (`tools/setup_gui/`) |
 | [`docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md) | Open Free Roam & custom `.F3DLC` open-world maps (`v1.3.0`): `WCL2` collision, authentic `CMachine` momentum projection, `DLC MAPS` carousel, `pack_custom_map.py` & Blender exporter |
 | [`docs/features/LOCAL_MULTIPLAYER.md`](docs/features/LOCAL_MULTIPLAYER.md) | 2P/3P/4P split-screen architecture, per-player split-screen audio (`v1.2.1`), per-slot HUD & blink timers, Switch pad-only & controller pairing, handheld pacing fixes |
 | [`docs/features/EXPERIMENTAL_LAB.md`](docs/features/EXPERIMENTAL_LAB.md) | Sandboxed **Experimental Lab** (`v1.2.0`): presets & sliders for Car/Traffic Size, Camera Scale, Speed Penalty, Power, Tire Grip, Turning, Game Speed, scaled hitboxes/shadows/effects/lamps |

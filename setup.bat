@@ -11,6 +11,14 @@ if not exist "setup.py" (
   exit /b 1
 )
 
+if "%~1"=="--cli" goto run_cli
+if "%~1"=="" (
+  if exist "Fura3DXPlus-Setup.exe" ( start "" "Fura3DXPlus-Setup.exe" & exit /b 0 )
+  if exist "output\Fura3DXPlus-Setup.exe" ( start "" "output\Fura3DXPlus-Setup.exe" & exit /b 0 )
+  if exist "tools\setup_gui\target\release\Fura3DXPlus-Setup.exe" ( start "" "tools\setup_gui\target\release\Fura3DXPlus-Setup.exe" & exit /b 0 )
+)
+:run_cli
+
 set "PY="
 if exist ".super3dx\venv\Scripts\python.exe" set PY=".super3dx\venv\Scripts\python.exe"
 if not defined PY python --version >nul 2>nul && set "PY=python"

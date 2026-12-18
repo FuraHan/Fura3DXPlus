@@ -8,6 +8,7 @@ Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **
 
 | Guide | Covers |
 |---|---|
+| [`LITE_EDITION_AND_SETUP_GUI.md`](features/LITE_EDITION_AND_SETUP_GUI.md) | **`Fura3DXPlus Lite`** (`-DFURA_LITE`, 100% vanilla Super3DX+ v1.2.3 + Switch `deko3d`, Android Vulkan/keyboard & ZeroTier fixes) and cross-platform Rust `egui` Setup GUI (`tools/setup_gui/`) |
 | [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md) | Open Free Roam (`v1.3.0`), `.F3DLC` custom open-world maps (`WPK2` + `WCL2`), authentic `phys_rc.c` momentum projection, `DLC MAPS` card carousel, `pack_custom_map.py` & Blender exporter |
 | [`LOCAL_MULTIPLAYER.md`](features/LOCAL_MULTIPLAYER.md) | 2P/3P/4P split-screen architecture, per-player split-screen audio (`v1.2.1`), per-slot HUD & blink timers, Switch pad-only & native controller pairing, handheld pacing fixes |
 | [`AI_NPC.md`](features/AI_NPC.md) | 5-layer tactical AI (`ai.c`), Stanley + yaw-rate PD controller (`car.c`), WMMT 3DX+ course HP meta, pack diversity, `NPC VERSUS` |

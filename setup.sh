@@ -10,6 +10,16 @@ if [ ! -f "setup.py" ]; then
   exit 1
 fi
 
+if [ "$1" = "--cli" ]; then
+  shift
+elif [ "$#" -eq 0 ] && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] || [ "$(uname -s)" = "Darwin" ]; }; then
+  for gui_bin in "./Fura3DXPlus-Setup" "./output/Fura3DXPlus-Setup" "./tools/setup_gui/target/release/Fura3DXPlus-Setup"; do
+    if [ -x "$gui_bin" ]; then
+      exec "$gui_bin"
+    fi
+  done
+fi
+
 if [ -x ".super3dx/venv/bin/python" ]; then
   exec .super3dx/venv/bin/python setup.py "$@"
 fi
