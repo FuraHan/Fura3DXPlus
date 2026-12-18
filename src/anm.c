@@ -8,6 +8,12 @@
 #include <zlib.h>
 
 #include "gl.h"
+#ifndef FURA_LITE
+#include "fura_discs_bin.h"
+#define EMB_N FURA_EMB_SPRITE_COUNT
+#else
+#define EMB_N 0
+#endif
 
 typedef struct {
   uint16_t sprite, blend; /* 0 alpha, 1 added, 2 subtracted (clDrawBuffer::draw's modes 1, 3) */
@@ -32,6 +38,7 @@ static struct {
   uint32_t clock;
   FILE *file, *xfile; /* menu.bin, and the optional menu_extra.bin */
   uint8_t *ext;       /* 1: the sprite's pixels are in xfile */
+  const uint8_t **emb;  /* embedded (built-in) zlib pixels when set: Fura's own discs/titles for data folders that lack them */
   float (*size)[2];
   int *ids; /* the arcade's sprite id of each packed sprite */
   uint16_t (*cols)[2]; /* on a wide screen: its first and past-last columns with any opacity, once up */
@@ -105,16 +112,17 @@ static void extra_load(const char *data_dir) {
   FILE *f = fopen(path, "rb");
   uint32_t n, total = A.nsprites;
   if (!f) return;
-  if (!read_all(f, magic, 4) || memcmp(magic, "WMN3", 4) || !read_all(f, &n, 4) || n > 4096 || A.nsprites + n > 65535) goto bad;
-  A.ext = calloc(A.nsprites + n, 1);
-  A.tex = realloc(A.tex, (A.nsprites + n) * sizeof *A.tex);
-  A.offset = realloc(A.offset, (A.nsprites + n) * sizeof *A.offset);
-  A.zsize = realloc(A.zsize, (A.nsprites + n) * sizeof *A.zsize);
-  A.used = realloc(A.used, (A.nsprites + n) * sizeof *A.used);
-  A.size = realloc(A.size, (A.nsprites + n) * sizeof *A.size);
-  A.ids = realloc(A.ids, (A.nsprites + n) * sizeof *A.ids);
-  A.cols = realloc(A.cols, (A.nsprites + n) * sizeof *A.cols);
-  if (!A.ext || !A.tex || !A.offset || !A.zsize || !A.used || !A.size || !A.ids || !A.cols) goto bad;
+  if (!read_all(f, magic, 4) || memcmp(magic, "WMN3", 4) || !read_all(f, &n, 4) || n > 4096 || A.nsprites + n + EMB_N > 65535) goto bad;
+  A.ext = calloc(A.nsprites + n + EMB_N, 1);
+  A.emb = calloc(A.nsprites + n + EMB_N, sizeof *A.emb);
+  A.tex = realloc(A.tex, (A.nsprites + n + EMB_N) * sizeof *A.tex);
+  A.offset = realloc(A.offset, (A.nsprites + n + EMB_N) * sizeof *A.offset);
+  A.zsize = realloc(A.zsize, (A.nsprites + n + EMB_N) * sizeof *A.zsize);
+  A.used = realloc(A.used, (A.nsprites + n + EMB_N) * sizeof *A.used);
+  A.size = realloc(A.size, (A.nsprites + n + EMB_N) * sizeof *A.size);
+  A.ids = realloc(A.ids, (A.nsprites + n + EMB_N) * sizeof *A.ids);
+  A.cols = realloc(A.cols, (A.nsprites + n + EMB_N) * sizeof *A.cols);
+  if (!A.ext || !A.emb || !A.tex || !A.offset || !A.zsize || !A.used || !A.size || !A.ids || !A.cols) goto bad;
   for (uint32_t k = 0; k < n; ++k) {
     int id;
     uint16_t wh[2];
@@ -131,6 +139,18 @@ static void extra_load(const char *data_dir) {
     A.ids[i] = id, A.offset[i] = off, A.zsize[i] = z, A.ext[i] = 1;
     A.size[i][0] = wh[0], A.size[i][1] = wh[1];
   }
+#ifndef FURA_LITE
+  for (int e = 0; e < EMB_N; ++e) { /* built-in art for ids the data folder's file lacks */
+    const fura_emb_sprite *es = &FURA_EMB_SPRITES[e];
+    int have = 0;
+    for (uint32_t j = 0; j < total && !have; ++j) have = A.ids[j] == es->id;
+    if (have) continue;
+    uint32_t i = total++;
+    A.tex[i] = 0, A.used[i] = 0, A.cols[i][0] = A.cols[i][1] = 0;
+    A.ids[i] = es->id, A.offset[i] = 0, A.zsize[i] = es->zsize, A.ext[i] = 1, A.emb[i] = es->zdata;
+    A.size[i][0] = es->w, A.size[i][1] = es->h;
+  }
+#endif
   A.nsprites = total;
   A.xfile = f;
   extra_anims(f);
@@ -211,7 +231,9 @@ static GLuint texture(int i) {
   unsigned char *px = malloc(n), *z = A.zsize[i] ? malloc(A.zsize[i]) : NULL;
   uLongf got = (uLongf)n;
   FILE *src = A.ext && A.ext[i] ? A.xfile : A.file;
-  int ok = px && fseek(src, A.offset[i], SEEK_SET) == 0 &&
+  int ok;
+  if (A.emb && A.emb[i]) ok = px && uncompress(px, &got, A.emb[i], A.zsize[i]) == Z_OK && got == n;
+  else ok = px && fseek(src, A.offset[i], SEEK_SET) == 0 &&
            (A.zsize[i] ? z && read_all(src, z, A.zsize[i]) && uncompress(px, &got, z, A.zsize[i]) == Z_OK && got == n
                        : read_all(src, px, n));
   free(z);
