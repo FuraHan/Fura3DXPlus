@@ -82,7 +82,7 @@ hooks in `src/app.h` rather than assuming a desktop PC keyboard or display:
 See [`docs/README.md`](README.md) for the complete documentation index:
 
 - **Features (`docs/features/`):**
-  - [Fura3DXPlus Lite (`-DFURA_LITE`) & Rust Setup GUI](features/LITE_EDITION_AND_SETUP_GUI.md)
+  - [Fura3DXPlus Lite (`-DFURA_LITE`) & Rust Setup GUI (`v1.3.1`)](features/LITE_EDITION_AND_SETUP_GUI.md)
   - [Open Free Roam & Custom `.F3DLC` Open-World Maps (`v1.3.0`)](features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)
   - [Local Split-Screen Multiplayer (2P–4P)](features/LOCAL_MULTIPLAYER.md)
   - [Experimental Lab (`v1.2.0`)](features/EXPERIMENTAL_LAB.md)
@@ -96,6 +96,7 @@ See [`docs/README.md`](README.md) for the complete documentation index:
   - [Nintendo Switch 1 Port, Icon & Runtime Hardening](platforms/SWITCH.md)
   - [Nintendo Switch `deko3d` Backend (`dkgl`, Default)](platforms/DEKO3D_SWITCH.md)
   - [Android Support & Tabletop Face-to-Face Split-Screen](platforms/ANDROID.md)
+- **Performance:** [Optimization Audit (build time & runtime)](OPTIMIZATION.md)
 
 ## Conventions
 

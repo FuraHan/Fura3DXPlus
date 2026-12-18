@@ -18,6 +18,12 @@
 - Menus: use `menu_in`, `draw_optlist`, touch hitboxes must exist for every custom button (see `docs/UI_REFERENCE.md`).
 
 ## Session log
+### Agent manuals + optimization audit (2026-12-18)
+- Added `CLAUDE.md` (imports `AGENTS.md` + `HANDOVER.md`, plus Claude-only rules: commit policy, reading budget, build/test facts). `AGENTS.md` gained an editions note, a **Task → docs** routing table, a large/generated-files list and repo-map rows for `tools/setup_gui/` and `test/`.
+- New `docs/OPTIMIZATION.md` (linked from README, docs/README, ARCHITECTURE, AGENTS).
+- Build speedups (verified): Switch `make -j` (header-touch rebuild 28 s → 14 s); `build.py exe` uses `-MMD` `.d` files (touching `collide.h` recompiles 3 files instead of 42); Android `build_apk.py` compiles per-object in parallel into `build/android*/obj/game/` (17 s → 7 s cold, 2 s no-op).
+- Observed in a headless Linux shot of MENU_VS_SEL (37): a noisy strip at the very top of the frame; not investigated (unrelated to the build-script changes).
+
 ### Commit + v1.3.1 release (2026-12-18)
 - Split post-v1.3.0 work into 6 commits (lite, setup GUI, touch, switch fixes, embedded discs, handover) and pushed `main`.
 - Bumped version to 1.3.1 (`src/menu.h` PORT_VERSION, Switch Makefile/`build_switch.py`, Android version code 14, macOS plist, setup GUI); ROADMAP: added `v1.3.1` as released, Custom Routes moved to `v1.3.2`, Replay/QoL to `v1.3.3`; CHANGELOG_FURA `v1.3.1` entry. Tagged `v1.3.1`.
@@ -34,7 +40,8 @@
 ## Open items / ideas
 - Hardware-verify Switch fixes above (white UI, DLC map textures, route indicator).
 - P2P online NAT traversal deferred by the user.
-- Roadmap: see `docs/ROADMAP.md` if present.
+- Runtime optimizations awaiting hardware tests (see `docs/OPTIMIZATION.md` R1–R4): narrower deko3d copy barriers, one batched upload barrier, Switch background loader, menu sprite pre-warm. Do R1/R2 only after the white-texture fix is confirmed on hardware.
+- Roadmap: see `ROADMAP.md`.
 
 ## Handy commands
 ```bash

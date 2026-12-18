@@ -43,6 +43,7 @@ Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **
 | [`INPUT.md`](INPUT.md) | Keyboard, gamepad, steering wheel / FFB, touch, and HUD options reference |
 | [`VERSUS.md`](VERSUS.md) | LAN/Online Versus hosting, netcode, protocol versions, and firewall notes |
 | [`TESTING.md`](TESTING.md) | Headless test hooks (`MT3DX_*`), local multi-client VS testing, C unit tests |
+| [`OPTIMIZATION.md`](OPTIMIZATION.md) | Optimization audit: implemented build speedups, planned Switch runtime work (deko3d barriers, background loader), and measured non-wins |
 | [`BUILDS.md`](BUILDS.md) | Known arcade dump builds (Japan vs Export 3DX+), address maps, and engine notes |
 | [`RECORDS.md`](RECORDS.md) | Sharing Time Attack `.rec` record files |
 | [`STAGEFX.md`](STAGEFX.md) | Oncoming traffic and moving stage scenery (`src/stagefx.c`) |

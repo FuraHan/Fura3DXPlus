@@ -5,6 +5,16 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## Unreleased
+
+### Build Speedups
+- **Switch:** `build.py switch` runs `make -j<cpus>` (header-touch rebuild 28 s → 14 s).
+- **Desktop:** `build.py exe` tracks real header dependencies (`-MMD` `.d` files), so touching a header rebuilds only the files that include it.
+- **Android:** `build_apk.py` compiles one object per source in parallel and reuses unchanged ones (17 s → 7 s cold, 2 s with nothing changed).
+- Added [`docs/OPTIMIZATION.md`](docs/OPTIMIZATION.md) and the agent manual `CLAUDE.md`.
+
+---
+
 ## v1.3.1 (2026-12-18)
 
 ### Fura3DXPlus Lite & Setup GUI
