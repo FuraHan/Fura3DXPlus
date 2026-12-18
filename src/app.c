@@ -1905,6 +1905,8 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " lastbgm %d", &lb) == 1 && lb >= 0 && lb < 128) G.menu.bgm = lb;
   int cp = 1; /* (CUSTOM MAP PHYSICS, after it: NATIVE unless the file says CLASSIC) */
   if (n >= 3 && fscanf(f, " cmapphys %d", &cp) == 1) G.menu.cmap_phys = cp != 0;
+  int rtr = 1; /* (Open Roam's TRAFFIC, after it: on unless the file says off) */
+  if (n >= 3 && fscanf(f, " roamtraffic %d", &rtr) == 1) G.menu.roam_traffic = rtr != 0;
   G.camera = G.menu.default_cam % CAM_CYCLE_COUNT;
 #endif
   car_view(CAM_CYCLE_VIEW[G.camera]);
@@ -1928,8 +1930,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[107] = { -1 };
-  int now[107] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[108] = { -1 };
+  int now[108] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1965,6 +1967,7 @@ static void options_save(void) {
   now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far, now[101] = G.menu.orvis_on;
   now[102] = G.menu.default_cam, now[103] = G.menu.chase_feel, now[104] = G.menu.chase_dist, now[105] = G.menu.bgm;
   now[106] = G.menu.cmap_phys;
+  now[107] = G.menu.roam_traffic;
   now[12] = G.menu.aa_mode == 2; /* (the option line's 4X, as it was) */
   if (G.options_global && !memcmp(now, last, sizeof now)) return;
   char path[1100];
@@ -2024,6 +2027,7 @@ static void options_save(void) {
   fprintf(f, "chasedist %d\n", now[104]);
   fprintf(f, "lastbgm %d\n", now[105]);
   fprintf(f, "cmapphys %d\n", now[106]);
+  fprintf(f, "roamtraffic %d\n", now[107]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -6119,6 +6123,7 @@ static void menu_frame(float dt, double frame_start) {
       static const int CITY_COURSE[5] = { 0, 7, 9, 6, 8 }; /* Tokyo C1, Osaka, Hakone, Nagoya, Fukuoka */
       int c = CITY_COURSE[G.menu.fr_map < 0 ? 0 : G.menu.fr_map];
       car_set_freeroam_unchained(G.menu.fr_rules == 0);
+      car_set_roam_traffic(G.menu.roam_traffic);
       G.fr_active = 1;
       G.fr_custom_map = 0;
       G.menu.zone = G.menu.fr_tod ? 1 : 0;
@@ -6156,6 +6161,7 @@ static void menu_frame(float dt, double frame_start) {
           sp_pos = at_pos, sp_yaw = at_pos[3]; /* (test: start anywhere, in the manifest's units: metres, degrees) */
         car_set_ta_traffic(0);
         car_set_freeroam_unchained(1);
+        car_set_roam_traffic(1); /* (a DLC map: its traffic is not done yet; the course's under it is not shown) */
         car_set_rivals(NULL, 0);
         car_set_ten(0, 0, NULL, 0);
         if (car_start(&G.car, 4, G.menu.manual, &spec) != 0) {
@@ -6394,6 +6400,7 @@ static void menu_frame(float dt, double frame_start) {
     else { G.menu.lab_active = 0; car_lab_reset(); }
     int race_manual = (vs && G.menu.vs.ai_driver > 0) ? 0 : G.menu.manual;
     car_set_freeroam_unchained(vs && G.menu.vs.free && G.menu.fr_rules == 0);
+    car_set_roam_traffic(G.menu.roam_traffic); /* (Open Roam's TRAFFIC pill; only an Open Roam race looks at it) */
     if (car_start(&G.car, course, race_manual, &spec) != 0) {
       fprintf(stderr, "course %d failed to start\n", course);
       if (vs) menu_vs_loading(&G.menu), G.menu.vs.state = MENU_VS_LOBBY;

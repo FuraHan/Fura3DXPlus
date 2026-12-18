@@ -16,6 +16,7 @@ static inline int cmapphys_available(void) { return 0; }
 static inline int cmapphys_active(void) { return 0; }
 static inline void cmapphys_attach(uint32_t machine, const col_world *w) { (void)machine; (void)w; }
 static inline void cmapphys_detach(void) {}
+static inline void cmapphys_roam(uint32_t machine) { (void)machine; }
 static inline int cmapphys_place(const float pos_du[3], float yaw) { (void)pos_du; (void)yaw; return 0; }
 static inline int cmapphys_ground_du(float x, float z, float y_ref, float *y) { (void)x; (void)z; (void)y_ref; (void)y; return 0; }
 static inline int cmapphys_on_ground(void) { return 1; }
@@ -28,6 +29,8 @@ int cmapphys_active(void);
 /* start answering for machine `machine` (yt::CMachine's address) on world w; detach stops */
 void cmapphys_attach(uint32_t machine, const col_world *w);
 void cmapphys_detach(void);
+/* Open Roam on a stock course: machine `machine` is never held by the course's reverse limit (0 stops) */
+void cmapphys_roam(uint32_t machine);
 /* put the machine at rest at pos (display units, on the ground found below pos[1] + 2 m) facing yaw (the display's:
  * atan2 of the body's forward x and z); 0 when not attached */
 int cmapphys_place(const float pos_du[3], float yaw);

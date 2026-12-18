@@ -505,8 +505,9 @@ int car_read_traffic_road(car_ai_obs *out, int max_out);
 void car_set_ai_pilot(int on, float target_sx, float steer_bias, float urgency);
 
 /* Open Free Roam & Tier A Custom Routes (v1.3.0):
- * - car_set_freeroam_unchained(1): strips junction arrow boards, removes goal limit, and allows
- *   unrestricted free exploration on stock arcade cities.
+ * - car_set_freeroam_unchained(1): Open Roam: strips junction arrow boards, route signs and the reverse limit
+ *   (CSlitAdv::LimitReverse, cmapphys_roam), removes goal limit: free exploration on stock arcade cities, either way.
+ * - car_set_roam_traffic(0): the next Open Roam race has no traffic (COtherGen emptied) and no oncoming cars shown.
  * - car_set_custom_route(): one-shot Tier A route override (EAreaId, start_m, length_m, traffic)
  *   for the next car_start().
  * - car_apply_freeroam_camera(): applies all 8 camera modes + global distance + Stationary
@@ -516,6 +517,7 @@ void car_set_ai_pilot(int on, float target_sx, float steer_bias, float urgency);
 struct col_world_s;
 void car_set_freeroam_unchained(int on);
 int car_freeroam_unchained(void);
+void car_set_roam_traffic(int on);
 void car_set_custom_route(int area, float start_m, float length_m, int traffic);
 void car_apply_freeroam_camera(car_state *c);
 void car_custom_map_attach(const void *col_world_ptr, const float spawn_pos_m[3], float spawn_yaw_deg, float kill_y_m);

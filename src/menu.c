@@ -5841,6 +5841,7 @@ static void mode_menu_enter(menu_state *m, int sel) {
     if (m->lab_mode == 2) { m->game = MENU_GAME_TA; car_select_enter(m, MENU_COURSE); m->course_pos = 0; return; }
     if (m->lab_mode == 3) {
       m->vs.free = 1;
+      m->fr_rules = 1; /* (the lab's FREE DRIVE: the arcade's rules, not Open Roam's left over from an earlier run) */
       if (!m->vs.km_before_free) m->vs.km_before_free = m->vs.km;
       m->game = MENU_GAME_VS;
       m->vs.kind = MENU_VS_LAN;
@@ -7828,16 +7829,26 @@ static void draw_dlc_maps_key(float screen_w, float screen_h) {
   hud_ui_end();
 #endif
 }
-static void draw_traffic(const menu_state *m, float screen_w, float screen_h) {
+static void draw_traffic_key(int on, float screen_w, float screen_h) {
   const float k = 1.6f, *r = traffic_key();
   float px = 3.0f;
-  const char *t = m->ta_traffic ? "TRAFFIC: ON" : "TRAFFIC: OFF";
+  const char *t = on ? "TRAFFIC: ON" : "TRAFFIC: OFF";
   hud_ui_begin(screen_w, screen_h);
   while (px > 1.6f && hud_ui_text_width(t, px) > (r[2] - 10.0f) * k) px -= 0.2f;
   hud_ui_button(r[0] * k, r[1] * k, r[2] * k, r[3] * k, 0);
   hud_ui_text(t, (r[0] + 0.5f * r[2]) * k - 0.5f * hud_ui_text_width(t, px), (r[1] + 0.5f * r[3]) * k - 3.5f * px, px,
-              1, m->ta_traffic ? 0.8f : 1, m->ta_traffic ? 0.3f : 1, 1);
+              1, on ? 0.8f : 1, on ? 0.3f : 1, 1);
   hud_ui_end();
+}
+static void draw_traffic(const menu_state *m, float screen_w, float screen_h) { draw_traffic_key(m->ta_traffic, screen_w, screen_h); }
+/* Open Roam (free drive's UNCHAINED rules) on its area select: the stock cities' traffic on or off (the DLC maps have none yet) */
+static int roam_traffic_key_on(const menu_state *m) {
+#ifdef FURA_LITE
+  (void)m;
+  return 0;
+#else
+  return m->vs.free && m->fr_rules == 0 && !m->local_mp && !m->vs.voted && m->vs.area_final < 0;
+#endif
 }
 
 static void st_step(menu_state *m, const menu_in *in) {
@@ -9144,7 +9155,7 @@ void menu_init(menu_state *m) {
   m->vol[6] = 3; /* (the traffic a little under the arcade's: its cars' engines, high and close, stood out) */
   m->vol[7] = 5; /* (the tyres' and brakes' squeal: the arcade's) */
   m->ten_beep = 1;
-  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->default_cam = 0, m->chase_feel = 1, m->chase_dist = 0, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->cmap_phys = 1, m->key_alpha = 10;
+  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->default_cam = 0, m->chase_feel = 1, m->chase_dist = 0, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->cmap_phys = 1, m->roam_traffic = 1, m->key_alpha = 10;
   m->fog_lv = MENU_FOG_ARCADE, m->blur_pct = 10, m->roof_fov = 0, m->glow_on = 1; /* (FOG, SPEED BLUR, BUMPER CAMERA FOV: the arcade's) */
   m->mip = 2;
   /* (the SSAO off: its 20 ms on the Mi 6 cost the 60 fps) */
@@ -12425,6 +12436,12 @@ static void vs_area_step(menu_state *m, const menu_in *in) {
     freeroam_enter(m, MENU_VS_AREA);
     return;
   }
+  if (roam_traffic_key_on(m) && in->view) { /* the view button (or the TRAFFIC key): Open Roam's traffic on or off */
+    snd_menu(SND_CURSOR);
+    m->roam_traffic = !m->roam_traffic;
+    m->garage_changed = 1; /* (saved with the options: roamtraffic) */
+    return;
+  }
 #endif
   /* the 20 s (debug_time_keep aside): the shown second's ti_count from 9 down */
   if (m->vs.timer > 0 && !m->vs.free) { /* (free drive: no time limit) */
@@ -12545,6 +12562,7 @@ static void draw_vs_area(const menu_state *m, int clock, int bars, float screen_
   draw_bottom(bars, fade);
   if (!m->vs.voted && m->vs.area_final < 0) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, m->vs.free); /* (the touch screen's back key: free drive's only, back out to the game mode select; a versus has no way back from its vote, issue 95) */
   if (m->vs.free && !m->vs.voted && m->vs.area_final < 0) draw_dlc_maps_key(screen_w, screen_h);
+  if (roam_traffic_key_on(m)) draw_traffic_key(m->roam_traffic, screen_w, screen_h);
   draw_vs_omakase(m, screen_w, screen_h);
   if (m->vs.timer == 0 && m->vs.area_final < 0) draw_wait(0, m->t, fade); /* (the time up: waiting on the others, dimmed) */
 }
@@ -12831,6 +12849,10 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
 #ifndef FURA_LITE
     if (m->vs.free && !m->vs.voted && m->vs.area_final < 0 && ch_hit(m, openroam_key())) {
       in->tab = 1;
+      return 1;
+    }
+    if (roam_traffic_key_on(m) && ch_hit(m, traffic_key())) { /* Open Roam's TRAFFIC */
+      in->view = 1;
       return 1;
     }
 #endif

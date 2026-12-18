@@ -608,6 +608,7 @@ typedef struct {
   int fr_spawn;          /* spawn index on custom map */
   int fr_tod;            /* 0 DAY, 1 NIGHT */
   int cmap_phys;         /* GAMEPLAY > CUSTOM MAP PHYSICS: 1 NATIVE (the arcade's car on the map, cmapphys.c), 0 CLASSIC (projected) */
+  int roam_traffic;      /* Open Roam's TRAFFIC pill on the area select (stock cities): 1 ON (the versus' traffic, the oncoming cars), 0 OFF */
   int fr_launch_req;     /* 1 when LAUNCH is pressed on MENU_FREEROAM */
   int dlc_filter;        /* 0 ALL, 1 BGM, 2 MAPS, 3 COURSES */
   char local_pad_names[4][48]; /* connected SDL controller names for slots 0..3 */

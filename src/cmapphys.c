@@ -81,6 +81,34 @@ void cmapphys_attach(uint32_t machine, const col_world *w) {
 void cmapphys_detach(void) {
   N.on = 0;
   if (rc_on_override == override) rc_on_override = NULL;
+  cmapphys_roam(0);
+}
+
+/* Open Roam on a stock course: the course stays the arcade's, only its reverse limit goes. CSlitAdv::LimitReverse pins a
+ * car that drives back past the furthest point it reached a few tens of metres behind it (its wheels spin, it no longer
+ * moves); here it never does, for this machine's slit (+0x7b4) */
+static uint32_t roam_m;
+
+static int roam_override(uint32_t fn) {
+  if (fn != RCF_SLIT_LIMITREVERSE_ADDR || !roam_m) return 0;
+  uint32_t sp = esp;
+  if (M32(sp + 4) != roam_m + 0x7b4u) return 0;
+  uint32_t out = M32(sp + 8);
+  WF(out, 0.0f), WF(out + 4, 0.0f), WF(out + 8, 0.0f);
+  eax = 0;
+  esp = sp + 4;
+  return 1;
+}
+
+void cmapphys_roam(uint32_t machine) {
+  if (!machine || !HAVE_HOOKS) {
+    roam_m = 0;
+    if (rc_on_override == roam_override) rc_on_override = NULL;
+    return;
+  }
+  if (N.on) return; /* (a custom map's handler answers LimitReverse itself) */
+  roam_m = machine;
+  rc_on_override = roam_override;
 }
 
 /* ------------------------------------------------------------------------------------------------ the map's ground */

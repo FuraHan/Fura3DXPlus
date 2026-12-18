@@ -237,6 +237,7 @@ static struct {
   int lab_hb_n;
   float lab_orig_yaw_inv_i;
   int freeroam_unchained;
+  int roam_no_traffic; /* car_set_roam_traffic(0): Open Roam without the traffic and the oncoming cars */
   int custom_route_on, custom_area, custom_traffic;
   float custom_start_m, custom_len_m;
   /* Custom Open-World Map overlay on original phys_rc.c CMachine physics */
@@ -282,6 +283,7 @@ int car_cmap_native(void) { return P.cmap_on && P.cmap_native; }
 
 void car_set_freeroam_unchained(int on) { P.freeroam_unchained = on ? 1 : 0; }
 int car_freeroam_unchained(void) { return P.freeroam_unchained; }
+void car_set_roam_traffic(int on) { P.roam_no_traffic = !on; }
 void car_set_custom_route(int area, float start_m, float length_m, int traffic) {
   P.custom_route_on = (area > 0 && length_m > 100.0f) ? 1 : 0;
   P.custom_area = area;
@@ -1487,6 +1489,12 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
    * 4 s) has the pilot drive, then the race runs with the car in the player's hands */
   P.m = M32(MACHINE_PTR);
   P.gen = M32(OTHER_GEN_PTR);
+  if (P.freeroam_unchained && P.roam_no_traffic && P.gen) {
+    /* Open Roam's TRAFFIC OFF: COtherGen with no cars (its count, +0xb8: Init makes it the slots it may fill). DriveLife then finds no
+     * free slot to put a car in, and every loop over them (the sweep, the hits, the display, the sounds) is over none */
+    W32(P.gen + 0xb8u, 0u);
+    fprintf(stderr, "open roam: traffic off\n");
+  }
   P.gin = rc_alloc(0x40);
   P.gin_ptr = rc_alloc(4);
   W32(P.gin_ptr, P.gin);
@@ -1513,6 +1521,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   P.lab_hb_pool = rc_alloc(64u * 0x48u);
   P.lab_orig_yaw_inv_i = 0.0f;
   P.ready = 1;
+  cmapphys_roam(P.freeroam_unchained ? P.m : 0u); /* Open Roam: no reverse limit (a custom map's own handler replaces it) */
   first_frame(c);
   return 0;
 }
@@ -2769,6 +2778,7 @@ static void read_rival(car_state *c) {
 static uint32_t movie;
 
 float car_movie_start(car_state *c, int id, const car_spec *player, const car_rival *rivals, int n) {
+  cmapphys_detach();
   P.ready = 0;
   movie = 0;
   if (rc_load_image(P.image) != 0) return 0;
@@ -2957,7 +2967,7 @@ static void first_frame(car_state *c) {
   }
   if (timer_off) WF(RCA(9802a6c), 999.0f), fprintf(stderr, "race: TIME LIMIT off: the time held at 999\n");
   read_race(&c->race);
-  if (P.freeroam_unchained || P.cmap_on) c->race.jct_state = 0;
+  if (P.freeroam_unchained || P.cmap_on) c->race.jct_state = 0, c->race.sign = 0; /* (Open Roam: no route, so no route signs: they point the wrong way once the car turns round) */
   if (P.cmap_on) {
     c->race.extended = 0.0f;
     c->race.lines = 0;
@@ -3127,7 +3137,7 @@ void car_update(car_state *c, const car_input *in) {
   if (!P.ready) return;
 #ifdef WMMT_EGL
   car_input test_in;
-  if (P.cmap_on && getenv("MT3DX_CMAP_STEER")) { /* test: MT3DX_CMAP_STEER=<steer>[,<from s>[,<for s>]]: a steady analog steer on a custom map, from that many s of driving, for that long */
+  if ((P.cmap_on || P.freeroam_unchained) && getenv("MT3DX_CMAP_STEER")) { /* test: MT3DX_CMAP_STEER=<steer>[,<from s>[,<for s>]]: a steady analog steer on a custom map, from that many s of driving, for that long */
     static int steps;
     float st = 0.0f, from = 0.0f, len = 1e9f;
     sscanf(getenv("MT3DX_CMAP_STEER"), "%f,%f,%f", &st, &from, &len);
@@ -3786,14 +3796,14 @@ void car_update(car_state *c, const car_input *in) {
   read_traffic(c);
   read_traffic_se(c);
   read_oncomer(c);
-  if ((LAB.active && LAB.no_traffic) || P.cmap_on) {
+  if ((LAB.active && LAB.no_traffic) || P.cmap_on || (P.freeroam_unchained && P.roam_no_traffic)) {
     c->n_traffic = 0;
-    c->n_oncomer = 0;
+    c->n_oncomer = 0; /* (the oncoming lane's cars are only drawn: none is on the player's carriageway) */
   }
   read_rival(c);
   rival_impacts(c);
   read_race(&c->race);
-  if (P.freeroam_unchained || P.cmap_on) c->race.jct_state = 0;
+  if (P.freeroam_unchained || P.cmap_on) c->race.jct_state = 0, c->race.sign = 0; /* (Open Roam: no route, so no route signs: they point the wrong way once the car turns round) */
   if (P.cmap_on) {
     c->race.extended = 0.0f;
     c->race.lines = 0;
@@ -3811,6 +3821,15 @@ void car_update(car_state *c, const car_input *in) {
   c->speed = v[0] * M[8] + v[1] * M[9] + v[2] * M[10];
   autop_speed = c->speed;
   float lateral = v[0] * M[0] + v[1] * M[1] + v[2] * M[2];
+  if (P.freeroam_unchained && !P.cmap_on && getenv("MT3DX_CMAP_LOG")) { /* test: Open Roam on a stock city, every n frames */
+    static int nrl;
+    int every = atoi(getenv("MT3DX_CMAP_LOG"));
+    if (every < 1) every = 30;
+    if (++nrl % every == 1 || every == 1)
+      fprintf(stderr, "roam: pos=(%.1f,%.1f,%.1f) yaw=%.2f kmh=%.0f area=%d next=%d remain=%.0f wall=%d traffic=%d oncomer=%d\n", (double)c->pos[0], (double)c->pos[1],
+              (double)c->pos[2], (double)c->yaw, (double)(c->speed * 3.6f), c->race.area, c->race.next_area, (double)c->race.remain, (int)M8(P.m + 0xd4u), c->n_traffic,
+              c->n_oncomer);
+  }
   if (lab_test_on && car_sim_active() == 0) {
     static int lt_f;
     if (++lt_f % 30 == 0) {
