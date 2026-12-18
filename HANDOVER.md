@@ -18,6 +18,24 @@
 - Menus: use `menu_in`, `draw_optlist`, touch hitboxes must exist for every custom button (see `docs/dev/UI_REFERENCE.md`).
 
 ## Session log
+### Per-build runtime pass + Android 32-bit / TV (2026-12-18)
+- **Android:**
+  - New `--abi armv7` (in `build.py`, `setup.py`, `build_apk.py`) builds the separate `*-armv7.apk`. It is GLES only, and `phys_rc.c` is built with `-fno-vectorize -fno-slp-vectorize` to keep the physics exact.
+  - `--abi all` builds both APKs.
+  - `vkgl.c`: Vulkan handle macros fix 32-bit truncation.
+- **Android TV:**
+  - Manifest: leanback launcher plus a banner (`tv_banner()` generates it), touchscreen/gamepad declared optional, `glEsVersion` 2.0.
+  - `MainActivity`: D-pad center / Enter → A, Menu / Play → START, and touch UI off without a touchscreen.
+- **GLES 2 fallback:** `egl_init` (ES 3 → ES 2) and `render_init`, which accepts the ES 3 core VAO procs and fails cleanly without VAOs (a no-VAO path is planned).
+- **Switch:** `dkgl` lean barriers (OPTIMIZATION R1/R2) behind `lean_barriers.txt`. They are off by default, and the default path is unchanged.
+- **Docs:** `docs/dev/OPTIMIZATION.md` per-build notes, `ANDROID.md` §7, `DEKO3D_SWITCH.md` §5.
+- **Verified here:**
+  - Linux full and Lite builds, plus a smoke screenshot.
+  - Switch `.nro` builds.
+  - arm64, armv7 and Lite armv7 APKs build. aapt2 badging shows leanback, the banner and gl-es 2.0, and `libwmmt.so` is ELF32 ARM.
+- **Not tested** (no device here): see Open items.
+- **Linux/NVIDIA:** a segfault in `libEGL_nvidia` at quit after a race is pre-existing. Quitting from the menus is clean. Not fixed.
+
 ### Repo tidy (2026-12-18)
 - Upstream-safe reorganization: every path shared with upstream Super3DX+ (`tools/`, flat `docs/*.md`, `build.py`, `setup.*`) stays put so `git merge upstream` keeps working. Fura-only files were grouped: `ROADMAP.md` → `docs/fura/ROADMAP.md`; `docs/UI_REFERENCE.md` and `docs/OPTIMIZATION.md` → `docs/dev/`; `setup-switch.sh/.bat` → `scripts/` (they now `cd` to the repo root). All links and mentions updated; `docs/README.md` has new `dev/` and `fura/` sections.
 - Local-only cleanup (untracked): stale Switch debug `.nro/.elf/.nacp`, `platform/switch/build-debug*/`, old `build/backup-pre-*.tar.gz`, a stray root PNG.
@@ -43,9 +61,11 @@
 - Lite edition, Rust setup GUI, Switch deko3d touch + full touch audit, v1.3.0 release zips (private data zip stays local).
 
 ## Open items / ideas
+- Device-test the Android armv7 APK (32-bit phone / TV box), Android TV remote-only navigation, the ES 2 fallback (ideally a Mali-400 / Adreno 3xx), and an arm64 regression check.
+- Switch A/B of `lean_barriers.txt` (perf CSV + large DLC map load time, watch for white textures / missing reflections). Make it the default if clean.
 - Hardware-verify Switch fixes above (white UI, DLC map textures, route indicator).
 - P2P online NAT traversal deferred by the user.
-- Runtime optimizations awaiting hardware tests (see `docs/dev/OPTIMIZATION.md` R1–R4): narrower deko3d copy barriers, one batched upload barrier, Switch background loader, menu sprite pre-warm. Do R1/R2 only after the white-texture fix is confirmed on hardware.
+- Runtime optimizations still planned (see `docs/dev/OPTIMIZATION.md`): R3 Switch background loader, R4 menu sprite pre-warm, A2 Android no-VAO path.
 - Roadmap: see `docs/fura/ROADMAP.md`.
 
 ## Handy commands

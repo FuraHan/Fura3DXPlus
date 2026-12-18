@@ -39,7 +39,7 @@ Use the "Task → docs" table in `AGENTS.md` to pick the 1–3 docs a task needs
 
 ### Build & test facts
 - Fast loop: `python3 build.py exe --target linux` builds `build/linux/Fura3DXPlus`, with `-MMD` header tracking, so only the affected files rebuild. `--lite` builds `build/linux-lite/Fura3DXPlusLite`. `python3 build.py package --target linux` stages to `output/linux/`.
-- Switch: `python3 build.py switch [--lite] [--debug]` (parallel make, local `platform/switch/.devkitpro`). Android: `python3 build.py android --no-embed [--lite]` (incremental objects in `build/android*/obj/game/`).
+- Switch: `python3 build.py switch [--lite] [--debug]` (parallel make, local `platform/switch/.devkitpro`). Android: `python3 build.py android --no-embed [--lite] [--abi arm64|armv7|all]` (incremental objects in `build/android[-lite][-armv7]/obj/game/`; the armv7 physics compile takes about 60 s cold).
 - Headless screenshots: see `docs/TESTING.md` for the `MT3DX_*` hooks.
   - Run with `SDL_VIDEODRIVER=offscreen` and a `--save` pointing at a **copy** of `output/save/` in the session scratchpad. Never use the real save.
   - `MT3DX_SHOT` writes `.ppm` files. Convert them to PNG with PIL (`.super3dx/venv/bin/python`) to view them.

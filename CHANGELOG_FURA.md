@@ -13,6 +13,15 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **Android:** `build_apk.py` compiles one object per source in parallel and reuses unchanged ones (17 s → 7 s cold, 2 s with nothing changed).
 - Added [`docs/dev/OPTIMIZATION.md`](docs/dev/OPTIMIZATION.md) and the agent manual `CLAUDE.md`.
 
+### Android 32-bit & Android TV
+- New **32-bit APK** (`armeabi-v7a`): `build.py android --abi armv7` builds `Fura3DXPlus-armv7.apk`, and `--abi all` builds both. It is GLES only, and its physics is built without NEON vectorization so it stays arcade-exact.
+- **Android TV:** leanback launcher entry plus a generated 320×180 banner. The remote OK / Menu buttons map to A / START. Touch controls are hidden on devices without a touchscreen. Touchscreen and gamepad are optional features.
+- **Low-end GPUs:** the GLES backend falls back from OpenGL ES 3 to **ES 2** (with or without MSAA). The VAO lookup accepts the OES extension or ES 3 core.
+- `vkgl.c`: fixed 64-bit Vulkan handle truncation in the deferred-destroy list on 32-bit builds.
+
+### Switch
+- `dkgl`: optional **lean barriers** (an empty `lean_barriers.txt` next to the `.nro`). It batches the texture-upload barriers and narrows the per-frame copy barriers. Off by default until it has been A/B tested on hardware.
+
 ---
 
 ## v1.3.1 (2026-12-18)
