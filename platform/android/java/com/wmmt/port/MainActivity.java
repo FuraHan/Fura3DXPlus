@@ -172,6 +172,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     started = true;
     scanPads();
     loadTouchMode();
+    /* a TV (no touchscreen): played with a pad or the remote from the start, so "auto" shows no touch controls */
+    if (!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) padActive = true;
     applyTouchUi();
     if (resumed) {
       nativePause(false);
@@ -203,6 +205,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
       case KeyEvent.KEYCODE_DPAD_DOWN: return BP_DDOWN;
       case KeyEvent.KEYCODE_DPAD_LEFT: return BP_DLEFT;
       case KeyEvent.KEYCODE_DPAD_RIGHT: return BP_DRIGHT;
+      /* a TV remote: its OK button (and an Enter on a D-pad device) decides, its menu / play-pause key is START */
+      case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER: return BP_A;
+      case KeyEvent.KEYCODE_MENU: case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: return BP_START;
       default: return -1;
     }
   }

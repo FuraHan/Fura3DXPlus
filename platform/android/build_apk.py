@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the Android app (the same as build.sh, in Python, so it also runs on Windows and macOS): an arm64-v8a APK for Android 9+, Vulkan through
+"""Builds the Android app (the same as build.sh, in Python, so it also runs on Windows and macOS): an arm64-v8a (or, with --abi armv7, armeabi-v7a) APK for Android 9+, Vulkan through
 src's GLES calls translated by platform/android/vkgl.c, AAudio sound. No Gradle: the SDK's build-tools and the NDK.
 
     python platform/android/build_apk.py --sdk <Android SDK> --jdk <JDK 17> --out <file.apk> [--pkg com.wmmt.port.export --label "Name"] [--embed <data folder>] [--icon <picture>]
@@ -8,7 +8,8 @@ src's GLES calls translated by platform/android/vkgl.c, AAudio sound. No Gradle:
   --jdk    a JDK 17 or newer (javac, keytool)
   --embed  put the converted data folder inside the APK (one self-contained file of about 1 GB; the app copies it to its own storage on first start)
   --pkg / --label   another application id and name, so two builds (Japan, Export) install side by side
-  --novk   OpenGL ES 3 instead of Vulkan
+  --novk   OpenGL ES (3, or 2 on older GPUs) instead of Vulkan
+  --abi    arm64 (default: arm64-v8a) or armv7 (armeabi-v7a, 32-bit phones and Android TV boxes; always OpenGL ES)
   --icon   a picture for the app's icon (PNG, JPG or WebP, square is best: cropped to a square from its middle); without it a plain placeholder
   --keystore  the signing key (made if it does not exist). An update only installs over an app signed with the SAME key, so keep it.
 
@@ -150,8 +151,54 @@ def icon_mipmaps(path, res):
         im.resize((n, n), Image.LANCZOS).save(os.path.join(d, "icon.png"), optimize=True)
 
 
-def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keystore=None, work=None, jobs=None, android_jar=None, icon=None, lite=False):
-    work = work or os.path.join(ROOT, "build", "android-lite" if lite else "android")
+# the Android ABIs: (NDK clang target, APK lib folder, CPU flags, system lib dir in Termux)
+ABIS = {
+    "arm64": ("aarch64-linux-android", "arm64-v8a", ["-mcpu=cortex-a73"], "/system/lib64"),
+    # (Thumb-2 with NEON, the NDK's armeabi-v7a baseline)
+    "armv7": ("armv7a-linux-androideabi", "armeabi-v7a", ["-march=armv7-a", "-mthumb", "-mfpu=neon", "-mfloat-abi=softfp"], "/system/lib"),
+}
+
+
+def tv_banner(icon_path, label, res):
+    """res/drawable-xhdpi/banner.png: the 320x180 Android TV launcher banner (the icon and the app's name on black)"""
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGB", (320, 180), (0, 0, 0))
+    ic = icon_picture(icon_path).resize((136, 136), Image.LANCZOS)
+    im.paste(ic, (20, 22), ic)
+    d = ImageDraw.Draw(im)
+    words = label.split(" ", 1)
+    room = 320 - 166 - 8  # (right of the icon)
+
+    def font_at(size):
+        for f in ("DejaVuSans-Bold.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "arialbd.ttf"):
+            try:
+                return ImageFont.truetype(f, size)
+            except OSError:
+                pass
+        return None
+
+    size, font = 24, font_at(24)
+    while font and size > 10 and max(d.textlength(w, font=font) for w in words) > room:  # (the longest line fits beside the icon)
+        size -= 1
+        font = font_at(size)
+    font = font or ImageFont.load_default()
+    line_h = size + 6
+    y0 = 90 - line_h * len(words) // 2
+    for i, w in enumerate(words):
+        d.text((166, y0 + line_h * i), w, fill=(255, 255, 255), font=font)
+    out = os.path.join(res, "drawable-xhdpi")
+    os.makedirs(out, exist_ok=True)
+    im.save(os.path.join(out, "banner.png"), optimize=True)
+
+
+def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keystore=None, work=None, jobs=None, android_jar=None, icon=None, lite=False, abi="arm64"):
+    if abi not in ABIS:
+        raise SystemExit("unknown --abi %s (arm64 or armv7)" % abi)
+    triple, lib_dir, cpu_flags, sys_lib = ABIS[abi]
+    if abi == "armv7" and vulkan:
+        say("armv7: OpenGL ES (the 32-bit build has no Vulkan path)")
+        vulkan = False
+    work = work or os.path.join(ROOT, "build", ("android-lite" if lite else "android") + ("" if abi == "arm64" else "-" + abi))
     if icon:
         icon_picture(icon)  # (a picture that will not do: said now, not after the compile)
         say("app icon: " + icon)
@@ -173,13 +220,13 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
         if not os.path.isfile(os.path.join(ROOT, f)):
             raise SystemExit("missing %s: run `python build.py gensrc <your game folder>` first (the generated sources)" % f)
     env = dict(os.environ, JAVA_HOME=jdk, PATH=os.path.join(jdk, "bin") + os.pathsep + os.environ.get("PATH", ""))
-    clang = [tool(llvm, "clang"), "--target=aarch64-linux-android%d" % API]
+    clang = [tool(llvm, "clang"), "--target=%s%d" % (triple, API)]
     if ndk is None:  # (Termux's sysroot has no GLES2 or EGL headers: the Khronos ones in third_party are looked at last)
         clang += ["-idirafter", "third_party/khronos"]
 
     shutil.rmtree(os.path.join(work, "apk"), ignore_errors=True)
     shutil.rmtree(os.path.join(work, "classes"), ignore_errors=True)
-    for d in ("apk/lib/arm64-v8a", "classes", "obj", "res"):
+    for d in ("apk/lib/" + lib_dir, "classes", "obj", "res"):
         os.makedirs(os.path.join(work, d), exist_ok=True)
 
     gfx, gfx_libs = [], ["-lEGL", "-lGLESv2"]
@@ -193,22 +240,25 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
             say("the programs to SPIR-V...")
             run([sys.executable, os.path.join(ROOT, "tools", "vkglsl.py"), "table", os.path.join(ROOT, "tools", "vkprogs"), spv], env=env)
         gfx = ["-DWMMT_VK", "platform/android/vkgl.c", os.path.relpath(spv, ROOT)]
-        gfx_libs = ["/system/lib64/libvulkan.so" if ndk is None else "-lvulkan"]  # (Termux's own libvulkan is another loader, with another soname)
+        gfx_libs = [sys_lib + "/libvulkan.so" if ndk is None else "-lvulkan"]  # (Termux's own libvulkan is another loader, with another soname)
 
     phys_o = os.path.join(work, "obj", "phys_rc.o")
-    shared_phys_o = os.path.join(ROOT, "build", "android", "obj", "phys_rc.o")
+    shared_phys_o = os.path.join(ROOT, "build", "android" + ("" if abi == "arm64" else "-" + abi), "obj", "phys_rc.o")
     if lite and newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys_o) and os.path.isfile(shared_phys_o) and not newer(os.path.join(ROOT, "src/phys/phys_rc.c"), shared_phys_o):
         shutil.copy2(shared_phys_o, phys_o)
     if newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys_o):
         say("compiling the arcade physics (a minute or two)...")
-        run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-DRC_FPT=double", "-w", "-Isrc/phys", "-c", "src/phys/phys_rc.c", "-o", phys_o], env=env)
+        # (armv7: no auto-vectorizing of the physics. 32-bit NEON flushes float denormals to zero, scalar VFP does not: the
+        # arcade's results stay bit-exact only on the scalar path. arm64's SIMD is IEEE, so it keeps its vectorizer.)
+        phys_extra = ["-fno-vectorize", "-fno-slp-vectorize"] if abi == "armv7" else []
+        run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-DRC_FPT=double", "-w"] + cpu_flags + phys_extra + ["-Isrc/phys", "-c", "src/phys/phys_rc.c", "-o", phys_o], env=env)
     say("compiling the game%s..." % (" (lite)" if lite else ""))
-    so = os.path.join(work, "apk", "lib", "arm64-v8a", "libwmmt.so")
+    so = os.path.join(work, "apk", "lib", lib_dir, "libwmmt.so")
     srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c"))]
     srcs += [g for g in gfx if not g.startswith("-")]  # (vkgl.c and its SPIR-V table)
     extra_defs = ["-DFURA_LITE"] if lite else []
     cflags = clang + ["-O2", "-fPIC", "-ffp-contract=off", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + extra_defs + \
-        [g for g in gfx if g.startswith("-")] + ["-mcpu=cortex-a73", "-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs"]
+        [g for g in gfx if g.startswith("-")] + cpu_flags + ["-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs"]
     # one object per source, compiled in parallel and only when it or a header it includes (its .d file) changed
     obj_dir = os.path.join(work, "obj", "game")
     os.makedirs(obj_dir, exist_ok=True)
@@ -232,7 +282,7 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
             raise SystemExit("compiling failed: %s\n  Its own message is just above." % ", ".join(bad))
         open(key_file, "w", encoding="utf-8").write(key)
     run(clang + ["-shared"] + objs + [phys_o, "-o", so,
-         "-landroid"] + gfx_libs + ["-laaudio", "-llog", "/system/lib64/libz.so" if ndk is None else "-lz", "-lm", "-Wl,-z,max-page-size=16384"], env=env)
+         "-landroid"] + gfx_libs + ["-laaudio", "-llog", sys_lib + "/libz.so" if ndk is None else "-lz", "-lm", "-Wl,-z,max-page-size=16384"], env=env)
 
     say("the Java side...")
     classes = os.path.join(work, "classes")
@@ -255,6 +305,7 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
             run([sys.executable, os.path.join(ROOT, "tools", "dev", "placeholder_icon.py"), icon], env=env)
     shutil.rmtree(os.path.join(work, "res"), ignore_errors=True)  # (an earlier build's icons)
     icon_mipmaps(icon, os.path.join(work, "res"))
+    tv_banner(icon, label or ("Fura3DXPlus Lite" if lite else "Fura3DXPlus"), os.path.join(work, "res"))
     res_zip = os.path.join(work, "res.zip")
     run([tool(bt, "aapt2"), "compile", "--dir", os.path.join(work, "res"), "-o", res_zip], env=env)
     manifest = os.path.join(ROOT, "platform", "android", "AndroidManifest.xml")
@@ -272,7 +323,7 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
     say("packing...")
     with zipfile.ZipFile(base, "a") as z:  # (the library stored, not deflated: it is mapped from the apk as it is, page-aligned by zipalign)
         z.write(os.path.join(work, "apk", "classes.dex"), "classes.dex", zipfile.ZIP_DEFLATED)
-        z.write(so, "lib/arm64-v8a/libwmmt.so", zipfile.ZIP_STORED)
+        z.write(so, "lib/%s/libwmmt.so" % lib_dir, zipfile.ZIP_STORED)
         if embed:
             say("putting the game's data inside (%s)..." % embed)
             skip_dirs = {"save", "save-run"}
@@ -333,12 +384,13 @@ def main():
     ap.add_argument("--icon", help="a picture for the app's icon (PNG, JPG or WebP; cropped to a square from its middle). Without it: a plain placeholder")
     ap.add_argument("--android-jar", help="Termux only: the Android platform's android.jar (downloaded to .super3dx/android/ when not given)")
     ap.add_argument("--lite", action="store_true", help="build Fura3DXPlus Lite (100%% vanilla Super3DX+ + platform/net fixes)")
+    ap.add_argument("--abi", choices=sorted(ABIS), default="arm64", help="arm64 (default) or armv7 (32-bit phones, Android TV boxes; OpenGL ES)")
     a = ap.parse_args()
     if TERMUX and not a.jdk:
         a.jdk = os.environ.get("JAVA_HOME") or os.path.join(os.environ["PREFIX"], "lib", "jvm", "java-17-openjdk")
     if not a.jdk or (not a.sdk and not TERMUX):
         raise SystemExit("give --sdk (or set ANDROID_HOME) and --jdk (or set JAVA_HOME)")
-    build(a.sdk, a.jdk, a.out, a.pkg, a.label, a.embed, not a.novk, a.keystore, android_jar=a.android_jar, icon=a.icon, lite=a.lite)
+    build(a.sdk, a.jdk, a.out, a.pkg, a.label, a.embed, not a.novk, a.keystore, android_jar=a.android_jar, icon=a.icon, lite=a.lite, abi=a.abi)
 
 
 if __name__ == "__main__":

@@ -328,7 +328,7 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
     return 0
 
 
-def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None, embed=True, novk=False, lite=False):
+def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None, embed=True, novk=False, lite=False, abi="arm64"):
     """Compile and stage each selected platform into output/[lite/]<platform>/ without duplicating output/data/."""
     if not jobs:
         jobs = os.cpu_count() or 2
@@ -352,7 +352,7 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
         if t == "switch":
             B.switch_build(icon_arg, lite=lite)
         elif t == "android":
-            B.android_build(embed=embed, icon_arg=icon_arg, novk=novk, lite=lite)
+            B.android_build(embed=embed, icon_arg=icon_arg, novk=novk, lite=lite, abi=abi)
         else:
             B.build_exe(t, None, opt, jobs, lite=lite)
             B.package(t, lite=lite)
@@ -368,7 +368,9 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
         if t == "switch":
             say("  switch      : %s" % os.path.join(base_out, "switch", bin_base, bin_base + ".nro"))
         elif t == "android":
-            say("  android     : %s" % os.path.join(base_out, "android", (bin_base + ".apk") if embed else (bin_base + "-noembed.apk")))
+            for ab in (("arm64", "armv7") if abi == "all" else (abi,)):
+                nm = bin_base + ("" if ab == "arm64" else "-" + ab)
+                say("  android     : %s" % os.path.join(base_out, "android", (nm + ".apk") if embed else (nm + "-noembed.apk")))
         else:
             say("  %-11s : %s" % (t, os.path.join(base_out, t)))
     say("============================================================")
@@ -459,7 +461,7 @@ def interactive_main(args):
             ans_ic = ask("> ").strip()
             if ans_ic:
                 icon = ans_ic
-        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk)
+        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk, abi=args.abi)
     if choice == "3":
         plats = prompt_platforms("build")
         if not plats:
@@ -473,7 +475,7 @@ def interactive_main(args):
         rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
         if rc != 0:
             return rc
-        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk)
+        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk, abi=args.abi)
     if choice == "4":
         plats = prompt_platforms("tools")
         if not plats:
@@ -544,7 +546,8 @@ def main():
     ap.add_argument("--platforms", default="host", help="Comma-separated targets: host, linux, windows, macos, switch, android, all")
     ap.add_argument("--embed", action="store_true", help="Android: embed output/data/ inside standalone APK (default)")
     ap.add_argument("--no-embed", action="store_true", help="Android: lightweight APK without embedded data (push via adb)")
-    ap.add_argument("--novk", action="store_true", help="Android: OpenGL ES 3 instead of Vulkan")
+    ap.add_argument("--novk", action="store_true", help="Android: OpenGL ES (3, or 2 on older GPUs) instead of Vulkan")
+    ap.add_argument("--abi", choices=["arm64", "armv7", "all"], default="arm64", help="Android: arm64 (default), armv7 (32-bit phones / Android TV boxes, separate -armv7 APK) or all")
     ap.add_argument("--gemballa", metavar="JAPAN_DUMP", help="Path to Japan dump for Gemballa cars, or 'none'")
     ap.add_argument("--full", action="store_true", help="Force full data reconversion")
     ap.add_argument("--no-media", action="store_true", help="Skip audio/movie conversion during data build")
@@ -578,14 +581,14 @@ def main():
             sys.exit(rc)
         if args.mode == "build":
             plats = parse_platforms_arg(args.platforms)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite, abi=args.abi))
         if args.mode == "both":
             plats = parse_platforms_arg(args.platforms)
             gui_step(1, len(plats) + 2, "Converting shared game data (output/data/)...")
             rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
             if rc != 0:
                 sys.exit(rc)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite, abi=args.abi))
     except KeyboardInterrupt:
         sys.exit("\nStopped. Nothing is broken: run setup again whenever you like.")
 

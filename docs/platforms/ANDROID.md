@@ -88,7 +88,7 @@ python3 setup.py --mode build --platforms linux,switch,android --embed
 # Fast lightweight dev APK without embedded data (push output/data/ via adb to /sdcard/Android/data/com.furahan.fura3dxplus/files/wmmt)
 python3 setup.py --mode build --platforms android --no-embed
 
-# Optional OpenGL ES 3 fallback (if debugging a Vulkan driver quirk)
+# Optional OpenGL ES fallback (ES 3, or ES 2 on older GPUs; if debugging a Vulkan driver quirk)
 python3 setup.py --mode build --platforms android --embed --novk
 ```
 
@@ -115,3 +115,51 @@ SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_LOCAL_TEST=2:race MT3DX_LOCAL_
   MT3DX_SHOT=18 MT3DX_SHOT_DIR=/tmp/shots MT3DX_AUTOQUIT=20 \
   ./output/linux/Fura3DXPlus output/data --save /tmp/test_save --size 1200x540 --hud touch
 ```
+
+---
+
+## 7. 32-bit (`armeabi-v7a`) & Android TV
+
+**Status:** **Implemented** (builds and packages are verified; on-device runs are not yet tested, see below).
+
+### 32-bit APK (`--abi armv7`)
+```bash
+python3 build.py android --abi armv7            # output/android/Fura3DXPlus-armv7.apk (separate from the arm64 APK)
+python3 build.py android --abi all              # both APKs in one go
+python3 build.py android --abi armv7 --lite     # output/lite/android/Fura3DXPlusLite-armv7.apk
+python3 setup.py --mode build --platforms android --abi armv7
+```
+- **Why it works:**
+  - The recompiled physics keeps the arcade's 32-bit guest addresses as offsets into a heap buffer (`rc_mem`), so host pointer width never matters. This is what upstream Re3DX+'s 32-bit iOS build relied on.
+  - The whole engine compiles cleanly for `armv7a-linux-androideabi28`.
+- **Graphics:** the armv7 APK is always **OpenGL ES**. Most 32-bit and TV-box GPUs have no usable Vulkan.
+- **Physics exactness:** `phys_rc.c` is built for armv7 with `-fno-vectorize -fno-slp-vectorize`. 32-bit NEON flushes float denormals to zero and scalar VFP does not, so only the scalar path matches the arcade bit for bit. arm64 SIMD is IEEE-exact and keeps its vectorizer.
+- **Build details:**
+  - Objects go to `build/android-armv7/` (Lite: `build/android-lite-armv7/`, which reuses the full build's `phys_rc.o`).
+  - The library is `lib/armeabi-v7a/libwmmt.so`. API level 28 (Android 9+) is unchanged; AAudio needs 26+.
+- **`vkgl.c` on 32-bit:** non-dispatchable Vulkan handles are `uint64_t` on 32-bit ABIs. The deferred-destroy list now stores them through `VK_HANDLE_TO_U64` / `VK_HANDLE_FROM_U64` instead of `uintptr_t`, which cut them in half.
+
+### OpenGL ES 2 fallback (GLES builds)
+- `egl_init()` (`platform/android/main_android.c`) tries an **ES 3** config and context first, then **ES 2** (`EGL_OPENGL_ES2_BIT`), each with 4x MSAA and then without. The log line `EGL config: OpenGL ES <n>, <s> samples` says which one it got.
+- The game's own drawing is GLES2. Its ES 3 extras are looked up at run time and skipped when missing: `render_hq`'s blit and the half-float targets.
+- **Vertex array objects:** `render_init()` (`src/render.c`) looks up `GL_OES_vertex_array_object` first, then the ES 3 core names. A GPU with neither stops with a clear log line (`render_init: this GPU has no vertex array objects`).
+  - **Theoretical / Planned:** a no-VAO path, re-specifying attributes in `bind_batch()`, would cover the last ES 2-only drivers. That needs an ES 2-only device to verify.
+- The manifest now asks for `glEsVersion 0x00020000`.
+
+### Android TV (same APKs)
+- **Launcher:** `LEANBACK_LAUNCHER` category, plus a 320×180 `android:banner` generated from the app icon and label (`tv_banner()` in `build_apk.py`).
+- **Optional features:** `android.hardware.touchscreen`, `android.software.leanback` and `android.hardware.gamepad` are declared `required="false"`. Phones and TVs install the same APK.
+- **Remote:** D-pad = directions, **OK / Enter = A** (decide), **Menu / Play-Pause = START**, **Back = BACK** (the existing `nativeBack`).
+- **Touch controls:** a device without a touchscreen starts with `padActive`, so the touch controls stay hidden in `auto` mode.
+
+### Verify
+```bash
+BT=$(ls -d ~/Android/Sdk/build-tools/* | sort -V | tail -1)
+$BT/aapt2 dump badging output/android/Fura3DXPlus-armv7-noembed.apk | grep -E "leanback|banner|gl-es|not-required"
+unzip -p output/android/Fura3DXPlus-armv7-noembed.apk lib/armeabi-v7a/libwmmt.so > /tmp/l.so && file /tmp/l.so   # ELF 32-bit ARM
+```
+- **Still to test on hardware:**
+  - a 32-bit phone or TV box with GLES 3 or GLES 2;
+  - an Android TV with remote-only navigation;
+  - an arm64 phone, to confirm nothing changed there.
+

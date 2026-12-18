@@ -170,15 +170,33 @@ static void sync_movie(void) {
 /* Vulkan (vkgl): the pipelines it made last time from save_dir; the programs it has no SPIR-V
  * for written there too, for the next build */
 static int egl_init(void) {
-  static const char *const ext[] = { VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME };
-  if (vkgl_create(ext, 2) != 0) return -1;
-  char path[600];
-  snprintf(path, sizeof path, "%s/vk_pipelines.bin", A.save_dir);
-  vkgl_pipeline_cache_file(path);
-  setenv("VKGL_MISSING_DIR", A.save_dir, 1);
-  A.vk_up = 1;
-  A.load_ctx = (EGLContext)1; /* (a loading thread: vkgl's second) */
-  return 0;
+  A.dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+  if (!eglInitialize(A.dpy, NULL, NULL)) return -1;
+  /* 8-bit colour, depth 24 + stencil 8 (the cars' shadows), 4x MSAA where there is (an
+   * Adreno resolves it on chip, nearly free). OpenGL ES 3 first; a GPU with only ES 2 (Mali-400/450
+   * TV boxes, old 32-bit phones) gets an ES 2 context: the game's own drawing is GLES2, and its ES 3
+   * extras (render_hq's blit, half-float targets) are looked up and skipped when missing. */
+  for (int es = 3; es >= 2; --es) {
+    int found = 0;
+    for (int samples = 4; samples >= 0 && !found; samples -= 4) {
+      const EGLint attr[] = { EGL_RENDERABLE_TYPE, es == 3 ? EGL_OPENGL_ES3_BIT_KHR : EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT | EGL_PBUFFER_BIT,
+                              EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 0,
+                              EGL_DEPTH_SIZE, 24, EGL_STENCIL_SIZE, 8,
+                              EGL_SAMPLE_BUFFERS, samples ? 1 : 0, EGL_SAMPLES, samples, EGL_NONE };
+      EGLint n = 0;
+      if (eglChooseConfig(A.dpy, attr, &A.config, 1, &n) && n == 1) {
+        fprintf(stderr, "EGL config: OpenGL ES %d, %d samples\n", es, samples);
+        found = 1;
+      }
+    }
+    if (!found) continue;
+    const EGLint ca[] = { EGL_CONTEXT_CLIENT_VERSION, es, EGL_NONE };
+    A.ctx = eglCreateContext(A.dpy, A.config, EGL_NO_CONTEXT, ca);
+    if (A.ctx == EGL_NO_CONTEXT) continue;
+    A.load_ctx = eglCreateContext(A.dpy, A.config, A.ctx, ca);
+    return 0;
+  }
+  return -1;
 }
 
 static void *loader(void *arg) {
@@ -569,7 +587,7 @@ static void pad_rumble_frame(void) {
 static void *game(void *arg) {
   env_here();
   if (egl_init() != 0) {
-    call_str(A.fail, "no OpenGL ES 3 on this phone");
+    call_str(A.fail, "no OpenGL ES 2 or 3 on this device");
     return NULL;
   }
   double last = 0;

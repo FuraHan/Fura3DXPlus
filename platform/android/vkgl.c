@@ -442,6 +442,15 @@ static vimg *image_new(VkFormat fmt, int w, int h, int levels, int layers, int s
 /* ---- the dead: freed once the GPU is past the frame that last used them ---- */
 
 enum { DEAD_IMAGE, DEAD_BUFMEM, DEAD_VIEW, DEAD_FB };
+/* a non-dispatchable Vulkan handle kept as 64 bits: a pointer on 64-bit ABIs, a uint64_t itself on 32-bit ones (where a
+ * cast through uintptr_t would cut it in half) */
+#if defined(__LP64__) || defined(_WIN64)
+#define VK_HANDLE_TO_U64(h) ((uint64_t)(uintptr_t)(h))
+#define VK_HANDLE_FROM_U64(v) ((void *)(uintptr_t)(v))
+#else
+#define VK_HANDLE_TO_U64(h) ((uint64_t)(h))
+#define VK_HANDLE_FROM_U64(v) (v)
+#endif
 typedef struct {
   int kind;
   void *p;
@@ -499,8 +508,8 @@ static void dead_free(uint64_t upto) {
     if (d.kind < 0) break;
     if (d.kind == DEAD_IMAGE) image_free_now(d.p);
     else if (d.kind == DEAD_BUFMEM) bufmem_free(d.p);
-    else if (d.kind == DEAD_VIEW) vkDestroyImageView(D.dev, (VkImageView)(uintptr_t)d.h, NULL);
-    else if (d.kind == DEAD_FB) vkDestroyFramebuffer(D.dev, (VkFramebuffer)(uintptr_t)d.h, NULL);
+    else if (d.kind == DEAD_VIEW) vkDestroyImageView(D.dev, (VkImageView)VK_HANDLE_FROM_U64(d.h), NULL);
+    else if (d.kind == DEAD_FB) vkDestroyFramebuffer(D.dev, (VkFramebuffer)VK_HANDLE_FROM_U64(d.h), NULL);
   }
 }
 
@@ -932,7 +941,7 @@ static void tex_view(vimg *im) {
   while (n < im->levels && (im->level_mask >> n & 1)) n++;
   if (n < 1) n = 1;
   if (n == im->view_levels) return;
-  dead_add(DEAD_VIEW, NULL, (uint64_t)(uintptr_t)im->view, D.serial);
+  dead_add(DEAD_VIEW, NULL, VK_HANDLE_TO_U64(im->view), D.serial);
   im->view = view_new(im, 1, n);
   im->view_levels = n;
 }
@@ -1961,7 +1970,7 @@ static void fb_cache_forget(VkImageView view, uint64_t serial) {
     for (size_t i = 0; i < n_fbs && !more; ++i) more = fbs[i].v[0] == view || fbs[i].v[1] == view || fbs[i].v[2] == view;
     pthread_mutex_unlock(&D.fblock);
     for (int k = 0; k < n; ++k) {
-      if (serial) dead_add(DEAD_FB, NULL, (uint64_t)(uintptr_t)gone[k], serial);
+      if (serial) dead_add(DEAD_FB, NULL, VK_HANDLE_TO_U64(gone[k]), serial);
       else vkDestroyFramebuffer(D.dev, gone[k], NULL);
     }
     n = 0;

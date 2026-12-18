@@ -1439,8 +1439,11 @@ def find_jdk():
     return None
 
 
-def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, lite=False):
-    """Build arm64-v8a Android APK (Vulkan + GLES3) into output/[lite/]android/."""
+def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, lite=False, abi="arm64"):
+    """Build the Android APK(s) into output/[lite/]android/: abi "arm64" (Vulkan or GLES, Fura3DXPlus.apk), "armv7"
+    (32-bit phones and Android TV boxes, GLES 3/2, Fura3DXPlus-armv7.apk) or "all" (both, as separate APKs)."""
+    if abi == "all":
+        return [android_build(embed, icon_arg, novk, pkg, label, lite, a) for a in ("arm64", "armv7")]
     sdk = find_android_sdk()
     jdk = find_jdk()
     if not sdk:
@@ -1453,6 +1456,7 @@ def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, l
     out_dir = os.path.join(OUTPUT_DIR, "lite", "android") if lite else os.path.join(OUTPUT_DIR, "android")
     os.makedirs(out_dir, exist_ok=True)
     base_apk = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
+    base_apk += "" if abi == "arm64" else "-" + abi
     out_apk = os.path.join(out_dir, (base_apk + ".apk") if embed else (base_apk + "-noembed.apk"))
     cmd = [
         sys.executable, os.path.join(ROOT, "platform", "android", "build_apk.py"),
@@ -1462,6 +1466,7 @@ def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, l
     ]
     if lite:
         cmd.append("--lite")
+    cmd += ["--abi", abi]
     if embed:
         cmd += ["--embed", DATA_DIR]
     if novk:
@@ -1492,7 +1497,8 @@ def main():
                     "wizard: answers its question, 'none' for none). tools/gemballa.py")
     ap.add_argument("--icon", metavar="IMAGE_PATH", help="switch/android: optional custom icon image, or 'default'")
     ap.add_argument("--no-embed", action="store_true", help="android: build lightweight APK without embedding output/data/ (push via adb)")
-    ap.add_argument("--novk", action="store_true", help="android: use OpenGL ES 3 instead of Vulkan")
+    ap.add_argument("--novk", action="store_true", help="android: use OpenGL ES (3, or 2 on older GPUs) instead of Vulkan")
+    ap.add_argument("--abi", choices=["arm64", "armv7", "all"], default="arm64", help="android: arm64 (default), armv7 (32-bit phones / Android TV boxes, separate -armv7 APK) or all")
     ap.add_argument("--debug", action="store_true", help="switch: build separate debug/benchmark NRO with 180-deg flipped icon and distinct Title ID")
     ap.add_argument("--mesa", action="store_true", help="switch: use legacy Mesa GLES2 backend instead of default native deko3d")
     ap.add_argument("--lite", action="store_true", help="build Fura3DXPlus Lite (100%% vanilla Super3DX+ + platform/net fixes)")
@@ -1531,7 +1537,7 @@ def main():
         _guided(a.cmd, a.jobs, a.arcade, a.auto_yes)
         return
     if a.cmd == "android":
-        android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk, lite=a.lite)
+        android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk, lite=a.lite, abi=a.abi)
         return
     if a.cmd == "switch":
         switch_build(a.icon, debug=a.debug, deko3d=not a.mesa, lite=a.lite)

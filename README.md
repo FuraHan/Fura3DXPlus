@@ -81,7 +81,7 @@ python3 setup.py --mode build --platforms linux,switch,android
 
 - **Linux / Windows / macOS:** Launch directly from `output/linux/`, `output/windows/`, or `output/macos/` (automatically references shared `output/data/` and `output/save/`).
 - **Nintendo Switch 1:** Copy `output/switch/Fura3DXPlus/Fura3DXPlus.nro` and `output/data/` to `sdmc:/switch/Fura3DXPlus/` (`Fura3DXPlus.nro` + `data/`), then launch via Homebrew Menu (**Title Takeover**). Full guide: [`docs/platforms/SWITCH.md`](docs/platforms/SWITCH.md).
-- **Android:** Install `output/android/Fura3DXPlus.apk` (self-contained `--embed` APK, no `adb` needed) or use `--no-embed` with `output/data/` pushed to `/sdcard/Android/data/com.furahan.fura3dxplus/files/wmmt`. Full guide: [`docs/platforms/ANDROID.md`](docs/platforms/ANDROID.md).
+- **Android:** Install `output/android/Fura3DXPlus.apk` (self-contained `--embed` APK, no `adb` needed) or use `--no-embed` with `output/data/` pushed to `/sdcard/Android/data/com.furahan.fura3dxplus/files/wmmt`. 32-bit devices / TV boxes: `--abi armv7` → `Fura3DXPlus-armv7.apk` (also runs on Android TV). Full guide: [`docs/platforms/ANDROID.md`](docs/platforms/ANDROID.md).
 
 ---
 
