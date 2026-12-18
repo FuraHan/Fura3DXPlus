@@ -87,7 +87,7 @@ ifeq ($(FURA_LITE),1)
 EXCL_CFILES	+=	ai.c dlc.c collide.c
 endif
 APP_AUTHOR	:=	FuraHan
-APP_VERSION	:=	1.3.0
+APP_VERSION	:=	1.3.1
 NACPFLAGS	+=	--titleid=$(APP_TITLEID)
 
 # switch_rules' template discovers .c files only in these directories (not

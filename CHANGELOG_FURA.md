@@ -5,6 +5,26 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.3.1 (2026-12-18)
+
+### Fura3DXPlus Lite & Setup GUI
+- **Fura3DXPlus Lite (`-DFURA_LITE`, `build.py --lite`, `setup.py --edition lite`):** 100% vanilla Super3DX+ `v1.2.3` build from the same tree, keeping every platform, graphics and netcode fix while compiling out Lab, Open Free Roam / custom maps, DLC & custom BGM, split-screen / AI and custom cameras (`ai.c`, `dlc.c`, `collide.c` excluded; inline stubs in `ai.h`, `dlc.h`, `collide.h`). Installs side-by-side with Full: `output/lite/`, `Fura3DXPlusLite` binaries, Switch Title ID `0100F4A03D000001` (`sdmc:/switch/Fura3DXPlusLite/`), Android `com.furahan.fura3dxplus.lite`. Reuses Full's cached `phys_rc.o`.
+- **Cross-platform Rust Setup GUI (`tools/setup_gui/`, `eframe`/`egui`):** one-click data conversion and Full/Lite platform builds with progress (`FURA_GUI` step markers in `setup.py`); `setup.sh` / `setup.bat` open it when built (`--cli` keeps the text menu).
+- Added [`docs/features/LITE_EDITION_AND_SETUP_GUI.md`](docs/features/LITE_EDITION_AND_SETUP_GUI.md).
+
+### Touch
+- **Native Switch touch on `deko3d` (`platform/switch/main_switch.c`):** multi-finger libnx touchscreen polling with per-finger ids.
+- **Touch parity audit (`src/menu.c`):** tapping a focused option row's label toggles/steps it, larger chip hitboxes, DLC Manager scroll buttons + `DEL` pills + confirm banner, `DLC MAPS` carousel chevrons, left/right keys only on screens that draw them, bottom-bar Cancel glyph acts as BACK, INFORMATION closes on tap.
+
+### Nintendo Switch Fixes
+- **White textures / white UI (`platform/switch/dkgl.c`):** `MAX_TEX` 2048 → 16384 and larger buffer/VAO/slab pools, deduplicated sampler descriptors (256), barriers + cache invalidation after copies/blits/mipmaps, and deleted texture ids retired for a frame before reuse.
+- **Missing HUD route indicator:** `glGetIntegerv(GL_CURRENT_PROGRAM)` and blend/depth state now answered on `deko3d`; phantom turn-sign chimes muted on custom free-roam maps (`src/app.c`).
+
+### Menus
+- Play-hub discs, headlines and the `NEW RACE` pause word are embedded in the binary (`src/fura_discs_bin.h`, `tools/pack_fura_discs.py --gen-header`) as fallback for older `menu_extra.bin` files (Full only).
+
+---
+
 ## v1.3.0 (2026-12-15)
 
 ### Open Free Roam & Custom `.F3DLC` Open-World Maps

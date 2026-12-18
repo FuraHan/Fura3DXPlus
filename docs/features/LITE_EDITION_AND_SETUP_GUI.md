@@ -1,4 +1,4 @@
-# `Fura3DXPlus Lite` & Cross-Platform Setup GUI (`v1.3.0+`)
+# `Fura3DXPlus Lite` & Cross-Platform Setup GUI (`v1.3.1`)
 
 **Status:** **Implemented & Verified** (Linux, Windows, Nintendo Switch `deko3d`, Android `arm64-v8a` Vulkan, plus native Rust `eframe`/`egui` Setup GUI)
 

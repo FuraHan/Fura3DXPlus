@@ -1,6 +1,6 @@
 # Fura3DXPlus Roadmap
 
-> **Current Release:** `v1.3.0` (engine base synced with upstream Super3DX+ `v1.2.3`; Linux / Windows / macOS / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Open Free Roam & Custom `.F3DLC` Open-World Maps, Local Split-Screen + per-player audio, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, `.F3DLC` DLC Manager, Custom/DLC Multi-Format BGM, and **Experimental Lab**).
+> **Current Release:** `v1.3.1` (engine base synced with upstream Super3DX+ `v1.2.3`; Linux / Windows / macOS / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Open Free Roam & Custom `.F3DLC` Open-World Maps, Local Split-Screen + per-player audio, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, `.F3DLC` DLC Manager, Custom/DLC Multi-Format BGM, **Experimental Lab**, the vanilla **Fura3DXPlus Lite** edition, and a cross-platform Rust **Setup GUI**).
 
 This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine architecture (`phys_rc.c` statically recompiled i386 physics, `cardb.h` / `minicourse.h` / `story*.h`, `net.h`, `render.c`, and multi-platform Switch/Android/PC targets) and sequences them into realistic milestones.
 
@@ -15,6 +15,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 | **Switch `deko3d` Backend (`dkgl`)** | Experimental | **Done (Default Backend)** | Hardware-verified: **7.7× faster 1P draw** (`1.7 ms`), **locked 60 FPS in 4P split-screen** (`59.8 FPS` 1% low vs. `30–42 FPS` Mesa), **-5.1 MB** NRO (see [`DEKO3D_SWITCH.md`](docs/platforms/DEKO3D_SWITCH.md)) |
 | **Experimental Lab (Physics & Scale)** | Experimental | **Done (`v1.2.0`)** | Sandboxed Play hub mode with presets, car/traffic/camera scaling, momentum & turning modifiers, scaled hitboxes/shadows/effects/lamps (see [`EXPERIMENTAL_LAB.md`](docs/features/EXPERIMENTAL_LAB.md)) |
 | **Open Free Roam & Custom Open-World Maps** | Main (Open World) | **Done (`v1.3.0`)** | Unchained stock Free Roam + `.F3DLC` `WPK2`+`WCL2` open-world maps running on authentic `phys_rc.c` (`CMachine`) physics, arcade `DLC MAPS` carousel, `.obj`/`.glb` & Blender tools (see [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)) |
+| **Fura3DXPlus Lite & Setup GUI** | Core / Distribution | **Done (`v1.3.1`)** | `-DFURA_LITE` 100% vanilla Super3DX+ `v1.2.3` build with all platform/net fixes, side-by-side install identity (own Title ID / package / output dir), and Rust `eframe`/`egui` one-click Setup GUI (see [`LITE_EDITION_AND_SETUP_GUI.md`](docs/features/LITE_EDITION_AND_SETUP_GUI.md)) |
 | **Custom Routes (Existing Cities + Minimap)** | Main (Tier A) | **High** | `phys_rc.c` already exposes all 73 `EAreaId` road areas across Tokyo/Osaka/Hakone/Nagoya/Fukuoka; `.F3DLC` route packs + Course Select DLC tab + live minimap |
 | **Scratch-Built Custom Tracks & Blender Script** | Main (Tier B) | **Medium–High** | `phys_rc.c` reads road geometry from `yt::SAreaData` + `yt::CSection` slices (`CSlit::SetFirst`); compile custom splines into an injected `rc_alloc()` buffer + `.wpk` scenery + Blender export script |
 | **Lightweight Replay System & QoL Bundle** | Core / QoL | **High** | Compact 60 Hz input/state recorder (`src/replay.c`) with zero idle overhead, playback using all 8 camera modes + Cinematic Cam, plus Quick Restart, DLC filters/live reload, HUD/unit/FPS toggles & save backup |
@@ -53,18 +54,24 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ## Upcoming Milestones
 
-### Phase 2 (`v1.3.0`–`v1.3.2`) — Open Free Roam, Custom Open-World Maps, Courses, Replay System & QoL Bundle
+### Phase 2 (`v1.3.0`–`v1.3.3`) — Open Free Roam, Custom Open-World Maps, Courses, Replay System & QoL Bundle
 *Moves map & course creation up front so `.F3DLC` map/course UI, live minimaps, and the `.glb`/`.obj` → `.wpk` 3D pipeline are built cleanly and optimized first.*
 
 - [x] **`v1.3.0` — Open Free Roam + Custom `.F3DLC` Open-World Maps (`WPK2` + `WCL2`) + DLC Filter UI** *(Released)*
   - Unchained stock city Free Roam (no route-pick walls or reverse blocks, instant drive, gradual `0 → 15 km/h` reverse).
   - Custom `.F3DLC` open-world maps (`map.wpk` + `map.wcl` + `manifest.json` + optional `minimap.png`) driven by authentic `phys_rc.c` (`CMachine`) momentum projection with 4-substep `WCL2` ground/ramp/wall collision ([`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)).
   - Arcade `DLC MAPS` card carousel (`MENU_FREEROAM`), filterable `DLC MANAGER` tabs (`ALL` / `BGM` / `MAPS` / `COURSES`) + live reload, `tools/pack_custom_map.py`, and `tools/blender_export_f3map.py`.
-- [ ] **`v1.3.1` — Tier A Custom Routes + Tier B Scratch-Built Racing Tracks**
+- [x] **`v1.3.1` — Fura3DXPlus Lite, Rust Setup GUI, Touch Parity & Switch Stability Fixes** *(Released)*
+  - **Fura3DXPlus Lite (`-DFURA_LITE` / `--edition lite`):** 100% vanilla Super3DX+ `v1.2.3` feature set with every platform, graphics and netcode fix; installs side-by-side with Full (Switch Title ID `0100F4A03D000001`, Android `com.furahan.fura3dxplus.lite`, `output/lite/`) ([`LITE_EDITION_AND_SETUP_GUI.md`](docs/features/LITE_EDITION_AND_SETUP_GUI.md)).
+  - **Cross-platform Rust Setup GUI (`tools/setup_gui/`):** one-click data conversion & Full/Lite builds, launched by `setup.sh` / `setup.bat` (`--cli` fallback).
+  - **Touch parity:** native libnx multi-touch on Switch `deko3d`, tap-to-toggle option rows, DLC Manager scroll/`DEL` pills, `DLC MAPS` carousel chevrons, and tappable bottom-bar BACK.
+  - **Switch `deko3d` stability:** `MAX_TEX` 16384 (fixes white textures on large DLC maps / intermittent white UI), deduplicated samplers, deferred texture-ID retirement, `GL_CURRENT_PROGRAM` query (fixes missing HUD route indicator); phantom turn chimes muted on custom maps.
+  - **Built-in play-hub disc & title art** (`src/fura_discs_bin.h`) so release builds show custom discs even with an older `menu_extra.bin`.
+- [ ] **`v1.3.2` — Tier A Custom Routes + Tier B Scratch-Built Racing Tracks**
   - Reverse-engineer `yt::SAreaData` & `yt::CSection` road-slice layout in `phys_rc.c` and add runtime area injection (`rc_alloc()`) in `src/car.c` so scratch-built tracks run with authentic WMMT3DX+ driving physics, suspension, wall sparks, and AI navigation.
   - Build `tools/pack_custom_course.py` (spline + optional `.glb`/`.obj` scenery → `track.f3road` + `track.wpk` + `sky.wpk` + `minimap.bin` → `.F3DLC`) and bundle a **Blender export script** (`tools/blender_export_f3course.py`) for visual curve/scenery authoring.
   - Ship a clean proof-of-concept sample `.F3DLC` custom track to verify elevation, banking, walls, minimap, AI, and split-screen end-to-end.
-- [ ] **`v1.3.2` — Tier B Polish, Lightweight Replay System & QoL Batch 2**
+- [ ] **`v1.3.3` — Tier B Polish, Lightweight Replay System & QoL Batch 2**
   - Multi-lap / circuit loop support, custom checkpoints/splits, custom skybox/fog/lighting, and optional traffic on Tier B tracks.
   - **Lightweight Replay System (`src/replay.c`):** Compact, deterministic 60 Hz input/state recorder (zero idle overhead when off) with saved `.f3rep` replays, playback HUD (`PLAY`/`PAUSE`/`0.5×`/`1×`/`2×`/scrub), and free switching across all 8 camera modes + Stationary Cinematic Cam.
   - **QoL Batch 2:** In-game HUD & Camera quick-toggles (per-camera distance persistence, optional mini FPS / frame-time counter, `km/h` / `mph` toggle), and one-click Save & Record Backup/Export in Options.
