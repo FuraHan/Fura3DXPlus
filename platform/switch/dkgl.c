@@ -411,6 +411,24 @@ static void drain_defer_slot(int s) {
   D.n_tex_defer[s] = 0;
 }
 
+/* LEAN BARRIERS (off by default; dkgl_set_lean_barriers, from a lean_barriers.txt beside the .nro): A/B test of
+ * docs/dev/OPTIMIZATION.md R1 + R2.
+ *  - texture uploads mark one pending barrier, flushed once before the next draw, blit, copy, mipmap or read-back,
+ *    instead of a full GPU drain after every upload (a big DLC map uploads thousands of textures);
+ *  - glCopyTexSubImage2D (every frame: the reflections, the side strips) waits only for the fragments before the blit
+ *    and only for the primitives after it, instead of two full drains. */
+static int lean_barriers, upload_pending;
+void dkgl_set_lean_barriers(int on) { lean_barriers = on != 0; }
+static void upload_barrier(void) {
+  if (lean_barriers) { upload_pending = 1; return; }
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
+}
+static void flush_uploads(void) {
+  if (!upload_pending) return;
+  upload_pending = 0;
+  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
+}
+
 static void flush_midframe(void) {
   if (!D.ready) return;
   DkCmdList list = dkCmdBufFinishList(D.cmdbuf);
@@ -1050,6 +1068,7 @@ static void ensure_rt_bound(void) {
 }
 
 static void sync_state_before_draw(void) {
+  flush_uploads();
   ensure_rt_bound();
 
   dk_prog *p = (D.cur_prog && D.cur_prog < MAX_PROG && D.progs[D.cur_prog].alive) ? &D.progs[D.cur_prog] : NULL;
@@ -1457,7 +1476,7 @@ void dkgl_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalform
   DkCopyBuf cb = { gpu, 0, 0 };
   DkImageRect rc = { 0, 0, is_cube ? (uint32_t)(target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) : 0u, (uint32_t)width, (uint32_t)height, 1 };
   dkCmdBufCopyBufferToImage(D.cmdbuf, &cb, &v, &rc, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
+  upload_barrier();
 }
 
 void dkgl_glCopyTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLint x, GLint y, GLsizei width, GLsizei height) {
@@ -1467,14 +1486,17 @@ void dkgl_glCopyTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint y
   DkImageView const *cv = NULL, *dv = NULL;
   get_fbo_views(D.cur_fbo, &cv, &dv, NULL, NULL);
   if (!cv) return;
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+  flush_uploads();
+  if (lean_barriers) dkCmdBufBarrier(D.cmdbuf, DkBarrier_Fragments, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+  else dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
   DkImageView dstv = D.texs[id].view;
   dstv.mipLevelOffset = (uint8_t)level;
   dstv.mipLevelCount = 1;
   DkImageRect sr = { (uint32_t)x, (uint32_t)y, 0, (uint32_t)width, (uint32_t)height, 1 };
   DkImageRect dr = { (uint32_t)xoffset, (uint32_t)yoffset, 0, (uint32_t)width, (uint32_t)height, 1 };
   dkCmdBufBlitImage(D.cmdbuf, cv, &sr, &dstv, &dr, DkBlitFlag_FilterNearest, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+  if (lean_barriers) dkCmdBufBarrier(D.cmdbuf, DkBarrier_Primitives, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+  else dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
 }
 
 void dkgl_glCullFace(GLenum mode) {
@@ -1719,6 +1741,7 @@ void dkgl_glGenTextures(GLsizei n, GLuint *textures) {
 }
 
 void dkgl_glGenerateMipmap(GLenum target) {
+  if (D.ready) flush_uploads();
   int is_cube = (target == GL_TEXTURE_CUBE_MAP);
   GLuint id = is_cube ? D.tex_cube[D.active_unit] : D.tex_2d[D.active_unit];
   if (!id || id >= MAX_TEX || !D.texs[id].has_image || is_cube) return;
@@ -1828,6 +1851,7 @@ void dkgl_glPixelStorei(GLenum pname, GLint param) {
 }
 
 void dkgl_glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, void *pixels) {
+  if (D.ready) flush_uploads();
   (void)format; (void)type;
   if (!pixels || width <= 0 || height <= 0) return;
   DkImageView const *cv = NULL, *dv = NULL;
@@ -1997,7 +2021,7 @@ void dkgl_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei
   DkCopyBuf cb = { gpu, 0, 0 };
   DkImageRect rc = { 0, 0, is_cube ? (uint32_t)(target - GL_TEXTURE_CUBE_MAP_POSITIVE_X) : 0u, (uint32_t)width, (uint32_t)height, 1 };
   dkCmdBufCopyBufferToImage(D.cmdbuf, &cb, &v, &rc, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
+  upload_barrier();
 }
 
 void dkgl_glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, const void *data) {
@@ -2034,7 +2058,7 @@ void dkgl_glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffs
   DkCopyBuf cb = { gpu, 0, 0 };
   DkImageRect rc = { (uint32_t)xoffset, (uint32_t)yoffset, 0, (uint32_t)width, (uint32_t)height, 1 };
   dkCmdBufCopyBufferToImage(D.cmdbuf, &cb, &v, &rc, 0);
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
+  upload_barrier();
 }
 
 void dkgl_glTexParameterf(GLenum target, GLenum pname, GLfloat param) {
@@ -2144,6 +2168,7 @@ void dkgl_glDeleteVertexArraysOES(GLsizei n, const GLuint *arrays) {
 }
 
 void dkgl_glBlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0, GLint dx1, GLint dy1, GLbitfield mask, GLenum filter) {
+  if (D.ready) flush_uploads();
   if (!(mask & GL_COLOR_BUFFER_BIT)) return;
   DkImageView const *scv = NULL, *sdv = NULL, *dcv = NULL, *ddv = NULL;
   get_fbo_views(D.cur_read_fbo, &scv, &sdv, NULL, NULL);

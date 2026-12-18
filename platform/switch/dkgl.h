@@ -23,6 +23,7 @@ extern const dkgl_prog_bin DKGL_PROGS[];
 extern const int DKGL_N_PROGS;
 
 int dkgl_create(int w, int h);
+void dkgl_set_lean_barriers(int on); /* A/B test: batched upload + narrow copy barriers (docs/dev/OPTIMIZATION.md R1, R2) */
 void dkgl_resize(int w, int h);
 void dkgl_present(void);
 void dkgl_wait_idle(void);

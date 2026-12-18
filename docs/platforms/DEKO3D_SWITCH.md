@@ -71,3 +71,20 @@ python3 tools/compare_switch_perf.py bench_mesa.csv bench_deko3d.csv
 ```
 
 > **Note for adding new shaders:** Any new `gl_compile_program()` shader added to `src/` must have its dump added to `tools/vkprogs/` so `tools/vkglsl.py dksh` precompiles it into `platform/switch/dkgl_dksh.c` (and `tools/vkglsl.py table` precompiles it for Android Vulkan).
+
+---
+
+## 5. Lean Barriers A/B Toggle (`lean_barriers.txt`)
+
+**Status:** **Implemented, off by default**. Awaiting a hardware A/B test.
+
+- **Turn it on:** put an empty `lean_barriers.txt` beside the `.nro` (`sdmc:/switch/Fura3DXPlus/`) or in its `save/` folder. Delete the file to go back. `log.txt` says `dkgl: lean barriers ON` or `off`.
+- **What it changes** (`platform/switch/dkgl.c`, `dkgl_set_lean_barriers()`):
+  - Texture uploads (`glTexImage2D`, `glTexSubImage2D`, `glCompressedTexImage2D`) mark **one** pending full barrier. It is flushed once before the next draw, copy, blit, mipmap generation or read-back, instead of a full GPU drain after every upload.
+  - `glCopyTexSubImage2D` (every frame: the reflections and the side strips) waits for `DkBarrier_Fragments` before the blit and `DkBarrier_Primitives` after it, instead of two `DkBarrier_Full` drains.
+- **How to compare:**
+  - Run the `--debug` benchmark build twice, without and with the file, then compare the CSVs with `tools/compare_switch_perf.py`.
+  - Also compare the load time of a large `.F3DLC` map.
+  - Check for regressions: white textures, missing reflections, flicker.
+  - If it is clean, it can become the default. See [`OPTIMIZATION.md`](../dev/OPTIMIZATION.md) R1 and R2.
+

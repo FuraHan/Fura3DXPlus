@@ -1273,6 +1273,15 @@ int main(int argc, char **argv) {
       if (nifm_ok) nifmExit();
       return 1;
     }
+    { /* A/B test (docs/dev/OPTIMIZATION.md R1, R2): lean_barriers.txt beside the .nro (or in the save folder) turns the
+       * batched upload and narrow copy barriers on; delete it to go back */
+      char lb[1200];
+      snprintf(lb, sizeof lb, "%s/../lean_barriers.txt", P.save_dir);
+      int on = file_exists(lb);
+      if (!on) snprintf(lb, sizeof lb, "%s/lean_barriers.txt", P.save_dir), on = file_exists(lb);
+      dkgl_set_lean_barriers(on);
+      fprintf(stderr, "dkgl: lean barriers %s\n", on ? "ON (lean_barriers.txt)" : "off");
+    }
   }
 #else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
