@@ -270,6 +270,12 @@ static void push_ev(int kind, int phase, float x, float y) {
   SDL_UnlockMutex(P.mx);
 }
 
+static void push_touch(int finger_id, int phase, float x, float y) {
+  SDL_LockMutex(P.mx);
+  if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ 0, phase, x, y, finger_id + 1, 0, 0 };
+  SDL_UnlockMutex(P.mx);
+}
+
 static void push_axis_p(int player, int axis, int v) {
   SDL_LockMutex(P.mx);
   if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ 3, axis, v / 32767.0f, 0, 0, 0, player };
@@ -915,7 +921,58 @@ static int scan_switch_dir_for_data(char *data_out, size_t data_sz, char *save_o
   return 0;
 }
 
+#if defined(__SWITCH__) && defined(WMMT_DK)
+typedef struct {
+  int active;
+  u32 id;
+  float x, y;
+} nx_touch_slot;
+
+static nx_touch_slot nx_touches[16];
+
+static void nx_poll_touch(void) {
+  HidTouchScreenState st;
+  memset(&st, 0, sizeof st);
+  if (hidGetTouchScreenStates(&st, 1) == 0) return;
+  int seen[16] = { 0 };
+  int cnt = st.count < 0 ? 0 : (st.count > 16 ? 16 : st.count);
+  for (int i = 0; i < cnt; ++i) {
+    u32 fid = st.touches[i].finger_id;
+    float lx = to_layout_x((int)((float)st.touches[i].x * (float)P.win_w / (float)SWITCH_W));
+    float ly = to_layout_y((int)((float)st.touches[i].y * (float)P.win_h / (float)SWITCH_H));
+    int slot = -1;
+    for (int j = 0; j < 16; ++j) {
+      if (nx_touches[j].active && nx_touches[j].id == fid) { slot = j; break; }
+    }
+    if (slot >= 0) {
+      seen[slot] = 1;
+      nx_touches[slot].x = lx;
+      nx_touches[slot].y = ly;
+      push_touch((int)(fid & 0x7FFFFFFFu), TOUCH_MOVED, lx, ly);
+    } else {
+      for (int j = 0; j < 16; ++j) {
+        if (!nx_touches[j].active) { slot = j; break; }
+      }
+      if (slot >= 0) {
+        nx_touches[slot] = (nx_touch_slot){ 1, fid, lx, ly };
+        seen[slot] = 1;
+        push_touch((int)(fid & 0x7FFFFFFFu), TOUCH_BEGAN, lx, ly);
+      }
+    }
+  }
+  for (int j = 0; j < 16; ++j) {
+    if (nx_touches[j].active && !seen[j]) {
+      push_touch((int)(nx_touches[j].id & 0x7FFFFFFFu), TOUCH_ENDED, nx_touches[j].x, nx_touches[j].y);
+      nx_touches[j].active = 0;
+    }
+  }
+}
+#endif
+
 static void poll_events(int *left_down, int *finger_down) {
+#if defined(__SWITCH__) && defined(WMMT_DK)
+  nx_poll_touch();
+#endif
   SDL_Event e;
   while (SDL_PollEvent(&e)) {
     switch (e.type) {
@@ -1198,6 +1255,9 @@ int main(int argc, char **argv) {
   }
 #ifdef __SWITCH__
   nx_rumble_init();
+#ifdef WMMT_DK
+  hidInitializeTouchScreen();
+#endif
 #endif
 
 #ifdef WMMT_DK
@@ -1386,7 +1446,7 @@ int main(int argc, char **argv) {
       else if (ev[i].kind == 5) app_phys(-1);
       else if (ev[i].kind == 6) app_tune(-1);
       else if (ev[i].kind == 2) app_input_p(ev[i].player, ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1);
-      else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
+      else app_touch((void *)(intptr_t)(ev[i].code ? ev[i].code : 1), ev[i].phase, ev[i].x, ev[i].y);
     }
 
     /* Periodically refresh live Switch controller names (e.g. handheld <-> detached Joy-Con / Pro) */

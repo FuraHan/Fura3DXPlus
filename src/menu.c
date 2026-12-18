@@ -2687,8 +2687,8 @@ static int optl_step(menu_state *m, const orow *rows, int n, int *sel, const men
   return 0;
 }
 
-/* a tap: the row (select) and the chip on it (tab) */
-static void optl_pointer(const menu_state *m, menu_in *in, const orow *rows, int n, float dy) {
+/* a tap: the row (select) and the chip on it (tab); tapping the label of an already-focused row toggles/steps it */
+static void optl_pointer(const menu_state *m, menu_in *in, const orow *rows, int n, float dy, int cur_sel) {
   float x = m->tap_x, y = m->tap_y;
   int row = (int)floorf((y - (OPTL_Y0 - 0.5f * dy)) / dy);
   if (row < 0 || row >= n) return;
@@ -2697,15 +2697,20 @@ static void optl_pointer(const menu_state *m, menu_in *in, const orow *rows, int
     in->tab = 0;
     return;
   }
+  float half_hit = dy > 28.0f ? 14.0f : 0.5f * dy;
   for (int c = 0; c < 2; ++c) {
     float cx, cw;
     optl_chip(&rows[row], c, &cx, &cw);
-    if (x >= cx - 0.5f * OPTL_GAP && x < cx + cw + 0.5f * OPTL_GAP && y >= OPTL_Y0 + dy * (float)row - 14.0f && y < OPTL_Y0 + dy * (float)row + 14.0f) in->tab = c;
+    if (x >= cx - 0.5f * OPTL_GAP && x < cx + cw + 0.5f * OPTL_GAP && y >= OPTL_Y0 + dy * (float)row - half_hit && y < OPTL_Y0 + dy * (float)row + half_hit) {
+      in->tab = c;
+      return;
+    }
   }
+  if (row == cur_sel && x >= 12.0f && x < OPTL_X_ON) in->ok = 1;
 }
 
 static void draw_optlist(const menu_state *m, const orow *rows, int n, int sel, float dy, float screen_w, float screen_h) {
-  const float k = 1.6f, half = 0.5f * dy - 2.0f, name_px = dy > 30.0f ? 3.0f : 2.4f, chip_px = dy > 30.0f ? 2.6f : 2.0f, chip_h = dy > 30.0f ? 24.0f : 20.0f;
+  const float k = 1.6f, half = 0.5f * dy - (dy < 20.0f ? 1.0f : 2.0f), name_px = dy > 30.0f ? 3.0f : (dy < 20.0f ? 2.1f : 2.4f), chip_px = dy > 30.0f ? 2.6f : (dy < 20.0f ? 1.85f : 2.0f), chip_h = dy > 30.0f ? 24.0f : (dy < 22.0f ? dy - 3.0f : 20.0f);
   if (sel < 0 || sel >= n) sel = 0;
   hud_ui_begin(screen_w, screen_h);
   for (int r = 0; r < n; ++r) {
@@ -3583,8 +3588,8 @@ static void dlc_step(menu_state *m, const menu_in *in) {
   int rescan_row = cnt + (m->dlc_pick_row ? 1 : 0);
   int rows = rescan_row + 1;
   if (in->select >= 0 && in->select < rows) {
+    if (m->dlc_row != in->select) m->dlc_confirm = 0;
     m->dlc_row = in->select;
-    m->dlc_confirm = 0;
     m->dlc_status[0] = 0;
   }
   if (m->dlc_row >= rows) m->dlc_row = rows - 1;
@@ -3681,6 +3686,14 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   int max_vis = 6;
   int start = sel >= max_vis ? sel - max_vis + 1 : 0;
 
+  if (rows > max_vis) {
+    /* Touch-friendly scroll up / down buttons below the 6-row list (clear of the TIME badge) */
+    hud_ui_rect(546.0f * k, 310.0f * k, 32.0f * k, 22.0f * k, 0.14f, 0.18f, 0.28f, sel > 0 ? 0.92f : 0.42f);
+    hud_ui_tri(562.0f * k, 315.0f * k, 555.0f * k, 326.0f * k, 569.0f * k, 326.0f * k, 1, 1, 1, sel > 0 ? 0.95f : 0.35f);
+    hud_ui_rect(584.0f * k, 310.0f * k, 32.0f * k, 22.0f * k, 0.14f, 0.18f, 0.28f, sel < rows - 1 ? 0.92f : 0.42f);
+    hud_ui_tri(600.0f * k, 326.0f * k, 593.0f * k, 315.0f * k, 607.0f * k, 315.0f * k, 1, 1, 1, sel < rows - 1 ? 0.95f : 0.35f);
+  }
+
   if (cnt == 0) {
     hud_ui_text(m->dlc_filter == 0 ? "NO DLC PACKS INSTALLED" : "NO PACKS IN THIS CATEGORY", 24.0f * k, 114.0f * k, 2.6f, 1.0f, 0.7f, 0.25f, 1);
     hud_ui_text("DROP UNPACKED PACK FOLDERS OR .F3DLC ARCHIVES INTO:", 24.0f * k, 146.0f * k, 1.85f, 0.85f, 0.85f, 0.85f, 1);
@@ -3701,12 +3714,18 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
       const dlc_pack *pk = dlc_get(fidx[idx]);
       char lbl[120];
       snprintf(lbl, sizeof lbl, "[%s] %s", dlc_type_name(pk->type), pk->name);
-      hud_ui_text(lbl, 32.0f * k, (y - 6.0f) * k, 2.2f, 1, 1, 1, is_sel ? 1.0f : 0.82f);
+      hud_ui_text(lbl, 32.0f * k, (y - 6.0f) * k, 2.1f, 1, 1, 1, is_sel ? 1.0f : 0.82f);
       const char *st = pk->enabled ? "ON" : "OFF";
-      hud_ui_rect(510.0f * k, (y - 11.0f) * k, 96.0f * k, 22.0f * k,
+      hud_ui_rect(460.0f * k, (y - 11.0f) * k, 74.0f * k, 22.0f * k,
                   pk->enabled ? 0.12f : 0.25f, pk->enabled ? 0.42f : 0.12f, pk->enabled ? 0.18f : 0.12f, 0.92f);
-      float tw = hud_ui_text_width(st, 2.1f);
-      hud_ui_text(st, 558.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.1f, 1, 1, 1, 1);
+      float tw = hud_ui_text_width(st, 2.0f);
+      hud_ui_text(st, 497.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.0f, 1, 1, 1, 1);
+      int armed = (m->dlc_confirm == idx + 1);
+      const char *dl = armed ? "DEL?" : "DEL";
+      hud_ui_rect(542.0f * k, (y - 11.0f) * k, 68.0f * k, 22.0f * k,
+                  armed ? 0.72f : 0.30f, armed ? 0.12f : 0.10f, armed ? 0.12f : 0.12f, 0.94f);
+      float dw = hud_ui_text_width(dl, 1.9f);
+      hud_ui_text(dl, 576.0f * k - 0.5f * dw, (y - 5.5f) * k, 1.9f, 1, armed ? 0.95f : 0.85f, armed ? 0.85f : 0.85f, 1);
     } else if (idx == import_row) {
       hud_ui_text("IMPORT .F3DLC FILE", 32.0f * k, (y - 6.0f) * k, 2.2f, 0.55f, 1.0f, 0.72f, 1);
       hud_ui_rect(510.0f * k, (y - 11.0f) * k, 96.0f * k, 22.0f * k, 0.12f, 0.36f, 0.22f, 0.92f);
@@ -9350,14 +9369,31 @@ void menu_touch(menu_state *m, void *id, int phase, float x, float y) {
     m->key_held = key;
     return;
   }
-  /* the maker and colour screens have no keys: their items are tapped */
-  if ((key == 1 || key == -1) && m->screen != MENU_MAKER && m->screen != MENU_COLOR) {
+  /* Screens that actually draw bottom-bar left/right arrow keys in HUD_STYLE_TOUCH */
+  int has_lr = (m->screen == MENU_CAR || m->screen == MENU_GAME || m->screen == MENU_VS_SEL ||
+                m->screen == MENU_MODE || m->screen == MENU_COURSE || m->screen == MENU_TEN_COURSE ||
+                m->screen == MENU_TEN_LEVEL || m->screen == MENU_ST_LEVEL || m->screen == MENU_ST_RIVAL ||
+                m->screen == MENU_BGM || m->screen == MENU_GARAGE || m->screen == MENU_HAVE ||
+                m->screen == MENU_SHOGO || m->screen == MENU_SETTING || m->screen == MENU_VS_AREA ||
+                m->screen == MENU_NAME || m->screen == MENU_TG_GET || m->screen == MENU_TG_AERO ||
+                m->screen == MENU_TG_PART || m->screen == MENU_TG_WHEEL || m->screen == MENU_TG_SELECT ||
+                m->screen == MENU_TG_MAKER || m->screen == MENU_TG_VINYL);
+  if ((key == 1 || key == -1) && has_lr) {
     m->key = m->key_held = key;
     return;
   }
   /* to the arcade's 640x480 screen */
   m->tap_x = x * 640.0f / 1024.0f;
   m->tap_y = y * 480.0f / 768.0f;
+  /* On Switch / PC (HUD_STYLE_ARCADE), tapping the bottom-bar "Cancel / Brakes" glyph acts as BACK */
+  if (hud_style() != HUD_STYLE_TOUCH && m->screen >= MENU_MAKER &&
+      m->screen != MENU_FREEROAM && m->screen != MENU_VS && m->screen != MENU_LAYOUT &&
+      !(m->screen == MENU_VS_SEL && m->sel_menu == SELMENU_MAIN) &&
+      !(m->screen == MENU_VS_AREA && !m->vs.free) &&
+      m->tap_x >= 196.0f && m->tap_x < 306.0f && m->tap_y >= 404.0f && m->tap_y < 450.0f) {
+    m->back = 1;
+    return;
+  }
   m->tap = 1;
 }
 
@@ -12843,40 +12879,40 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
   }
   if (m->screen == MENU_HUDOPT) { /* a row, and a chip on it */
     orow r[8];
-    optl_pointer(m, in, r, debug_rows((menu_state *)m, r), OPTL_DY_DEBUG);
+    optl_pointer(m, in, r, debug_rows((menu_state *)m, r), OPTL_DY_DEBUG, m->hud_row);
     return 1;
   }
   if (m->screen == MENU_RUMBLE) {
     orow r[4];
-    optl_pointer(m, in, r, rumble_rows((menu_state *)m, r), OPTL_DY_DEBUG);
+    optl_pointer(m, in, r, rumble_rows((menu_state *)m, r), OPTL_DY_DEBUG, m->rum_row);
     return 1;
   }
   if (m->screen == MENU_DISPLAY) {
     orow r[4];
-    optl_pointer(m, in, r, display_rows((menu_state *)m, r), OPTL_DY_DEBUG);
+    optl_pointer(m, in, r, display_rows((menu_state *)m, r), OPTL_DY_DEBUG, m->disp_row);
     return 1;
   }
   if (m->screen == MENU_NETWORK) {
     orow r[8];
-    optl_pointer(m, in, r, net_rows((menu_state *)m, r), NET_DY);
+    optl_pointer(m, in, r, net_rows((menu_state *)m, r), NET_DY, m->net_row);
     return 1;
   }
   if (m->screen == MENU_LOCAL_SETUP) {
     orow r[14];
-    optl_pointer(m, in, r, local_setup_rows((menu_state *)m, r), LOCAL_DY);
+    optl_pointer(m, in, r, local_setup_rows((menu_state *)m, r), LOCAL_DY, m->local_row);
     return 1;
   }
   if (m->screen == MENU_NPC_VS) {
     orow r[8];
-    optl_pointer(m, in, r, npc_vs_rows((menu_state *)m, r), NPC_DY);
+    optl_pointer(m, in, r, npc_vs_rows((menu_state *)m, r), NPC_DY, m->npc_row);
     return 1;
   }
   if (m->screen == MENU_LAB) {
     orow r[14];
-    optl_pointer(m, in, r, lab_rows((menu_state *)m, r), LAB_DY);
+    optl_pointer(m, in, r, lab_rows((menu_state *)m, r), LAB_DY, m->lab_row);
     return 1;
   }
-  if (m->screen == MENU_FREEROAM) { /* Arcade DLC Map card strip + bottom bar pills */
+  if (m->screen == MENU_FREEROAM) { /* Arcade DLC Map card strip + chevrons + bottom bar pills */
     if (ch_hit(m, FR_BTN_STOCK)) { in->tab = 3; return 1; }
     int nc = dlc_freeroam_map_count();
     if (nc <= 0) return 1;
@@ -12885,9 +12921,17 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     int sel = m->fr_row < 0 ? 0 : (m->fr_row >= nc ? nc - 1 : m->fr_row);
     const float big_w = 144.0f, big_h = 148.0f, big_y = 86.0f;
     const float sm_w = 84.0f, sm_h = 86.0f, sm_y = 108.0f;
-    const float cx = 320.0f;
-    if (x >= cx - 0.5f * big_w && x <= cx + 0.5f * big_w && y >= big_y && y <= big_y + big_h) {
+    const float cx = 320.0f, bx = cx - 0.5f * big_w;
+    if (x >= bx && x <= bx + big_w && y >= big_y && y <= big_y + big_h) {
       in->select = sel;
+      return 1;
+    }
+    if (sel > 0 && x >= bx - 32.0f && x < bx && y >= big_y && y <= big_y + big_h) {
+      in->dx = -1;
+      return 1;
+    }
+    if (sel < nc - 1 && x > bx + big_w && x <= bx + big_w + 32.0f && y >= big_y && y <= big_y + big_h) {
+      in->dx = 1;
       return 1;
     }
     for (int i = 0; i < nc; ++i) {
@@ -12905,7 +12949,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
   }
   if (m->screen == MENU_GRAPHICS) {
     orow r[16];
-    { int gn = graphics_rows((menu_state *)m, r); optl_pointer(m, in, r, gn, optl_dy(gn)); }
+    { int gn = graphics_rows((menu_state *)m, r); optl_pointer(m, in, r, gn, optl_dy(gn), m->gfx_row); }
     return 1;
   }
   if (m->screen == MENU_BINDINGS && bind_touch(m)) {
@@ -12967,7 +13011,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
   }
   if (m->screen == MENU_OPTION) { /* a row and the chip tapped on it */
     orow r[16];
-    { int on_ = option_rows((menu_state *)m, r); optl_pointer(m, in, r, on_, optl_dy(on_)); }
+    { int on_ = option_rows((menu_state *)m, r); optl_pointer(m, in, r, on_, optl_dy(on_), m->focus); }
     return 1;
   }
   if (m->screen == MENU_TG_GET || m->screen == MENU_TG_AERO) { /* either side of the middle steps, the middle decides */
