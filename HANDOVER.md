@@ -1,0 +1,42 @@
+# HANDOVER — Fura3DXPlus
+
+> **Every agent: read this file first, and update it before you finish any session that changes code, tools or docs.**
+> Keep entries short and factual. Newest session on top of the "Session log". Never put copyrighted arcade data, GTA SA files or paths to private dumps here.
+
+## Project snapshot
+- Fork of Super3DX+ (see `AGENTS.md` / `GEMINI.md` for rules, build commands, platform rules).
+- Remotes: `origin` = FuraHan/Fura3DXPlus (push only when the user asks), `upstream` = smolderyguest/Super3DXPlus (**never push**).
+- Latest tag: `v1.3.0` (Open Free Roam, DLC maps incl. GTA SA packs). Work after it is uncommitted until the user says "commit".
+- Editions: **Full** (default) and **Lite** (`-DFURA_LITE` / `--edition lite`, 100% vanilla + core fixes; Switch Title ID `0100F4A03D000001`, Android `com.furahan.fura3dxplus.lite`). Lite must never include Fura-only features/art.
+- Setup GUI: `tools/setup_gui/` (Rust, eframe/egui) → `output/Fura3DXPlus-Setup`; launched by `setup.sh` / `setup.bat` (`--cli` fallback).
+
+## Hard invariants (easy to break)
+- `output/` is gitignored and is the single shared data/binary tree. Do not commit `output/`, GTA SA material, `src/*db.h`, `src/spriteids.h`, `src/phys/phys_rc.c`, `*.nro`, `*.apk`.
+- `phys.img` and the binary must come from the same `gensrc` build (else `rc: bad address`).
+- Switch: touch comes from libnx (`main_switch.c`, `WMMT_DK`); renderer is `platform/switch/dkgl.c` (deko3d GLES2 shim). Descriptor limits: `MAX_TEX 16384`, `MAX_SAMPLERS 256` (deduplicated, `dk_tex.samp_id`).
+- `src/fura_discs_bin.h` is generated (`python3 tools/pack_fura_discs.py --gen-header src/fura_discs_bin.h`) from original PIL art (no arcade content) and tracked. Regenerate if disc/title art changes.
+- Menus: use `menu_in`, `draw_optlist`, touch hitboxes must exist for every custom button (see `docs/UI_REFERENCE.md`).
+
+## Session log
+### Switch fixes + persistent play-hub discs + handover (current)
+- **Switch white textures (GTA SA maps / intermittent white UI)** — `dkgl.c`: `MAX_TEX` 2048→16384 (GTA SA full map has ~6k textures; overflow fell back to the white texture), buffers/VAOs/free-lists/img slabs raised; full barriers + L2/descriptor invalidation after every copy/blit/mipmap; sampler descriptors deduplicated (256 slots, indexed by `samp_id`); deleted texture IDs are retired for a frame (`alive = 2`, released in `drain_defer_slot`) so a reused ID can never overwrite a descriptor the GPU is still reading; `glGetIntegerv` now answers `GL_CURRENT_PROGRAM`, blend/depth state (HUD `el_apply` read `GL_CURRENT_PROGRAM` = 0 on deko3d, which could drop the program after `el_end()` → missing HUD pieces such as route-sign indicator). **Not hardware-tested yet** — ask the user to verify on a Switch.
+- **Indicator missing but sound plays** — same root cause (`glGetIntegerv(GL_CURRENT_PROGRAM)` returned 0 on deko3d so the HUD restored program 0 after `el_apply`); plus on custom free-roam maps the phantom C1 turn-sign chimes are now muted (`app.c`, `!G.fr_custom_map`).
+- **Play-hub 3 discs text-only on release builds** — art now embedded in the binary (`src/fura_discs_bin.h`, loaded by `anm.c` `extra_load` for any id missing from `menu_extra.bin`; skipped for Lite). `tools/extrapack.py` already bakes the same art for fresh data builds.
+- Added this `HANDOVER.md` + rule in `AGENTS.md` / `GEMINI.md`.
+
+### Earlier (see git log / `CHANGELOG_FURA.md`)
+- Lite edition, Rust setup GUI, Switch deko3d touch + full touch audit, v1.3.0 release zips (private data zip stays local).
+
+## Open items / ideas
+- Hardware-verify Switch fixes above (white UI, DLC map textures, route indicator).
+- P2P online NAT traversal deferred by the user.
+- Roadmap: see `docs/ROADMAP.md` if present.
+
+## Handy commands
+```bash
+python3 build.py exe --target linux          # fast Linux build (build/linux/Fura3DXPlus)
+python3 build.py switch                      # deko3d .nro (needs platform/switch/.devkitpro)
+python3 build.py switch --edition lite       # Lite
+SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_SCRIPT="37:@OK" MT3DX_SHOT=120 MT3DX_SHOT_DIR=/tmp/shots MT3DX_AUTOQUIT=125 \
+  build/linux/Fura3DXPlus output/data --save /tmp/test_save --size 1280x720   # 37 = MENU_VS_SEL
+```

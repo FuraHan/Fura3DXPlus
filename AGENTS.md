@@ -127,3 +127,11 @@ Never commit copyrighted arcade data or build artifacts:
 - `output/`, `data/`, `Super3DXPlus-*/`, `Fura3DXPlus-*/`, `output-switch/`, `build/`, `.super3dx/`, `*.nro`, `*.elf`, `*.nacp`
 - Generated game-derived sources: `src/*db.h`, `src/spriteids.h`, `src/story*.h`, `src/phys/phys_rc.c`, `src/phys/rc_addr.h`
 - Keep `LICENSE` and `NOTICE.md` intact with upstream attributions to Super3DX+ (`smolderyguest`), Super3DXPlus-NX (`Holymagi`), and Re3DX+ (`Allannn-sudo`).
+
+---
+
+## Handover Note Rule (mandatory for every agent)
+
+- At the start of every session read **[`HANDOVER.md`](HANDOVER.md)**.
+- Before finishing any session that changes code, tools, data formats or docs, **update `HANDOVER.md`** (new entry at the top of the Session log, update invariants / open items). Never record copyrighted data or private paths.
+- If you delegate to another agent, tell it to follow this same rule.
