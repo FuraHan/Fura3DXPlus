@@ -24,7 +24,7 @@
 | Path | Purpose |
 |---|---|
 | `src/` | Platform-neutral C engine: `app.c`, `menu.c` / `menu.h` (all 56 menus), `hud.c` / `hud.h` (HUD + `hud_ui_*` primitives), `anm.c` / `anm.h` (2D `.anm` sprite player), `render.c`, `car.c`, `net.c`, `sound.c`, etc. |
-| `src/phys/` | Statically recompiled i386 arcade physics (`phys_rc.c`, `rc_addr.h` generated from dump — never commit). |
+| `src/phys/` | Statically recompiled i386 arcade physics (`phys_rc.c`, `rc_addr.h`, `rc_fn.h` generated from dump — never commit). `rc_fn.h` + `RC_ENTRY` let `src/cmapphys.c` override a few functions (custom-map NATIVE physics). |
 | `platform/switch/` | Nintendo Switch frontend (`main_switch.c`), POSIX/GLES shims (`nxport.h`), `Makefile`, `build_switch.py`, `icon.jpg`, portable `.devkitpro/`. |
 | `platform/android/` | Android `arm64-v8a` frontend (`main_android.c`, `MainActivity.java`), Vulkan-over-GLES translator (`vkgl.c`), APK builder (`build_apk.py`, `AndroidManifest.xml`). |
 | `platform/sdl2/` | Desktop Linux/Windows/macOS SDL2 frontend (`main_sdl.c`), BGM, movie, wheel helpers. |
@@ -51,7 +51,7 @@
 | Versus / LAN / online | [`docs/features/CROSSPLATFORM_NET.md`](docs/features/CROSSPLATFORM_NET.md), [`docs/VERSUS.md`](docs/VERSUS.md) |
 | Split-screen / input | [`docs/features/LOCAL_MULTIPLAYER.md`](docs/features/LOCAL_MULTIPLAYER.md), [`docs/INPUT.md`](docs/INPUT.md) |
 | Free roam / custom maps / DLC | [`docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md), [`docs/features/DLC_SYSTEM.md`](docs/features/DLC_SYSTEM.md) |
-| Physics / recompiler / game builds | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Physics / recompiler / game builds | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); overriding recompiled functions: [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md) §1a |
 | Testing hooks (`MT3DX_*`) | [`docs/TESTING.md`](docs/TESTING.md) |
 | Performance work | [`docs/dev/OPTIMIZATION.md`](docs/dev/OPTIMIZATION.md) |
 | Roadmap / version history | [`docs/fura/ROADMAP.md`](docs/fura/ROADMAP.md), [`CHANGELOG_FURA.md`](CHANGELOG_FURA.md) |
@@ -152,7 +152,7 @@ Whenever a new feature or subsystem **works** — or when a feature is researche
 
 Never commit copyrighted arcade data or build artifacts:
 - `output/`, `data/`, `Super3DXPlus-*/`, `Fura3DXPlus-*/`, `output-switch/`, `build/`, `.super3dx/`, `*.nro`, `*.elf`, `*.nacp`
-- Generated game-derived sources: `src/*db.h`, `src/spriteids.h`, `src/story*.h`, `src/phys/phys_rc.c`, `src/phys/rc_addr.h`
+- Generated game-derived sources: `src/*db.h`, `src/spriteids.h`, `src/story*.h`, `src/phys/phys_rc.c`, `src/phys/rc_addr.h`, `src/phys/rc_fn.h`
 - Keep `LICENSE` and `NOTICE.md` intact with upstream attributions to Super3DX+ (`smolderyguest`), Super3DXPlus-NX (`Holymagi`), and Re3DX+ (`Allannn-sudo`).
 
 ---

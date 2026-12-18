@@ -19,6 +19,29 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **Low-end GPUs:** the GLES backend falls back from OpenGL ES 3 to **ES 2** (with or without MSAA). The VAO lookup accepts the OES extension or ES 3 core.
 - `vkgl.c`: fixed 64-bit Vulkan handle truncation in the deferred-destroy list on 32-bit builds.
 
+### Custom Map Physics (Experimental)
+- **NATIVE custom-map physics** (new default, **OPTIONS > GAMEPLAY > CUSTOM MAP PHYSICS**, Full only). The arcade's own `CMachine` now drives on DLC maps. The few course functions it calls are answered from the map's `WCL2` mesh: the wheels' ground, the wall hits, the road steering assist, the road-side push, the reverse limit and the course tracker. Everything else is the arcade's: grip, drift, wall bounce and scrape, sparks, tyre marks, smoke and sound. CLASSIC keeps the v1.3.0 projected drive.
+  - How it works: a build-time generated `src/phys/rc_fn.h` (`tools/recomp/mkrcfn.py`) plus an `RC_ENTRY` hook in `rc_runtime.h`. It costs nothing in the functions that aren't overridden, and the generated `phys_rc.c` is untouched.
+- **Sensible hitboxes:** kerbs, medians and stair risers (anything up to 35 cm) are climbed, not hit. Faces flush with or buried under the floor are ignored. Ledges and buildings are walls, and the car scrapes round building corners instead of wedging into them.
+- **No more hops on small bumps:** a wheel's vertical speed comes from the slope under it, not from height jumps. A wheel only leaves the ground when the ground drops away faster than it could fall. Downhills stay planted, and ramps still launch.
+- **Rigid chassis:** the four wheels are held to one car. It twists at most 60 cm, rolls at most 35° and pitches at most 30°. A lone wheel up a ramp's edge slips off, a wheel over a drop hangs, and a wheel pushed under a ramp's slope climbs onto it.
+  - In the air the car keeps one attitude.
+  - Fixes the GTA SA airport ramps: the car tilted to 65°, stalled, then drove on rolled over, and nosed down in jumps.
+  - A ramp's side no longer stops a car head-on.
+  - A reset onto a ramp no longer drops the front wheels through it.
+- **Exhaust fire on custom maps:** the backfire used the previous race's car (two pipes on a one-pipe car). It is now set up after the map's car is known.
+- **Tyre marks and smoke** follow the car in CLASSIC mode too.
+- Sandbox pack: new **Kerbs & Stairs** (15 cm kerb, 25 cm median, 8 steps up to a 1.44 m platform and down) and **Ledge (60 cm wall)** test areas, each with its own spawn.
+- Test hooks: `MT3DX_FR_MAP`, `MT3DX_CMAP_AT`, `MT3DX_CMAP_LOG`, `MT3DX_CMAP_HITLOG`, `MT3DX_CMAP_STEER`, `MT3DX_CMAP_CLASSIC` (see [`docs/TESTING.md`](docs/TESTING.md)).
+- **Build:** `build.py switch` removes a Switch `phys_rc.o` that is older than `phys_rc.c`, `rc_runtime.h` or `rc_fn.h`. A build folder that had lost its `.d` files would otherwise ship stale physics.
+
+### Open Roam
+- **Open Roam is now fully free roaming** on the stock cities, and no longer just FREE DRIVE with the junction boards removed. FREE DRIVE keeps the arcade's rules: a time attack without a limit.
+  - **No reverse limit:** turn round and drive the course backwards as far as you like. The arcade held a car a few tens of metres behind the furthest point it had reached: it stopped dead with its wheels spinning.
+  - **No route signs** over the car (and no chime): they pointed the wrong way once the car turned round.
+  - **TRAFFIC: ON / OFF** pill on Open Roam's area select, next to DLC MAPS (VIEW, or a tap). OFF empties the traffic generator and hides the oncoming lane's cars. Saved with the options. Stock cities only: DLC maps have no traffic yet.
+- The lab's FREE DRIVE no longer inherits Open Roam's rules from an earlier run.
+
 ### Switch
 - `dkgl`: optional **lean barriers** (an empty `lean_barriers.txt` next to the `.nro`). It batches the texture-upload barriers and narrows the per-frame copy barriers. Off by default until it has been A/B tested on hardware.
 
