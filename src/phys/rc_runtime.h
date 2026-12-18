@@ -125,11 +125,26 @@ static inline void RC_T(uint32_t a) {
 #endif
 
 /* experiments: build with -DRC_SKIP to make chosen functions return at once */
+/* The port's overrides (src/cmapphys.c, custom maps' native physics): rc_fn.h (tools/recomp/mkrcfn.py, made by the
+ * build from phys_rc.c) names the few functions RC_OVR_FN picks out at compile time, so every other function's entry
+ * stays empty. rc_on_override(fn), while set, may do a picked function's work itself: it then pops the return address
+ * (and any callee-popped bytes) from rc_cpu.esp, leaves the result in eax or on the x87 stack, and returns 1; 0 runs the
+ * arcade's own. Without rc_fn.h (an older build tree) there are no overrides. */
+extern int (*rc_on_override)(uint32_t fn);
 #ifdef RC_SKIP
 int rc_skip(uint32_t fn);
 #define RC_ENTRY(a) do { if (rc_skip(a)) { rc_cpu.esp += 4; return; } } while (0)
 #else
+#if defined(__has_include)
+#if __has_include("rc_fn.h")
+#include "rc_fn.h"
+#endif
+#endif
+#ifdef RC_OVR_FN
+#define RC_ENTRY(a) do { if (RC_OVR_FN(a) && rc_on_override && rc_on_override(a)) return; } while (0)
+#else
 #define RC_ENTRY(a) ((void)0)
+#endif
 #endif
 
 /* strcmp for the import of that name: the patched iOS SDK links no plain strcmp on armv7 */

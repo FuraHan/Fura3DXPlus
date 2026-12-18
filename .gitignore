@@ -41,6 +41,7 @@
 /src/tenline.h
 /src/minicourse.h
 /src/phys/phys_rc.c
+/src/phys/rc_fn.h
 /src/phys/rc_addr.h
 /tools/*.json
 !/tools/jpids.json

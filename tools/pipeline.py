@@ -285,6 +285,7 @@ def gen(arcade, phys):
         rc = os.path.join(ROOT, "tools", "recomp")
         sh(PY, "recomp.py", "../../src/phys/phys_rc.c", *open(os.path.join(rc, "roots.txt")).read().split(), env=env, cwd=rc)
         sh(PY, "mkimage.py", os.path.join(DATA_DIR, "phys.img"), env=env, cwd=rc)
+        sh(PY, "mkrcfn.py", "../../src/phys/phys_rc.c", "../../src/phys/rc_fn.h", env=env, cwd=rc)
         sh(PY, "mkrcaddr.py", "../../src", "../../src/phys/rc_addr.h", env=env, cwd=rc)
     print("done")
 

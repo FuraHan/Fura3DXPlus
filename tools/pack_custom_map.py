@@ -580,6 +580,16 @@ def add_box(pos, uv, rgba, idx, cx, y0, cz, sx, sy, sz, uv_scale=1.0, col=(255, 
     add_quad(pos, uv, rgba, idx, (cx - hx, y0, cz - hz), (cx - hx, y0, cz + hz), (cx - hx, y1, cz + hz), (cx - hx, y1, cz - hz), (sz / 10.0 * uv_scale, sy / 10.0 * uv_scale), col)
 
 
+def add_block(pos, uv, rgba, idx, x0, x1, z0, z1, y0, y1, col=(255, 255, 255, 255)):
+    """A solid block x0..x1, z0..z1, y0..y1 whose top faces up (drivable ground) and whose four sides are walls
+    (add_box's top faces down, so the packer drops it as a ceiling)."""
+    add_quad(pos, uv, rgba, idx, (x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0), ((x1 - x0) / 4.0, (z1 - z0) / 4.0), col)
+    add_quad(pos, uv, rgba, idx, (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), ((x1 - x0) / 4.0, 1.0), col)  # +z
+    add_quad(pos, uv, rgba, idx, (x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0), ((x1 - x0) / 4.0, 1.0), col)  # -z
+    add_quad(pos, uv, rgba, idx, (x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), ((z1 - z0) / 4.0, 1.0), col)  # +x
+    add_quad(pos, uv, rgba, idx, (x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), ((z1 - z0) / 4.0, 1.0), col)  # -x
+
+
 def generate_sample_sandbox():
     """Generate a rich open-world sandbox map (600m x 600m):
     - Central drift plaza (asphalt)
@@ -673,6 +683,21 @@ def generate_sample_sandbox():
         add_box(b_pos, b_uv, b_col, b_idx, px, 0, 52, 2.4, 8.0, 2.4, 0.5)
         add_box(b_pos, b_uv, b_col, b_idx, px, 0, 68, 2.4, 8.0, 2.4, 0.5)
 
+    # 7. Kerbs & stairs test strip (x=25..55, heading +z from z=-235): a 15 cm kerb, a 25 cm median, eight 18 cm steps up
+    #    to a 1.44 m platform and eight down again; beside it (x=14..22) a 60 cm ledge, which is a wall (taller than a step)
+    k_pos, k_uv, k_col, k_idx = [], [], [], []
+    add_block(k_pos, k_uv, k_col, k_idx, 25.0, 55.0, -215.4, -215.0, 0.0, 0.15)    # kerb
+    add_block(k_pos, k_uv, k_col, k_idx, 25.0, 55.0, -206.0, -205.0, 0.0, 0.25)    # median
+    rise, tread, z = 0.18, 0.7, -195.0
+    for i in range(8):                                                             # up
+        add_block(k_pos, k_uv, k_col, k_idx, 30.0, 50.0, z + i * tread, z + (i + 1) * tread, 0.0, rise * (i + 1))
+    top_z0, top_z1 = z + 8 * tread, z + 8 * tread + 12.0
+    add_block(k_pos, k_uv, k_col, k_idx, 30.0, 50.0, top_z0, top_z1, 0.0, rise * 8)  # platform
+    for i in range(8):                                                             # down
+        add_block(k_pos, k_uv, k_col, k_idx, 30.0, 50.0, top_z1 + i * tread, top_z1 + (i + 1) * tread, 0.0, rise * (7 - i))
+    l_pos, l_uv, l_col, l_idx = [], [], [], []
+    add_block(l_pos, l_uv, l_col, l_idx, 14.0, 22.0, -200.0, -190.0, 0.0, 0.6)     # 60 cm ledge
+
     meshes = [
         {"name": "ROAD_plaza",    "tex": "plaza",    "flags": 0, "group": 0, "pos": p_pos,  "uv": p_uv,  "rgba": p_col,  "idx": p_idx},
         {"name": "ROAD_highway",  "tex": "asphalt",  "flags": 0, "group": 0, "pos": r_pos,  "uv": r_uv,  "rgba": r_col,  "idx": r_idx},
@@ -680,12 +705,16 @@ def generate_sample_sandbox():
         {"name": "DIRT_hill",     "tex": "dirt",     "flags": 0, "group": 0, "pos": d_pos,  "uv": d_uv,  "rgba": d_col,  "idx": d_idx},
         {"name": "WALL_barriers", "tex": "wall",     "flags": 0, "group": 1, "pos": w_pos,  "uv": w_uv,  "rgba": w_col,  "idx": w_idx},
         {"name": "WALL_city",     "tex": "building", "flags": 0, "group": 2, "pos": b_pos,  "uv": b_uv,  "rgba": b_col,  "idx": b_idx},
+        {"name": "KERB_steps",    "tex": "plaza",    "flags": 0, "group": 0, "pos": k_pos,  "uv": k_uv,  "rgba": k_col,  "idx": k_idx},
+        {"name": "LEDGE_block",   "tex": "ramp",     "flags": 0, "group": 0, "pos": l_pos,  "uv": l_uv,  "rgba": l_col,  "idx": l_idx},
     ]
     spawns = [
         {"name": "Highway Straight", "pos": [0.0, 0.2, -120.0], "yaw": 0.0},
         {"name": "Overpass Deck",    "pos": [-50.0, 8.2, 60.0], "yaw": 90.0},
         {"name": "Jump Ramp Approach", "pos": [75.0, 0.2, -135.0], "yaw": 0.0},
         {"name": "Dirt Hill Summit", "pos": [-140.0, 10.0, -140.0], "yaw": 45.0},
+        {"name": "Kerbs & Stairs",   "pos": [40.0, 0.2, -235.0], "yaw": 0.0},
+        {"name": "Ledge (60 cm wall)", "pos": [18.0, 0.2, -235.0], "yaw": 0.0},
     ]
     return meshes, textures, spawns
 
@@ -708,7 +737,7 @@ def main():
     if args.make_sample:
         pack_id = args.id or "fura_sandbox"
         name = args.name or "Fura Open Sandbox"
-        desc = "Open-world test arena: highway straight, multi-level overpass, jump ramp, and dirt hill."
+        desc = "Open-world test arena: highway straight, multi-level overpass, jump ramp, dirt hill, kerbs and stairs."
         meshes, textures, spawns = generate_sample_sandbox()
     else:
         if not args.input or not os.path.isfile(args.input):

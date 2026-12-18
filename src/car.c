@@ -3,6 +3,7 @@
  * (src/phys/phys_rc.c). This file sets the race up and reads back what to draw. */
 #include "car.h"
 #include "collide.h"
+#include "cmapphys.h"
 #include "netdiag.h"
 
 #include <math.h>
@@ -14,6 +15,7 @@
 
 #include "phys/rc_runtime.h"
 
+static void read_body(car_state *c);
 void f_89878c4(void); /* yt::CSeq::Init(SConfigPlay const&) */
 void f_8983f64(void); /* yt::CSeq::Exec(std::auto_ptr<clGameInput> const&) */
 void f_89a2584(void); /* yt::CElapse::Init */
@@ -268,8 +270,15 @@ static struct {
   float cmap_safe_yaw;
   float cmap_safe_t;
   int cmap_on_ground;
+  int cmap_native;        /* this map drives on the arcade's own physics (cmapphys.c), not the projection below */
   int ready;
 } P = { .view = CAR_VIEW_BEHIND };
+
+/* CUSTOM MAP PHYSICS: 1 NATIVE (the arcade's machine on the map's ground and walls, cmapphys.c; experimental), 0 CLASSIC
+ * (the machine on a hidden straight, its speed and turn projected onto the map). Test: MT3DX_CMAP_CLASSIC=1 forces CLASSIC. */
+static int cmap_native_want = 1;
+void car_set_cmap_native(int on) { cmap_native_want = on != 0; }
+int car_cmap_native(void) { return P.cmap_on && P.cmap_native; }
 
 void car_set_freeroam_unchained(int on) { P.freeroam_unchained = on ? 1 : 0; }
 int car_freeroam_unchained(void) { return P.freeroam_unchained; }
@@ -317,11 +326,15 @@ void car_custom_map_teleport(const float pos_m[3], float yaw_deg) {
 void car_custom_map_attach(const void *col_world_ptr, const float spawn_pos_m[3], float spawn_yaw_deg, float kill_y_m) {
   P.cmap_world = (const col_world *)col_world_ptr;
   P.cmap_on = (P.cmap_world && P.cmap_world->map) ? 1 : 0;
+  P.cmap_native = P.cmap_on && cmap_native_want && cmapphys_available() && !getenv("MT3DX_CMAP_CLASSIC");
+  cmapphys_detach();
   P.cmap_kill_y = kill_y_m * 10.0f;
   if (P.cmap_on) car_custom_map_teleport(spawn_pos_m, spawn_yaw_deg);
 }
 
 void car_custom_map_detach(void) {
+  cmapphys_detach();
+  P.cmap_native = 0;
   P.cmap_on = 0;
   P.cmap_world = NULL;
   P.cmap_anchor_ok = 0;
@@ -329,6 +342,12 @@ void car_custom_map_detach(void) {
 
 void car_custom_map_reset(void) {
   if (!P.cmap_on) return;
+  if (P.cmap_native && cmapphys_active()) {
+    const float at[3] = { P.cmap_safe_pos[0], P.cmap_safe_pos[1] + 2.0f, P.cmap_safe_pos[2] };
+    cmapphys_place(at, P.cmap_safe_yaw);
+    P.cmap_safe_t = 0.0f;
+    return;
+  }
   P.cmap_pos[0] = P.cmap_safe_pos[0];
   P.cmap_pos[1] = P.cmap_safe_pos[1] + 2.0f;
   P.cmap_pos[2] = P.cmap_safe_pos[2];
@@ -366,7 +385,21 @@ void car_skip_countdown(car_state *c) {
   P.cmap_on = was_cmap;
   P.cmap_prev_yaw_ok = 0;
   P.cmap_anchor_ok = 0;
+  if (P.cmap_on && P.cmap_native) {
+    /* the machine leaves the course for the map's spawn: from here its ground, walls and tracker are cmapphys.c's */
+    cmapphys_attach(P.m, P.cmap_world);
+    if (!cmapphys_place(P.cmap_pos, P.cmap_yaw)) P.cmap_native = 0;
+    P.cmap_safe_pos[0] = P.cmap_pos[0], P.cmap_safe_pos[1] = P.cmap_pos[1], P.cmap_safe_pos[2] = P.cmap_pos[2];
+    P.cmap_safe_yaw = P.cmap_yaw;
+    P.cmap_safe_t = 0.0f;
+    if (P.cmap_native) {
+      fprintf(stderr, "custom map: NATIVE physics (the arcade's machine on the map)\n");
+      read_body(c);
+      return;
+    }
+  }
   if (P.cmap_on) {
+    fprintf(stderr, "custom map: CLASSIC physics (projected)\n");
     /* Capture Wangan East straightaway anchor for infinite-arena recentering */
     P.cmap_anchor_pos[0] = MF(P.m + 0xa98u);
     P.cmap_anchor_pos[1] = MF(P.m + 0xa9cu);
@@ -1322,6 +1355,7 @@ static void bb_step(const car_state *c) {
 int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   /* a fresh arcade memory image per race, like a fresh boot of CSeq::Init */
   P.ready = 0;
+  cmapphys_detach(); /* (a custom map's overrides are for its own machine: car_skip_countdown attaches them again) */
   phys_have = 0;
   memset(&GK, 0, sizeof GK);
   memset(&BB, 0, sizeof BB);
@@ -1491,6 +1525,33 @@ static void read_tyres(float tyre[4][16], float rot[4]) {
     memcpy(tyre[k], VA(P.disp + at[k]), sizeof tyre[k]);
     rot[k] = MF(P.disp + 0x248 + 4 * (uint32_t)k);
   }
+}
+
+/* a point (w = 1) or a direction (w = 0) from where the machine is (body ob) to where it is shown (body nb): rigid bodies,
+ * column-major with the translation at 12..14 */
+static void body_carry(const float *ob, const float *nb, const float *p, float w, float *out) {
+  float d[3] = { p[0] - ob[12] * w, p[1] - ob[13] * w, p[2] - ob[14] * w };
+  float l[3] = { ob[0] * d[0] + ob[1] * d[1] + ob[2] * d[2], ob[4] * d[0] + ob[5] * d[1] + ob[6] * d[2], ob[8] * d[0] + ob[9] * d[1] + ob[10] * d[2] };
+  for (int j = 0; j < 3; ++j) out[j] = nb[j] * l[0] + nb[4 + j] * l[1] + nb[8 + j] * l[2] + nb[12 + j] * w;
+}
+
+/* the effects read off the machine (its wheels for the tyre marks, the smoke's emitters, its velocity), moved with it from
+ * where it runs to where it is shown (the classic custom-map projection: the hidden course to the map) */
+static void effect_to_map(car_effect *e, const float *ob, const float *nb) {
+  for (int k = 0; k < 4; ++k)
+    for (int col = 0; col < 4; ++col) {
+      float o[3];
+      body_carry(ob, nb, e->wheel[k] + 4 * col, col == 3 ? 1.0f : 0.0f, o);
+      memcpy(e->wheel[k] + 4 * col, o, sizeof o);
+    }
+  for (int j = 0; j < 2; ++j) {
+    float o[3];
+    body_carry(ob, nb, e->smoke_at[j], 1.0f, o);
+    memcpy(e->smoke_at[j], o, sizeof o);
+  }
+  float v[3];
+  body_carry(ob, nb, e->vel, 0.0f, v);
+  memcpy(e->vel, v, sizeof v);
 }
 
 static void read_effect(car_effect *e) {
@@ -3064,6 +3125,19 @@ static void lab_sync_hitboxes(void) {
 
 void car_update(car_state *c, const car_input *in) {
   if (!P.ready) return;
+#ifdef WMMT_EGL
+  car_input test_in;
+  if (P.cmap_on && getenv("MT3DX_CMAP_STEER")) { /* test: MT3DX_CMAP_STEER=<steer>[,<from s>[,<for s>]]: a steady analog steer on a custom map, from that many s of driving, for that long */
+    static int steps;
+    float st = 0.0f, from = 0.0f, len = 1e9f;
+    sscanf(getenv("MT3DX_CMAP_STEER"), "%f,%f,%f", &st, &from, &len);
+    float t = (float)(steps++) / 60.0f;
+    test_in = *in;
+    test_in.analog = 1;
+    test_in.steer = t >= from && t < from + len ? st : 0.0f;
+    in = &test_in;
+  }
+#endif
   /* digital buttons: the arcade expects a wheel, so stand in for the driver's hands.
    * Turn in at a steady rate and centre faster, to full lock at any speed as the cabinet's
    * wheel goes; the tilt is a wheel already, followed closely */
@@ -3390,7 +3464,35 @@ void car_update(car_state *c, const car_input *in) {
   float prev[3] = { c->pos[0], c->pos[1], c->pos[2] };
   float prev_speed = c->speed;
   read_body(c);
-  if (P.cmap_on && P.cmap_world && P.cmap_world->map) {
+  if (P.cmap_on && P.cmap_native) {
+    /* native: the machine is on the map already. The kill plane and water put it back where it last stood on land. */
+    float dt_n = 1.0f / 60.0f;
+    int grounded = cmapphys_on_ground(), surf = cmapphys_surface();
+    if (grounded && surf != COL_SURF_WATER) {
+      P.cmap_safe_t += dt_n;
+      if (P.cmap_safe_t >= 1.2f) {
+        P.cmap_safe_t = 0.0f;
+        P.cmap_safe_pos[0] = c->pos[0], P.cmap_safe_pos[1] = c->pos[1], P.cmap_safe_pos[2] = c->pos[2];
+        P.cmap_safe_yaw = c->yaw;
+      }
+    }
+    c->on_ground = grounded;
+    if (c->pos[1] < P.cmap_kill_y || (grounded && surf == COL_SURF_WATER)) {
+      car_custom_map_reset();
+      read_body(c);
+      prev[0] = c->pos[0], prev[1] = c->pos[1], prev[2] = c->pos[2];
+    }
+    if (getenv("MT3DX_CMAP_LOG")) {
+      static int nlf;
+      int every = atoi(getenv("MT3DX_CMAP_LOG"));
+      if (every < 1) every = 30;
+      if (++nlf % every == 1 || every == 1)
+        fprintf(stderr, "cmap_nat: pos=(%.1f,%.1f,%.1f) yaw=%.2f pr=%.0f/%.0f kmh=%.0f grd=%d surf=%d wall=%d wh=%.1f/%.1f/%.1f/%.1f\n", (double)c->pos[0], (double)c->pos[1], (double)c->pos[2],
+                (double)c->yaw, (double)(asinf(fmaxf(-1.0f, fminf(1.0f, c->body[9]))) * 57.3f), (double)(asinf(fmaxf(-1.0f, fminf(1.0f, c->body[1]))) * 57.3f), (double)(c->speed * 3.6f), grounded, surf, (int)M8(P.m + 0xd4u), (double)cmapphys_wheel_h(0), (double)cmapphys_wheel_h(1),
+                (double)cmapphys_wheel_h(2), (double)cmapphys_wheel_h(3));
+    }
+    read_camera(c);
+  } else if (P.cmap_on && P.cmap_world && P.cmap_world->map) {
     /* Overlay original phys_rc.c CMachine velocity & yaw rate onto open-world WCL2 geometry! */
     const float dt = 1.0f / 60.0f;
     float orig_B[16];
@@ -3652,6 +3754,7 @@ void car_update(car_state *c, const car_input *in) {
     c->pos[0] = B[12]; c->pos[1] = B[13]; c->pos[2] = B[14];
     c->yaw = P.cmap_yaw; c->pitch = P.cmap_pitch; c->roll = tot_roll;
     c->on_ground = P.cmap_on_ground;
+    effect_to_map(&c->effect, orig_B, B); /* (the tyre marks and smoke where the car is shown, not on the hidden course) */
 
     /* Silky-smooth arcade chase camera (damped yaw & elevation eliminates polygon-seam jitter!),
      * then apply all 8 camera modes + distance + Cinematic Cam */
@@ -3696,7 +3799,7 @@ void car_update(car_state *c, const car_input *in) {
     c->race.lines = 0;
   }
   read_se(&c->se);
-  if (P.cmap_on) {
+  if (P.cmap_on && !P.cmap_native) {
     c->camfx[0] = c->camfx[1] = c->camfx[2] = c->camfx[3] = 0.0f;
   } else {
     c->camfx[0] = MF(P.m + 0xb60 + 8), c->camfx[1] = MF(P.m + 0xb60 + 0xc);

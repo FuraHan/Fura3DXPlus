@@ -42,6 +42,8 @@ TOOLS = os.path.join(ROOT, ".super3dx")  # downloaded toolchain pieces (git-igno
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 from setupkit import ask, yes, step, run_logged, explain_failure, find_game, game_from, browse_folder, ISSUES  # noqa: E402  (the guided setups' shared helpers)
 import gemballa  # noqa: E402  (the Export version's Gemballa cars from a Japan dump, issue 79)
+sys.path.insert(0, os.path.join(ROOT, "tools", "recomp"))
+import mkrcfn  # noqa: E402  (src/phys/rc_fn.h: the physics functions the port overrides, found by name in phys_rc.c)
 SDL_VER = "2.30.9"
 ZIG_VER = "0.17.1"
 ZIG = {  # (url, sha256) from ziglang.org/download/index.json
@@ -51,7 +53,7 @@ ZIG = {  # (url, sha256) from ziglang.org/download/index.json
     "x86_64-macos": ("https://ziglang.org/download/%s/zig-x86_64-macos-%s.tar.xz" % (ZIG_VER, ZIG_VER), "9af07b20319fbd0c92ee46ad23e81d6a782b1aaea2cfb8dcbff35f1d2c7ddbb7"),
     "aarch64-macos": ("https://ziglang.org/download/%s/zig-aarch64-macos-%s.tar.xz" % (ZIG_VER, ZIG_VER), "75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d"),
 }
-SRCS = ("platform/sdl2/main_sdl.c platform/sdl2/wheel.c platform/sdl2/bgm.c platform/sdl2/movie.c src/app.c src/render.c src/hud.c src/car.c src/collide.c src/sound.c "
+SRCS = ("platform/sdl2/main_sdl.c platform/sdl2/wheel.c platform/sdl2/bgm.c platform/sdl2/movie.c src/app.c src/render.c src/hud.c src/car.c src/collide.c src/cmapphys.c src/sound.c "
         "src/anm.c src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/ztnx_ipc.c src/title.c src/ai.c src/dlc.c src/phys/rc_runtime.c").split()
 GENERATED = ["src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"]
 
@@ -260,6 +262,7 @@ def build_exe(target, cc, opt, jobs, lite=False):
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
             die("missing %s: run `python build.py data <arcade root>` first (the tables and the recompiled physics are made from your copy of the game)" % f)
+    mkrcfn.ensure(ROOT)
     tc = Toolchain(target, cc)
     win = target == "windows"
     mac = target == "macos"
@@ -330,10 +333,11 @@ def build_exe(target, cc, opt, jobs, lite=False):
     jobs_list = []  # (source, object, extra flags)
     phys = os.path.join(obj, "phys_rc.o")
     shared_phys = os.path.join(ROOT, "build", target, "obj", "phys_rc.o")
-    if lite and (newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys) or newer(os.path.join(ROOT, "src/phys/rc_runtime.h"), phys)):
-        if os.path.isfile(shared_phys) and not newer(os.path.join(ROOT, "src/phys/phys_rc.c"), shared_phys) and not newer(os.path.join(ROOT, "src/phys/rc_runtime.h"), shared_phys):
+    phys_in = [f for f in (os.path.join(ROOT, "src", "phys", n) for n in ("phys_rc.c", "rc_runtime.h", "rc_fn.h")) if os.path.isfile(f)]
+    if lite and any(newer(f, phys) for f in phys_in):
+        if os.path.isfile(shared_phys) and not any(newer(f, shared_phys) for f in phys_in):
             shutil.copy2(shared_phys, phys)
-    if newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys) or newer(os.path.join(ROOT, "src/phys/rc_runtime.h"), phys):
+    if any(newer(f, phys) for f in phys_in):
         say("compiling the arcade physics (a minute or two)...")
         jobs_list.append(("src/phys/phys_rc.c", phys, ["-w"]))
     objs = [phys]
@@ -342,7 +346,7 @@ def build_exe(target, cc, opt, jobs, lite=False):
     newest_zhdr = max([os.path.getmtime(h) for h in glob.glob(os.path.join(ROOT, "third_party", "zlib", "*.h"))] or [0])
     zl = sorted(glob.glob(os.path.join(ROOT, "third_party", "zlib", "*.c")))
     mac_srcs = ["platform/macos/gl_mac.c"] if mac else []  # (the GLES2-over-desktop-GL layer)
-    src_list = [s for s in SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c"))]
+    src_list = [s for s in SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c", "src/cmapphys.c"))]
     for s in src_list + mac_srcs + [os.path.relpath(z, ROOT).replace(os.sep, "/") for z in zl]:
         o = os.path.join(obj, s.replace("/", "_") + ".o")
         objs.append(o)
@@ -1312,6 +1316,13 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
             die("missing %s: run `python build.py data <arcade root>` first" % f)
+    mkrcfn.ensure(ROOT)
+    # the recompiled physics' object goes with its source and the headers that shape every function's entry (rc_runtime.h,
+    # rc_fn.h): make sees only phys_rc.c when a build folder lost its .d files, so a stale one is removed here
+    phys_in = [f for f in (os.path.join(ROOT, "src", "phys", n) for n in ("phys_rc.c", "rc_runtime.h", "rc_fn.h")) if os.path.isfile(f)]
+    for o in glob.glob(os.path.join(ROOT, "platform", "switch", "build*", "phys_rc.o")):
+        if any(newer(f, o) for f in phys_in):
+            os.remove(o)
 
     if deko3d:
         dksh_c = os.path.join(ROOT, "platform", "switch", "dkgl_dksh.c")
@@ -1349,7 +1360,7 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
         src_phys_o = os.path.join(ROOT, "platform", "switch", "build", "phys_rc.o")
         dst_phys_dir = os.path.join(ROOT, "platform", "switch", "build-lite" if deko3d else "build-lite-mesa")
         dst_phys_o = os.path.join(dst_phys_dir, "phys_rc.o")
-        if os.path.isfile(src_phys_o) and not os.path.isfile(dst_phys_o) and not newer(os.path.join(ROOT, "src/phys/phys_rc.c"), src_phys_o):
+        if os.path.isfile(src_phys_o) and not os.path.isfile(dst_phys_o) and not any(newer(f, src_phys_o) for f in phys_in):
             os.makedirs(dst_phys_dir, exist_ok=True)
             shutil.copy2(src_phys_o, dst_phys_o)
 
@@ -1444,6 +1455,7 @@ def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, l
     (32-bit phones and Android TV boxes, GLES 3/2, Fura3DXPlus-armv7.apk) or "all" (both, as separate APKs)."""
     if abi == "all":
         return [android_build(embed, icon_arg, novk, pkg, label, lite, a) for a in ("arm64", "armv7")]
+    mkrcfn.ensure(ROOT)
     sdk = find_android_sdk()
     jdk = find_jdk()
     if not sdk:

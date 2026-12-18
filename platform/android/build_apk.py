@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 API = 28
 WIN = os.name == "nt"
 TERMUX = os.environ.get("PREFIX", "").startswith("/data/data/com.termux")  # building on the phone itself, in Termux (docs/ANDROID_ON_DEVICE.md)
-NATIVE_SRCS = ("platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/dlc.c src/collide.c src/sound.c src/anm.c "
+NATIVE_SRCS = ("platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/dlc.c src/collide.c src/cmapphys.c src/sound.c src/anm.c "
                "src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/ztnx_ipc.c src/title.c src/phys/rc_runtime.c").split()
 STORE_PASS = "super3dxdebug"
 
@@ -242,11 +242,15 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
         gfx = ["-DWMMT_VK", "platform/android/vkgl.c", os.path.relpath(spv, ROOT)]
         gfx_libs = [sys_lib + "/libvulkan.so" if ndk is None else "-lvulkan"]  # (Termux's own libvulkan is another loader, with another soname)
 
+    sys.path.insert(0, os.path.join(ROOT, "tools", "recomp"))
+    import mkrcfn  # (src/phys/rc_fn.h: the physics functions the port overrides, found by name in phys_rc.c)
+    mkrcfn.ensure(ROOT)
+    phys_in = [f for f in (os.path.join(ROOT, "src", "phys", n) for n in ("phys_rc.c", "rc_runtime.h", "rc_fn.h")) if os.path.isfile(f)]
     phys_o = os.path.join(work, "obj", "phys_rc.o")
     shared_phys_o = os.path.join(ROOT, "build", "android" + ("" if abi == "arm64" else "-" + abi), "obj", "phys_rc.o")
-    if lite and newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys_o) and os.path.isfile(shared_phys_o) and not newer(os.path.join(ROOT, "src/phys/phys_rc.c"), shared_phys_o):
+    if lite and any(newer(f, phys_o) for f in phys_in) and os.path.isfile(shared_phys_o) and not any(newer(f, shared_phys_o) for f in phys_in):
         shutil.copy2(shared_phys_o, phys_o)
-    if newer(os.path.join(ROOT, "src/phys/phys_rc.c"), phys_o):
+    if any(newer(f, phys_o) for f in phys_in):
         say("compiling the arcade physics (a minute or two)...")
         # (armv7: no auto-vectorizing of the physics. 32-bit NEON flushes float denormals to zero, scalar VFP does not: the
         # arcade's results stay bit-exact only on the scalar path. arm64's SIMD is IEEE, so it keeps its vectorizer.)
@@ -254,7 +258,7 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
         run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-DRC_FPT=double", "-w"] + cpu_flags + phys_extra + ["-Isrc/phys", "-c", "src/phys/phys_rc.c", "-o", phys_o], env=env)
     say("compiling the game%s..." % (" (lite)" if lite else ""))
     so = os.path.join(work, "apk", "lib", lib_dir, "libwmmt.so")
-    srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c"))]
+    srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c", "src/cmapphys.c"))]
     srcs += [g for g in gfx if not g.startswith("-")]  # (vkgl.c and its SPIR-V table)
     extra_defs = ["-DFURA_LITE"] if lite else []
     cflags = clang + ["-O2", "-fPIC", "-ffp-contract=off", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + extra_defs + \

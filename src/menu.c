@@ -2557,6 +2557,7 @@ static const char *const ASPECT_NAME[MENU_ASPECTS] = { "FREE", "4:3", "16:9" };
 static const char *const DEFCAM_NAME[8] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "MOUNTED CAM", "DRIFT CAM", "DRONE CAM", "HOOD", "BUMPER" };
 static const char *const CHASEFEEL_NAME[3] = { "TIGHT", "BALANCED", "LOOSE" };
 static const char *const CHASEDIST_NAME[4] = { "NEAR (ARCADE)", "MEDIUM", "FAR", "HIGH" };
+static const char *const CMAPPHYS_NAME[2] = { "CLASSIC", "NATIVE" };
 #endif
 
 /* a page of the game options (MENU_GRAPHICS, m->opt_page): GAMEPLAY how the game plays, DISPLAY how the picture reaches the screen, GRAPHICS what costs the GPU */
@@ -2577,6 +2578,9 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     r[n++] = (orow){ "BUMPER CAMERA FOV", "THE BUMPER CAMERA'S FIELD OF VIEW, IN DEGREES FROM TOP TO BOTTOM.\nARCADE IS THE ORIGINAL; HIGHER SEES MORE", OK_STEP, &m->roof_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
     r[n++] = (orow){ "ROTARY BUZZER", "THE TONE THE MAZDA ROTARY CARS SOUND AT THE REV LIMIT, AS IN THE ARCADE", OK_SWITCH, &m->rev_tone_on };
     r[n++] = (orow){ "SPEED CAMERA FLASH", "THE RED FLASH OF THE SPEED CAMERAS IN TIME ATTACK WHEN PASSED FAST, AS IN THE ARCADE", OK_SWITCH, &m->orvis_on };
+#ifndef FURA_LITE
+    r[n++] = (orow){ "CUSTOM MAP PHYSICS", "NATIVE (EXPERIMENTAL): THE ARCADE'S OWN CAR DRIVES THE DLC MAPS: WALLS, KERBS, STAIRS AND JUMPS.\nCLASSIC: THE OLDER PROJECTED DRIVE. TAKES EFFECT AT THE NEXT DRIVE", OK_STEP, &m->cmap_phys, 1, CMAPPHYS_NAME };
+#endif
   } else if (page == MENU_PAGE_DISPLAY) {
     if (m->win_row) r[n++] = (orow){ "WINDOW MODE", "WINDOWED OR FULLSCREEN (F11 OR ALT+ENTER ANYTIME)", OK_WIN, &m->fullscreen };
     if (m->aspect_row) r[n++] = (orow){ "ASPECT RATIO", "FREE FILLS THE SCREEN (A WIDER ONE SEES MORE AT THE SIDES). 4:3 IS THE ARCADE'S PICTURE,\n16:9 A WIDESCREEN'S: BLACK BARS FILL THE REST", OK_STEP, &m->aspect, MENU_ASPECTS - 1, ASPECT_NAME };
@@ -3249,6 +3253,23 @@ static void freeroam_enter(menu_state *m, int ret_screen) {
 
 static void freeroam_step(menu_state *m, const menu_in *in) {
   int nc = dlc_freeroam_map_count();
+  { /* test: MT3DX_FR_MAP=<map>[,<spawn>[,<night>]] launches that map once (0..4 the stock cities, 5.. the DLC maps) */
+    static int fr_test_done;
+    const char *e = getenv("MT3DX_FR_MAP");
+    if (e && !fr_test_done) {
+      int map = 0, spawn = 0, night = 0;
+      fr_test_done = 1;
+      if (sscanf(e, "%d,%d,%d", &map, &spawn, &night) >= 1) {
+        m->fr_map = map;
+        m->fr_row = map >= 5 ? map - 5 : m->fr_row;
+        m->fr_spawn = spawn;
+        m->fr_tod = night != 0;
+        m->fr_rules = 0;
+        m->fr_launch_req = 1;
+        return;
+      }
+    }
+  }
   if (in->back) {
     snd_menu(SND_CANCEL);
     go(m, FR_RETURN_SCREEN);
@@ -9123,7 +9144,7 @@ void menu_init(menu_state *m) {
   m->vol[6] = 3; /* (the traffic a little under the arcade's: its cars' engines, high and close, stood out) */
   m->vol[7] = 5; /* (the tyres' and brakes' squeal: the arcade's) */
   m->ten_beep = 1;
-  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->default_cam = 0, m->chase_feel = 1, m->chase_dist = 0, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->key_alpha = 10;
+  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->default_cam = 0, m->chase_feel = 1, m->chase_dist = 0, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->cmap_phys = 1, m->key_alpha = 10;
   m->fog_lv = MENU_FOG_ARCADE, m->blur_pct = 10, m->roof_fov = 0, m->glow_on = 1; /* (FOG, SPEED BLUR, BUMPER CAMERA FOV: the arcade's) */
   m->mip = 2;
   /* (the SSAO off: its 20 ms on the Mi 6 cost the 60 fps) */

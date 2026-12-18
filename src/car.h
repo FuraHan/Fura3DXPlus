@@ -523,5 +523,9 @@ void car_custom_map_detach(void);
 void car_custom_map_teleport(const float pos_m[3], float yaw_deg);
 void car_custom_map_reset(void);
 void car_skip_countdown(car_state *c);
+/* CUSTOM MAP PHYSICS: 1 NATIVE (experimental: the arcade's own machine on the map's ground and walls, src/cmapphys.c),
+ * 0 CLASSIC (the projection); for the next custom map. car_cmap_native: the current one drives natively. */
+void car_set_cmap_native(int on);
+int car_cmap_native(void);
 
 #endif

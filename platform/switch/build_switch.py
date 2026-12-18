@@ -64,6 +64,7 @@ SRCS = [
     "src/hud.c",
     "src/car.c",
     "src/collide.c",
+    "src/cmapphys.c",
     "src/sound.c",
     "src/anm.c",
     "src/menu.c",
@@ -332,7 +333,7 @@ def build_nro(opt="-O3", jobs=None):
     jobs_list = []
     phys_src = os.path.join(ROOT, "src", "phys", "phys_rc.c")
     phys_obj = os.path.join(obj_dir, "phys_rc.o")
-    if newer(phys_src, phys_obj) or newer(os.path.join(ROOT, "src", "phys", "rc_runtime.h"), phys_obj):
+    if newer(phys_src, phys_obj) or any(newer(os.path.join(ROOT, "src", "phys", h), phys_obj) for h in ("rc_runtime.h", "rc_fn.h") if os.path.isfile(os.path.join(ROOT, "src", "phys", h))):
         say("compiling recompiled arcade physics for Switch (ARMv8 Cortex-A57)...")
         jobs_list.append((phys_src, phys_obj, ["-w"]))
 

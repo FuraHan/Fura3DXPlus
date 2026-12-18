@@ -1903,6 +1903,8 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " chasefeel %d", &cf) == 1 && cf >= 0 && cf < 3) G.menu.chase_feel = cf;
   if (n >= 3 && fscanf(f, " chasedist %d", &cd) == 1 && cd >= 0 && cd < 4) G.menu.chase_dist = cd;
   if (n >= 3 && fscanf(f, " lastbgm %d", &lb) == 1 && lb >= 0 && lb < 128) G.menu.bgm = lb;
+  int cp = 1; /* (CUSTOM MAP PHYSICS, after it: NATIVE unless the file says CLASSIC) */
+  if (n >= 3 && fscanf(f, " cmapphys %d", &cp) == 1) G.menu.cmap_phys = cp != 0;
   G.camera = G.menu.default_cam % CAM_CYCLE_COUNT;
 #endif
   car_view(CAM_CYCLE_VIEW[G.camera]);
@@ -1926,8 +1928,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[106] = { -1 };
-  int now[106] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[107] = { -1 };
+  int now[107] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1962,6 +1964,7 @@ static void options_save(void) {
   now[95] = G.menu.vol[7];
   now[96] = G.menu.fog_lv, now[97] = G.menu.blur_pct, now[98] = G.menu.roof_fov, now[99] = G.menu.glow_on, now[100] = G.menu.bm_far, now[101] = G.menu.orvis_on;
   now[102] = G.menu.default_cam, now[103] = G.menu.chase_feel, now[104] = G.menu.chase_dist, now[105] = G.menu.bgm;
+  now[106] = G.menu.cmap_phys;
   now[12] = G.menu.aa_mode == 2; /* (the option line's 4X, as it was) */
   if (G.options_global && !memcmp(now, last, sizeof now)) return;
   char path[1100];
@@ -2020,6 +2023,7 @@ static void options_save(void) {
   fprintf(f, "chasefeel %d\n", now[103]);
   fprintf(f, "chasedist %d\n", now[104]);
   fprintf(f, "lastbgm %d\n", now[105]);
+  fprintf(f, "cmapphys %d\n", now[106]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -6147,6 +6151,9 @@ static void menu_frame(float dt, double frame_start) {
         const float def_pos[3] = { 0.0f, 2.0f, 0.0f };
         const float *sp_pos = pk->n_spawns > 0 ? pk->spawns[sp_i].pos : def_pos;
         float sp_yaw = pk->n_spawns > 0 ? pk->spawns[sp_i].yaw : 0.0f;
+        float at_pos[4];
+        if (getenv("MT3DX_CMAP_AT") && sscanf(getenv("MT3DX_CMAP_AT"), "%f,%f,%f,%f", &at_pos[0], &at_pos[1], &at_pos[2], &at_pos[3]) == 4)
+          sp_pos = at_pos, sp_yaw = at_pos[3]; /* (test: start anywhere, in the manifest's units: metres, degrees) */
         car_set_ta_traffic(0);
         car_set_freeroam_unchained(1);
         car_set_rivals(NULL, 0);
@@ -6156,6 +6163,7 @@ static void menu_frame(float dt, double frame_start) {
           freeroam_cleanup();
           return;
         }
+        car_set_cmap_native(G.menu.cmap_phys); /* (GAMEPLAY > CUSTOM MAP PHYSICS) */
         car_custom_map_attach(&G.fr_col, sp_pos, sp_yaw, pk->kill_y);
         car_skip_countdown(&G.car);
 
@@ -6170,7 +6178,6 @@ static void menu_frame(float dt, double frame_start) {
         G.n_rival = 0;
         G.n_ten = 0;
         G.rival = -1;
-        effects_reset();
         load_pause();
 
         int z = G.track_zone;
@@ -6187,6 +6194,7 @@ static void menu_frame(float dt, double frame_start) {
         if (pack_no_bodyparts(col->pack)) set = 0;
         aero_model(col->pack, set);
         wheel_model(G.menu.wheel[G.menu.maker][menu_slot(&G.menu)]);
+        effects_reset(); /* (after G.race_pack: the backfire's exhausts are this car's, not the last race's) */
         snd_set_car((unsigned)col->type, power);
         snd_set_rev_tone(G.menu.rev_tone_on);
         hud_set_tune(car_tune_hp(CARDB_CARS[G.menu.maker][G.menu.car].hp, power), car_tune_grade(power, handling));
