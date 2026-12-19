@@ -1,4 +1,4 @@
-/* Free Cam (v1.3.3): opened from the race's pause menu. A drone, an orbit round the car and a drone riding with the car (FOLLOW), over a
+/* Free Cam (v1.3.2): opened from the race's pause menu. A drone, an orbit round the car and a drone riding with the car (FOLLOW), over a
  * scene that starts frozen and can be set running, with the car optionally driven by the arcade's pilot or the CPU driver (AUTO).
  * Full edition only: Lite gets the stubs below. docs/features/CAMERA_MODES.md §5. */
 #ifndef FREECAM_H
@@ -8,7 +8,7 @@
 
 /* the keyboard's keys (the platform maps its keys to these: app_freecam_key) */
 enum { FC_K_FWD, FC_K_BACK, FC_K_LEFT, FC_K_RIGHT, FC_K_UP, FC_K_DOWN, FC_K_LOOK_L, FC_K_LOOK_R, FC_K_LOOK_U, FC_K_LOOK_D, FC_K_FAST,
-       FC_K_ROLL_L, FC_K_ROLL_R, FC_K_ZOOM_IN, FC_K_ZOOM_OUT, FC_K_MODE, FC_K_SCENE, FC_K_AUTO, FC_K_HIDE, FC_K_RESET, FC_K_EXIT, FC_K_PHOTO, FC_K_REC, FC_K_COUNT };
+       FC_K_ROLL_L, FC_K_ROLL_R, FC_K_ZOOM_IN, FC_K_ZOOM_OUT, FC_K_MODE, FC_K_SCENE, FC_K_AUTO, FC_K_HIDE, FC_K_RESET, FC_K_EXIT, FC_K_PHOTO, FC_K_REC, FC_K_SCRUB_BACK, FC_K_SCRUB_FWD, FC_K_START, FC_K_COUNT };
 /* AUTO: who drives the car while the scene runs */
 enum { FC_AUTO_OFF, FC_AUTO_PILOT, FC_AUTO_CPU };
 
@@ -23,6 +23,10 @@ static inline void freecam_capture_state(int rec, float secs) { (void)rec; (void
 static inline void freecam_flash(void) {}
 static inline const char *freecam_take_toast(void) { return 0; }
 static inline void freecam_begin(const car_state *c, int allow_auto, int first_src) { (void)c; (void)allow_auto; (void)first_src; }
+static inline void freecam_begin_replay(const car_state *c, float length, int first_src) { (void)c; (void)length; (void)first_src; }
+static inline float freecam_replay_t(void) { return 0.0f; }
+static inline int freecam_replay_active(void) { return 0; }
+static inline void freecam_replay_seek(float t) { (void)t; }
 static inline void freecam_end(car_state *c) { (void)c; }
 static inline void freecam_step(float dt, const car_state *c, const float *axes) { (void)dt; (void)c; (void)axes; }
 static inline void freecam_apply(car_state *c) { (void)c; }
@@ -52,6 +56,15 @@ void freecam_flash(void);
 const char *freecam_take_toast(void);
 /* Start from the camera the race had. allow_auto 0: no road for the pilots (a DLC map). first_src: the hints to show first (0 keyboard, 1 pad, 2 touch). */
 void freecam_begin(const car_state *c, int allow_auto, int first_src);
+/* The REPLAY: the same Free Cam over a recording (replay.h) that the app unpacks at freecam_replay_t() into the car state each frame. The scene is always held; the
+ * timeline (play / pause, 0.5x 1x 2x, scrub, from the start) and two more cameras (DRIVEN: the recorded one; TRACKSIDE) are added. length: the recording's seconds. */
+void freecam_begin_replay(const car_state *c, float length, int first_src);
+/* test (MT3DX_REPLAY_T): the replay's time set, paused there */
+void freecam_replay_seek(float t);
+/* a replay is what is open (not the plain Free Cam) */
+int freecam_replay_active(void);
+/* the replay's time now, seconds */
+float freecam_replay_t(void);
 /* Leave: the camera fields it changed in c are put back */
 void freecam_end(car_state *c);
 /* Once a frame, frozen or not: dt seconds, the car, and the raw pad axes (bind.h AXIS_*) */

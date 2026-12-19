@@ -29,6 +29,10 @@
 #define CAN_RECORD 1
 #endif
 
+/* The platform's gallery export of a saved photo (main_switch.c: the Album; main_android.c: the gallery): the PNG's path and the frame it came from (bottom-up RGBA).
+ * 1 done, 0 the system refused; a platform without one leaves it unset (a desktop: the file in the save folder is all there is). */
+int platform_gallery_photo(const char *png_path, const unsigned char *rgba, int w, int h) __attribute__((weak));
+
 static struct {
   int rec, frames, seq;
   FILE *pipe;
@@ -182,8 +186,10 @@ const char *capture_service(const char *save, int w, int h, float dt, int photo,
         if (stat(path, &st) != 0) break;
         snprintf(path, sizeof path, "%s/photo_%s_%d.png", photos, ts, n);
       }
-      if (png_write(path, C.buf, w, h, 6) == 0) fprintf(stderr, "capture: photo %s\n", path), msg = "PHOTO SAVED";
-      else msg = "PHOTO FAILED";
+      if (png_write(path, C.buf, w, h, 6) == 0) {
+        fprintf(stderr, "capture: photo %s\n", path), msg = "PHOTO SAVED";
+        if (platform_gallery_photo) msg = platform_gallery_photo(path, C.buf, w, h) ? "PHOTO SAVED TO THE GALLERY" : "PHOTO SAVED (NOT IN THE GALLERY)";
+      } else msg = "PHOTO FAILED";
     }
   }
   if (rec_toggle) {

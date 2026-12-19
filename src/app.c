@@ -32,6 +32,8 @@
 #include "collide.h"
 #include "freecam.h"
 #include "capture.h"
+#include "pose.h"
+#include "replay.h"
 #include "cardb.h"
 #include "carwheel.h"
 #include "partdb.h"
@@ -446,6 +448,11 @@ static const char *const CAM_CYCLE_NAME[CAM_CYCLE_COUNT] = {
   "DRIFT CAM", "DRONE CAM", "HOOD CAM", "BUMPER CAM"
 };
 #endif
+/* the chase distance the camera now in use has: its own once the V key set one, else OPTION's CAMERA DISTANCE */
+static int chase_dist_eff(void) {
+  int d = G.menu.chase_dist_cam[G.camera % 8];
+  return d >= 0 && d <= 3 ? d : G.menu.chase_dist;
+}
 static double cam_toast_at = 0.0;
 static char cam_toast_msg[48] = { 0 };
 static double now_ms(void);
@@ -1799,7 +1806,7 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " test %d", &test) == 1) G.menu.story_test = test >= 0 && test <= 10 ? test : 0; /* (the testers' switch, no key any more: "test N" in the options file, or MT3DX_STORY_TEST) */
   if (n >= 3 && fscanf(f, " traffic %d", &traffic) == 1) G.menu.ta_traffic = traffic != 0;
   int ro = 0, fp = 0; /* the HUD options (the readout off) */
-  if (n >= 3 && fscanf(f, " hud %d %d", &ro, &fp) == 2) G.menu.readout_on = ro != 0, G.menu.fps_on = fp != 0;
+  if (n >= 3 && fscanf(f, " hud %d %d", &ro, &fp) == 2) G.menu.readout_on = ro != 0, G.menu.fps_on = fp < 0 ? 0 : fp > 2 ? 2 : fp;
   int beep = 1, mip = 2;
   if (n >= 3 && fscanf(f, " beep %d", &beep) == 1) G.menu.ten_beep = beep != 0;
   if (n >= 3 && fscanf(f, " mip %d", &mip) == 1) G.menu.mip = mip < 0 ? 0 : mip > 3 ? 3 : mip;
@@ -1912,11 +1919,16 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " cmapphys %d", &cp) == 1) G.menu.cmap_phys = cp != 0;
   int rtr = 1; /* (Open Roam's TRAFFIC, after it: on unless the file says off) */
   if (n >= 3 && fscanf(f, " roamtraffic %d", &rtr) == 1) G.menu.roam_traffic = rtr != 0;
+  int rr = 1, su = 0, cdc[8]; /* (SPEED UNIT, then each camera's own distance, -1 the default: lines of v1.3.2) */
+  if (n >= 3 && fscanf(f, " speedunit %d", &su) == 1) G.menu.speed_mph = su == 1;
+  if (n >= 3 && fscanf(f, " replayrec %d", &rr) == 1) G.menu.replay_on = rr != 0;
+  if (n >= 3 && fscanf(f, " chasedist2 %d %d %d %d %d %d %d %d", &cdc[0], &cdc[1], &cdc[2], &cdc[3], &cdc[4], &cdc[5], &cdc[6], &cdc[7]) == 8)
+    for (int i = 0; i < 8; ++i) G.menu.chase_dist_cam[i] = cdc[i] < -1 || cdc[i] > 3 ? -1 : cdc[i];
   G.camera = G.menu.default_cam % CAM_CYCLE_COUNT;
 #endif
   car_view(CAM_CYCLE_VIEW[G.camera]);
   car_chase_feel(G.menu.chase_feel);
-  car_chase_dist(G.menu.chase_dist);
+  car_chase_dist(chase_dist_eff());
   fclose(f);
   if (n < 3) return 0;
   G.menu.aa_mode = have_g2 && g2[0] >= 0 && g2[0] <= 2 ? g2[0] : hq[5] ? 2 : 1;
@@ -1935,8 +1947,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[108] = { -1 };
-  int now[108] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[128] = { -1 };
+  int now[128] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -1973,6 +1985,9 @@ static void options_save(void) {
   now[102] = G.menu.default_cam, now[103] = G.menu.chase_feel, now[104] = G.menu.chase_dist, now[105] = G.menu.bgm;
   now[106] = G.menu.cmap_phys;
   now[107] = G.menu.roam_traffic;
+  now[108] = G.menu.speed_mph;
+  for (int i = 0; i < 8; ++i) now[109 + i] = G.menu.chase_dist_cam[i];
+  now[117] = G.menu.replay_on;
   now[12] = G.menu.aa_mode == 2; /* (the option line's 4X, as it was) */
   if (G.options_global && !memcmp(now, last, sizeof now)) return;
   char path[1100];
@@ -2033,6 +2048,13 @@ static void options_save(void) {
   fprintf(f, "lastbgm %d\n", now[105]);
   fprintf(f, "cmapphys %d\n", now[106]);
   fprintf(f, "roamtraffic %d\n", now[107]);
+#ifndef FURA_LITE
+  fprintf(f, "speedunit %d\n", now[108]);
+  fprintf(f, "replayrec %d\n", now[117]);
+  fprintf(f, "chasedist2");
+  for (int i = 109; i < 117; ++i) fprintf(f, " %d", now[i]);
+  fprintf(f, "\n");
+#endif
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -3058,10 +3080,11 @@ void app_cam_dist_cycle(void) {
     "CAM DIST: FAR",
     "CAM DIST: HIGH"
   };
-  G.menu.chase_dist = (G.menu.chase_dist + 1) & 3;
-  car_chase_dist(G.menu.chase_dist);
+  int d = (chase_dist_eff() + 1) & 3;
+  G.menu.chase_dist_cam[G.camera % 8] = d; /* (this camera's own: the others keep theirs) */
+  car_chase_dist(d);
   options_save();
-  cam_toast_text(DIST_TOAST[G.menu.chase_dist]);
+  cam_toast_text(DIST_TOAST[d]);
 }
 
 void app_cinematic_toggle(void) {
@@ -3073,7 +3096,7 @@ void app_cinematic_toggle(void) {
 }
 #endif
 
-/* the Free Cam (v1.3.3, Full): offered in every single-player race (time attack, story, 10-in-a-row, free drive, Open Roam, the lab), not in a versus or a local match */
+/* the Free Cam (v1.3.2, Full): offered in every single-player race (time attack, story, 10-in-a-row, free drive, Open Roam, the lab), not in a versus or a local match */
 static int freecam_available(void) {
 #ifdef FURA_LITE
   return 0;
@@ -3091,6 +3114,28 @@ static int freecam_local_ok(void) {
 }
 /* whether seat p's camera is the bumper's (its own car not drawn): not while the Free Cam is up */
 static int local_view_roof(int p) { return !(p == 0 && freecam_active()) && CAM_CYCLE_VIEW[G.local_cam[p] % CAM_CYCLE_COUNT] == CAR_VIEW_ROOF; }
+static car_state *replay_saved; /* the race's car state while a replay is shown over it (put back on leaving) */
+/* the REPLAY pill: a race of one's own with a recording of at least 2 s (and not the lab: its scaled cars are not recorded) */
+static int replay_available(void) {
+#ifdef FURA_LITE
+  return 0;
+#else
+  return (freecam_available() || freecam_local_ok()) && !G.menu.lab_active && replay_length() >= 2.0f;
+#endif
+}
+/* the car state the replay plays into: seat 0's in an NPC Versus (its rival_* fields hold the other seats' cars) */
+static car_state *replay_car(void) { return G.local_phase == 4 ? &G.local_car[0] : &G.car; }
+static void replay_enter(void) {
+#ifndef FURA_LITE
+  car_state *rc = replay_car();
+  replay_saved = malloc(sizeof *replay_saved);
+  if (!replay_saved) return;
+  *replay_saved = *rc;
+  freecam_begin_replay(rc, replay_length(), G.menu.ctl_touch ? 2 : G.menu.pad_only ? 1 : 0);
+  replay_unpack(0.0f, rc);
+  cam_toast_text("REPLAY");
+#endif
+}
 static void freecam_enter(void) {
 #ifndef FURA_LITE
   /* AUTO needs a stock road, and not a story or 10-in-a-row race: the others' cars would leave it behind */
@@ -3109,6 +3154,7 @@ static void freecam_local_enter(void) {
 }
 static void freecam_leave(int reopen) {
   capture_stop();
+  if (replay_saved) G.car = *replay_saved, free(replay_saved), replay_saved = NULL;
   freecam_end(&G.car);
   car_autopilot(0);
   if (reopen) {
@@ -3116,6 +3162,7 @@ static void freecam_leave(int reopen) {
     hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
     menu_pause_open(&G.menu);
     G.menu.pause.free_cam = 1; /* (CONTINUE chosen, not the pill: OK must go back to the race) */
+    G.menu.pause.replay = replay_available();
   }
 }
 /* one 60 Hz step of an AI driver on this car: its inputs, and the pilot's target, bias and urgency (the versus AI driver's and the Free Cam's CPU) */
@@ -7089,129 +7136,8 @@ static int arcade_steps(float dt) {
   return n;
 }
 
-/* ---- Smooth motion. The arcade's physics step 60 times a second, and a display of another rate (120 Hz, a 59.7 Hz phone, a versus client held to a host's
- * clock) showed the steps unevenly: a frame in 2 with none, now and then one with two. With smooth motion the steps run on the clock's time (an
- * accumulator) and what is drawn is the car's, the camera's and the other cars' pose blended between the last two steps by how far the clock is past
- * the previous one: the picture moves evenly whatever the display does, a frame behind the steps (16 ms). Only the poses are blended (the arrays below);
- * everything else the render reads is the step's own. A pose that jumps (a traffic car's slot taken by another, a view change) is not blended. ---- */
-typedef struct {
-  float body[16], cam_view[16], mirror_view[16], pos[3], cam_pos[3];
-  int view; /* (the camera view it was seen from: a change is a cut, not a blend) */
-  int n_traffic;
-  struct { int model; float body[16]; } traffic[CAR_TRAFFIC];
-  int n_oncomer;
-  car_traffic oncomer[CAR_ONCOMER]; /* (blended by id) */
-  int rival_shown[CAR_RIVALS];
-  float rival_body[CAR_RIVALS][16], tyre[4][16], rival_tyre[CAR_RIVALS][4][16];
-} car_pose;
-
-static void pose_get(const car_state *c, car_pose *p) {
-  memcpy(p->body, c->body, sizeof p->body), memcpy(p->cam_view, c->cam_view, sizeof p->cam_view), memcpy(p->mirror_view, c->mirror_view, sizeof p->mirror_view);
-  memcpy(p->pos, c->pos, sizeof p->pos), memcpy(p->cam_pos, c->cam_pos, sizeof p->cam_pos), p->view = c->view;
-  p->n_traffic = c->n_traffic < CAR_TRAFFIC ? c->n_traffic : CAR_TRAFFIC;
-  for (int i = 0; i < p->n_traffic; ++i) p->traffic[i].model = c->traffic[i].model, memcpy(p->traffic[i].body, c->traffic[i].body, sizeof p->traffic[i].body);
-  p->n_oncomer = c->n_oncomer < CAR_ONCOMER ? c->n_oncomer : CAR_ONCOMER;
-  memcpy(p->oncomer, c->oncomer, sizeof p->oncomer[0] * (size_t)p->n_oncomer);
-  memcpy(p->rival_shown, c->rival_shown, sizeof p->rival_shown), memcpy(p->rival_body, c->rival_body, sizeof p->rival_body);
-  memcpy(p->tyre, c->tyre, sizeof p->tyre), memcpy(p->rival_tyre, c->rival_tyre, sizeof p->rival_tyre);
-}
-
-static void pose_set(car_state *c, const car_pose *p) {
-  memcpy(c->body, p->body, sizeof p->body), memcpy(c->cam_view, p->cam_view, sizeof p->cam_view), memcpy(c->mirror_view, p->mirror_view, sizeof p->mirror_view);
-  memcpy(c->pos, p->pos, sizeof p->pos), memcpy(c->cam_pos, p->cam_pos, sizeof p->cam_pos);
-  for (int i = 0; i < p->n_traffic; ++i) memcpy(c->traffic[i].body, p->traffic[i].body, sizeof p->traffic[i].body);
-  for (int i = 0; i < p->n_oncomer && i < c->n_oncomer; ++i) memcpy(c->oncomer[i].body, p->oncomer[i].body, sizeof p->oncomer[i].body);
-  memcpy(c->rival_body, p->rival_body, sizeof p->rival_body);
-  memcpy(c->tyre, p->tyre, sizeof p->tyre), memcpy(c->rival_tyre, p->rival_tyre, sizeof p->rival_tyre);
-}
-
-/* a 4x4 (GL column-major, translation in 12..14) between two steps; a move or a turn no step makes is a jump: the later one as it is */
-static void mat_blend(float *out, const float *a, const float *b, float t) {
-  float dx = b[12] - a[12], dy = b[13] - a[13], dz = b[14] - a[14], rot = 0.0f;
-  for (int i = 0; i < 11; ++i) {
-    float d = fabsf(b[i] - a[i]);
-    if (d > rot) rot = d;
-  }
-  if (dx * dx + dy * dy + dz * dz > 6400.0f /* 8 m */ || rot > 0.7f) {
-    memcpy(out, b, 16 * sizeof *out);
-    return;
-  }
-  for (int i = 0; i < 16; ++i) out[i] = a[i] + (b[i] - a[i]) * t;
-}
-
-/* a view matrix (world to camera: the rotation R and t = -R * eye) between two steps. The translation of a view is large (the eye's place turned by R: tens of thousands of
- * units from the origin) and changes a great deal as the car turns even a little, so it cannot be blended as it is nor tested for a jump: the rotation and the eye are. */
-static void view_blend(float *out, const float *a, const float *b, float t) {
-  float ea[3], eb[3], rot = 0.0f;
-  for (int j = 0; j < 3; ++j) {
-    ea[j] = -(a[4 * j] * a[12] + a[4 * j + 1] * a[13] + a[4 * j + 2] * a[14]);
-    eb[j] = -(b[4 * j] * b[12] + b[4 * j + 1] * b[13] + b[4 * j + 2] * b[14]);
-  }
-  for (int c = 0; c < 3; ++c)
-    for (int r = 0; r < 3; ++r) {
-      float d = fabsf(b[4 * c + r] - a[4 * c + r]);
-      if (d > rot) rot = d;
-    }
-  float dx = eb[0] - ea[0], dy = eb[1] - ea[1], dz = eb[2] - ea[2];
-  if (dx * dx + dy * dy + dz * dz > 6400.0f || rot > 0.7f) {
-    memcpy(out, b, 16 * sizeof *out);
-    return;
-  }
-  memcpy(out, b, 16 * sizeof *out);
-  float e[3];
-  for (int j = 0; j < 3; ++j) e[j] = ea[j] + (eb[j] - ea[j]) * t;
-  for (int c = 0; c < 3; ++c)
-    for (int r = 0; r < 3; ++r) out[4 * c + r] = a[4 * c + r] + (b[4 * c + r] - a[4 * c + r]) * t;
-  /* The blend of two rotations is a little short of one (by about the turn between the steps squared over 8: a tight bend's 3 degrees a step is 3e-4, and with the eye
-   * tens of thousands of units from the origin, that is a metre where anything reads the eye back from the view as R-transposed times t, so the picture pulsed with
-   * the blend): the rows made square and unit again. */
-  {
-    float r0[3] = { out[0], out[4], out[8] }, r1[3] = { out[1], out[5], out[9] }, r2[3] = { out[2], out[6], out[10] };
-    float n2 = sqrtf(r2[0] * r2[0] + r2[1] * r2[1] + r2[2] * r2[2]);
-    if (n2 > 1e-6f) {
-      for (int k = 0; k < 3; ++k) r2[k] /= n2;
-      float d = r0[0] * r2[0] + r0[1] * r2[1] + r0[2] * r2[2];
-      for (int k = 0; k < 3; ++k) r0[k] -= d * r2[k];
-      float n0 = sqrtf(r0[0] * r0[0] + r0[1] * r0[1] + r0[2] * r0[2]);
-      if (n0 > 1e-6f) {
-        for (int k = 0; k < 3; ++k) r0[k] /= n0;
-        float c1[3] = { r2[1] * r0[2] - r2[2] * r0[1], r2[2] * r0[0] - r2[0] * r0[2], r2[0] * r0[1] - r2[1] * r0[0] };
-        float s = c1[0] * r1[0] + c1[1] * r1[1] + c1[2] * r1[2] < 0.0f ? -1.0f : 1.0f;
-        for (int k = 0; k < 3; ++k) r1[k] = s * c1[k];
-        for (int k = 0; k < 3; ++k) out[4 * k] = r0[k], out[4 * k + 1] = r1[k], out[4 * k + 2] = r2[k];
-      }
-    }
-  }
-  for (int i = 0; i < 3; ++i) out[12 + i] = -(out[i] * e[0] + out[4 + i] * e[1] + out[8 + i] * e[2]);
-}
-
-static void vec_blend(float *out, const float *a, const float *b, float t) {
-  float dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
-  if (dx * dx + dy * dy + dz * dz > 6400.0f) memcpy(out, b, 3 * sizeof *out);
-  else for (int i = 0; i < 3; ++i) out[i] = a[i] + (b[i] - a[i]) * t;
-}
-
-/* the pose t of the way from a to b (the same shapes) */
-static void pose_blend(car_pose *out, const car_pose *a, const car_pose *b, float t) {
-  *out = *b;
-  mat_blend(out->body, a->body, b->body, t), view_blend(out->cam_view, a->cam_view, b->cam_view, t), view_blend(out->mirror_view, a->mirror_view, b->mirror_view, t);
-  vec_blend(out->pos, a->pos, b->pos, t), vec_blend(out->cam_pos, a->cam_pos, b->cam_pos, t);
-  if (a->view != b->view) { /* (the roof view to the chase view or back: a cut, all of it as the new step has it: the camera cut and the car left half a step behind it showed as a slide) */
-    *out = *b;
-    return;
-  }
-  for (int i = 0; i < b->n_traffic && i < a->n_traffic; ++i)
-    if (a->traffic[i].model == b->traffic[i].model) mat_blend(out->traffic[i].body, a->traffic[i].body, b->traffic[i].body, t);
-  for (int i = 0; i < b->n_oncomer; ++i) /* (the oncoming lane's by id: the list closes up as a car leaves) */
-    for (int j = 0; j < a->n_oncomer; ++j)
-      if (a->oncomer[j].id == b->oncomer[i].id && a->oncomer[j].model == b->oncomer[i].model) mat_blend(out->oncomer[i].body, a->oncomer[j].body, b->oncomer[i].body, t);
-  for (int k = 0; k < CAR_RIVALS; ++k) {
-    if (!a->rival_shown[k] || !b->rival_shown[k]) continue;
-    mat_blend(out->rival_body[k], a->rival_body[k], b->rival_body[k], t);
-    for (int w = 0; w < 4; ++w) mat_blend(out->rival_tyre[k][w], a->rival_tyre[k][w], b->rival_tyre[k][w], t);
-  }
-  for (int w = 0; w < 4; ++w) mat_blend(out->tyre[w], a->tyre[w], b->tyre[w], t);
-}
+/* ---- Smooth motion (the poses it blends: pose.h). The arcade's physics step 60 times a second, and a display of another rate (120 Hz, a 59.7 Hz phone, a versus client
+ * held to a host's clock) showed the steps unevenly; with smooth motion the steps run on the clock's time and the poses drawn are blended between the last two steps. ---- */
 
 static car_pose pose_prev, pose_real; /* the state before the last step; the real one while the blended one is drawn */
 static int pose_prev_ok, pose_swapped;
@@ -7965,9 +7891,14 @@ static void local_draw_shadows(int p, const car_state *c, const mat4 *vp) {
 static void local_race_frame(float dt) {
   /* Update authentic arcade Pause or Post-Race Continue? dialog when open */
   if (G.local_paused || G.local_phase == 5) {
-    if (G.local_paused && G.local_phase == 4 && !G.menu.pause.post_race) G.menu.pause.free_cam = freecam_local_ok();
+    if (G.local_paused && G.local_phase == 4 && !G.menu.pause.post_race) { G.menu.pause.free_cam = freecam_local_ok(); G.menu.pause.replay = replay_available(); }
     int pr = menu_pause_update(&G.menu, dt);
-    if (pr == MENU_FREECAM) {
+    if (pr == MENU_REPLAY) {
+      G.local_paused = 0;
+      G.local_pause_by = 0;
+      G.menu.pause.open = 0;
+      replay_enter();
+    } else if (pr == MENU_FREECAM) {
       G.local_paused = 0;
       G.local_pause_by = 0;
       G.menu.pause.open = 0;
@@ -8045,17 +7976,36 @@ static void local_race_frame(float dt) {
       freecam_test(fmode, fmoving, fhidden, getenv("MT3DX_FREECAM_AUTO") ? atoi(getenv("MT3DX_FREECAM_AUTO")) : 0);
     }
   }
+#ifndef FURA_LITE
+  {
+    const char *e = getenv("MT3DX_REPLAY"); /* (as in a race of one's own: frame[:camera[:seconds]]) */
+    int rf = e ? atoi(e) : 0, rcam = 3;
+    float rsec = -1.0f;
+    if (e && strchr(e, ':')) {
+      rcam = atoi(strchr(e, ':') + 1);
+      if (strchr(strchr(e, ':') + 1, ':')) rsec = (float)atof(strchr(strchr(e, ':') + 1, ':') + 1);
+    }
+    if (rf > 0 && !freecam_active() && !G.local_paused && freecam_local_ok() && G.race_frames == rf && G.local_car[0].race.state == CAR_RACE_RUN && replay_available()) {
+      replay_enter();
+      freecam_test(rcam, 0, 0, 0);
+      if (rsec >= 0.0f) freecam_replay_seek(rsec);
+    }
+  }
+#endif
   if (freecam_active()) { /* the Free Cam on seat 0: its controls once a frame, frozen or not; it closes with the race's run */
     car_state *c0 = &G.local_car[0];
     if (G.local_phase != 4 || c0->race.state != CAR_RACE_RUN) {
       capture_stop();
+      if (replay_saved) *c0 = *replay_saved, free(replay_saved), replay_saved = NULL;
       freecam_end(c0);
     } else {
       freecam_step(dt, c0, G.menu.axis_raw);
+      if (freecam_replay_active()) replay_unpack(freecam_replay_t(), c0);
       const char *note = freecam_take_toast();
       if (note) cam_toast_text(note);
       if (freecam_take_exit()) {
         capture_stop();
+        if (replay_saved) *c0 = *replay_saved, free(replay_saved), replay_saved = NULL;
         freecam_end(c0);
         G.local_paused = 1;
         G.local_pause_by = 1;
@@ -8210,6 +8160,9 @@ static void local_race_frame(float dt) {
         haptic_step_p(p, &G.local_car[p], G.local_car[p].race.play_state == 2 && G.local_car[p].race.countdown <= 0.0f && !G.local_car[p].race.over);
     }
     car_sim_select(0);
+#ifndef FURA_LITE
+    if (G.menu.replay_on && freecam_local_ok() && !G.local_paused && !freecam_active()) replay_record(&G.local_car[0]);
+#endif
     G.race_frames++;
     /* Optional benchmark telemetry log every 5 s when MT3DX_AI_LOG is set */
     if (getenv("MT3DX_AI_LOG") && G.race_frames > 0 && G.race_frames % 300 == 0) {
@@ -8910,6 +8863,7 @@ static void app_frame_body(float dt) {
     hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h); /* let go of the pedals and the wheel */
     menu_pause_open(&G.menu);
     G.menu.pause.free_cam = freecam_available(); /* (Full, a race of one's own: the FREE CAM pill) */
+    G.menu.pause.replay = replay_available(); /* (and its REPLAY pill, once there is something to watch) */
   }
   { /* test: MT3DX_FREECAM=<frame>[:mode[:moving[:hidden]]] opens the Free Cam at a race's frame n (mode 0 drone, 1 orbit, 2 follow) */
     static int ff = -2, fmode, fmoving, fhidden;
@@ -8927,6 +8881,28 @@ static void app_frame_body(float dt) {
       freecam_test(fmode, fmoving, fhidden, getenv("MT3DX_FREECAM_AUTO") ? atoi(getenv("MT3DX_FREECAM_AUTO")) : 0);
     }
   }
+#ifndef FURA_LITE
+  { /* test: MT3DX_REPLAY=<frame>[:camera[:seconds]] opens the replay at a race's frame n (camera 0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside), paused at that time in it */
+    static int rf = -2, rcam = 3;
+    static float rsec = -1.0f;
+    if (rf == -2) {
+      const char *e = getenv("MT3DX_REPLAY");
+      rf = e ? atoi(e) : 0;
+      if (e && strchr(e, ':')) {
+        rcam = atoi(strchr(e, ':') + 1);
+        if (strchr(strchr(e, ':') + 1, ':')) rsec = (float)atof(strchr(strchr(e, ':') + 1, ':') + 1);
+      }
+    }
+    if (rf > 0 && !movie && !freecam_active() && !G.paused && G.race_frames == rf && G.car.race.state == CAR_RACE_RUN && replay_available()) {
+      replay_enter();
+      freecam_test(rcam, 0, 0, 0);
+      if (rsec >= 0.0f) freecam_replay_seek(rsec);
+    }
+    static int leave_after = -2, open_calls;
+    if (leave_after == -2) leave_after = getenv("MT3DX_REPLAY_LEAVE") ? atoi(getenv("MT3DX_REPLAY_LEAVE")) : -1; /* (frames after it opened: the EXIT pill's press) */
+    if (freecam_replay_active() && leave_after >= 0 && ++open_calls == leave_after) freecam_request_exit();
+  }
+#endif
   { /* test: MT3DX_LEAVE_AFTER=n leaves a race for the menus after n seconds, as the pause menu's YES does (races on end, one after another with MT3DX_SCRIPT) */
     static int after = -1;
     static double t0;
@@ -8991,12 +8967,17 @@ static void app_frame_body(float dt) {
       G.paused = 0, G.hud.pause_pressed = 0;
       freecam_enter();
     }
+    if (r == MENU_REPLAY) {
+      G.paused = 0, G.hud.pause_pressed = 0;
+      replay_enter();
+    }
   }
   if (freecam_active()) { /* the Free Cam: its controls once a frame, frozen or not; it closes with the race's run */
     if (G.car.race.state != CAR_RACE_RUN || G.menu.finish || G.in_menu || G.vs_race || G.local_phase != 0) {
       freecam_leave(0);
     } else {
       freecam_step(dt, &G.car, G.menu.axis_raw);
+      if (freecam_replay_active()) replay_unpack(freecam_replay_t(), &G.car);
       const char *note = freecam_take_toast();
       if (note) cam_toast_text(note);
       if (freecam_frozen()) snd_quiet();
@@ -9025,7 +9006,7 @@ static void app_frame_body(float dt) {
   /* input and simulation (the arcade's fixed 60 Hz frames) */
   car_input in;
   hud_options();
-  G.hud.readout = G.menu.readout_on, G.hud.fps_on = G.menu.fps_on, G.hud.phys = G.menu.phys_on || phys_env(), car_phys_debug(G.hud.phys); /* (OPTION > HUD OPTIONS) */
+  G.hud.readout = G.menu.readout_on, G.hud.fps_on = G.menu.fps_on, G.hud.speed_mph = G.menu.speed_mph, G.hud.phys = G.menu.phys_on || phys_env(), car_phys_debug(G.hud.phys); /* (OPTION > HUD OPTIONS) */
   if (getenv("MT3DX_TUNE")) G.hud.tune_open = 1; /* tests: the steering filter's panel open */
   if (getenv("MT3DX_READOUT")) G.hud.readout = 1; /* (tests: the input readout on) */
   G.hud.filt_on = G.menu.filter_on, G.hud.filt_smooth = G.menu.filter_smooth, G.hud.filt_counter = G.menu.filter_counter;
@@ -9068,7 +9049,7 @@ static void app_frame_body(float dt) {
   }
 #ifndef FURA_LITE
   car_chase_feel(G.menu.chase_feel);
-  car_chase_dist(G.menu.chase_dist);
+  car_chase_dist(chase_dist_eff());
 #endif
   if (G.hud.camera_pressed) {
     car_cinematic_clear();
@@ -9234,6 +9215,9 @@ static void app_frame_body(float dt) {
       car_update(&G.car, &in);
     }
     pend_up = pend_down = pend_gear = 0;
+#ifndef FURA_LITE
+    if (G.menu.replay_on && !G.vs_race && G.local_phase == 0 && !G.menu.lab_active && !G.paused && !G.menu.finish && !movie && !freecam_active()) replay_record(&G.car);
+#endif
     haptic_set_levels(G.menu.rum);
     haptic_step(&G.car, G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f && app_racing());
     ffb_step(&G.car, G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f && app_racing() && !G.paused);
@@ -9859,8 +9843,113 @@ static void quit_draw(void) {
   hud_ui_end();
 }
 
+#ifndef FURA_LITE
+/* OPTION > BACK UP SAVE: the save folder's own files (and records/) copied to backups/YYYYMMDD-HHMMSS, the 5 newest kept. Not captures, replays or logs. */
+static void backup_mkdir(const char *d) {
+#ifdef _WIN32
+  _mkdir(d);
+#else
+  mkdir(d, 0755);
+#endif
+}
+
+static int backup_copy(const char *from, const char *to) {
+  FILE *a = fopen(from, "rb"), *b = a ? fopen(to, "wb") : NULL;
+  if (!b) return a ? fclose(a), 0 : 0;
+  char buf[16384];
+  size_t n;
+  int ok = 1;
+  while ((n = fread(buf, 1, sizeof buf, a)) > 0)
+    if (fwrite(buf, 1, n, b) != n) ok = 0;
+  fclose(a);
+  return fclose(b) == 0 && ok;
+}
+
+/* the plain files of src into dst; 0 if one failed */
+static int backup_files(const char *src, const char *dst, int *count) {
+  DIR *d = opendir(src);
+  if (!d) return 1; /* (no records folder yet: nothing to copy) */
+  int ok = 1;
+  struct dirent *e;
+  while ((e = readdir(d))) {
+    char a[1300], b[1300];
+    struct stat st;
+    if (e->d_name[0] == '.' || !strncmp(e->d_name, "log", 3) || !strncmp(e->d_name, "perf", 4)) continue;
+    snprintf(a, sizeof a, "%s/%s", src, e->d_name);
+    snprintf(b, sizeof b, "%s/%s", dst, e->d_name);
+    if (stat(a, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (8 << 20)) continue;
+    if (backup_copy(a, b)) ++*count;
+    else ok = 0;
+  }
+  closedir(d);
+  return ok;
+}
+
+static int backup_name_ok(const char *s) { /* YYYYMMDD-HHMMSS: the folders this made, the only ones it ever deletes */
+  if (strlen(s) != 15 || s[8] != '-') return 0;
+  for (int i = 0; i < 15; ++i)
+    if (i != 8 && (s[i] < '0' || s[i] > '9')) return 0;
+  return 1;
+}
+
+static void backup_rm(const char *root, const char *name) {
+  char d[1300], f[1400];
+  const char *sub[2] = { "", "/records" };
+  for (int k = 1; k >= 0; --k) {
+    snprintf(d, sizeof d, "%s/%s%s", root, name, sub[k]);
+    DIR *dd = opendir(d);
+    if (dd) {
+      struct dirent *e;
+      while ((e = readdir(dd))) {
+        if (e->d_name[0] == '.') continue;
+        snprintf(f, sizeof f, "%s/%s", d, e->d_name);
+        remove(f); /* (a file; a folder in it stays and keeps its parent) */
+      }
+      closedir(dd);
+    }
+    rmdir(d);
+  }
+}
+
+static void backup_save(void) {
+  char root[1200], dir[1300], rec_a[1300], rec_b[1400], ts[24], msg[64];
+  time_t t = time(NULL);
+  strftime(ts, sizeof ts, "%Y%m%d-%H%M%S", localtime(&t));
+  snprintf(root, sizeof root, "%s/backups", G.save_dir);
+  snprintf(dir, sizeof dir, "%s/%s", root, ts);
+  snprintf(rec_a, sizeof rec_a, "%s/records", G.save_dir);
+  snprintf(rec_b, sizeof rec_b, "%s/records", dir);
+  backup_mkdir(root), backup_mkdir(dir), backup_mkdir(rec_b);
+  int n = 0, ok = backup_files(G.save_dir, dir, &n);
+  ok = backup_files(rec_a, rec_b, &n) && ok;
+  rmdir(rec_b); /* (empty: no records yet) */
+  char names[64][16];
+  int cnt = 0;
+  DIR *d = opendir(root);
+  if (d) {
+    struct dirent *e;
+    while ((e = readdir(d)) && cnt < 64)
+      if (backup_name_ok(e->d_name)) snprintf(names[cnt++], 16, "%s", e->d_name);
+    closedir(d);
+  }
+  for (int i = 1; i < cnt; ++i) /* (oldest first) */
+    for (int j = i; j > 0 && strcmp(names[j - 1], names[j]) > 0; --j) {
+      char tmp[16];
+      memcpy(tmp, names[j], 16), memcpy(names[j], names[j - 1], 16), memcpy(names[j - 1], tmp, 16);
+    }
+  for (int i = 0; i < cnt - 5; ++i) backup_rm(root, names[i]);
+  if (n == 0) snprintf(msg, sizeof msg, "BACKUP FAILED");
+  else snprintf(msg, sizeof msg, ok ? "SAVE BACKED UP: %s" : "BACKUP INCOMPLETE: %s", ts);
+  cam_toast_text(msg);
+  fprintf(stderr, "backup: %d files to %s (%s)\n", n, dir, ok ? "ok" : "some failed");
+}
+#endif
+
 void app_frame(float dt) {
   app_frame_body(dt);
+#ifndef FURA_LITE
+  if (G.menu.backup_req) G.menu.backup_req = 0, backup_save();
+#endif
   cam_toast_draw();
   bench_draw_overlay();
   if (app_movie() < 0) quit_draw(); /* (under an attract movie the platform draws it after the movie: app_quit_overlay) */

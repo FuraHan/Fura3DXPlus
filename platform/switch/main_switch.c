@@ -20,6 +20,7 @@
 #include <SDL_thread.h>
 #include <dirent.h>
 #include <errno.h>
+#include <malloc.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1049,6 +1050,49 @@ static void poll_events(int *left_down, int *finger_down) {
     }
   }
 }
+
+#ifdef __SWITCH__
+/* capture.c's gallery export of a photo: the system Album (capssu takes a 1280x720 RGBA8 picture, top row first). The frame is fitted into it, black bars for another
+ * aspect ratio, each album pixel the average of the box of frame pixels it covers. It only works while the game runs as an application; from the album-less applet
+ * mode the service refuses and the photo stays in the save folder (0). */
+int platform_gallery_photo(const char *png_path, const unsigned char *rgba, int w, int h) {
+  (void)png_path;
+  enum { AW = 1280, AH = 720 };
+  static int up = 0;
+  if (!up && R_FAILED(capssuInitialize())) return 0;
+  up = 1;
+  uint8_t *out = memalign(0x1000, AW * AH * 4);
+  if (!out || w < 1 || h < 1) return free(out), 0;
+  memset(out, 0, AW * AH * 4);
+  for (int i = 3; i < AW * AH * 4; i += 4) out[i] = 255;
+  float sc = (float)AW / (float)w < (float)AH / (float)h ? (float)AW / (float)w : (float)AH / (float)h;
+  int dw = (int)((float)w * sc), dh = (int)((float)h * sc), ox = (AW - dw) / 2, oy = (AH - dh) / 2;
+  for (int y = 0; y < dh; ++y) {
+    int sy0 = (int)((float)y / sc), sy1 = (int)((float)(y + 1) / sc);
+    if (sy1 <= sy0) sy1 = sy0 + 1;
+    if (sy1 > h) sy1 = h;
+    for (int x = 0; x < dw; ++x) {
+      int sx0 = (int)((float)x / sc), sx1 = (int)((float)(x + 1) / sc), n = 0;
+      unsigned sum[3] = { 0, 0, 0 };
+      if (sx1 <= sx0) sx1 = sx0 + 1;
+      if (sx1 > w) sx1 = w;
+      for (int yy = sy0; yy < sy1; ++yy)
+        for (int xx = sx0; xx < sx1; ++xx) {
+          const unsigned char *p = rgba + ((size_t)(h - 1 - yy) * (size_t)w + (size_t)xx) * 4; /* (the frame is bottom-up) */
+          sum[0] += p[0], sum[1] += p[1], sum[2] += p[2], ++n;
+        }
+      if (!n) continue;
+      uint8_t *o = out + ((size_t)(oy + y) * AW + (size_t)(ox + x)) * 4;
+      o[0] = (uint8_t)(sum[0] / (unsigned)n), o[1] = (uint8_t)(sum[1] / (unsigned)n), o[2] = (uint8_t)(sum[2] / (unsigned)n);
+    }
+  }
+  CapsApplicationAlbumEntry e;
+  Result rc = capssuSaveScreenShot(out, AW * AH * 4, AlbumReportOption_Disable, AlbumImageOrientation_Unknown0, &e);
+  free(out);
+  if (R_FAILED(rc)) fprintf(stderr, "capture: album refused the photo (0x%x)\n", rc);
+  return R_SUCCEEDED(rc);
+}
+#endif
 
 int main(int argc, char **argv) {
 #ifdef __SWITCH__

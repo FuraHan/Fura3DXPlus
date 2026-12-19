@@ -210,6 +210,9 @@ static int fc_key_of(int sym) {
   case SDLK_h: return FC_K_HIDE;
   case SDLK_BACKSPACE: return FC_K_RESET;
   case SDLK_TAB: return FC_K_EXIT;
+  case SDLK_LEFTBRACKET: return FC_K_SCRUB_BACK;
+  case SDLK_RIGHTBRACKET: return FC_K_SCRUB_FWD;
+  case SDLK_HOME: return FC_K_START;
   case SDLK_p: return FC_K_PHOTO;
   case SDLK_r: return FC_K_REC;
   }

@@ -1,6 +1,6 @@
-/* Photo and video capture for the Free Cam (v1.3.3, Full edition only): the frame as drawn, without the Free Cam's controls, saved under
+/* Photo and video capture for the Free Cam (v1.3.2, Full edition only): the frame as drawn, without the Free Cam's controls, saved under
  * <save>/captures/photos (PNG) and <save>/captures/videos (an MP4 through ffmpeg on a desktop that has it, else a folder of PNG frames).
- * Switch and Android: photos only for now (recording is PC only; their save folders are a later job). docs/features/CAMERA_MODES.md §5. */
+ * Switch and Android: photos only (also put in the system gallery by platform_gallery_photo; recording is PC only). docs/features/CAMERA_MODES.md §5. */
 #ifndef CAPTURE_H
 #define CAPTURE_H
 

@@ -597,6 +597,31 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     });
   }
 
+  /* a photo the Free Cam saved (capture.c), also put in the gallery (Pictures/Fura3DXPlus); Android 10 and later, where an app adds its own pictures without a permission.
+   * Called on the game thread: a PNG of a few MB, written once. */
+  boolean savePhoto(String path) {
+    if (Build.VERSION.SDK_INT < 29 || path == null) return false;
+    try {
+      File src = new File(path);
+      android.content.ContentValues v = new android.content.ContentValues();
+      v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, src.getName());
+      v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+      v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Fura3DXPlus");
+      android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+      if (uri == null) return false;
+      try (java.io.InputStream in = new java.io.FileInputStream(src); java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+        if (out == null) return false;
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+      }
+      return true;
+    } catch (Throwable t) {
+      android.util.Log.w("WMMT", "savePhoto: " + t);
+      return false;
+    }
+  }
+
   /* the pad's rumble (haptic.c: low = the strong motor, high = the weak one, 0..1; the game thread repeats it every 80 ms while it is on, so each
    * call lasts 120 ms and 0 stops it): the game pads' own vibrators (a pad with two motors gets one each, the Retroid's built-in controller
    * too, as Android lists it), or the phone's vibrator when no pad has one */

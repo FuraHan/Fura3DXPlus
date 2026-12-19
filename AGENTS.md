@@ -52,6 +52,7 @@
 | Split-screen / input | [`docs/features/LOCAL_MULTIPLAYER.md`](docs/features/LOCAL_MULTIPLAYER.md), [`docs/INPUT.md`](docs/INPUT.md) |
 | Free roam / custom maps / DLC | [`docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md), [`docs/features/DLC_SYSTEM.md`](docs/features/DLC_SYSTEM.md), planned creator tools: [`docs/features/DLC_KIT.md`](docs/features/DLC_KIT.md) |
 | Camera modes / Free Cam | [`docs/features/CAMERA_MODES.md`](docs/features/CAMERA_MODES.md) |
+| Replay | [`docs/features/REPLAY_SYSTEM.md`](docs/features/REPLAY_SYSTEM.md) |
 | Physics / recompiler / game builds | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); overriding recompiled functions: [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md) §1a |
 | Testing hooks (`MT3DX_*`) | [`docs/TESTING.md`](docs/TESTING.md) |
 | Performance work | [`docs/dev/OPTIMIZATION.md`](docs/dev/OPTIMIZATION.md) |
@@ -110,6 +111,14 @@ Full table: [`docs/platforms/SWITCH.md`](docs/platforms/SWITCH.md) §7.
 - Keep the 8 MB main-thread stack (`__nx_main_thread_stack_size`) for `phys_rc.c`.
 - Keep `__wrap_rename` and `recover_stranded_tmp_saves` (save safety); `stat()` before probing optional files; `randomGet()` for RNG.
 - Forwarder safety in `main_switch.c`: never fall back to `super3dx*` folders; default to `sdmc:/switch/Fura3DXPlus/`.
+
+---
+
+## Test Checklist Rule
+
+Every new feature adds its manual-test entries (a numbered step and the expected output, with the platform it needs) to the "Manual checklist" in [`docs/TESTING.md`](docs/TESTING.md), and lists them in the session reply.
+
+NPC Versus counts as a single-player mode: a single-player feature must also be offered there (`freecam_local_ok()`, seat 0).
 
 ---
 

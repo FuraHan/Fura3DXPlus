@@ -1,6 +1,6 @@
 # Fura DLC Kit — creator tools for `.F3DLC` packs (planned)
 
-**Status: Theoretical / Planned** (roadmap `v1.3.4`). Nothing here is built yet. This is the decision and the design, written down so that the formats stay tool-friendly while `v1.3.2` and `v1.3.3` finish them.
+**Status: Theoretical / Planned** (roadmap `v1.3.4`). Nothing here is built yet. This is the decision and the design, written down so that the formats stay tool-friendly while `v1.3.3` finishes them.
 
 ## 1. The question
 
@@ -62,7 +62,7 @@ tools/dlc_kit/
 | `manifest.json` | [`DLC_SYSTEM.md`](DLC_SYSTEM.md) §3, [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md) | form editor, schema per pack type |
 | `WPK2` (`map.wpk`, scenery, sky) | `src/render.h` (`wpk_*`), [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md) §3 | read, inspect, build |
 | `WCL2` (`map.wcl`) | `src/collide.h`, same doc §2 | build, validate |
-| Route / track data (`track.f3road`, planned in `v1.3.2`) | the `v1.3.2` work | spline editor, validate |
+| Route / track data (`track.f3road`, planned in `v1.3.3`) | the `v1.3.3` work | spline editor, validate |
 | BGM packs | [`CUSTOM_BGM.md`](CUSTOM_BGM.md) | builder, validate |
 | Story packs, cars (`v1.4` / `v1.5`) | later | each phase adds its pack type here |
 

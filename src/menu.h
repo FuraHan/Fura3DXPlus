@@ -46,8 +46,9 @@ typedef struct {
   int deciding;    /* frames left of the decided card, then of the fade out (YES) or to white (NO) */
   int act_dx, act_ok, act_back, act_dy; /* the controls pressed since the last step (menu_action; act_dy only with the FREE CAM pill) */
   int free_cam;    /* Full: the FREE CAM pill under the box (a single player race, app.c sets it after opening) */
-  int pill;        /* the pill is the one chosen (down from the discs, up back to them) */
-  int to_cam;      /* the pill was decided: the box fades like CONTINUE's, then MENU_FREECAM */
+  int pill;        /* the pill chosen (down from the discs, up back to them): 0 none, 1 FREE CAM, 2 REPLAY */
+  int replay;      /* Full: the REPLAY pill beside FREE CAM (app.c sets it when this race has a recording to watch) */
+  int to_cam;      /* the pill was decided (1 FREE CAM, 2 REPLAY): the box fades like CONTINUE's, then MENU_FREECAM or MENU_REPLAY */
   int tap;                      /* the pointer's tap since the last step, and where (the pause's adapter turns it into menu_in) */
   float tap_x, tap_y;
 } menu_pause;
@@ -131,7 +132,10 @@ typedef struct {
   int cam_shake; /* the camera shake in tenths 0..10 (CAMERA SHAKE in the game options): 10 is the arcade's own, 0 a steady view */
   int default_cam; /* DEFAULT CAMERA (0 ARCADE, 1 DYNAMIC, 2 ACTION, 3 NO HESI, 4 DRIFT, 5 DRONE, 6 HOOD, 7 BUMPER) */
   int chase_feel;  /* CHASE CAM FEEL (0 TIGHT, 1 BALANCED, 2 LOOSE) */
-  int chase_dist;  /* CHASE CAM DISTANCE (0 NEAR, 1 MEDIUM, 2 FAR, 3 HIGH) */
+  int chase_dist;  /* CHASE CAM DISTANCE (0 NEAR, 1 MEDIUM, 2 FAR, 3 HIGH): the default of every camera */
+  int chase_dist_cam[8]; /* (Full) the distance one camera keeps once the V key has set it in a race: -1 the default above, else 0..3 (indexed like default_cam) */
+  int replay_on;   /* (Full) REPLAY RECORDING: a single player race is recorded for the pause menu's REPLAY (default on) */
+  int speed_mph;   /* (Full) SPEED UNIT: 0 km/h, 1 mph on the digital speed (the dials stay the arcade's km/h) */
   int rum_row;  /* the vibration screen's row */
   int disp_row; /* the display options screen's row (MENU_DISPLAY, PC) */
   int gfx_row;  /* the graphics screen's row (MENU_GRAPHICS) */
@@ -622,6 +626,7 @@ typedef struct {
   int pad_pair_max;      /* requested max players (1..4) for native controller pairing screen */
   int dlc_pick_row;      /* 1: platform exposes a native OS file picker for .F3DLC import (PC) */
   int dlc_pick_req;      /* 1 when IMPORT .F3DLC FILE is activated; consumed once by app_dlc_pick_req() */
+  int backup_req;        /* 1 once OPTION > BACK UP SAVE is chosen: the app copies the save folder's files (app.c backup_save) */
   char dlc_status[96];   /* transient status banner in DLC Manager (import/rescan feedback) */
   int vs_kbd_row;        /* 1: platform provides a native OS software keyboard (e.g. Switch swkbd) */
   int vs_kbd_req;        /* 1 when ONLINE VERSUS keyboard is requested; consumed once by app_vs_kbd_req() */
@@ -785,7 +790,7 @@ int menu_exit_requested(const menu_state *m);
  * over), MENU_LEAVE once EXIT is decided and the screen is white. Then the
  * menus are back on the race's last menu, the time zone and BGM select, coming out of
  * the white. */
-enum { MENU_PAUSED, MENU_RESUME, MENU_LEAVE, MENU_RESTART, MENU_NEW_RACE, MENU_FREECAM /* the FREE CAM pill decided, the box faded (Full) */ };
+enum { MENU_PAUSED, MENU_RESUME, MENU_LEAVE, MENU_RESTART, MENU_NEW_RACE, MENU_FREECAM /* the FREE CAM pill decided, the box faded (Full) */, MENU_REPLAY /* the REPLAY pill decided (Full) */ };
 int menu_pause_update(menu_state *m, float dt);
 /* Draws it over the race (needs no 3D). */
 void menu_pause_draw(const menu_state *m);

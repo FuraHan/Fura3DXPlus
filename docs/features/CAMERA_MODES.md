@@ -47,7 +47,7 @@ Cycling **View Change** in-race (or selecting **Options → Gameplay → `DEFAUL
 
 ---
 
-## 5. Free Cam (`v1.3.3`, Full edition only)
+## 5. Free Cam (`v1.3.2`, Full edition only)
 
 **Status:** Implemented. Verified on Linux (headless shots of every mode, AUTO PILOT and AUTO CPU, hidden UI, the pause pill). Switch and Android compile but are not hardware-tested.
 
@@ -87,6 +87,7 @@ Hints under the scene follow the last input used (keyboard, pad or touch).
 
 - **Capture** (`src/capture.c`): a photo or a video frame is read back right after the scene is drawn and before the Free Cam controls, so it never shows the UI. A white flash and a toast confirm a photo; a red `REC mm:ss` chip shows while recording.
   - Photos: `<save>/captures/photos/photo_YYYYMMDD_HHMMSS.png`. Videos: `<save>/captures/videos/video_<stamp>.mp4`. Both live under one `captures/` folder, photos and videos apart.
+  - **Switch and Android also put a photo in the system gallery** (`platform_gallery_photo`, a weak hook `capture.c` calls once the PNG is written): the Switch Album (`capssu`, a 1280×720 picture: the frame fitted and averaged down, black bars for another aspect; only works while the game runs as an application, else `PHOTO SAVED (NOT IN THE GALLERY)` and the file stays in the save folder) and Android's `Pictures/Fura3DXPlus` (`MainActivity.savePhoto`, MediaStore, Android 10 and later). Hardware-untested.
   - Video is **PC only for now**. It pipes raw frames (60 fps, real time) to `ffmpeg` (H.264) when it is on the `PATH`; otherwise it writes a `video_<stamp>/frame_00001.png` folder to join later. Switch and Android show `RECORDING IS PC ONLY FOR NOW`; their photos are written to the save folder (a proper gallery path is still to do).
   - Leaving the Free Cam stops a recording.
 - **Sound:** while the scene is frozen only the music plays (engines, tyres, wind and the rest are silent).
@@ -102,6 +103,10 @@ Hints under the scene follow the last input used (keyboard, pad or touch).
   - Both gas pedals are eased: the pilot's gas follows its speed shortfall at a limited rate and the CPU's gas is slew-limited, so neither snaps on and off (the exhaust and turbo sounds).
   - Both need a stock road in a race without rival cars: on a DLC map, in a story race or in a 10-in-a-row the pill reads `N/A` (the car would be left behind).
 - Pilots are handed back (`car_autopilot(0)`) on exit. The Free Cam also closes by itself if the race leaves its running state (time up, goal).
+
+### Replay
+
+The replay is this Free Cam in a replay mode (a timeline, two more cameras): [`REPLAY_SYSTEM.md`](REPLAY_SYSTEM.md).
 
 ### Files and symbols
 

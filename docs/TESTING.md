@@ -73,6 +73,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_CUTTEXT=<id>` | every story in-race line shows `tools/storycut_texts.txt`'s text id (190: a three-row line, to check where it sits) |
 | `MT3DX_PAUSEAT=<n>[:<k>]` | the pause pressed at a race's frame n; k 0 CONTINUE, 1 RESTART, 2 EXIT decided 3 s later, 10 + k chosen and left up (for screenshots); none: it stays up |
 | `MT3DX_FREECAM=<n>[:<mode>[:<moving>[:<hidden>]]]` | the Free Cam opened at a race's frame n (Full, a race of one's own): mode 0 drone, 1 orbit, 2 follow; moving 1 runs the scene (it starts frozen); hidden 1 hides its controls. `MT3DX_FREECAM_AUTO=1\|2` sets AUTO to PILOT or CPU (needs moving 1 and a stock road). Shots: `docs/features/CAMERA_MODES.md` §5 |
+| `MT3DX_REPLAY=<frame>[:camera[:seconds]]` / `MT3DX_REPLAY_LEAVE=<n>` | the replay ([`REPLAY_SYSTEM.md`](features/REPLAY_SYSTEM.md)) opened at a race's frame (Full, a race of one's own, 2 s or more recorded): camera 0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside; paused at that second; `_LEAVE` presses EXIT n frames after it opened |
 | `MT3DX_FREECAM_PHOTO=<n>` / `MT3DX_FREECAM_REC=<a>:<b>` | with the Free Cam open: take a photo n frames after it opened; start recording at frame a and stop at b. Files land in `<save>/captures/photos\|videos` (use a copy of the save). |
 | `MT3DX_TIMER=0\|1` | GAME OPTIONS > GAMEPLAY > TIME LIMIT for this run (0: the time held at 999; a versus host's goes to every player: the log's `race: TIME LIMIT off`) |
 | `MT3DX_VSKM=n` | a versus race of n km (short, to test the flow) |
@@ -95,3 +96,53 @@ Per-player variables go in `-Host_` / `-Client` / `-Client2` (`'MT3DX_AUTODRIVE_
 Desktop programs that exercise the physics and the story's start without a window: `physics_sweep.c` (every car on three courses),
 `story_start_test.c`, `story_rival_race.c`, `rival_test.c`, `ten_test.c`, `vs_test.c`, and `hudshot.c` / `menushot.c` (screenshots through a stub GL).
 They are built by hand against `src/` (see the head of each file) and need the generated sources.
+
+## Manual checklist (step and expected output)
+
+Rule: every new feature adds its entries here (a numbered step and what you should see), and says which platform it needs. Items marked **HW** need Switch or Android hardware.
+
+### Replay (v1.3.2)
+Setup: PC, a time attack or story race (the `REPLAY` pill needs 2 s of recording).
+
+| # | Step | Expected |
+|---|---|---|
+| R1 | Race 10 s, pause (P / START), look at the pause menu | Two pills side by side: `FREE CAM` and `REPLAY`; left / right switches between them |
+| R2 | Select `REPLAY`, press OK | Toast `REPLAY`; the race freezes at the start of the recording; bottom timeline `0:00 / 0:10`; pills `PLAYING`, `1X`, `FROM START` |
+| R3 | Press the PLAYING pill (or Space) | Becomes `PAUSED`; the picture stops; press again and it moves |
+| R4 | Press the speed pill 3 times | `0.5X`, `1X`, `2X` in turn; the car moves slower / faster |
+| R5 | Drag the timeline with the mouse (pad: D-pad left / right; keys `[` `]`) | The car jumps to that time; the clock on the bar follows |
+| R6 | Press `FROM START` (Home) | Back to `0:00` |
+| R7 | Cycle the camera (C / Y) | `DRIVEN` (as you drove), `TRACKSIDE`, then the Free Cam's `DRONE`, `ORBIT`, `FOLLOW`; the car, tyres, rivals and traffic are all drawn |
+| R8 | Leave (Esc / B) | The pause menu returns with both pills; CONTINUE resumes the race from where you paused, car state unchanged |
+| R9 | Pause in the first 2 s of a race | No `REPLAY` pill |
+| R10 | OPTION > GAMEPLAY: `REPLAY RECORDING` OFF, race, pause | No `REPLAY` pill |
+| R11 | Restart the race (RESTART) and pause after 5 s | The replay shows only the new race (about 5 s) |
+| R12 **HW** | Same as R1-R8 with pad and touch (tap the timeline) | Same results; no hang, no `rc: bad address` |
+| R13 | Lite build | No `REPLAY` pill, no REPLAY RECORDING row |
+
+### Replay in NPC Versus (v1.3.2)
+Setup: VS > NPC VS, one human, a CPU rival, start the race.
+
+| # | Step | Expected |
+|---|---|---|
+| N1 | Race 10 s, pause | `FREE CAM` and `REPLAY` pills |
+| N2 | Open `REPLAY`, play, scrub | Your car and the CPU car both move as they did; tyres turn; lamps as before |
+| N3 | Leave | The local pause menu returns; CONTINUE resumes the race with the CPU car where it was |
+| N4 | Split-screen local multi (2+ humans) | No `REPLAY` pill (single-seat only) |
+
+Headless: `MT3DX_AUTOSTART=1 MT3DX_LOCAL_TEST=2:npc_race MT3DX_REPLAY=330:3:2 MT3DX_SHOT=380 ...`; a software run needs several minutes to reach frame 330.
+
+### QoL (v1.3.2)
+| # | Step | Expected |
+|---|---|---|
+| Q1 | DEBUG OPTIONS > FPS COUNTER: cycle | `OFF`, `FPS`, `FPS + MS`; in a race the last also shows the frame time in ms right of the fps |
+| Q2 | GAMEPLAY > SPEED UNIT: `MPH`, race | The arcade plate shows the speed x 0.62 with `MPH` in place of `km/h`; the touch HUD too |
+| Q3 | Change the camera distance (`V`) on camera 1, then switch to camera 2 | Each camera keeps its own distance; restart the game, they are kept |
+| Q4 | OPTION > `BACK UP SAVE` | Toast with the folder name; `<save>/backups/YYYYMMDD-HHMMSS/` holds the save's files and `records/`; after the 6th backup only the 5 newest remain |
+
+### Gallery photos (v1.3.2) **HW**
+| # | Step | Expected |
+|---|---|---|
+| G1 | Switch, game run as an application: Free Cam, take a photo | Toast `PHOTO SAVED TO THE GALLERY`; the photo is in the Album |
+| G2 | Switch, run from the hbmenu applet | Toast `PHOTO SAVED (NOT IN THE GALLERY)`; the PNG is in `captures/photos` |
+| G3 | Android 10+, take a photo | In the gallery under `Pictures/Fura3DXPlus` |

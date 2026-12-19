@@ -39,7 +39,8 @@ typedef struct {
   unsigned kb;
   /* the pad's axes through the bindings (bind.h BA_*): the steering -1..1, the gas and the brake 0..1; the raw axes for the readout */
   float ax_steer, ax_gas, ax_brake, ax_raw[56]; /* (bind.h AXIS_COUNT) */
-  int fps_on; /* the fps counter in the arcade HUD (the touch HUD always has it) */
+  int fps_on; /* the fps counter in the arcade HUD (the touch HUD always has it): 0 off, 1 fps, 2 fps and the frame time in ms */
+  int speed_mph; /* the digital speed in mph (Full's SPEED UNIT): the arcade plate's digits and the touch HUD's, with an MPH label */
   int readout; /* the input readout: steering, gas and brake bars (and the raw axes) while driving */
   int phys;    /* the physics panel: slip, grip in use, g-g plot (hud.c draw_phys; F4) */
   /* the steering filter's tuning panel (F5): open, and its settings (0 direct, 1 filtered; smoothing 0..10), filt_dirty once a click changed them */

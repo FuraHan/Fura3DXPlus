@@ -279,6 +279,7 @@ static char navi_dir[1024];
 
 static GLuint prog, tex_prog;
 static GLint u_proj, u_color, u_tproj, u_tex, u_mul, u_add;
+static int SPEED_MPH; /* hud_draw's: the digital speed in mph */
 static float ui_w = 1024, ui_h = 768; /* (the screen the HUD draws to: hud_draw's) */
 static rect el_base(int el);
 static rect el_placed(int el, float k, float dx, float dy);
@@ -766,18 +767,23 @@ static void draw_plate(const car_state *car) {
   } else if (!plate_name_n) {
     sprite_k(SPR_NAME, x0 + 119 * k, y0 + 32 * k, 0, k);
   }
-  int kmh = (int)(fminf(car_kmh(car), 999.0f) + 0.5f);
+  int kmh = (int)(fminf(car_kmh(car) * (SPEED_MPH ? 0.621371f : 1.0f), 999.0f) + 0.5f);
   for (int pass = 0; pass < 2; ++pass) {
     int base = pass ? SPR_BIG : SPR_BIG_SHADOW;
     for (int i = 0, div = 100; i < 3; ++i, div /= 10)
       if (kmh >= div || i == 2) blit(base + kmh / div % 10, x0 + (7 + 19 * i) * k, y0 + 24 * k);
   }
-  blit(SPR_KMH, x0 + 72 * k, y0 + 40 * k);
+  if (!SPEED_MPH) blit(SPR_KMH, x0 + 72 * k, y0 + 40 * k); /* (mph: the unit is the text below, the arcade's art says km/h) */
   for (int i = 0, div = 100; i < 3; ++i, div /= 10)
     blit(SPR_SMALL + plate_hp / div % 10, x0 + (110 + 10 * i) * k, y0 + 40 * k);
   blit(SPR_BARIKI, x0 + 140 * k, y0 + 40 * k);
   blit(SPR_GRADE + plate_grade, x0 + 166 * k, y0 + 40 * k);
   glDisableVertexAttribArray(1);
+  if (SPEED_MPH) { /* (inside the plate's el_begin, so a moved plate takes it along) */
+    hud_ui_begin(ui_w, ui_h);
+    hud_ui_text("MPH", x0 + 72 * k, y0 + 38 * k, 2.2f * k, 1, 1, 1, 1);
+    hud_ui_end();
+  }
 }
 
 /* ---- the time attack's console, the column on the left above the shifter: till goal
@@ -3085,6 +3091,7 @@ void hud_draw(const hud_state *h, const car_state *car, const car_input *in, flo
     last[sl] = car->lamp_tick;
   }
   ui_w = h->screen_w, ui_h = h->screen_h;
+  SPEED_MPH = h->speed_mph;
   glUseProgram(prog);
   mat4 proj = screen_ortho(h->screen_w, h->screen_h);
   glUniformMatrix4fv(u_proj, 1, GL_FALSE, proj.m);
@@ -3108,13 +3115,17 @@ void hud_draw(const hud_state *h, const car_state *car, const car_input *in, flo
    * bigger, where the layout's 16 is); suppressed on individual split-screen viewports */
   color(1, 1, 1, 0.6f);
   /* (3 digits: a 120 Hz display's 118 showed as "18"; the 2-digit values keep their places, the third digit comes in to their left) */
-  if (!h->local_split && STYLE == HUD_STYLE_ARCADE && h->fps_on) number((int)(fps + 0.5f), 3, 512.0f - 16.0f - 12 * 1.35f, 8.0f, 12, 20); /* (top middle: clear of the consoles) */
+  if (!h->local_split && STYLE == HUD_STYLE_ARCADE && h->fps_on) {
+    number((int)(fps + 0.5f), 3, 512.0f - 16.0f - 12 * 1.35f, 8.0f, 12, 20); /* (top middle: clear of the consoles) */
+    if (h->fps_on >= 2 && fps > 1.0f) number((int)(1000.0f / fps + 0.5f), 3, 512.0f - 16.0f - 12 * 1.35f + 3 * 12 * 1.35f + 10.0f, 8.0f, 12, 20); /* (FPS + MS: the frame time in ms, right of it) */
+  }
   if (!h->local_split && STYLE != HUD_STYLE_ARCADE) {
     /* and clear of the top keys wherever the KEY LAYOUT put them: under them if they cover it */
     rect top = key(group_rect(KEY_TOP, h->gyro), KEY_TOP);
     float fx = 16 - EDGE, fy = 16;
     if (fx < top.x + top.w + 4 && fx + 2 * 12 * 1.35f > top.x - 4 && fy < top.y + top.h + 4) fy = top.y + top.h + 8;
     number((int)(fps + 0.5f), 3, fx - 12 * 1.35f, fy, 12, 20);
+    if (h->fps_on >= 2 && fps > 1.0f) number((int)(1000.0f / fps + 0.5f), 3, fx - 12 * 1.35f + 3 * 12 * 1.35f + 10.0f, fy, 12, 20);
   }
 
   if (tex_prog) {
@@ -3482,11 +3493,11 @@ void hud_draw_split(int seat, int n_players, const car_state *c, int manual, flo
   }
 
   /* Speed (km/h) */
-  int kmh = (int)fabsf(car_kmh(c));
+  int kmh = (int)(fabsf(car_kmh(c)) * (SPEED_MPH ? 0.621371f : 1.0f));
   snprintf(buf, sizeof buf, "%3d", kmh);
   float px_sp = 4.2f * s;
   hud_ui_text(buf, gx + 10.0f * s, gy + 24.0f * s, px_sp, 1, 1, 1, 1);
-  hud_ui_text("KM/H", gx + 96.0f * s, gy + 44.0f * s, 1.4f * s, 0.72f, 0.78f, 0.88f, 1);
+  hud_ui_text(SPEED_MPH ? "MPH" : "KM/H", gx + 96.0f * s, gy + 44.0f * s, 1.4f * s, 0.72f, 0.78f, 0.88f, 1);
 
   /* Gear badge */
   float gr_x = gx + gw - 42.0f * s, gr_y = gy + 23.0f * s;

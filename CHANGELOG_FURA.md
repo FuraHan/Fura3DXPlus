@@ -7,6 +7,14 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Unreleased
 
+### Replay, gallery photos and QoL (Full edition, `v1.3.2`)
+- **NPC Versus replay:** the replay (and the new pause pill) also works in a one-human NPC Versus race.
+- **Replay:** a single-player race is recorded (30 Hz, the newest 10 minutes, about 1.6 MB a minute of memory; `OPTION > GAMEPLAY > REPLAY RECORDING`, on by default). A **REPLAY** pill beside FREE CAM on the pause menu opens it over the held scene: play / pause, `0.5×` `1×` `2×`, a timeline to scrub, `FROM START`, and the cameras `DRIVEN`, `TRACKSIDE`, `DRONE`, `ORBIT` and `FOLLOW`. It is the Free Cam in a replay mode, so pad, keyboard, mouse, touch, `HIDE UI` and the photo / record buttons all work. Leaving returns to the pause menu with the race as it was. Saved `.f3rep` files and a browser are planned, not built. Details: [`docs/features/REPLAY_SYSTEM.md`](docs/features/REPLAY_SYSTEM.md).
+- **Gallery photos:** a Free Cam photo is also put in the Switch Album and in Android's `Pictures/Fura3DXPlus` (Android 10 and later). Video stays PC only.
+- **FPS COUNTER: FPS + MS** (debug options), **SPEED UNIT: KM/H / MPH** (gameplay options, the digital speed; the dials stay in km/h), **camera distance per camera** (`V` sets it for the camera in use, the option is the default), **BACK UP SAVE** (options: the save files copied to `backups/<date>`, the last 5 kept).
+- New: `src/replay.c`, `src/pose.c` (smooth motion's pose blend, moved out of `app.c`), `test/replay_test.c`. Options file lines `speedunit`, `replayrec`, `chasedist2`.
+- Switch and Android build; their runtime (replay, Album, gallery) is not hardware-tested yet.
+
 ### Free Cam (Full edition)
 - **Free Cam from the pause menu:** a **FREE CAM** pill under the pause discs (down from the discs, or tap it) in single-player races: not in versus, local matches, story races or the 10-in-a-row, and not in Lite. The scene starts **frozen** and a `SCENE: FROZEN / MOVING` toggle runs it.
 - **Three modes:** `DRONE` (free flight with a drone's inertia), `ORBIT` (round the car) and `FOLLOW` (a drone parented to the car, for watching it drive). Switching keeps the camera where it is.

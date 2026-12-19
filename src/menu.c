@@ -2536,6 +2536,9 @@ static void optl_arrow(float tx, float y, float s, int dir, float a, float k) {
 
 /* the game options' first list: a page for each kind of setting (GAMEPLAY, DISPLAY, GRAPHICS: page_rows, one screen), then the screens of their own */
 static int OPT_PAIR_ID = 1;
+#ifndef FURA_LITE
+static int OPT_BACKUP_ID = 2;
+#endif
 static int option_rows(menu_state *m, orow r[16]) {
   int n = 0;
   r[n++] = (orow){ "GAMEPLAY", "THE TIME LIMIT, THE MILEAGE SCREEN, THE CAMERA AND THE ROTARY BUZZER", OK_PAGE, NULL, MENU_PAGE_GAMEPLAY };
@@ -2543,6 +2546,9 @@ static int option_rows(menu_state *m, orow r[16]) {
   r[n++] = (orow){ "GRAPHICS", "TEXTURES, DRAW DISTANCE, REFLECTIONS, LIGHT TRAILS AND THE 3D'S QUALITY", OK_PAGE, NULL, MENU_PAGE_GRAPHICS };
   r[n++] = (orow){ "VIBRATION", "CONTROLLER RUMBLE: WALL HITS, EXPANSION JOINTS AND TIRE SLIP", OK_RUMBLE, NULL };
   if (m->pad_pair_row) r[n++] = (orow){ "PAIR CONTROLLERS", "OPEN THE SYSTEM CONTROLLER PAIRING AND GRIP ORDER SCREEN (1P - 4P)", OK_ACT, &OPT_PAIR_ID };
+#ifndef FURA_LITE
+  r[n++] = (orow){ "BACK UP SAVE", "COPIES THE SAVE FILES TO A NEW BACKUPS FOLDER INSIDE THE SAVE FOLDER (THE LAST 5 ARE KEPT).\nTO RESTORE OR MOVE TO ANOTHER DEVICE, COPY THE FILES BACK BY HAND", OK_ACT, &OPT_BACKUP_ID };
+#endif
   r[n++] = (orow){ "NETWORK OPTIONS", "TOOLS FOR FIXING VERSUS CONNECTION PROBLEMS", OK_NET, NULL };
 #ifndef FURA_LITE
   r[n++] = (orow){ "DLC MANAGER", "ENABLE, DISABLE, SCAN OR UNINSTALL INSTALLED CONTENT PACKS (.F3DLC)", OK_DLC, NULL };
@@ -2556,6 +2562,7 @@ static const char *const ASPECT_NAME[MENU_ASPECTS] = { "FREE", "4:3", "16:9" };
 #ifndef FURA_LITE
 static const char *const DEFCAM_NAME[8] = { "ARCADE CHASE", "DYNAMIC CHASE", "ACTION CAM", "MOUNTED CAM", "DRIFT CAM", "DRONE CAM", "HOOD", "BUMPER" };
 static const char *const CHASEFEEL_NAME[3] = { "TIGHT", "BALANCED", "LOOSE" };
+static const char *const SPEEDUNIT_NAME[2] = { "KM/H", "MPH" };
 static const char *const CHASEDIST_NAME[4] = { "NEAR (ARCADE)", "MEDIUM", "FAR", "HIGH" };
 static const char *const CMAPPHYS_NAME[2] = { "CLASSIC", "NATIVE" };
 #endif
@@ -2571,7 +2578,9 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
     r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER CAMERA", OK_SWITCH, &m->bm_on };
 #else
     r[n++] = (orow){ "DEFAULT CAMERA", "STARTING CAMERA VIEW FOR RACES (CYCLE IN-RACE WITH VIEW BUTTON)", OK_STEP, &m->default_cam, 7, DEFCAM_NAME };
-    r[n++] = (orow){ "CAMERA DISTANCE", "GLOBAL DISTANCE FOR ALL CHASE CAMERAS (ARCADE, DYNAMIC & ACTION). PRESS V IN-RACE TO CYCLE", OK_STEP, &m->chase_dist, 3, CHASEDIST_NAME };
+    r[n++] = (orow){ "CAMERA DISTANCE", "DISTANCE OF THE CHASE CAMERAS (ARCADE, DYNAMIC & ACTION). V IN A RACE SETS IT FOR THE CAMERA IN USE ONLY", OK_STEP, &m->chase_dist, 3, CHASEDIST_NAME };
+    r[n++] = (orow){ "SPEED UNIT", "THE UNIT OF THE DIGITAL SPEED. THE DIALS KEEP THE ARCADE'S KM/H", OK_STEP, &m->speed_mph, 1, SPEEDUNIT_NAME };
+    r[n++] = (orow){ "REPLAY RECORDING", "RECORDS SINGLE PLAYER RACES (UP TO 10 MINUTES, ABOUT 1.6 MB A MINUTE OF MEMORY) FOR THE PAUSE MENU'S REPLAY", OK_SWITCH, &m->replay_on };
     r[n++] = (orow){ "CHASE CAM FEEL", "SPRING STIFFNESS FOR DYNAMIC CHASE & ACTION CAM: LOOSE SWINGS WIDER IN DRIFTS", OK_STEP, &m->chase_feel, 2, CHASEFEEL_NAME };
     r[n++] = (orow){ "BACK MIRROR", "THE MIRROR SHOWN IN BUMPER AND HOOD CAMERAS", OK_SWITCH, &m->bm_on };
 #endif
@@ -2616,7 +2625,12 @@ static int graphics_rows(menu_state *m, orow r[16]) { return page_rows(m, m->opt
 
 static int debug_rows(menu_state *m, orow r[8]) {
   r[0] = (orow){ "INPUT READOUT", "THE STEERING, GAS AND BRAKE BARS AND THE RAW AXES WHILE DRIVING", OK_SWITCH, &m->readout_on };
+#ifdef FURA_LITE
   r[1] = (orow){ "FPS COUNTER", "THE FRAME RATE AT THE TOP OF THE RACE (THE TOUCH HUD ALWAYS HAS ITS OWN)", OK_SWITCH, &m->fps_on };
+#else
+  static const char *const FPS_NAME[3] = { "OFF", "FPS", "FPS + MS" };
+  r[1] = (orow){ "FPS COUNTER", "THE FRAME RATE AT THE TOP OF THE RACE, AND WITH MS ALSO THE TIME A FRAME TAKES.\nTHE TOUCH HUD ALWAYS HAS ITS OWN FPS", OK_STEP, &m->fps_on, 2, FPS_NAME };
+#endif
   r[2] = (orow){ "PHYSICS PANEL", "THE CAR'S SLIP, GRIP IN USE AND G FORCES OVER THE RACE (F4 ON A KEYBOARD)", OK_SWITCH, &m->phys_on };
   int n = 3;
   if (m->loader_row) r[n++] = (orow){ "BACKGROUND LOADING", "ON LOADS CARS AND TRACKS WHILE YOU BROWSE: SMOOTHER RACES, A SLOWER FIRST LOAD.\nOFF LOADS IN THE MENU FRAMES' SPARE TIME. TAKES EFFECT AT THE NEXT START", OK_SWITCH, &m->loader_on };
@@ -3568,6 +3582,9 @@ static void option_step(menu_state *m, const menu_in *in) {
     int kind = m->focus >= 0 && m->focus < n ? r[m->focus].kind : OK_SUB;
     if (kind == OK_INFO) portinfo_enter(m);
     else if (kind == OK_RUMBLE) rumble_enter(m);
+#ifndef FURA_LITE
+    else if (kind == OK_ACT && r[m->focus].v == &OPT_BACKUP_ID) m->backup_req = 1;
+#endif
     else if (kind == OK_ACT) {
       m->pad_pair_min = 1;
       m->pad_pair_max = 4;
@@ -6439,8 +6456,14 @@ void menu_pause_choose(menu_state *m, int k) {
 #define PILL_Y 398.0f
 #define PILL_W 168.0f
 #define PILL_H 34.0f
+/* where pill k (1 FREE CAM, 2 REPLAY) is centred: FREE CAM alone is in the middle, with REPLAY the two share it */
+static float pill_cx(const menu_pause *p, int k) { return p->replay ? PILL_X + (k == 1 ? -0.5f : 0.5f) * (PILL_W + 12.0f) : PILL_X; }
+/* the pill a tap is on (0 none) */
 static int pause_on_pill(const menu_pause *p) {
-  return p->free_cam && fabsf(p->tap_x - PILL_X) < 0.5f * PILL_W + 8.0f && fabsf(p->tap_y - PILL_Y) < 0.5f * PILL_H + 8.0f;
+  if (!p->free_cam || fabsf(p->tap_y - PILL_Y) >= 0.5f * PILL_H + 8.0f) return 0;
+  for (int k = 1; k <= (p->replay ? 2 : 1); ++k)
+    if (fabsf(p->tap_x - pill_cx(p, k)) < 0.5f * PILL_W + 8.0f) return k;
+  return 0;
 }
 
 static int pause_step(menu_pause *p) {
@@ -6448,25 +6471,29 @@ static int pause_step(menu_pause *p) {
   int tap = p->tap;
   p->tap = p->act_dx = p->act_ok = p->act_back = p->act_dy = 0;
   if (tap && p->open >= PAUSE_IN) {
-    if (pause_on_pill(p)) p->pill = 1, in.ok = 1;
+    int on = pause_on_pill(p);
+    if (on) p->pill = on, in.ok = 1;
     else pause_pointer(p, &in);
   }
   p->open++;
-  if (p->deciding) return --p->deciding ? MENU_PAUSED : p->to_cam ? MENU_FREECAM : p->sel == 2 ? MENU_LEAVE : p->sel == 1 ? MENU_RESTART : p->post_race ? MENU_NEW_RACE : MENU_RESUME;
+  if (p->deciding) return --p->deciding ? MENU_PAUSED : p->to_cam ? (p->to_cam == 2 ? MENU_REPLAY : MENU_FREECAM) : p->sel == 2 ? MENU_LEAVE : p->sel == 1 ? MENU_RESTART : p->post_race ? MENU_NEW_RACE : MENU_RESUME;
   if (p->slide) --p->slide;
   else p->card_t++;
   if (p->open < PAUSE_IN) return MENU_PAUSED;
   int list[3], n = pause_buttons(p, list), at = 0;
   for (int j = 0; j < n; ++j)
     if (list[j] == p->sel) at = j;
-  if (p->free_cam && in.dy && (in.dy > 0) != p->pill) {
+  if (p->free_cam && in.dy && (in.dy > 0) != (p->pill != 0)) {
     snd_menu(SND_CURSOR);
-    p->pill = in.dy > 0;
+    p->pill = in.dy > 0 ? 1 : 0;
+  } else if (p->pill && p->replay && in.dx && (in.dx > 0) != (p->pill == 2)) {
+    snd_menu(SND_CURSOR);
+    p->pill = in.dx > 0 ? 2 : 1; /* (the two pills side by side) */
   } else if (p->pill && in.dx) {
     p->pill = 0; /* (left or right: back to the discs) */
   } else if (p->pill && in.ok) {
     snd_menu(SND_SELECT);
-    p->to_cam = 1;
+    p->to_cam = p->pill;
     p->slide = 0;
     p->deciding = DECIDE_DAY + FADE;
   } else if (in.back) { /* BACK is CONTINUE (or EXIT on post-race dialog) */
@@ -7501,17 +7528,21 @@ void menu_pause_draw(const menu_state *m) {
     if (p->sel == 2) anm_tint(1.0f, 0.0f);
   }
 #ifndef FURA_LITE
-  if (p->free_cam) { /* the FREE CAM pill under the box, in the port's list style (ui-reference): a brown chip with the orange bar and underline when chosen */
-    const float k = 1024.0f / 640.0f, w = PILL_W * k, h = PILL_H * k, x = PILL_X * k - 0.5f * w, y = PILL_Y * k - 0.5f * h;
-    const int on = p->pill;
+  if (p->free_cam) { /* the FREE CAM (and REPLAY) pill under the box, in the port's list style (ui-reference): a brown chip with the orange bar and underline when chosen */
+    const float k = 1024.0f / 640.0f, w = PILL_W * k, h = PILL_H * k, y = PILL_Y * k - 0.5f * h;
     hud_ui_begin(1024.0f, 768.0f);
-    hud_ui_rect(x, y, w, h, on ? 0.35f : 0.0f, on ? 0.15f : 0.0f, 0.0f, (on ? 0.9f : 0.5f) * a);
-    if (on) {
-      hud_ui_rect(x, y, 4.0f, h, 1.0f, 0.42f, 0.05f, a);
-      hud_ui_rect(x, y + h - 2.0f, w, 2.0f, 1.0f, 0.42f, 0.05f, 0.85f * a);
+    for (int q = 1; q <= (p->replay ? 2 : 1); ++q) {
+      const float x = pill_cx(p, q) * k - 0.5f * w;
+      const int on = p->pill == q;
+      const char *label = q == 1 ? "FREE CAM" : "REPLAY";
+      hud_ui_rect(x, y, w, h, on ? 0.35f : 0.0f, on ? 0.15f : 0.0f, 0.0f, (on ? 0.9f : 0.5f) * a);
+      if (on) {
+        hud_ui_rect(x, y, 4.0f, h, 1.0f, 0.42f, 0.05f, a);
+        hud_ui_rect(x, y + h - 2.0f, w, 2.0f, 1.0f, 0.42f, 0.05f, 0.85f * a);
+      }
+      const float tw = hud_ui_text_width(label, 2.6f);
+      hud_ui_text(label, x + 0.5f * (w - tw), y + 0.5f * (h - 7.0f * 2.6f), 2.6f, 1.0f, 1.0f, 1.0f, (on ? 1.0f : 0.8f) * a);
     }
-    const float tw = hud_ui_text_width("FREE CAM", 2.6f);
-    hud_ui_text("FREE CAM", x + 0.5f * (w - tw), y + 0.5f * (h - 7.0f * 2.6f), 2.6f, 1.0f, 1.0f, 1.0f, (on ? 1.0f : 0.8f) * a);
     hud_ui_end();
   }
 #endif
@@ -9193,7 +9224,8 @@ void menu_init(menu_state *m) {
   m->vol[6] = 3; /* (the traffic a little under the arcade's: its cars' engines, high and close, stood out) */
   m->vol[7] = 5; /* (the tyres' and brakes' squeal: the arcade's) */
   m->ten_beep = 1;
-  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->default_cam = 0, m->chase_feel = 1, m->chase_dist = 0, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->cmap_phys = 1, m->roam_traffic = 1, m->key_alpha = 10;
+  m->rum[0] = 8, m->rum[1] = 10, m->rum[2] = 10, m->rum[3] = 5, m->cam_shake = 10, m->default_cam = 0, m->chase_feel = 1, m->chase_dist = 0, m->speed_mph = 0, m->replay_on = 1, m->smooth_on = 1, m->timer_on = 1, m->rev_tone_on = 1, m->orvis_on = 1, m->trail_on = 1, m->cmap_phys = 1, m->roam_traffic = 1, m->key_alpha = 10;
+  for (int i = 0; i < 8; ++i) m->chase_dist_cam[i] = -1;
   m->fog_lv = MENU_FOG_ARCADE, m->blur_pct = 10, m->roof_fov = 0, m->glow_on = 1; /* (FOG, SPEED BLUR, BUMPER CAMERA FOV: the arcade's) */
   m->mip = 2;
   /* (the SSAO off: its 20 ms on the Mi 6 cost the 60 fps) */

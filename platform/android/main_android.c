@@ -44,7 +44,7 @@ typedef struct { int player; int axis; int code; float v; } pad_ev;
 static struct {
   JavaVM *vm;
   jobject activity;
-  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, exit_app, rumble_p, prefer_refresh, show_vs_kbd, back_result, pick_dlc;
+  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, exit_app, rumble_p, prefer_refresh, save_photo, show_vs_kbd, back_result, pick_dlc;
   int exit_sent;
   char data_dir[512], save_dir[512];
   char dlc_import_path[512];
@@ -140,6 +140,18 @@ static void call_str(jmethodID m, const char *s) {
   jstring js = s ? (*env)->NewStringUTF(env, s) : NULL;
   (*env)->CallVoidMethod(env, A.activity, m, js);
   if (js) (*env)->DeleteLocalRef(env, js);
+}
+
+/* capture.c's gallery export of a photo (MainActivity.savePhoto) */
+int platform_gallery_photo(const char *png_path, const unsigned char *rgba, int w, int h) {
+  (void)rgba, (void)w, (void)h;
+  if (!A.save_photo) return 0;
+  JNIEnv *env = env_here();
+  jstring js = (*env)->NewStringUTF(env, png_path);
+  int ok = (*env)->CallBooleanMethod(env, A.activity, A.save_photo, js) != 0;
+  (*env)->DeleteLocalRef(env, js);
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), ok = 0;
+  return ok;
 }
 
 /* the movie the attract loop wants and the BGM (main.m syncMovie) */
@@ -781,6 +793,7 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   A.exit_app = (*env)->GetMethodID(env, cls, "exitApp", "()V");
   A.rumble_p = (*env)->GetMethodID(env, cls, "rumbleP", "(IFF)V");
   A.prefer_refresh = (*env)->GetMethodID(env, cls, "preferRefresh", "(I)V");
+  A.save_photo = (*env)->GetMethodID(env, cls, "savePhoto", "(Ljava/lang/String;)Z");
   A.show_vs_kbd = (*env)->GetMethodID(env, cls, "showVsKeyboard", "(Ljava/lang/String;)V");
   A.back_result = (*env)->GetMethodID(env, cls, "backResult", "(I)V");
   A.pick_dlc = (*env)->GetMethodID(env, cls, "pickDlcFile", "()V");
