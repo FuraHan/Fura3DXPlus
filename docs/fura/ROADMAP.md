@@ -16,6 +16,8 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 | **Experimental Lab (Physics & Scale)** | Experimental | **Done (`v1.2.0`)** | Sandboxed Play hub mode with presets, car/traffic/camera scaling, momentum & turning modifiers, scaled hitboxes/shadows/effects/lamps (see [`EXPERIMENTAL_LAB.md`](../features/EXPERIMENTAL_LAB.md)) |
 | **Open Free Roam & Custom Open-World Maps** | Main (Open World) | **Done (`v1.3.0`)** | Unchained stock Free Roam + `.F3DLC` `WPK2`+`WCL2` open-world maps running on authentic `phys_rc.c` (`CMachine`) physics, arcade `DLC MAPS` carousel, `.obj`/`.glb` & Blender tools (see [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](../features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)) |
 | **Fura3DXPlus Lite & Setup GUI** | Core / Distribution | **Done (`v1.3.1`)** | `-DFURA_LITE` 100% vanilla Super3DX+ `v1.2.3` build with all platform/net fixes, side-by-side install identity (own Title ID / package / output dir), and Rust `eframe`/`egui` one-click Setup GUI (see [`LITE_EDITION_AND_SETUP_GUI.md`](../features/LITE_EDITION_AND_SETUP_GUI.md)) |
+| **Free Cam (Drone / Orbit / Follow)** | Experimental | **Done (`v1.3.3`)** | Opened from the pause menu over a frozen scene: drone, orbit and car-parented follow modes, FOV / roll / speed, a freeze / run toggle, and AUTO drive (the arcade pilot or the CPU driver), photo / video capture, NPC Versus support, with pad, keyboard + mouse and twin-stick touch controls (see [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §5) |
+| **Fura DLC Kit (Creator Tools)** | Core / Tooling | **High (Planned `v1.3.4`)** | Tools rather than a full editor: a Rust CLI + `egui` GUI to pack, validate and inspect `.F3DLC` / `WPK2` / `WCL2`, with a 2D spawn / route editor over the minimap. Blender stays the modelling tool (see [`DLC_KIT.md`](../features/DLC_KIT.md)) |
 | **Custom Routes (Existing Cities + Minimap)** | Main (Tier A) | **High** | `phys_rc.c` already exposes all 73 `EAreaId` road areas across Tokyo/Osaka/Hakone/Nagoya/Fukuoka; `.F3DLC` route packs + Course Select DLC tab + live minimap |
 | **Scratch-Built Custom Tracks & Blender Script** | Main (Tier B) | **Medium–High** | `phys_rc.c` reads road geometry from `yt::SAreaData` + `yt::CSection` slices (`CSlit::SetFirst`); compile custom splines into an injected `rc_alloc()` buffer + `.wpk` scenery + Blender export script |
 | **Lightweight Replay System & QoL Bundle** | Core / QoL | **High** | Compact 60 Hz input/state recorder (`src/replay.c`) with zero idle overhead, playback using all 8 camera modes + Cinematic Cam, plus Quick Restart, DLC filters/live reload, HUD/unit/FPS toggles & save backup |
@@ -54,7 +56,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ## Upcoming Milestones
 
-### Phase 2 (`v1.3.0`–`v1.3.3`) — Open Free Roam, Custom Open-World Maps, Courses, Replay System & QoL Bundle
+### Phase 2 (`v1.3.0`–`v1.3.4`) — Open Free Roam, Custom Open-World Maps, Courses, Replay System & QoL Bundle
 *Moves map & course creation up front so `.F3DLC` map/course UI, live minimaps, and the `.glb`/`.obj` → `.wpk` 3D pipeline are built cleanly and optimized first.*
 
 - [x] **`v1.3.0` — Open Free Roam + Custom `.F3DLC` Open-World Maps (`WPK2` + `WCL2`) + DLC Filter UI** *(Released)*
@@ -75,7 +77,23 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 - [ ] **`v1.3.3` — Tier B Polish, Lightweight Replay System & QoL Batch 2**
   - Multi-lap / circuit loop support, custom checkpoints/splits, custom skybox/fog/lighting, and optional traffic on Tier B tracks.
   - **Lightweight Replay System (`src/replay.c`):** Compact, deterministic 60 Hz input/state recorder (zero idle overhead when off) with saved `.f3rep` replays, playback HUD (`PLAY`/`PAUSE`/`0.5×`/`1×`/`2×`/scrub), and free switching across all 8 camera modes + Stationary Cinematic Cam.
+  - [x] **Free Cam (`src/freecam.c`):** opened from the pause menu (a `FREE CAM` pill under the discs) in single-player races, Full only. The scene starts **frozen** and can be set running (`SCENE: FROZEN / MOVING`).
+    - Modes: `DRONE` (free flight with inertia), `ORBIT` (round the car), `FOLLOW` (a drone parented to the car: the combined mode, for watching AUTO).
+    - Camera tools: FOV zoom, roll / level, three speed levels, reset behind the car, hide UI.
+    - `AUTO` drives the car while the scene runs: the arcade's own smooth pilot (`PILOT`, the post-goal driving) or the versus CPU driver (`CPU`, `src/ai.c`, level selectable, `ACE` by default). Stock roads only, and not in story or 10-in-a-row races. Offered in every single-player mode.
+    - The controls use the port's list style (`ui-reference/`). With the UI hidden, a tap at the side or a double tap brings a `SHOW UI` button up.
+    - Controls: pad (twin sticks, a drone's two-joystick layout), keyboard + mouse on PC, floating twin-stick touch controls and pills on Switch handheld and Android. Details: [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §5.
+    - Also offered in **NPC Versus** (Versus Battle disc, 1P vs NPC rivals), with AUTO driving seat 0 against the NPC cars.
+    - **Photo / video capture** (`src/capture.c`): shutter and record buttons (touch), `START` / `SELECT` (pad), `P` / `R` (keyboard); clean frames (no UI) saved to `<save>/captures/photos|videos`. Video is PC only for now (ffmpeg pipe, PNG-frame fallback). A frozen scene plays music only.
+    - Still to do: Switch / Android capture folders and gallery access, video recording on Switch / Android, hardware tests.
+    - The Replay System's playback camera below reuses it.
   - **QoL Batch 2:** In-game HUD & Camera quick-toggles (per-camera distance persistence, optional mini FPS / frame-time counter, `km/h` / `mph` toggle), and one-click Save & Record Backup/Export in Options.
+
+- [ ] **`v1.3.4` — Fura DLC Kit (creator tools)** *(Planned; design in [`DLC_KIT.md`](../features/DLC_KIT.md))*
+  - **Decision:** tools, not a full 3D editor. Blender stays the modelling tool (`tools/blender_export_f3map.py`, the planned course exporter); the kit does everything around it. **Language: Rust**, because the repo already ships a Rust `egui` app (`tools/setup_gui/`), one static binary per OS needs no Python / `numpy` / Pillow / Blender to pack, and it cross-builds for Linux and Windows.
+  - `tools/dlc_kit/`: a library for the formats (`manifest.json`, `WPK2` `.wpk`, `WCL2` `.wcl`, `.F3DLC` ZIP, minimap), the `f3dlc` CLI (`pack`, `unpack`, `validate`, `new`, `wpk info`, `wpk build`, `wcl build`, `minimap`) and a GUI (pack browser + live validator, manifest form, a 2D top-down editor for spawns / route splines / checkpoints over the minimap, a "test in game" button).
+  - The Rust packers must produce byte-identical `WPK2` / `WCL2` to `tools/pack_custom_map.py` (and the `v1.3.2` course packer) before the Python tools become wrappers. Later phases add their pack type to the kit: Story (`v1.4.0`), Cars (`v1.5.0`), BGM builder.
+  - Ships as a separate download beside the Setup GUI. Not part of the game, not part of Lite.
 
 ---
 
@@ -110,6 +128,9 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 ### Phase 5 (`v1.6.0`) — Alternative VS Modes
 *Experimental party/arcade battle rulesets.*
 
+- [ ] **AI / CPU Driver Rework (`src/ai.c`, `src/car.c`)**
+  - Make the CPU drive smarter and smoother: the Free Cam's `AUTO: CPU` and the CPU levels exposed there (`EASY` … `ACE`) are the first test bed. Cleaner throttle and brake control (no on/off gas), better lines, overtaking and traffic handling, and routes for DLC maps and tracks so AUTO and CPU rivals work there too.
+  - Later: CPU rivals for story, 10-in-a-row and Open Roam races that can keep up with the player, and the base for SP / HP Battle and Power-Up VS.
 - [ ] **SP / HP Battle Mode (Tokyo Xtreme Racer–Style)**
   - Configurable VS / 1P-AI / Local Split-Screen ruleset: players start with an SP bar that drains based on lead gap and wall/traffic collisions; first to 0 SP loses.
   - Custom SP gauge HUD (`hud.c`) + synced state in `net.c`.
@@ -124,6 +145,6 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 - [ ] **Big Lobby VS (8–10 Cars Simultaneously)**
   - Expand `net.h` / `vs_host.c` / `tools/vs_server.py` beyond `NET_PLAYERS = 4` to `8–10`, decoupling networked opponent rendering & collision from `phys_rc.c`'s 4-PCB cabinet link.
-- [ ] **Visual GUI DLC Maker & Online P2P NAT Traversal**
-  - Optional desktop GUI authoring suite unifying Custom Course, Story/Cutscene, and Car `.F3DLC` packs.
+- [ ] **Online P2P NAT Traversal**
   - Revisit P2P online NAT traversal (deferred from earlier planning) alongside ZeroTier/LAN.
+  - *(The desktop DLC authoring suite that used to be listed here is the `v1.3.4` Fura DLC Kit; it grows a Story / Cutscene editor and a Car packer as those phases land.)*

@@ -429,6 +429,8 @@ void car_chase_feel(int feel);
 void car_chase_dist(int dist);
 void car_hood_bounds(float max_y, float max_z);
 int car_cinematic_toggle(void);
+/* a look-at view matrix (GL column-major, the camera's eye returned too), as the cinematic cam builds it (Free Cam) */
+void car_cam_lookat(float V[16], float eye_out[3], const float eye[3], const float at[3], const float up[3]);
 void car_cinematic_clear(void);
 /* how much of the camera's shake shows, in tenths 0..10 (10 the arcade's own, less is a camera smoothed over the car's own frame, 0 steady) */
 void car_shake(int tenths);

@@ -72,6 +72,8 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_CARPICK_COLOR=n` `MT3DX_CARPICK_CC=n` `MT3DX_CARPICK_AERO=n` | with `MT3DX_CARPICK`: its colour n, special colour n (1..10, 0 none) and aero set n (0..3). The last two are the card slot's and stay in the save: use a copy |
 | `MT3DX_CUTTEXT=<id>` | every story in-race line shows `tools/storycut_texts.txt`'s text id (190: a three-row line, to check where it sits) |
 | `MT3DX_PAUSEAT=<n>[:<k>]` | the pause pressed at a race's frame n; k 0 CONTINUE, 1 RESTART, 2 EXIT decided 3 s later, 10 + k chosen and left up (for screenshots); none: it stays up |
+| `MT3DX_FREECAM=<n>[:<mode>[:<moving>[:<hidden>]]]` | the Free Cam opened at a race's frame n (Full, a race of one's own): mode 0 drone, 1 orbit, 2 follow; moving 1 runs the scene (it starts frozen); hidden 1 hides its controls. `MT3DX_FREECAM_AUTO=1\|2` sets AUTO to PILOT or CPU (needs moving 1 and a stock road). Shots: `docs/features/CAMERA_MODES.md` §5 |
+| `MT3DX_FREECAM_PHOTO=<n>` / `MT3DX_FREECAM_REC=<a>:<b>` | with the Free Cam open: take a photo n frames after it opened; start recording at frame a and stop at b. Files land in `<save>/captures/photos\|videos` (use a copy of the save). |
 | `MT3DX_TIMER=0\|1` | GAME OPTIONS > GAMEPLAY > TIME LIMIT for this run (0: the time held at 999; a versus host's goes to every player: the log's `race: TIME LIMIT off`) |
 | `MT3DX_VSKM=n` | a versus race of n km (short, to test the flow) |
 | `MT3DX_NETLOG=1`, `MT3DX_NET_LAG=ms` | the netcode's measurements; an artificial lag on received packets |

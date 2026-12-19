@@ -22,6 +22,9 @@
 Each session's entry lives in [`docs/fura/SESSION_LOG.md`](docs/fura/SESSION_LOG.md), newest on top. Read the entries for the area you are working on when a task continues earlier work.
 
 ## Open items / ideas
+- **Free Cam capture / NPC Versus (v1.3.3):** on Switch and Android, take a photo with the shutter and check the file lands in the save folder (`captures/photos`); the Android / Switch gallery path and video recording are still to do (`CAN_RECORD 0` in `src/capture.c`). On Windows test a recording (`_popen` + ffmpeg). On any platform open the Free Cam from an NPC Versus pause menu and leave it.
+- **Free Cam (v1.3.3):** on Switch and Android, open it from the pause menu and check the pad's two-stick flight, the touch sticks / `UP` / `DOWN` / pills (and the Android back key), freeze / run, and AUTO PILOT / CPU on a stock city. On PC, try the keyboard and the right-drag look by hand. Not yet done: hand-test of the AUTO hand-back when you exit while the car is moving, and a race that ends (goal / time up) while the scene runs.
+- **DLC Kit (planned `v1.3.4`):** design only, in `docs/features/DLC_KIT.md`. Nothing is built.
 - **Open Roam:** on hardware, drive a stock city backwards (Switch/Android), toggle TRAFFIC with touch, and try the ends of the non-loop areas going backwards.
 - **Custom map NATIVE physics:**
   - Hardware-test on Switch and Android: drive the sandbox stairs/ledge/ramp and a GTA SA map, and watch for `rc: bad address` or freezes.

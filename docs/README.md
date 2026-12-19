@@ -13,7 +13,8 @@ Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **
 | [`LOCAL_MULTIPLAYER.md`](features/LOCAL_MULTIPLAYER.md) | 2P/3P/4P split-screen architecture, per-player split-screen audio (`v1.2.1`), per-slot HUD & blink timers, Switch pad-only & native controller pairing, handheld pacing fixes |
 | [`AI_NPC.md`](features/AI_NPC.md) | 5-layer tactical AI (`ai.c`), Stanley + yaw-rate PD controller (`car.c`), WMMT 3DX+ course HP meta, pack diversity, `NPC VERSUS` |
 | [`CROSSPLATFORM_NET.md`](features/CROSSPLATFORM_NET.md) | Switch ↔ PC/Android LAN & Online Versus over Horizon OS `bsd:u`/`nifm`, `zerotier-nx` dual-socket hosting & `ztnx:ctl` IPC, UPnP & subnet broadcast fixes, `vs_server.py` sync |
-| [`CAMERA_MODES.md`](features/CAMERA_MODES.md) | 8 camera modes (Dynamic Chase, Action, Mounted, Drift, FPV Drone, adaptive Hood + mirror), global Camera Distance (`V`), Stationary Cinematic Cam (`B`/`SELECT`) |
+| [`CAMERA_MODES.md`](features/CAMERA_MODES.md) | 8 camera modes (Dynamic Chase, Action, Mounted, Drift, FPV Drone, adaptive Hood + mirror), global Camera Distance (`V`), Stationary Cinematic Cam (`B`/`SELECT`), Free Cam (pause menu) |
+| [`DLC_KIT.md`](features/DLC_KIT.md) | **Planned** (`v1.3.4`): Rust DLC creator tools (CLI + GUI) for `.F3DLC` packs, `.wpk` / `.wcl` |
 | [`DLC_SYSTEM.md`](features/DLC_SYSTEM.md) | `.F3DLC` ZIP + unpacked `manifest.json` loader, `DLC MANAGER` UI, PC native file picker, `dlc_state.cfg` persistence |
 | [`CUSTOM_BGM.md`](features/CUSTOM_BGM.md) | `CUSTOM MUSIC` (`bgm/` folder), multi-track BGM DLC packs, native `.ogg`/`.flac`/`.mp3`/`.wav` decoders (`dr_libs` + `stb_vorbis`) & PC `ffmpeg` pipe |
 | [`EXPERIMENTAL_LAB.md`](features/EXPERIMENTAL_LAB.md) | Sandboxed Experimental Lab (`v1.2.0`) with presets & sliders for car/traffic scaling, camera scaling, turning sharpness, physics/speed penalty, and scaled hitboxes/effects/lamps |

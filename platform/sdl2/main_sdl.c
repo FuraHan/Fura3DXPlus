@@ -31,6 +31,7 @@
 #endif
 
 #include "app.h"
+#include "freecam.h" /* FC_K_* */
 #include "netdiag.h"
 #include "bind.h"
 #include "bgm.h"
@@ -184,6 +185,36 @@ static void push_input_p(int player, int bkind, int code, int flags) {
 }
 
 static void push_input(int bkind, int code, int flags) { push_input_p(0, bkind, code, flags); }
+
+/* a key for the Free Cam (freecam.h), or -1 */
+static int fc_key_of(int sym) {
+  switch (sym) {
+  case SDLK_w: return FC_K_FWD;
+  case SDLK_s: return FC_K_BACK;
+  case SDLK_a: return FC_K_LEFT;
+  case SDLK_d: return FC_K_RIGHT;
+  case SDLK_e: return FC_K_UP;
+  case SDLK_q: return FC_K_DOWN;
+  case SDLK_LEFT: return FC_K_LOOK_L;
+  case SDLK_RIGHT: return FC_K_LOOK_R;
+  case SDLK_UP: return FC_K_LOOK_U;
+  case SDLK_DOWN: return FC_K_LOOK_D;
+  case SDLK_LSHIFT: case SDLK_RSHIFT: return FC_K_FAST;
+  case SDLK_z: return FC_K_ROLL_L;
+  case SDLK_c: return FC_K_ROLL_R;
+  case SDLK_EQUALS: case SDLK_PLUS: case SDLK_KP_PLUS: return FC_K_ZOOM_IN;
+  case SDLK_MINUS: case SDLK_KP_MINUS: return FC_K_ZOOM_OUT;
+  case SDLK_f: return FC_K_MODE;
+  case SDLK_SPACE: return FC_K_SCENE;
+  case SDLK_g: return FC_K_AUTO;
+  case SDLK_h: return FC_K_HIDE;
+  case SDLK_BACKSPACE: return FC_K_RESET;
+  case SDLK_TAB: return FC_K_EXIT;
+  case SDLK_p: return FC_K_PHOTO;
+  case SDLK_r: return FC_K_REC;
+  }
+  return -1;
+}
 
 static void push_ev(int kind, int phase, float x, float y) {
   if (getenv("MT3DX_LOG")) fprintf(stderr, "input: %s phase %d at %.0f %.0f\n", kind ? "start button" : "touch", phase, x, y);
@@ -833,6 +864,9 @@ static int game(void *arg) {
       else if (ev[i].kind == 13) { if (!app_bind_capturing() && app_racing()) app_freeroam_reset(); } /* R key: Open Free Roam reset to road */
       else if (ev[i].kind == 14) { if (!app_bind_capturing() && app_racing()) app_freeroam_teleport_next(); } /* T key: Open Free Roam teleport next spawn */
 #endif
+      else if (ev[i].kind == 16) app_freecam_key(ev[i].phase, ev[i].x > 0.5f); /* the Free Cam's keys */
+      else if (ev[i].kind == 17) app_freecam_mouse(ev[i].x, ev[i].y, 0.0f);    /* ... a right drag */
+      else if (ev[i].kind == 18) app_freecam_mouse(0.0f, 0.0f, ev[i].x);       /* ... the wheel */
       else if (ev[i].kind == 15) { if (!app_bind_capturing() && app_racing()) app_freeroam_log_coord(); } /* F9 key: log current world coords/yaw JSON */
       else if (ev[i].kind == 2) app_input_p(ev[i].player, ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
@@ -1801,7 +1835,7 @@ int main(int argc, char **argv) {
   vpad_init();
   vwheel_init();
   const double vpad_t0 = now_s();
-  int left_down = 0;
+  int left_down = 0, right_down = 0;
   const double quit_at = getenv("MT3DX_AUTOQUIT") ? now_s() + atof(getenv("MT3DX_AUTOQUIT")) : 0; /* tests: leave after n s */
   while (!P.quit && !P.fail) {
     SDL_Event e;
@@ -1906,12 +1940,18 @@ int main(int argc, char **argv) {
         left_down = 1;
         push_ev(0, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y));
       }
+      if (e.button.button == SDL_BUTTON_RIGHT) right_down = 1;
       if (e.button.button == SDL_BUTTON_RIGHT && !left_down) push_ev(10, 0, 0, 0); /* a right click: the menus' BACK (issue 105) */
       break;
     case SDL_MOUSEMOTION:
       if (left_down) push_ev(0, TOUCH_MOVED, to_layout_x(e.motion.x), to_layout_y(e.motion.y));
+      if (right_down && app_freecam_active()) push_ev(17, 0, (float)e.motion.xrel, (float)e.motion.yrel); /* the Free Cam's look: a right drag */
+      break;
+    case SDL_MOUSEWHEEL:
+      if (app_freecam_active()) push_ev(18, 0, (float)e.wheel.y, 0); /* the Free Cam's zoom */
       break;
     case SDL_MOUSEBUTTONUP:
+      if (e.button.button == SDL_BUTTON_RIGHT) right_down = 0;
       if (e.button.button == SDL_BUTTON_LEFT && left_down) {
         left_down = 0;
         push_ev(0, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));
@@ -1932,6 +1972,10 @@ int main(int argc, char **argv) {
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
       int down = e.type == SDL_KEYDOWN, sym = (int)e.key.keysym.sym;
+      if (app_freecam_active() && !e.key.repeat) { /* the Free Cam's keys */
+        int fk = fc_key_of(sym);
+        if (fk >= 0) push_ev(16, fk, down ? 1.0f : 0.0f, 0);
+      }
       if (down && !e.key.repeat && sym == SDLK_ESCAPE && !app_bind_capturing() && app_quit_request("ESC")) P.quit = 1; /* (twice in two seconds: issue 101) */
       if (down && app_vs_typing()) {
         if ((e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI)) && sym == SDLK_v) {

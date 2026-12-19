@@ -173,6 +173,10 @@ void app_cam_dist_cycle(void);
 
 /* Toggle Stationary Cinematic Cam when stopped (keyboard B or gamepad SELECT/-; also auto-triggers on idle). */
 void app_cinematic_toggle(void);
+/* Free Cam (Full; no-ops in Lite): whether it is up, and the SDL frontend's keys (freecam.h FC_K_*) and mouse (a right drag's pixels, the wheel's notches) */
+int app_freecam_active(void);
+void app_freecam_key(int k, int down);
+void app_freecam_mouse(float dx, float dy, float wheel);
 
 /* Open Free Roam helpers (R: reset to safe road, T: teleport to next spawn, F9: log current coords/yaw). */
 void app_freeroam_reset(void);

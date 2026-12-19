@@ -50,7 +50,8 @@
 | Versus / LAN / online | [`docs/features/CROSSPLATFORM_NET.md`](docs/features/CROSSPLATFORM_NET.md), [`docs/VERSUS.md`](docs/VERSUS.md) |
 | Platform adaptation (PC vs handheld, pause, pacing) | [`docs/dev/MULTIPLATFORM_RULES.md`](docs/dev/MULTIPLATFORM_RULES.md) |
 | Split-screen / input | [`docs/features/LOCAL_MULTIPLAYER.md`](docs/features/LOCAL_MULTIPLAYER.md), [`docs/INPUT.md`](docs/INPUT.md) |
-| Free roam / custom maps / DLC | [`docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md), [`docs/features/DLC_SYSTEM.md`](docs/features/DLC_SYSTEM.md) |
+| Free roam / custom maps / DLC | [`docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md), [`docs/features/DLC_SYSTEM.md`](docs/features/DLC_SYSTEM.md), planned creator tools: [`docs/features/DLC_KIT.md`](docs/features/DLC_KIT.md) |
+| Camera modes / Free Cam | [`docs/features/CAMERA_MODES.md`](docs/features/CAMERA_MODES.md) |
 | Physics / recompiler / game builds | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); overriding recompiled functions: [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md) §1a |
 | Testing hooks (`MT3DX_*`) | [`docs/TESTING.md`](docs/TESTING.md) |
 | Performance work | [`docs/dev/OPTIMIZATION.md`](docs/dev/OPTIMIZATION.md) |
@@ -96,7 +97,7 @@ Full rules: [`docs/dev/MULTIPLATFORM_RULES.md`](docs/dev/MULTIPLATFORM_RULES.md)
 
 ## UI & Custom Menu Guidelines
 
-Before adding or editing a menu, read [`docs/dev/UI_REFERENCE.md`](docs/dev/UI_REFERENCE.md) and check [`ui-reference/`](ui-reference/).
+Before adding or editing a menu, **or any on-screen UI (overlays, pills, buttons, HUD additions)**, read [`docs/dev/UI_REFERENCE.md`](docs/dev/UI_REFERENCE.md) and check [`ui-reference/`](ui-reference/). Follow its palette, typography and list style (dark translucent strips, brown chip + orange underline for on, orange accent bar for the chosen row, white outlined text, `1.7` px footer notes), not ad hoc colours or rounded boxes.
 - Prefer `draw_optlist()` for settings/toggles/sliders and `draw_selmenu()` for 2/3/4-disc hubs; use `hud_ui_begin()` … `hud_ui_end()` only for freeform screens.
 - Coordinate spaces: `anm_*` 640×480; `hud_ui_*` and `menu_touch` 1024×768. Keep controls in the central 4:3 safe area.
 - Consume `menu_in`, never raw SDL keys/buttons. Every custom button needs a touch hitbox.

@@ -7,6 +7,32 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Unreleased
 
+### Free Cam (Full edition)
+- **Free Cam from the pause menu:** a **FREE CAM** pill under the pause discs (down from the discs, or tap it) in single-player races: not in versus, local matches, story races or the 10-in-a-row, and not in Lite. The scene starts **frozen** and a `SCENE: FROZEN / MOVING` toggle runs it.
+- **Three modes:** `DRONE` (free flight with a drone's inertia), `ORBIT` (round the car) and `FOLLOW` (a drone parented to the car, for watching it drive). Switching keeps the camera where it is.
+- **Camera tools:** FOV zoom, roll with a `LEVEL` reset, three speed levels, `RESET` (back behind the car), `HIDE UI`.
+- **AUTO drive** (while the scene runs, stock roads only): `PILOT` is the arcade's own smooth pilot, the one that drives after a time attack's goal. `CPU` is the versus CPU driver (`src/ai.c`) at the local match's CPU difficulty. `OFF` lets the car roll on its own.
+- **Controls:** a pad uses a drone's two-stick layout. A keyboard uses `WASD`, `Q` / `E`, the arrows or a right mouse drag, and the wheel for zoom. Switch handheld and Android get floating twin-stick touch controls, `UP` / `DOWN` buttons and tappable pills. The Android back key leaves it. Full list in [`docs/features/CAMERA_MODES.md`](docs/features/CAMERA_MODES.md) §5.
+- New: `src/freecam.c` / `freecam.h`, `car_cam_lookat()` (`src/car.c`), the pause pill (`src/menu.c`), `ai_drive()` shared by the versus AI driver and the Free Cam (`src/app.c`). Test hooks `MT3DX_FREECAM`, `MT3DX_FREECAM_AUTO`.
+- Switch and Android build; their runtime is not hardware-tested yet.
+
+### Free Cam: adjustments
+- The Free Cam controls and the pause menu's FREE CAM pill now follow the port's list style (`ui-reference/`).
+- **HIDE UI is now fully clean:** no button is left on screen. Tap the side edge once, or tap twice anywhere, and a `SHOW UI` button appears for 3 seconds (`Y` / `H` still toggle).
+- **Offered in every single-player mode:** time attack, story, 10-in-a-row, free drive, Open Roam and the lab. AUTO is off (`N/A`) on DLC maps and in story and 10-in-a-row races.
+- **Smoother AUTO:** the pilot's gas follows its speed shortfall at a limited rate, and the CPU's gas is eased, so neither snaps on and off (no more exhaust and turbo sound chatter). The pilot's change also applies to a paused versus race's pilot.
+- **CPU level pill:** `EASY` … `ACE`, `ACE` to start.
+
+### Free Cam: capture, sound, NPC Versus
+- **Camera buttons on the right** like a phone camera: a shutter and a record button (touch), `START` / `SELECT` on a pad, `P` / `R` on a keyboard. Pictures and videos are clean (no Free Cam UI) and go to `<save>/captures/photos/` and `<save>/captures/videos/`. Video is PC only for now (ffmpeg H.264, or a PNG frame folder without ffmpeg). New `src/capture.c`.
+- **AUTO on a pad moved** to `LB` + `RB` together (`SELECT` is now record, `START` photo; `B` exits).
+- **Hide UI hides the sticks** too.
+- **Frozen scene is music-only:** all game sound stops while frozen.
+- **Free Cam in NPC Versus** (Versus Battle disc, 1P with NPC rivals), with AUTO (`PILOT` / `CPU`) driving your car against the NPC rivals.
+
+### Planned
+- **Fura DLC Kit** (`v1.3.4`): Rust creator tools for `.F3DLC` packs. Design and the "tools, not a full editor" decision: [`docs/features/DLC_KIT.md`](docs/features/DLC_KIT.md).
+
 ### Build Speedups
 - **Switch:** `build.py switch` runs `make -j<cpus>` (header-touch rebuild 28 s → 14 s).
 - **Desktop:** `build.py exe` tracks real header dependencies (`-MMD` `.d` files), so touching a header rebuilds only the files that include it.

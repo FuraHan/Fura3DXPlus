@@ -2,6 +2,37 @@
 
 > Moved out of `HANDOVER.md` so it is not loaded into every agent session. Newest session on top. Keep entries short and factual. Never put copyrighted arcade data, GTA SA files or paths to private dumps here.
 
+### Free Cam: capture, music-only freeze, NPC Versus (2026-12-19)
+- **Requests done:** sticks hidden with HIDE UI; shutter + record buttons (touch / `START` `SELECT` / `P` `R`), output in `<save>/captures/photos|videos`; frozen scene = music only; Free Cam in NPC Versus (`local_race_frame`, seat 0, `freecam_local_ok()`; `local_view_roof()` so the own car draws).
+- **Capture:** `src/capture.c` reads pixels after the scene and before the controls; own PNG writer (zlib); video through an `ffmpeg` pipe (`-vf` needs quoting for the shell: it broke once on the parentheses), PNG folder without ffmpeg; recording is off on Switch / Android (`CAN_RECORD 0`; `popen` is stubbed there because libnx has none, so it still links). Pad AUTO moved to `LB`+`RB`.
+- **Verified headless (Linux):** photo (1024x768 PNG), 5 s mp4, hidden UI shot, NPC Versus orbit + frozen shot. Linux Full + Lite, Switch Full + Lite, Android `--no-embed` build.
+- **AUTO in NPC Versus:** `local_race_frame` drives seat 0 with `G.fc_ai` (`FC_AUTO_CPU`, gas eased) or `car_autopilot(1)` (`FC_AUTO_PILOT`); `freecam_local_enter` passes `allow_auto 1`. Headless shots show both moving the car; `MT3DX_FREECAM_AUTO` works in the NPC hook too.
+- **Not verified:** everything on Switch / Android hardware; touch shutter and record; a recording on Windows (`_popen`); the NPC Versus pause pill and exit with a real pad.
+
+### Free Cam adjustments after testing (2026-12-19)
+- **Bugs fixed earlier:** held keys were `unsigned`, so opposite directions both went positive; the pause reopened with the pill focused, so CONTINUE re-entered the Free Cam.
+- **Requests done:** UI in the `ui-reference/` list style (also now a rule in `AGENTS.md`); HIDE UI shows nothing, summoned by a side tap or a double tap (`tapped()` in `freecam.c`, `F.btn_t`); offered in every single-player mode, AUTO off on custom maps, story and 10-in-a-row; eased gas (`autop_gas` in `car.c`, `G.fc_gas` for CPU); CPU level pill (`cpu_diff`, `G.fc_ai_diff`), `ACE` by default; roadmap item "AI / CPU Driver Rework".
+- **Not verified:** the touch summon (side tap, double tap), the gas feel by ear, story and 10-in-a-row with the Free Cam. Linux Full and Lite build, shots of the new style taken headless.
+
+### Free Cam and the DLC Kit decision (2026-12-19)
+- **Request:** a free camera opened from the pause menu (frozen scene at first, a freeze / run toggle, drone-style two-stick controls, orbit, orbit + drone combined for watching an auto drive, Android too), for `v1.3.3`. Plus: decide whether a DLC editor or only DLC tools is right (it should handle `.wpk`), for PC, and pick the language. Put both on the roadmap.
+- **Free Cam (built):** `src/freecam.c` / `freecam.h` (Full only; Lite gets header stubs and `freecam.c` is out of the Lite source lists in `build.py`, `build_apk.py` and the Switch `Makefile`).
+  - Modes `DRONE` / `ORBIT` / `FOLLOW`, SCENE frozen or moving, AUTO `OFF` / `PILOT` (`car_autopilot`) / `CPU` (`ai_step` through the new shared `ai_drive()` on `G.fc_ai`).
+  - Entry: a pill under the pause discs (`menu_pause.free_cam` / `.pill` / `.to_cam`, `MENU_FREECAM`). Down from the discs or a tap chooses it.
+  - Freeze is `steps = 0` plus no pose blend. The car input is zeroed while it is up, and `app_racing()` is false so race keys do nothing.
+  - The camera is written by `freecam_apply()` after the pose blend and before `draw_backmirror`, so follow and orbit use the blended car and do not jitter.
+  - The HUD is replaced by `freecam_draw()`. Pad buttons arrive in `app_input`, touches in `app_touch`, and the SDL frontend adds events 16 / 17 / 18 (keys, right-drag look, wheel).
+  - `app_back_key` leaves it (Android back).
+  - `G.console` is true on desktop too, so the first hint set comes from `menu.ctl_touch` (opened by a tap), `menu.pad_only`, else keyboard. It follows the last input afterwards.
+- **DLC tools decision (docs only):** tools first, not a full editor, in Rust, as `tools/dlc_kit/` (`v1.3.4`). Reasons and the CLI / GUI shape are in `docs/features/DLC_KIT.md`.
+- **Verified here:**
+  - Linux Full and Lite build; Lite has no `freecam` code symbols (only the three `app_freecam_*` stub wrappers).
+  - Headless 1024x768 shots (Open Roam, C1) of drone, orbit, follow, AUTO PILOT, AUTO CPU (the car moved and follow rode with it), hidden UI, keyboard hints, touch hints and the pause pill.
+  - `build.py switch` and `build.py android --no-embed` compile.
+  - A headless run with `MT3DX_AUTOQUIT` segfaults at exit with or without this change (pre-existing, offscreen driver).
+- **Not verified:** Switch and Android runtime (pad, touch sticks, back key), keyboard / mouse input by hand (only the code path and hooks were exercised), AUTO PILOT / CPU on other courses, behaviour when the race ends while the scene runs (closes itself, by code reading only).
+- **Docs:** `CAMERA_MODES.md` §5, `DLC_KIT.md` (new), `ROADMAP.md` (Free Cam row and bullet, `v1.3.4` DLC Kit, Phase 6 trimmed), `CHANGELOG_FURA.md`, `TESTING.md` (`MT3DX_FREECAM`), README / AGENTS / docs index links.
+
 ### Agent instruction-file audit (2026-12-19)
 - **Request:** a prompt audit of the Claude Code config (`CLAUDE.md` + imports, `~/.claude` skills), then apply every fix, `GEMINI.md` included.
 - **Session log moved:** it now lives here, word for word (it was `HANDOVER.md` lines 21-131). `HANDOVER.md` keeps the snapshot, invariants, open items and handy commands, so less loads into every session. The handover rule in `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` now says: update `HANDOVER.md`'s invariants / open items, and add the entry here.

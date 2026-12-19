@@ -6434,20 +6434,43 @@ void menu_pause_choose(menu_state *m, int k) {
   pause_decide(&m->pause);
 }
 
+/* the FREE CAM pill under the box (the screen's 640 x 480 points; the draw's 1024 x 768 ones are 1.6 times them) */
+#define PILL_X 320.0f
+#define PILL_Y 398.0f
+#define PILL_W 168.0f
+#define PILL_H 34.0f
+static int pause_on_pill(const menu_pause *p) {
+  return p->free_cam && fabsf(p->tap_x - PILL_X) < 0.5f * PILL_W + 8.0f && fabsf(p->tap_y - PILL_Y) < 0.5f * PILL_H + 8.0f;
+}
+
 static int pause_step(menu_pause *p) {
-  menu_in in = { .dx = p->act_dx, .select = -1, .tab = -1, .ok = p->act_ok, .back = p->act_back };
+  menu_in in = { .dx = p->act_dx, .dy = p->act_dy, .select = -1, .tab = -1, .ok = p->act_ok, .back = p->act_back };
   int tap = p->tap;
-  p->tap = p->act_dx = p->act_ok = p->act_back = 0;
-  if (tap && p->open >= PAUSE_IN) pause_pointer(p, &in);
+  p->tap = p->act_dx = p->act_ok = p->act_back = p->act_dy = 0;
+  if (tap && p->open >= PAUSE_IN) {
+    if (pause_on_pill(p)) p->pill = 1, in.ok = 1;
+    else pause_pointer(p, &in);
+  }
   p->open++;
-  if (p->deciding) return --p->deciding ? MENU_PAUSED : p->sel == 2 ? MENU_LEAVE : p->sel == 1 ? MENU_RESTART : p->post_race ? MENU_NEW_RACE : MENU_RESUME;
+  if (p->deciding) return --p->deciding ? MENU_PAUSED : p->to_cam ? MENU_FREECAM : p->sel == 2 ? MENU_LEAVE : p->sel == 1 ? MENU_RESTART : p->post_race ? MENU_NEW_RACE : MENU_RESUME;
   if (p->slide) --p->slide;
   else p->card_t++;
   if (p->open < PAUSE_IN) return MENU_PAUSED;
   int list[3], n = pause_buttons(p, list), at = 0;
   for (int j = 0; j < n; ++j)
     if (list[j] == p->sel) at = j;
-  if (in.back) { /* BACK is CONTINUE (or EXIT on post-race dialog) */
+  if (p->free_cam && in.dy && (in.dy > 0) != p->pill) {
+    snd_menu(SND_CURSOR);
+    p->pill = in.dy > 0;
+  } else if (p->pill && in.dx) {
+    p->pill = 0; /* (left or right: back to the discs) */
+  } else if (p->pill && in.ok) {
+    snd_menu(SND_SELECT);
+    p->to_cam = 1;
+    p->slide = 0;
+    p->deciding = DECIDE_DAY + FADE;
+  } else if (in.back) { /* BACK is CONTINUE (or EXIT on post-race dialog) */
+    p->pill = 0;
     p->sel = p->post_race ? 2 : 0;
     pause_decide(p);
   } else if (in.ok) {
@@ -7409,7 +7432,7 @@ void menu_pause_draw(const menu_state *m) {
   float a = p->open < PAUSE_IN ? (float)p->open / PAUSE_IN : 1.0f;
   int t = p->deciding ? DECIDE_DAY + FADE - p->deciding : 0;
   /* after CONTINUE is decided the box fades away; after NEW RACE / RESTART the screen goes black, after EXIT white */
-  if (p->deciding && p->sel == 0 && !p->post_race && t >= DECIDE_DAY) a = (float)p->deciding / FADE;
+  if (p->deciding && (p->to_cam || (p->sel == 0 && !p->post_race)) && t >= DECIDE_DAY) a = (float)p->deciding / FADE;
   anm_fill(0, 0, 0, 0.55f * a);
   int list[3], n = pause_buttons(p, list);
   /* the box: its corners as they are, its middle stretched to hold the row at its widest (the middle disc chosen) and the discs' height */
@@ -7477,7 +7500,22 @@ void menu_pause_draw(const menu_state *m) {
     anm_draw_xf(ID.day_ring, p->card_t < 59 ? p->card_t : 59, a, sx - PAUSE_K * BIG_X, dy, PAUSE_K, rings, 2);
     if (p->sel == 2) anm_tint(1.0f, 0.0f);
   }
-  if (p->deciding && (p->sel != 0 || p->post_race) && t >= DECIDE_DAY) {
+#ifndef FURA_LITE
+  if (p->free_cam) { /* the FREE CAM pill under the box, in the port's list style (ui-reference): a brown chip with the orange bar and underline when chosen */
+    const float k = 1024.0f / 640.0f, w = PILL_W * k, h = PILL_H * k, x = PILL_X * k - 0.5f * w, y = PILL_Y * k - 0.5f * h;
+    const int on = p->pill;
+    hud_ui_begin(1024.0f, 768.0f);
+    hud_ui_rect(x, y, w, h, on ? 0.35f : 0.0f, on ? 0.15f : 0.0f, 0.0f, (on ? 0.9f : 0.5f) * a);
+    if (on) {
+      hud_ui_rect(x, y, 4.0f, h, 1.0f, 0.42f, 0.05f, a);
+      hud_ui_rect(x, y + h - 2.0f, w, 2.0f, 1.0f, 0.42f, 0.05f, 0.85f * a);
+    }
+    const float tw = hud_ui_text_width("FREE CAM", 2.6f);
+    hud_ui_text("FREE CAM", x + 0.5f * (w - tw), y + 0.5f * (h - 7.0f * 2.6f), 2.6f, 1.0f, 1.0f, 1.0f, (on ? 1.0f : 0.8f) * a);
+    hud_ui_end();
+  }
+#endif
+  if (p->deciding && !p->to_cam && (p->sel != 0 || p->post_race) && t >= DECIDE_DAY) {
     const float k = (float)(t - DECIDE_DAY + 1) / FADE;
     if (p->sel == 2) anm_fill(1, 1, 1, k); /* (EXIT: to white, as the menus come out of it) */
     else anm_fill(0, 0, 0, k);             /* (RESTART: to black, the race starting over out of it) */
@@ -9273,6 +9311,8 @@ void menu_movie_done(menu_state *m) {
 static void pause_action(menu_pause *p, int act) {
   if (act == MENU_ACT_OK) p->act_ok = 1;
   else if (act == MENU_ACT_BACK) p->act_back = 1;
+  else if (p->free_cam && act == MENU_ACT_UP) p->act_dy = -1; /* (with the FREE CAM pill, up and down go between the discs and it) */
+  else if (p->free_cam && act == MENU_ACT_DOWN) p->act_dy = 1;
   else if (act == MENU_ACT_LEFT || act == MENU_ACT_UP) p->act_dx = -1;
   else if (act == MENU_ACT_RIGHT || act == MENU_ACT_DOWN) p->act_dx = 1;
 }

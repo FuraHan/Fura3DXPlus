@@ -54,7 +54,7 @@ ZIG = {  # (url, sha256) from ziglang.org/download/index.json
     "aarch64-macos": ("https://ziglang.org/download/%s/zig-aarch64-macos-%s.tar.xz" % (ZIG_VER, ZIG_VER), "75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d"),
 }
 SRCS = ("platform/sdl2/main_sdl.c platform/sdl2/wheel.c platform/sdl2/bgm.c platform/sdl2/movie.c src/app.c src/render.c src/hud.c src/car.c src/collide.c src/cmapphys.c src/sound.c "
-        "src/anm.c src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/ztnx_ipc.c src/title.c src/ai.c src/dlc.c src/phys/rc_runtime.c").split()
+        "src/anm.c src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/ztnx_ipc.c src/title.c src/ai.c src/dlc.c src/freecam.c src/capture.c src/phys/rc_runtime.c").split()
 GENERATED = ["src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"]
 
 
@@ -346,7 +346,7 @@ def build_exe(target, cc, opt, jobs, lite=False):
     newest_zhdr = max([os.path.getmtime(h) for h in glob.glob(os.path.join(ROOT, "third_party", "zlib", "*.h"))] or [0])
     zl = sorted(glob.glob(os.path.join(ROOT, "third_party", "zlib", "*.c")))
     mac_srcs = ["platform/macos/gl_mac.c"] if mac else []  # (the GLES2-over-desktop-GL layer)
-    src_list = [s for s in SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c", "src/cmapphys.c"))]
+    src_list = [s for s in SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c", "src/cmapphys.c", "src/freecam.c", "src/capture.c"))]
     for s in src_list + mac_srcs + [os.path.relpath(z, ROOT).replace(os.sep, "/") for z in zl]:
         o = os.path.join(obj, s.replace("/", "_") + ".o")
         objs.append(o)

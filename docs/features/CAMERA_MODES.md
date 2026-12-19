@@ -1,4 +1,4 @@
-# Custom Camera Modes & Stationary Cinematic Cam
+# Custom Camera Modes, Stationary Cinematic Cam & Free Cam
 
 **Status:** Implemented & Verified (`v1.1.0`–`v1.1.1`) — Linux, Windows, macOS, Nintendo Switch (`deko3d`), and Android (`arm64-v8a`).
 
@@ -44,3 +44,75 @@ Cycling **View Change** in-race (or selecting **Options → Gameplay → `DEFAUL
 
 - **4P Split-Screen:** Per-sim spring state (`P.chase_*`, `P.action_*`, `P.hood_max_*`) and `CAM_CYCLE_VIEW[G.local_cam[p] % CAM_CYCLE_COUNT] != CAR_VIEW_ROOF` ensure all 4 viewports are independent and own-car meshes/shadows render in every view except Bumper Cam.
 - **Experimental Lab:** Integrates with `lab_scale_cam()` (projective-similarity eye scaling vs. `FIXED (NORMAL)` RC/Giant camera mode) — see [`EXPERIMENTAL_LAB.md`](EXPERIMENTAL_LAB.md).
+
+---
+
+## 5. Free Cam (`v1.3.3`, Full edition only)
+
+**Status:** Implemented. Verified on Linux (headless shots of every mode, AUTO PILOT and AUTO CPU, hidden UI, the pause pill). Switch and Android compile but are not hardware-tested.
+
+A free camera for screenshots and videos. Open the pause menu in a race of your own and choose the **FREE CAM** pill under the discs (down from the discs, or tap it). The scene starts **frozen**: the car, traffic, timer and sound stand still while you fly. It is offered in every single-player race (time attack, story, 10-in-a-row, free drive, Open Roam, the lab), not in versus or local matches, and not in Lite. Its controls follow the port's list style ([`ui-reference/`](../../ui-reference/README.md)): dark strips, a brown chip with an orange underline for what is on.
+
+| Mode | What it does |
+|---|---|
+| `DRONE` | Free flight in the world. Smoothed velocity gives a drone's inertia. Starts from the camera the race had, so there is no jump. |
+| `ORBIT` | Circles the car. Look swings round it and tilts up/down, move zooms in/out and raises or lowers the aim point. |
+| `FOLLOW` | A drone parented to the car: its place is kept in the car's heading frame, so it rides along while the car drives. Meant for watching AUTO. |
+
+Switching modes keeps the camera where it is. **RESET** puts it back behind the car (and clears roll and FOV).
+
+### The controls
+
+| | Pad | Keyboard / mouse | Touch (Switch handheld, Android) |
+|---|---|---|---|
+| Move / strafe | left stick | `W A S D` | left thumb anywhere on the left half (floating stick) |
+| Look | right stick | arrows, or right mouse drag | right thumb on the right half |
+| Down / up | `ZL` / `ZR` | `Q` / `E` | `DOWN` / `UP` buttons |
+| Zoom (FOV) | `LB` / `RB` | `+` / `-`, mouse wheel | `FOV -` / `FOV +` pills (hold) |
+| Roll | D-pad left / right | `Z` / `C` | `LEVEL` pill resets it |
+| Speed (`SLOW` / `NORMAL` / `FAST`) | D-pad up / down, `L3` held = fast | `Shift` held = fast | `SPEED` pill |
+| Run / freeze the scene | `A` | `Space` | `SCENE` pill |
+| Mode | `X` | `F` | `MODE` pill |
+| Auto drive | `LB` + `RB` together | `G` | `AUTO` pill |
+| Photo | `START` | `P` | shutter button (right edge, the big white ring) |
+| Record a video (press again to stop) | `SELECT` | `R` | record button (right edge, above the shutter) |
+| Hide UI | `Y` (again to show) | `H` (again to show) | `HIDE UI` pill. Hidden is fully clean: tap the side edge once, or tap twice anywhere, and a `SHOW UI` button appears for 3 s |
+| CPU level | | | `CPU` pill (any input: cycles `EASY` … `ACE`) |
+| Reset camera | `R3` | `Backspace` | `RESET` pill |
+| Exit (back to the pause menu) | `B` | `Tab` | `EXIT` pill, or the phone's back key |
+
+Hints under the scene follow the last input used (keyboard, pad or touch).
+
+### Photos, videos, sound and NPC Versus
+
+- **Capture** (`src/capture.c`): a photo or a video frame is read back right after the scene is drawn and before the Free Cam controls, so it never shows the UI. A white flash and a toast confirm a photo; a red `REC mm:ss` chip shows while recording.
+  - Photos: `<save>/captures/photos/photo_YYYYMMDD_HHMMSS.png`. Videos: `<save>/captures/videos/video_<stamp>.mp4`. Both live under one `captures/` folder, photos and videos apart.
+  - Video is **PC only for now**. It pipes raw frames (60 fps, real time) to `ffmpeg` (H.264) when it is on the `PATH`; otherwise it writes a `video_<stamp>/frame_00001.png` folder to join later. Switch and Android show `RECORDING IS PC ONLY FOR NOW`; their photos are written to the save folder (a proper gallery path is still to do).
+  - Leaving the Free Cam stops a recording.
+- **Sound:** while the scene is frozen only the music plays (engines, tyres, wind and the rest are silent).
+- **NPC Versus** (the Versus Battle disc, Full-CPU / 1P with NPC rivals): the pause menu offers FREE CAM during the race. The scene freezes with every car. AUTO (`PILOT` or `CPU`) drives your car against the NPC rivals. Leaving it returns to that pause menu. Plain two-to-four-player splitscreen and online versus do not offer it.
+
+### Scene and AUTO
+
+- **SCENE: FROZEN / MOVING** (starts frozen). Moving runs the arcade's steps again.
+- **AUTO** (only while moving; greyed otherwise): who drives the car.
+  - `OFF`: nobody. The pad and keys fly the camera, so the car gets no input and rolls on its own (the automatic gearbox creeps).
+  - `PILOT`: the arcade's own pilot (`CMcPilot`, the slow smooth driving the game uses after a time attack's goal). `car_autopilot(1)`, it holds at least 54 km/h.
+  - `CPU`: the versus CPU driver (`src/ai.c`) on its own slot, at the level the `CPU` pill sets (`EASY`, `NORMAL`, `HARD`, `EXPERT`, `ACE`; `ACE` to start, kept between visits). The versus AI driver and the Free Cam share `ai_drive()` in `src/app.c`.
+  - Both gas pedals are eased: the pilot's gas follows its speed shortfall at a limited rate and the CPU's gas is slew-limited, so neither snaps on and off (the exhaust and turbo sounds).
+  - Both need a stock road in a race without rival cars: on a DLC map, in a story race or in a 10-in-a-row the pill reads `N/A` (the car would be left behind).
+- Pilots are handed back (`car_autopilot(0)`) on exit. The Free Cam also closes by itself if the race leaves its running state (time up, goal).
+
+### Files and symbols
+
+- `src/freecam.c`, `src/freecam.h`: all state (`F`), `freecam_begin` / `_step` / `_apply` / `_draw` / `_end`, and the input entries (`freecam_button`, `_key`, `_mouse`, `_touch`). Lite gets inline stubs in the header, and `freecam.c` is excluded from the Lite source lists in `build.py`, `platform/android/build_apk.py` and `platform/switch/Makefile`.
+- `src/car.c`: `car_cam_lookat()` exports the cinematic cam's look-at builder.
+- `src/menu.c` / `menu.h`: the pill (`menu_pause.free_cam`, `.pill`, `.to_cam`) and `MENU_FREECAM`.
+- `src/app.c`: `freecam_enter` / `freecam_leave`, the freeze (`steps = 0` and no pose blend while frozen), the zeroed car input, the AUTO branches in the sim step, `freecam_apply` before the scene is drawn, and `freecam_draw` in place of the HUD. `app_racing()` is false while it is up, so race keys do nothing.
+- `platform/sdl2/main_sdl.c`: keys (`fc_key_of`), right-drag look and the wheel become events 16, 17 and 18. Switch and Android need nothing: pad buttons arrive through `app_input`, sticks through `app_axis_p`, touches through `app_touch`, and the back key through `app_back_key`.
+- `src/capture.c` / `capture.h`: PNG writer (zlib), the ffmpeg pipe, folder layout. Lite gets header stubs and the file is out of the Lite lists.
+- Test hooks: `MT3DX_FREECAM`, `MT3DX_FREECAM_AUTO`, `MT3DX_FREECAM_PHOTO`, `MT3DX_FREECAM_REC` ([`TESTING.md`](../TESTING.md)); `MT3DX_FREECAM` also opens it in an NPC Versus race (`MT3DX_LOCAL_TEST=2:npc_race`).
+
+### Limits
+
+No split-screen or online versus (the versus sim cannot freeze, and split-screen has four viewports). No depth of field, filters or screenshot button. Mouse look is PC only.

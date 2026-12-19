@@ -30,6 +30,8 @@
 #include "anm.h"
 #include "car.h"
 #include "collide.h"
+#include "freecam.h"
+#include "capture.h"
 #include "cardb.h"
 #include "carwheel.h"
 #include "partdb.h"
@@ -402,6 +404,9 @@ static struct {
   double vs_day_at, vs_day_final_at, vs_day_started, vs_tune_at;
   /* the race loaded: frames waited for the others', the machines (by PCB) seen loaded */
   int vs_wait, vs_seen_loaded, vs_loaded_sent;
+  ai_slot fc_ai; /* the Free Cam's CPU driver (AUTO: CPU) */
+  int fc_ai_diff; /* the level fc_ai was set up at (-1: not yet) */
+  float fc_gas;   /* its gas as last given (eased) */
   ai_slot vs_ai; /* optional AI driver for LAN/Online Versus benchmarking (G.menu.vs.ai_driver > 0) */
   net_go vs_go;
   int vs_timer_off; /* the versus host's TIME LIMIT off (its GO's ramp, bit 6) */
@@ -2825,6 +2830,10 @@ void app_touch(void *id, int phase, float x, float y) {
     if (phase == TOUCH_BEGAN) G.menu.ending_skip |= G.menu.ending_t < MENU_ENDING_SKIP;
     return;
   }
+  if (freecam_active()) { /* the Free Cam's sticks and pills */
+    freecam_touch(id, phase, x, y);
+    return;
+  }
   if (G.local_phase != 0 && (G.local_paused || G.local_phase == 5)) {
     menu_touch(&G.menu, id, phase, x, y);
     return;
@@ -2932,8 +2941,8 @@ void app_menu_action(int act) {
 
 float app_speed_kmh(void) { return G.car.speed * 3.6f; } /* (the harness's cruise: MT3DX_AUTODRIVE_KMH) */
 int app_racing(void) {
-  if (G.local_phase != 0) return G.local_phase == 4 && !G.local_paused;
-  return !G.in_menu && !G.paused && !G.menu.finish && !(G.menu.ending == 2);
+  if (G.local_phase != 0) return G.local_phase == 4 && !G.local_paused && !freecam_active();
+  return !G.in_menu && !G.paused && !G.menu.finish && !(G.menu.ending == 2) && !freecam_active();
 }
 int app_panel_open(void) { return G.hud.tune_open || G.hud.phys; } /* (the F5 steering filter or F4 physics panel over the race: the PC player shows the pointer) */
 int app_fullscreen(void) { return G.menu.fullscreen; }
@@ -3063,6 +3072,112 @@ void app_cinematic_toggle(void) {
   else cam_toast_text("STOP CAR FOR CINEMATIC CAM");
 }
 #endif
+
+/* the Free Cam (v1.3.3, Full): offered in every single-player race (time attack, story, 10-in-a-row, free drive, Open Roam, the lab), not in a versus or a local match */
+static int freecam_available(void) {
+#ifdef FURA_LITE
+  return 0;
+#else
+  return !G.vs_race && G.local_phase == 0;
+#endif
+}
+/* the local race's Free Cam (NPC Versus, one human at the full screen: seat 0) */
+static int freecam_local_ok(void) {
+#ifdef FURA_LITE
+  return 0;
+#else
+  return G.local_phase == 4 && G.local_npc_mode && G.local_full_1p;
+#endif
+}
+/* whether seat p's camera is the bumper's (its own car not drawn): not while the Free Cam is up */
+static int local_view_roof(int p) { return !(p == 0 && freecam_active()) && CAM_CYCLE_VIEW[G.local_cam[p] % CAM_CYCLE_COUNT] == CAR_VIEW_ROOF; }
+static void freecam_enter(void) {
+#ifndef FURA_LITE
+  /* AUTO needs a stock road, and not a story or 10-in-a-row race: the others' cars would leave it behind */
+  freecam_begin(&G.car, !G.fr_custom_map && G.rival < 0 && !G.n_ten, G.menu.ctl_touch ? 2 : G.menu.pad_only ? 1 : 0); /* (the hints of the way it was opened: a tap, a pad-only machine, else the keyboard) */
+  G.fc_ai_diff = -1; /* (AUTO: CPU's driver is set up at its level when it first drives) */
+  cam_toast_text("FREE CAM");
+#endif
+}
+/* leave it; reopen: the pause menu again (CONTINUE chosen) */
+static void freecam_local_enter(void) {
+#ifndef FURA_LITE
+  freecam_begin(&G.local_car[0], 1, G.menu.ctl_touch ? 2 : G.menu.pad_only ? 1 : 0);
+  G.fc_ai_diff = -1;
+  cam_toast_text("FREE CAM");
+#endif
+}
+static void freecam_leave(int reopen) {
+  capture_stop();
+  freecam_end(&G.car);
+  car_autopilot(0);
+  if (reopen) {
+    G.paused = 1;
+    hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
+    menu_pause_open(&G.menu);
+    G.menu.pause.free_cam = 1; /* (CONTINUE chosen, not the pill: OK must go back to the race) */
+  }
+}
+/* one 60 Hz step of an AI driver on this car: its inputs, and the pilot's target, bias and urgency (the versus AI driver's and the Free Cam's CPU) */
+static void ai_drive(ai_slot *slot, car_input *out, float *tsx, float *bias, float *urg) {
+  car_road_info road;
+  car_read_road(&road);
+  car_ai_obs obs[CAR_AI_MAX_OBS];
+  int n_obs = car_read_traffic_road(obs, CAR_AI_MAX_OBS);
+  if (road.valid) {
+    const float *b = G.car.body;
+    for (int k = 0; k < G.n_rival && k < CAR_RIVALS && n_obs < CAR_AI_MAX_OBS; ++k) {
+      if (!G.car.rival_shown[k]) continue;
+      const float *rb = G.car.rival_body[k];
+      float rx = (rb[12] - b[12]) * 0.1f, ry = (rb[13] - b[13]) * 0.1f, rz = (rb[14] - b[14]) * 0.1f;
+      float dz = rx * b[8] + ry * b[9] + rz * b[10];
+      float dx = -(rx * b[0] + ry * b[1] + rz * b[2]);
+      if (fabsf(dz) < 150.0f) {
+        obs[n_obs].odo = road.odo + dz * 1000.0f;
+        obs[n_obs].sx = road.sx + dx * 1000.0f;
+        obs[n_obs].speed_mps = sqrtf(G.car.rival_effect[k].vel[0] * G.car.rival_effect[k].vel[0] +
+                                     G.car.rival_effect[k].vel[2] * G.car.rival_effect[k].vel[2]);
+        obs[n_obs].half_w_mm = 940.0f;
+        obs[n_obs].len_mm = 4600.0f;
+        obs[n_obs].kind = 1;
+        obs[n_obs].seat = 1 + k;
+        n_obs++;
+      }
+    }
+  }
+  *tsx = *bias = *urg = 0.0f;
+  ai_step(slot, &G.car, &road, obs, n_obs, out, tsx, bias, urg);
+}
+
+/* the Free Cam's photo and video buttons: the scene is drawn, its controls are not yet (the frame is taken clean) */
+static void freecam_capture(float dt) {
+#ifndef FURA_LITE
+  int req = freecam_take_capture();
+  { /* test: MT3DX_FREECAM_PHOTO=<n> a photo n frames after the Free Cam opened, MT3DX_FREECAM_REC=<a>:<b> the recording started at frame a and stopped at b */
+    static int calls = -1, pa, ra, rb;
+    if (calls < 0) {
+      calls = 0;
+      pa = getenv("MT3DX_FREECAM_PHOTO") ? atoi(getenv("MT3DX_FREECAM_PHOTO")) : 0;
+      if (getenv("MT3DX_FREECAM_REC")) sscanf(getenv("MT3DX_FREECAM_REC"), "%d:%d", &ra, &rb);
+    }
+    ++calls;
+    if (calls == pa) req |= 1;
+    if (calls == ra || calls == rb) req |= 2;
+  }
+  const char *msg = capture_service(G.save_dir, G.fb_w, G.fb_h, dt, req & 1, (req >> 1) & 1);
+  if (msg) cam_toast_text(msg);
+  if (req & 1) freecam_flash();
+  float secs;
+  const int rec = capture_recording(&secs);
+  freecam_capture_state(rec, secs);
+#else
+  (void)dt;
+#endif
+}
+
+int app_freecam_active(void) { return freecam_active(); }
+void app_freecam_key(int k, int down) { freecam_key(k, down); }
+void app_freecam_mouse(float dx, float dy, float wheel) { freecam_mouse(dx, dy, wheel); }
 
 static void freeroam_cleanup(void) {
   car_custom_map_detach();
@@ -3237,6 +3352,15 @@ void app_input_p(int player, int kind, int code, int down, int repeat) {
   int race = bind_lookup(BIND_RACE, kind, code);
   int menu = bind_lookup(BIND_MENU, kind, code);
   int is_pause = (race >= 0 && RACE_KEY[race] == APP_KEY_PAUSE) || (kind == BIND_PAD && code == BP_START);
+  if (freecam_active()) { /* the NPC Versus Free Cam takes seat 0's pad (the keyboard comes as app_freecam_key); a key let go still reaches the held keys */
+    if (player == 0 && kind == BIND_PAD) freecam_button(code, down);
+    if (!down && race >= 0 && player >= 0 && player < 4) {
+      static const unsigned HELD_FC[] = { HUD_KB_LEFT, HUD_KB_RIGHT, HUD_KB_ACCEL, HUD_KB_BRAKE };
+      const int k = RACE_KEY[race];
+      if (k >= APP_KEY_LEFT && k <= APP_KEY_BRAKE) G.local_kb[player] &= ~HELD_FC[k];
+    }
+    return;
+  }
   /* Pause (keyboard P or any controller START/+) is ALWAYS available during a race, including Full-CPU and PAD_ONLY */
   if (G.local_phase == 4 && is_pause && down && !repeat) {
     int by = (player >= 0 && player < 4) ? player + 1 : 1;
@@ -3298,6 +3422,14 @@ void app_input_p(int player, int kind, int code, int down, int repeat) {
 void app_input(int kind, int code, int down, int repeat) {
   if (down && menu_bind_wants(&G.menu, kind, code)) { /* the binding screen waits for an input (or Delete): it takes this one */
     menu_bind_capture(&G.menu, kind, code);
+    return;
+  }
+  if (freecam_active()) { /* the Free Cam takes the pad (the keyboard comes as app_freecam_key); a key let go still reaches the race's */
+    if (kind == BIND_PAD) freecam_button(code, down);
+    if (!down) {
+      int r = bind_lookup(BIND_RACE, kind, code);
+      if (r >= 0) kb_track(RACE_KEY[r], 0), app_key(RACE_KEY[r], 0);
+    }
     return;
   }
   int race = bind_lookup(BIND_RACE, kind, code);
@@ -7769,7 +7901,7 @@ static void local_draw_race_cars(int p, const car_state *c, const mat4 *vp, cons
     if (G.traffic[t->model].n_batch) wpk_draw(&G.traffic[t->model], vp, &m, eye, pass, rp);
   }
   /* Own car (all views except bumper/roof cam; uses saved garage aero & wheels in NPC Versus!) */
-  if (CAM_CYCLE_VIEW[G.local_cam[p] % CAM_CYCLE_COUNT] != CAR_VIEW_ROOF) {
+  if (!local_view_roof(p)) {
     wpk_scene *model = car_pack(G.local_pack[p]);
     if (model) {
       float range = rp->range[WPK_GROUND];
@@ -7811,7 +7943,7 @@ static void local_draw_shadows(int p, const car_state *c, const mat4 *vp) {
   const car_lab_cfg *lab = car_lab_get();
   float own_s = lab->active ? lab->car_scale : 1.0f;
   float oth_s = lab->active ? lab->traffic_scale : 1.0f;
-  if (CAM_CYCLE_VIEW[G.local_cam[p] % CAM_CYCLE_COUNT] != CAR_VIEW_ROOF) {
+  if (!local_view_roof(p)) {
     wpk_scene *m = car_pack(G.local_pack[p]);
     if (m) s[n] = m, shadow_of_scaled(vp, c->body, G.local_cpu[p] ? oth_s : own_s, &mvp[n++]);
   }
@@ -7833,8 +7965,14 @@ static void local_draw_shadows(int p, const car_state *c, const mat4 *vp) {
 static void local_race_frame(float dt) {
   /* Update authentic arcade Pause or Post-Race Continue? dialog when open */
   if (G.local_paused || G.local_phase == 5) {
+    if (G.local_paused && G.local_phase == 4 && !G.menu.pause.post_race) G.menu.pause.free_cam = freecam_local_ok();
     int pr = menu_pause_update(&G.menu, dt);
-    if (pr == MENU_RESUME) {
+    if (pr == MENU_FREECAM) {
+      G.local_paused = 0;
+      G.local_pause_by = 0;
+      G.menu.pause.open = 0;
+      freecam_local_enter();
+    } else if (pr == MENU_RESUME) {
       G.local_paused = 0;
       G.local_pause_by = 0;
       G.menu.pause.open = 0;
@@ -7895,12 +8033,42 @@ static void local_race_frame(float dt) {
     }
   }
 
+  { /* test: MT3DX_FREECAM=<frame>[:mode[:moving[:hidden]]] opens the NPC Versus Free Cam at a race's frame */
+    static int ff = -2, fmode, fmoving, fhidden;
+    if (ff == -2) {
+      const char *e = getenv("MT3DX_FREECAM");
+      ff = e ? atoi(e) : 0;
+      if (e && sscanf(e, "%*d:%d:%d:%d", &fmode, &fmoving, &fhidden) < 1) fmode = fmoving = fhidden = 0;
+    }
+    if (ff > 0 && !freecam_active() && !G.local_paused && freecam_local_ok() && G.race_frames == ff && G.local_car[0].race.state == CAR_RACE_RUN) {
+      freecam_local_enter();
+      freecam_test(fmode, fmoving, fhidden, getenv("MT3DX_FREECAM_AUTO") ? atoi(getenv("MT3DX_FREECAM_AUTO")) : 0);
+    }
+  }
+  if (freecam_active()) { /* the Free Cam on seat 0: its controls once a frame, frozen or not; it closes with the race's run */
+    car_state *c0 = &G.local_car[0];
+    if (G.local_phase != 4 || c0->race.state != CAR_RACE_RUN) {
+      capture_stop();
+      freecam_end(c0);
+    } else {
+      freecam_step(dt, c0, G.menu.axis_raw);
+      const char *note = freecam_take_toast();
+      if (note) cam_toast_text(note);
+      if (freecam_take_exit()) {
+        capture_stop();
+        freecam_end(c0);
+        G.local_paused = 1;
+        G.local_pause_by = 1;
+        menu_pause_open_local(&G.menu, 0, 1);
+      }
+    }
+  }
   /* Drift-free clamped fractional accumulator for Local Multi / NPC Versus:
    * - Avoids integer rounding jitter around 25 ms (67% slowdown vs 133% speed-up) on 60 Hz VSync handhelds/consoles.
    * - Caps catch-up at 2 steps and drops excess debt after any heavy frame so the race never speeds up beyond 100%. */
   static float local_acc = 0.0f;
   int steps;
-  if (G.local_paused || G.local_phase == 5) {
+  if (G.local_paused || G.local_phase == 5 || freecam_frozen()) {
     local_acc = 0.0f;
     steps = 0;
   } else if (G.race_frames < 2) {
@@ -8002,9 +8170,20 @@ static void local_race_frame(float dt) {
     for (int p = 0; p < G.local_n; ++p) {
       car_sim_select(p);
       car_input in;
-      if (G.local_cpu[p]) {
+      const int fc_cpu = p == 0 && freecam_auto() == FC_AUTO_CPU; /* (the Free Cam's AUTO: CPU drives seat 0 on its own slot) */
+      if (G.local_cpu[p] || fc_cpu) {
         float tsx = 0.0f, bias = 0.0f, urg = 0.0f;
-        ai_step(&G.local_ai[p], &G.local_car[p], &roads[p], obs, n_obs, &in, &tsx, &bias, &urg);
+        ai_slot *slot = fc_cpu ? &G.fc_ai : &G.local_ai[p];
+        if (fc_cpu && G.fc_ai_diff != freecam_cpu_diff()) {
+          G.fc_ai_diff = freecam_cpu_diff();
+          ai_reset(&G.fc_ai, 0, G.fc_ai_diff, G.local_ai_boost, (unsigned)time(NULL) ^ 0xFC0A1u);
+          G.fc_gas = 0.0f;
+        }
+        ai_step(slot, &G.local_car[p], &roads[p], obs, n_obs, &in, &tsx, &bias, &urg);
+        if (fc_cpu) { /* (the gas eased, as in a race of one's own) */
+          G.fc_gas += fminf(0.05f, fmaxf(-0.1f, in.throttle - G.fc_gas));
+          in.throttle = G.fc_gas;
+        }
         if (p > 0) G.local_car[p].impact = 0.0f; /* snd_update clears P1's impact; clear P2-P4 after AI reads it */
         car_set_ai_pilot(1, tsx, bias, urg);
       } else {
@@ -8015,13 +8194,14 @@ static void local_race_frame(float dt) {
         G.local_hud[p].ax_gas = bind_axis_value(BA_GAS, G.local_hud[p].ax_raw);
         G.local_hud[p].ax_brake = bind_axis_value(BA_BRAKE, G.local_hud[p].ax_raw);
         hud_input(&G.local_hud[p], &in);
+        if (p == 0 && freecam_active()) memset(&in, 0, sizeof in); /* (the pad and keys fly the camera) */
       }
       if (p == 0) in0 = in;
       G.local_last_in[p] = in;
       car_set_filter(G.menu.filter_on, G.menu.filter_smooth, G.menu.filter_counter);
       car_set_button_steer(G.menu.btn_steer);
       car_shake(G.menu.cam_shake);
-      car_autopilot(0);
+      car_autopilot(p == 0 && freecam_auto() == FC_AUTO_PILOT);
       car_update(&G.local_car[p], &in);
       G.local_car[p].lamp_tick++;
       junction_step_slot(p, &G.local_car[p].race, G.local_car[p].race.play_state == 2 && G.local_car[p].race.countdown <= 0.0f);
@@ -8103,8 +8283,8 @@ static void local_race_frame(float dt) {
 
   /* Audio: in 1P Full-Screen NPC Versus drive P1 only; in 2P-4P split-screen give every
    * viewport its own engine, gear shift, turbo, blow-off valve, backfire & rev tone with stereo pan. */
-  if (G.local_paused || G.local_phase == 5) {
-    snd_quiet();
+  if (G.local_paused || G.local_phase == 5 || freecam_frozen()) {
+    snd_quiet(); /* (a frozen Free Cam scene: nothing but the music) */
   } else if (G.local_full_1p || G.local_n <= 1) {
     snd_split_clear();
     snd_car_mute(G.local_menu[0].finish || (G.local_car[0].race.play_state == 2 && G.local_car[0].race.countdown <= 0.0f && G.local_car[0].race.remain <= 0.0f));
@@ -8164,11 +8344,12 @@ static void local_race_frame(float dt) {
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
+    if (p == 0 && freecam_active()) freecam_apply(&G.local_car[0]);
     const car_state *c = &G.local_car[p];
     float aspect = (float)rv_w / (float)rv_h;
     float ref_aspect = aspect < (4.0f / 3.0f) ? aspect : (4.0f / 3.0f);
     float fovy = 2.0f * atanf(tanf(c->cam_fov * 0.5f) / ref_aspect);
-    if (CAM_CYCLE_VIEW[G.local_cam[p] % CAM_CYCLE_COUNT] == CAR_VIEW_ROOF && G.menu.roof_fov > 0 && G.menu.roof_fov < MENU_ROOF_FOVS)
+    if (local_view_roof(p) && G.menu.roof_fov > 0 && G.menu.roof_fov < MENU_ROOF_FOVS)
       fovy = MENU_ROOF_FOV[G.menu.roof_fov] * ((float)M_PI / 180.0f);
     mat4 proj = mat4_perspective(fovy, aspect, c->cam_near, G.view_far);
     mat4 view;
@@ -8295,7 +8476,10 @@ static void local_race_frame(float dt) {
     G.local_hud[p].screen_w = 1024.0f;
     G.local_hud[p].screen_h = 768.0f;
     hud_rival_view(view.m, proj.m);
-    if (c->race.state == CAR_RACE_RUN && !G.local_menu[p].finish) {
+    if (p == 0 && freecam_active()) {
+      freecam_capture(dt);
+      freecam_draw();
+    } else if (c->race.state == CAR_RACE_RUN && !G.local_menu[p].finish) {
       hud_draw(&G.local_hud[p], c, &G.local_last_in[p], G.fps);
     } else {
       menu_wide(v_edge);
@@ -8725,6 +8909,23 @@ static void app_frame_body(float dt) {
     G.paused = 1;
     hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h); /* let go of the pedals and the wheel */
     menu_pause_open(&G.menu);
+    G.menu.pause.free_cam = freecam_available(); /* (Full, a race of one's own: the FREE CAM pill) */
+  }
+  { /* test: MT3DX_FREECAM=<frame>[:mode[:moving[:hidden]]] opens the Free Cam at a race's frame n (mode 0 drone, 1 orbit, 2 follow) */
+    static int ff = -2, fmode, fmoving, fhidden;
+    if (ff == -2) {
+      const char *e = getenv("MT3DX_FREECAM");
+      ff = e ? atoi(e) : 0;
+      if (e && strchr(e, ':')) {
+        const char *q = strchr(e, ':') + 1;
+        fmode = atoi(q);
+        if (strchr(q, ':')) fmoving = atoi(strchr(q, ':') + 1), fhidden = strchr(strchr(q, ':') + 1, ':') ? atoi(strchr(strchr(q, ':') + 1, ':') + 1) : 0;
+      }
+    }
+    if (ff > 0 && !movie && !freecam_active() && !G.paused && G.race_frames == ff && G.car.race.state == CAR_RACE_RUN && freecam_available()) {
+      freecam_enter();
+      freecam_test(fmode, fmoving, fhidden, getenv("MT3DX_FREECAM_AUTO") ? atoi(getenv("MT3DX_FREECAM_AUTO")) : 0);
+    }
   }
   { /* test: MT3DX_LEAVE_AFTER=n leaves a race for the menus after n seconds, as the pause menu's YES does (races on end, one after another with MT3DX_SCRIPT) */
     static int after = -1;
@@ -8786,6 +8987,21 @@ static void app_frame_body(float dt) {
       return;
     }
     if (r == MENU_RESUME) G.paused = 0, G.hud.pause_pressed = 0;
+    if (r == MENU_FREECAM) {
+      G.paused = 0, G.hud.pause_pressed = 0;
+      freecam_enter();
+    }
+  }
+  if (freecam_active()) { /* the Free Cam: its controls once a frame, frozen or not; it closes with the race's run */
+    if (G.car.race.state != CAR_RACE_RUN || G.menu.finish || G.in_menu || G.vs_race || G.local_phase != 0) {
+      freecam_leave(0);
+    } else {
+      freecam_step(dt, &G.car, G.menu.axis_raw);
+      const char *note = freecam_take_toast();
+      if (note) cam_toast_text(note);
+      if (freecam_frozen()) snd_quiet();
+      if (freecam_take_exit()) freecam_leave(1);
+    }
   }
   /* the race's end, FINISH or TIME UP over the race running on, then white: the menus */
   /* (a story race's goal holds the finish's count while the rival's last line is up: goal_hold below) */
@@ -8832,6 +9048,7 @@ static void app_frame_body(float dt) {
   G.hud.ax_gas = bind_axis_value(BA_GAS, G.hud.ax_raw);
   G.hud.ax_brake = bind_axis_value(BA_BRAKE, G.hud.ax_raw);
   hud_input(&G.hud, &in);
+  if (freecam_active()) memset(&in, 0, sizeof in); /* (the pad and keys fly the camera: the car is driven by AUTO or left to coast) */
   { /* test: MT3DX_ROOF=1 starts in the roof view; MT3DX_CAM=0..7 starts in ARCADE/DYNAMIC/ACTION/NOHESI/DRIFT/DRONE/HOOD/BUMPER */
     static int roof_done;
     if (getenv("MT3DX_ROOF") && !roof_done && app_racing()) roof_done = 1, G.camera = CAM_CYCLE_COUNT - 1, car_view(CAR_VIEW_ROOF);
@@ -8903,7 +9120,7 @@ static void app_frame_body(float dt) {
   }
   /* the first frames' dt holds the race start and its first draw, not driving time */
   if ((steps < 1 && !fast_display && !(car_lab_get()->active && car_lab_get()->sim_speed < 0.95f)) || G.race_frames < 2) steps = 1;
-  if (G.paused && !G.vs_race) steps = 0; /* a versus runs on with the others under it */
+  if ((G.paused && !G.vs_race) || freecam_frozen()) steps = 0; /* a versus runs on with the others under it */
   G.car.lamp_tick += (unsigned)steps;
   if (G.period_in > 0) G.period_in -= steps;
   if (movie) { /* clRaceThread::race: the movie's frames, then the race */
@@ -8979,35 +9196,26 @@ static void app_frame_body(float dt) {
       if (warp == -2) warp = getenv("MT3DX_WARPTEST") ? atoi(getenv("MT3DX_WARPTEST")) : -1;
       if (warp > 0 && G.race_frames == warp && i == 0) fprintf(stderr, "warp test: car_reset at frame %d\n", warp), car_reset(&G.car);
     }
-    if (G.vs_race && G.menu.vs.ai_driver > 0 && !G.paused) {
-      car_road_info road;
-      car_read_road(&road);
-      car_ai_obs obs[CAR_AI_MAX_OBS];
-      int n_obs = car_read_traffic_road(obs, CAR_AI_MAX_OBS);
-      if (road.valid) {
-        const float *b = G.car.body;
-        for (int k = 0; k < G.n_rival && k < CAR_RIVALS && n_obs < CAR_AI_MAX_OBS; ++k) {
-          if (!G.car.rival_shown[k]) continue;
-          const float *rb = G.car.rival_body[k];
-          float rx = (rb[12] - b[12]) * 0.1f, ry = (rb[13] - b[13]) * 0.1f, rz = (rb[14] - b[14]) * 0.1f;
-          float dz = rx * b[8] + ry * b[9] + rz * b[10];
-          float dx = -(rx * b[0] + ry * b[1] + rz * b[2]);
-          if (fabsf(dz) < 150.0f) {
-            obs[n_obs].odo = road.odo + dz * 1000.0f;
-            obs[n_obs].sx = road.sx + dx * 1000.0f;
-            obs[n_obs].speed_mps = sqrtf(G.car.rival_effect[k].vel[0] * G.car.rival_effect[k].vel[0] +
-                                         G.car.rival_effect[k].vel[2] * G.car.rival_effect[k].vel[2]);
-            obs[n_obs].half_w_mm = 940.0f;
-            obs[n_obs].len_mm = 4600.0f;
-            obs[n_obs].kind = 1;
-            obs[n_obs].seat = 1 + k;
-            n_obs++;
-          }
-        }
-      }
+    if (freecam_auto() == FC_AUTO_CPU && !(G.vs_race && G.menu.vs.ai_driver > 0)) { /* the Free Cam's AUTO: CPU, the versus AI driver's step on its own slot */
       car_input ai_in;
       float tsx = 0.0f, bias = 0.0f, urg = 0.0f;
-      ai_step(&G.vs_ai, &G.car, &road, obs, n_obs, &ai_in, &tsx, &bias, &urg);
+      if (G.fc_ai_diff != freecam_cpu_diff()) {
+        G.fc_ai_diff = freecam_cpu_diff();
+        ai_reset(&G.fc_ai, 0, G.fc_ai_diff, 0, (unsigned)time(NULL) ^ 0xFC0A1u);
+        G.fc_gas = 0.0f;
+      }
+      ai_drive(&G.fc_ai, &ai_in, &tsx, &bias, &urg);
+      /* the gas eased (up slower than down), so the CPU does not snap it on and off (the exhaust and turbo sounds); the brake is as it asks */
+      G.fc_gas += fminf(0.05f, fmaxf(-0.1f, ai_in.throttle - G.fc_gas));
+      ai_in.throttle = G.fc_gas;
+      car_set_ai_pilot(1, tsx, bias, urg);
+      car_autopilot(0);
+      car_update(&G.car, &ai_in);
+      car_set_ai_pilot(0, 0.0f, 0.0f, 0.0f);
+    } else if (G.vs_race && G.menu.vs.ai_driver > 0 && !G.paused) {
+      car_input ai_in;
+      float tsx = 0.0f, bias = 0.0f, urg = 0.0f;
+      ai_drive(&G.vs_ai, &ai_in, &tsx, &bias, &urg);
       car_set_ai_pilot(1, tsx, bias, urg);
       car_autopilot(0);
       car_update(&G.car, &ai_in);
@@ -9022,7 +9230,7 @@ static void app_frame_body(float dt) {
       }
     } else {
       car_set_ai_pilot(0, 0.0f, 0.0f, 0.0f);
-      car_autopilot(G.paused && G.vs_race); /* (a versus runs on under its pause menu: the pilot drives it) */
+      car_autopilot((G.paused && G.vs_race) || freecam_auto() == FC_AUTO_PILOT); /* (a versus runs on under its pause menu: the pilot drives it; so does the Free Cam's AUTO: PILOT) */
       car_update(&G.car, &in);
     }
     pend_up = pend_down = pend_gear = 0;
@@ -9109,7 +9317,7 @@ static void app_frame_body(float dt) {
     }
     if (G.car.race.play_state != 9) G.ten_beaten_on = 0;
   }
-  if (!G.paused && !frozen && !movie) snd_update(&G.car, &in, dt);
+  if (!G.paused && !frozen && !movie && !freecam_frozen()) snd_update(&G.car, &in, dt); /* (a frozen Free Cam scene: nothing but the music) */
   /* the 10-in-a-row's car sound: off from the start and from each beaten rival, back on a little after the 2 of the next countdown (the 2 shows from 2.9 s left); after the
    * last rival it stays off till the menus */
   if (G.n_ten && !G.in_menu) {
@@ -9275,7 +9483,7 @@ static void app_frame_body(float dt) {
   double t1 = now_ms();
 
   /* smooth motion: the poses drawn are the blend between the last two steps (put back below) */
-  G.interp_alpha = G.interp && pose_prev_ok && !G.paused && !frozen && !G.goal_hold ? G.interp_acc : 1.0f; /* (the roof view too: its camera is blended without its shake, which is put back on as the newest step has it, car_cam_split) */ /* (a movie's cameras and cars too: its cuts are jumps, left as they are) */
+  G.interp_alpha = G.interp && pose_prev_ok && !G.paused && !freecam_frozen() && !frozen && !G.goal_hold ? G.interp_acc : 1.0f; /* (the roof view too: its camera is blended without its shake, which is put back on as the newest step has it, car_cam_split) */ /* (a movie's cameras and cars too: its cuts are jumps, left as they are) */
   if (G.interp_alpha < 1.0f) {
     car_pose blended;
     pose_get(&G.car, &pose_real);
@@ -9291,6 +9499,7 @@ static void app_frame_body(float dt) {
     spark_blend((const float(*)[3])shift, G.interp_alpha);
   }
 
+  if (freecam_active()) freecam_apply(&G.car);
   draw_backmirror(&G.car, movie);
 
   /* render: into the radial blur's texture while the camera asks for it (or the sharpening) */
@@ -9544,6 +9753,9 @@ static void app_frame_body(float dt) {
     /* its last 20 frames fade out (clRaceThread::race: getFade), the race fades in from it */
     float left = G.movie_len - G.movie_frame;
     if (G.movie_fade && left < MOVIE_FADE) hud_fade(&G.hud, fade_grey(G.movie_fade), 1.0f - left / MOVIE_FADE);
+  } else if (freecam_active()) {
+    freecam_capture(dt);
+    freecam_draw();
   } else if (c->race.state == CAR_RACE_RUN && !c->cinematic) hud_draw(&G.hud, c, &in, G.fps);
   else if (!c->cinematic) menu_finish_warm(G.n_ten ? 3 : G.vs_race || (G.rival >= 0 && G.menu.game == MENU_GAME_STORY) ? 2 : c->race.state == CAR_RACE_GOAL);
   /* a story race's goal (issue 11): the 1.5 s before the result, the screen negated with the win's or the loss's line and its face */
@@ -9657,6 +9869,10 @@ void app_frame(float dt) {
 void app_quit_overlay(void) { quit_draw(); }
 
 int app_back_key(const char *key) {
+  if (freecam_active()) { /* the phone's back: out of the Free Cam */
+    freecam_request_exit();
+    return 0;
+  }
   if (G.local_phase == 4 && !G.local_paused) { /* Local Multi / NPC Versus race: open pause menu */
     G.local_paused = 1, G.local_pause_by = 0, G.local_pause_sel = 0;
     return 0;

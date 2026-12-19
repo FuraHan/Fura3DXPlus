@@ -607,9 +607,11 @@ static void sp_reset(void);
 static int AUTOP;
 static float AUTOP_V;
 static float autop_speed; /* (car_update's last speed, m/s) */
+static float autop_gas;   /* the pilot's gas, as last given */
 void car_autopilot(int on) {
   if (on && !AUTOP) AUTOP_V = fmaxf(autop_speed, 15.0f), fprintf(stderr, "versus: paused, the pilot drives at %.0f km/h\n", (double)AUTOP_V * 3.6);
   if (!on && AUTOP) fprintf(stderr, "versus: the pause is left, the car is back in hand at %.0f km/h\n", (double)autop_speed * 3.6);
+  if (on && !AUTOP) autop_gas = 0.0f;
   AUTOP = on != 0;
 }
 /* A versus' other cars' crashes: their packets carry no hit, so a car whose speed stays 8 m/s or more under what it was (the highest of 12 steps before the last 8) is a crash for
@@ -1907,6 +1909,10 @@ static void cam_build_lookat(float V[16], float eye_out[3], const float eye[3], 
   V[15] = 1.0f;
   eye_out[0] = eye[0]; eye_out[1] = eye[1]; eye_out[2] = eye[2];
 }
+
+#ifndef FURA_LITE
+void car_cam_lookat(float V[16], float eye_out[3], const float eye[3], const float at[3], const float up[3]) { cam_build_lookat(V, eye_out, eye, at, up); }
+#endif
 
 static void lab_scale_cam(car_state *c) {
   /* Experimental Lab: scale camera eye around the car's ground origin by LAB.car_scale
@@ -3284,7 +3290,11 @@ void car_update(car_state *c, const car_input *in) {
     if (getenv("WMMT_PILOT_BIAS")) WF(P.gin, MF(P.gin) + (float)atof(getenv("WMMT_PILOT_BIAS"))); /* test: a steady steering offset, to hug a lane */
   }
 #endif
-  if (AUTOP) WF(P.gin + 4, c->speed < AUTOP_V ? 1.0f : 0.0f), WF(P.gin + 8, 0.0f); /* (held at the speed it had) */
+  if (AUTOP) { /* (held at the speed it had: the gas follows the shortfall and moves at a limited rate, so it never snaps on and off (the exhaust and turbo sounds) */
+    const float want = fminf(1.0f, fmaxf(0.0f, (AUTOP_V - c->speed) * 0.3f));
+    autop_gas += fminf(0.025f, fmaxf(-0.05f, want - autop_gas));
+    WF(P.gin + 4, autop_gas), WF(P.gin + 8, 0.0f);
+  }
   else if (lab_test_on && car_sim_active() == 0 && (lab_test_gas || lab_test_steer != 0.0f)) {
     WF(P.gin, -lab_test_steer);
     WF(P.gin + 4, lab_test_gas ? 1.0f : 0.0f);

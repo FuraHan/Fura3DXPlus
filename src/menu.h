@@ -44,7 +44,10 @@ typedef struct {
   int card_t;      /* frames since the card came to rest */
   int go;          /* the slide ends in deciding the other card (it was tapped) */
   int deciding;    /* frames left of the decided card, then of the fade out (YES) or to white (NO) */
-  int act_dx, act_ok, act_back; /* the controls pressed since the last step (menu_action) */
+  int act_dx, act_ok, act_back, act_dy; /* the controls pressed since the last step (menu_action; act_dy only with the FREE CAM pill) */
+  int free_cam;    /* Full: the FREE CAM pill under the box (a single player race, app.c sets it after opening) */
+  int pill;        /* the pill is the one chosen (down from the discs, up back to them) */
+  int to_cam;      /* the pill was decided: the box fades like CONTINUE's, then MENU_FREECAM */
   int tap;                      /* the pointer's tap since the last step, and where (the pause's adapter turns it into menu_in) */
   float tap_x, tap_y;
 } menu_pause;
@@ -782,7 +785,7 @@ int menu_exit_requested(const menu_state *m);
  * over), MENU_LEAVE once EXIT is decided and the screen is white. Then the
  * menus are back on the race's last menu, the time zone and BGM select, coming out of
  * the white. */
-enum { MENU_PAUSED, MENU_RESUME, MENU_LEAVE, MENU_RESTART, MENU_NEW_RACE };
+enum { MENU_PAUSED, MENU_RESUME, MENU_LEAVE, MENU_RESTART, MENU_NEW_RACE, MENU_FREECAM /* the FREE CAM pill decided, the box faded (Full) */ };
 int menu_pause_update(menu_state *m, float dt);
 /* Draws it over the race (needs no 3D). */
 void menu_pause_draw(const menu_state *m);
