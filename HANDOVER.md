@@ -37,7 +37,8 @@ Each session's entry lives in [`docs/fura/SESSION_LOG.md`](docs/fura/SESSION_LOG
   - Try GTA SA LV/SF/Country/All.
   - Possible follow-ups: per-surface grip (`N.surf` is tracked but not fed to the tyres), and a wall normal from the mesh for one-sided faces.
 - Device-test the Android armv7 APK (32-bit phone / TV box), Android TV remote-only navigation, the ES 2 fallback (ideally a Mali-400 / Adreno 3xx), and an arm64 regression check.
-- Switch A/B of `lean_barriers.txt` (perf CSV + large DLC map load time, watch for white textures / missing reflections). Make it the default if clean.
+- **Big DLC map load time on Switch:** works (D1-D3 passed) but `gtasa_all` fills in slowly at 4 MB a frame (`FR_STEP_BYTES`). Ideas: a bigger step on Switch, nearest chunks first, or R3 (background loader).
+- Switch A/B of `lean_barriers.txt`, now only R1 (the per-frame copy barriers): perf CSV, watch for missing reflections. Make it the default if clean.
 - Hardware-verify the Switch fixes (white UI, DLC map textures, route indicator; see "Switch fixes" in `docs/fura/SESSION_LOG.md`).
 - P2P online NAT traversal deferred by the user.
 - Runtime optimizations still planned (see `docs/dev/OPTIMIZATION.md`): R3 Switch background loader, R4 menu sprite pre-warm, A2 Android no-VAO path.

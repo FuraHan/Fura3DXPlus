@@ -146,3 +146,10 @@ Headless: `MT3DX_AUTOSTART=1 MT3DX_LOCAL_TEST=2:npc_race MT3DX_REPLAY=330:3:2 MT
 | G1 | Switch, game run as an application: Free Cam, take a photo | Toast `PHOTO SAVED TO THE GALLERY`; the photo is in the Album |
 | G2 | Switch, run from the hbmenu applet | Toast `PHOTO SAVED (NOT IN THE GALLERY)`; the PNG is in `captures/photos` |
 | G3 | Android 10+, take a photo | In the gallery under `Pictures/Fura3DXPlus` |
+
+### Big DLC maps on Switch (v1.3.2) **HW**
+| # | Step | Expected |
+|---|---|---|
+| D1 | Switch: FREE DRIVE > `gtasa_ls` | No crash; the car can drive at once, the map fills in around it over a few seconds; the log ends its load with `freeroam: the map is all uploaded (frame N)` |
+| D2 | Switch: FREE DRIVE > `gtasa_all` (the whole state) | The same; textures are not white |
+| D3 | Switch: a stock city, then a GTA map, then a stock city again | No crash, no white textures, no missing reflections |

@@ -1200,7 +1200,12 @@ int main(int argc, char **argv) {
       rename(lp, pp);
     }
     snprintf(P.log_file, sizeof P.log_file, "%s", lp);
-    if (freopen(lp, "w", stderr)) setvbuf(stderr, log_buf, _IOFBF, sizeof log_buf);
+    if (freopen(lp, "w", stderr)) {
+      char sp[1200];
+      snprintf(sp, sizeof sp, "%s/synclog.txt", P.save_dir); /* debugging a crash: an empty synclog.txt in the save folder writes every line at once (slow, keeps the last lines) */
+      if (file_exists(sp)) setvbuf(stderr, NULL, _IOLBF, 0);
+      else setvbuf(stderr, log_buf, _IOFBF, sizeof log_buf);
+    }
   }
 
 #ifdef FURA_LITE

@@ -282,6 +282,7 @@ static struct {
   col_world fr_col;
   int fr_active;
   int fr_custom_map;
+  int fr_streamed; /* the custom map is all in GL (it is uploaded a little each frame: fr_stream_step) */
   int fr_spawn_idx;
   char fr_pack_id[64];
   int flash_on; /* a headlight flash (three blinks) is running */
@@ -3225,6 +3226,15 @@ static void freecam_capture(float dt) {
 int app_freecam_active(void) { return freecam_active(); }
 void app_freecam_key(int k, int down) { freecam_key(k, down); }
 void app_freecam_mouse(float dx, float dy, float wheel) { freecam_mouse(dx, dy, wheel); }
+
+/* a custom map's next few MB into GL each frame: a big map (GTA SA's whole state is ~400 MB) in one go froze the
+ * game for its whole load; a frame at a time it fills in around the car while the car can already drive */
+#define FR_STEP_BYTES (4u << 20)
+static void fr_stream_step(void) {
+  if (!G.fr_custom_map || G.fr_streamed) return;
+  G.fr_streamed = wpk_upload(&G.fr_track, FR_STEP_BYTES);
+  if (G.fr_streamed) fprintf(stderr, "freeroam: the map is all uploaded (frame %d)\n", G.race_frames);
+}
 
 static void freeroam_cleanup(void) {
   car_custom_map_detach();
@@ -6321,7 +6331,8 @@ static void menu_frame(float dt, double frame_start) {
       const char *wpk_rel = (G.menu.fr_tod && pk->wpk_night[0]) ? pk->wpk_night : pk->wpk_day;
       snprintf(wpk_p, sizeof wpk_p, "%s/%s", pk->dir, wpk_rel);
       snprintf(wcl_p, sizeof wcl_p, "%s/%s", pk->dir, pk->wcl);
-      if (wpk_load(&G.fr_track, wpk_p) == 0 && col_load(&G.fr_col, wcl_p) == 0) {
+      fprintf(stderr, "freeroam: loading custom map %s (%s)\n", pk->id, wpk_rel);
+      if (wpk_open(&G.fr_track, wpk_p) == 0 && col_load(&G.fr_col, wcl_p) == 0) {
         G.fr_track.two_sided = 1; /* Custom maps & imported worlds may contain double-sided foliage/fences/roads */
         const cardb_color *col = chosen_color();
         int power = 0, handling = 0;
@@ -6329,7 +6340,7 @@ static void menu_frame(float dt, double frame_start) {
         car_spec spec = { (unsigned)col->type, col->gears, { 0 }, (int)CARDB_TYRES[col->pack][6], power, handling };
         for (int i = 0; i < 6; ++i) spec.tyres[i] = CARDB_TYRES[col->pack][i];
         load_pause();
-        wpk_upload(&G.fr_track, (size_t)-1);
+        G.fr_streamed = 0; /* (the map goes up a few MB a frame from the first one: fr_stream_step) */
         pack_load_now(col->pack, col->paint != 0);
         int sp_i = (G.menu.fr_spawn >= 0 && G.menu.fr_spawn < pk->n_spawns) ? G.menu.fr_spawn : 0;
         const float def_pos[3] = { 0.0f, 2.0f, 0.0f };
@@ -9594,6 +9605,7 @@ static void app_frame_body(float dt) {
     glClear(GL_DEPTH_BUFFER_BIT);
   }
   SEG_END(SEG_SKY);
+  fr_stream_step();
   set_car_light(&G.rp, &CAR_LIGHT[G.track_city][G.track_zone], &view);
   render_begin(&G.rp);
   for (int pass = 0; pass < WPK_PASSES; ++pass) {

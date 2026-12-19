@@ -70,15 +70,16 @@ Audit date: 2026-12-18 (after `v1.3.1`). Numbers were measured on a 16-thread Li
   - After it, `DkBarrier_Primitives` with `DkInvalidateFlags_Image`, so later draws see the new texels.
 - **Risk:** these full barriers were added as part of the white-texture fix, which is still unverified on hardware ([`HANDOVER.md`](../../HANDOVER.md)). Narrow them only after that fix is confirmed, and compare a `DEBUG_BENCH` run (`build.py switch --debug`, `tools/compare_switch_perf.py`) before and after.
 
-### R2 — Upload barriers (Implemented, off by default)
+### R2 — Upload barriers (Implemented, always on)
 - **Evidence:** the texture upload path (the buffer-to-image copy used for uploads) ends with `DkBarrier_Full` plus an image, descriptor and L2 invalidate. The GTA SA full map has ~6k textures, so that is ~6k pipeline drains during loading.
 - **Proposal:** record a `pending_upload` flag and emit **one** barrier in `sync_state_before_draw()`, before the next draw or blit that may read a texture.
 - **Verify:** load time of a large `.F3DLC` map, and no white textures.
+- **Now always on (2026-12-19):** the full barrier after each upload (every mip level of every texture) hung the GPU when a GTA SA map streamed in: about 1250 drains plus L2 flushes in one command list, then the system closed the game with no deko3d error. One texture a frame worked. `upload_barrier()` now always defers; `lean_barriers.txt` only switches R1.
 
-**R1 + R2 status:** both are implemented behind one runtime toggle, so they can be A/B tested on hardware without a rebuild:
+**R1 status** (R2 is always on, see above): implemented behind a runtime toggle, so it can be A/B tested on hardware without a rebuild:
 - Put an empty `lean_barriers.txt` next to the `.nro`. `dkgl_set_lean_barriers()` is called from `main_switch.c`.
-- How the toggle works: `upload_barrier()` / `flush_uploads()` defer the upload barrier, and the copy uses Fragments/Primitives barriers.
-- With the file absent, the code paths are byte-for-byte the old full barriers.
+- How the toggle works: the copy uses Fragments/Primitives barriers.
+- With the file absent, the copy keeps the old full barriers.
 - Steps: [`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md) §5. Make it the default only after a clean A/B.
 
 ### R3 — Switch background loader (Theoretical / Planned)
@@ -124,7 +125,7 @@ Audit date: 2026-12-18 (after `v1.3.1`). Numbers were measured on a 16-thread Li
 
 ### Switch
 - **Measured** ([`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md)): draw ~1.7 ms + physics ~2.7 ms, locked at 60 FPS (4P: 60.0 / 59.8 1% low).
-- **What remains:** load-time hitches (R2, R3) and GPU pipeline drains (R1). R1 and R2 are ready to A/B test with `lean_barriers.txt`.
+- **What remains:** load-time hitches (R2, R3) and GPU pipeline drains (R1). R1 is ready to A/B test with `lean_barriers.txt`; R2 is always on.
 
 ---
 

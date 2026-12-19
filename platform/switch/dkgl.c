@@ -198,6 +198,10 @@ static struct {
   DkMemBlock cmd_mem[FB_N];
   DkMemBlock cmd_extra[16];
   int n_cmd_extra;
+  /* a submitted frame's extra command blocks, freed only once its fence says the GPU is done with them
+   * (freeing them at the next frame's start, while the GPU still read them, faulted a frame with big uploads) */
+  DkMemBlock cmd_retired[FB_N][16];
+  int n_cmd_retired[FB_N];
   DkMemBlock ubo_mem[FB_N];
   uint8_t *ubo_cpu[FB_N];
   DkGpuAddr ubo_gpu[FB_N];
@@ -304,6 +308,7 @@ static void cmdbuf_add_mem_cb(void *user, DkCmdBuf cmdbuf, size_t minReqSize) {
   size_t sz = ALIGN_UP(minReqSize < CMD_MEM_SZ ? CMD_MEM_SZ : minReqSize, DK_MEMBLOCK_ALIGNMENT);
   if (D.n_cmd_extra >= 16) {
     fprintf(stderr, "dkgl: cmdbuf overflow\n");
+    fflush(stderr);
     return;
   }
   DkMemBlockMaker mm;
@@ -411,18 +416,18 @@ static void drain_defer_slot(int s) {
   D.n_tex_defer[s] = 0;
 }
 
-/* LEAN BARRIERS (off by default; dkgl_set_lean_barriers, from a lean_barriers.txt beside the .nro): A/B test of
- * docs/dev/OPTIMIZATION.md R1 + R2.
+/* LEAN BARRIERS (docs/dev/OPTIMIZATION.md): R2, the upload barriers, always on since the GTA map hang; R1, the copy
+ * barriers, off by default (dkgl_set_lean_barriers, from a lean_barriers.txt beside the .nro).
  *  - texture uploads mark one pending barrier, flushed once before the next draw, blit, copy, mipmap or read-back,
  *    instead of a full GPU drain after every upload (a big DLC map uploads thousands of textures);
  *  - glCopyTexSubImage2D (every frame: the reflections, the side strips) waits only for the fragments before the blit
  *    and only for the primitives after it, instead of two full drains. */
 static int lean_barriers, upload_pending;
 void dkgl_set_lean_barriers(int on) { lean_barriers = on != 0; }
-static void upload_barrier(void) {
-  if (lean_barriers) { upload_pending = 1; return; }
-  dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_Descriptors | DkInvalidateFlags_L2Cache);
-}
+/* R2 is always on: a full drain + L2 flush after every upload (each mip level of each texture) put about 1250 of them
+ * in one command list when a GTA map streamed 156 textures in a frame, and the GPU hung till the system closed the
+ * game (no deko3d error). The uploads write different images, so one barrier before their first use is enough. */
+static void upload_barrier(void) { upload_pending = 1; }
 static void flush_uploads(void) {
   if (!upload_pending) return;
   upload_pending = 0;
@@ -437,6 +442,10 @@ static void flush_midframe(void) {
   for (int s = 0; s < FB_N; ++s) drain_defer_slot(s);
   for (int i = 0; i < D.n_cmd_extra; ++i) dkMemBlockDestroy(D.cmd_extra[i]);
   D.n_cmd_extra = 0;
+  for (int s = 0; s < FB_N; ++s) {
+    for (int i = 0; i < D.n_cmd_retired[s]; ++i) dkMemBlockDestroy(D.cmd_retired[s][i]);
+    D.n_cmd_retired[s] = 0;
+  }
   dkCmdBufClear(D.cmdbuf);
   dkCmdBufAddMemory(D.cmdbuf, D.cmd_mem[D.slot], 0, CMD_MEM_SZ);
   D.ubo_used = 0;
@@ -455,6 +464,7 @@ static uint32_t vtx_alloc(uint32_t sz, uint32_t align, uint8_t **cpu_out, DkGpuA
     flush_midframe();
     off = 0;
   }
+  if (sz > VTX_MEM_SZ) { fprintf(stderr, "dkgl: an upload of %u bytes is past the %u-byte staging ring\n", sz, (unsigned)VTX_MEM_SZ); fflush(stderr); }
   D.vtx_used = off + sz;
   *cpu_out = D.vtx_cpu[D.slot] + off;
   *gpu_out = D.vtx_gpu[D.slot] + off;
@@ -714,7 +724,7 @@ static void destroy_swapchain_images(void) {
 }
 
 static void begin_frame_cmdbuf(void) {
-  for (int i = 0; i < D.n_cmd_extra; ++i) dkMemBlockDestroy(D.cmd_extra[i]);
+  for (int i = 0; i < D.n_cmd_extra; ++i) dkMemBlockDestroy(D.cmd_extra[i]); /* (none after dkgl_present: it retires them) */
   D.n_cmd_extra = 0;
   dkCmdBufClear(D.cmdbuf);
   dkCmdBufAddMemory(D.cmdbuf, D.cmd_mem[D.slot], 0, CMD_MEM_SZ);
@@ -841,6 +851,10 @@ void dkgl_present(void) {
   dkQueueSignalFence(D.queue, &D.fence[D.slot], false);
   D.fence_armed[D.slot] = 1;
   dkQueuePresentImage(D.queue, D.swapchain, D.swap_slot);
+  /* this frame's extra command blocks: kept till its fence is waited on */
+  for (int i = 0; i < D.n_cmd_extra; ++i) D.cmd_retired[D.slot][i] = D.cmd_extra[i];
+  D.n_cmd_retired[D.slot] = D.n_cmd_extra;
+  D.n_cmd_extra = 0;
 
   D.slot = (D.slot + 1) % FB_N;
   if (D.fence_armed[D.slot]) {
@@ -848,6 +862,8 @@ void dkgl_present(void) {
     D.fence_armed[D.slot] = 0;
     drain_defer_slot(D.slot);
   }
+  for (int i = 0; i < D.n_cmd_retired[D.slot]; ++i) dkMemBlockDestroy(D.cmd_retired[D.slot][i]);
+  D.n_cmd_retired[D.slot] = 0;
   D.swap_slot = dkQueueAcquireImage(D.queue, D.swapchain);
   begin_frame_cmdbuf();
 }
@@ -862,6 +878,8 @@ void dkgl_destroy(void) {
   dkQueueWaitIdle(D.queue);
   destroy_swapchain_images();
   for (int i = 0; i < D.n_cmd_extra; ++i) dkMemBlockDestroy(D.cmd_extra[i]);
+  for (int s = 0; s < FB_N; ++s)
+    for (int i = 0; i < D.n_cmd_retired[s]; ++i) dkMemBlockDestroy(D.cmd_retired[s][i]);
   for (int i = 0; i < FB_N; ++i) {
     if (D.cmd_mem[i]) dkMemBlockDestroy(D.cmd_mem[i]);
     if (D.ubo_mem[i]) dkMemBlockDestroy(D.ubo_mem[i]);

@@ -1245,6 +1245,7 @@ uint32_t wpk_texture_over(wpk_scene *s, int i, const uint8_t *over, int ow, int 
 int wpk_upload(wpk_scene *s, size_t budget) {
   if (s->next_cube >= s->n_cube && s->next_tex >= s->n_tex && s->next_batch >= s->n_batch) return 1;
   if (s->fd < 0) return 1; /* unreadable: what is in GL stays */
+  glBindVertexArrayOES(0); /* (a bound vertex array would take the pools' index buffers as its own: dkgl keeps the element buffer in it) */
   size_t done = 0;
   for (; s->next_cube < s->n_cube && done < budget; ++s->next_cube) {
     size_t n = cube_upload(s, s->next_cube);
@@ -2548,6 +2549,7 @@ static int box_outside(const mat4 *mvp, const float *lo, const float *hi) {
  * does not draw with these); *bound is the one bound now (0 none). */
 static void bind_batch(const wpk_scene *s, const wpk_batch *b, GLuint *bound) {
   wpk_pool *pl = &s->pools[b->pool];
+  if (!pl->vbo) return; /* (its pool not uploaded yet: no vertex array made from nothing) */
   if (pl->vao) {
     if (*bound != pl->vao) glBindVertexArrayOES(pl->vao);
     *bound = pl->vao;
@@ -2847,6 +2849,7 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
     }
     for (uint32_t i = ch->first; i < ch->first + ch->n; ++i) {
       wpk_batch *b = &s->batches[i];
+      if (!b->count) continue; /* (not uploaded yet: a streamed map's) */
       int blend = b->flags & WPK_BLEND_MASK;
       int kind = blend ? WPK_BLEND : b->cutout && !s->solid ? WPK_CUTOUT : WPK_OPAQUE;
       /* a blended (not added) map batch with a texture's alpha: its solid core (CORE_ALPHA and over) drawn as a cutout too, writing depth, before
@@ -3141,6 +3144,7 @@ static void draw_volume(const wpk_scene *s, const mat4 *mvp) {
     if (ch->group != WPK_SHADOW || box_outside(mvp, ch->lo, ch->hi)) continue;
     for (uint32_t i = ch->first; i < ch->first + ch->n; ++i) {
       const wpk_batch *b = &s->batches[i];
+      if (!b->count) continue;
       bind_batch(s, b, &bound);
       glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
     }
@@ -3278,7 +3282,7 @@ static int chunk_in_reach(const wpk_chunk *ch, const float *eye_local, float mar
  * each, into the pixel the scissor leaves */
 static int warm_batches(wpk_scene *s, const float *eye_local, float margin, int budget, const render_params *p) {
   int warmed = 0;
-  if (!s->warm || !s->n_chunk) return 0; /* not loaded */
+  if (!s->warm || !s->n_chunk || s->next_batch < s->n_batch) return 0; /* not loaded (or still streaming in: its batches' buffers not all made) */
   glEnable(GL_SCISSOR_TEST);
   glScissor(0, 0, 1, 1);
   while (warmed < budget) {

@@ -2,6 +2,14 @@
 
 > Moved out of `HANDOVER.md` so it is not loaded into every agent session. Newest session on top. Keep entries short and factual. Never put copyrighted arcade data, GTA SA files or paths to private dumps here.
 
+### Switch: big DLC maps crashed on load (2026-12-19)
+- **Cause:** commit `d70dd1e` (the white-texture fix) made every texture upload end with `DkBarrier_Full` plus an L2 flush and invalidate. A GTA SA map uploads each mip level of thousands of textures, so one command list held thousands of full drains. The GPU hung until the system closed the game, with no deko3d error in the log. Before `d70dd1e` only 2048 textures fit (the rest white) and the barrier was cheap.
+- **How it was found:** a debug build that uploaded one texture a frame and waited for the GPU after each never crashed. 156 textures in one frame did. The `d70dd1e` build crashed too. Memory, the dkgl limits and single bad textures were ruled out on the way.
+- **Fix:** `upload_barrier()` in `platform/switch/dkgl.c` always defers to one barrier before the next draw, blit, mipmap or read-back (`OPTIMIZATION.md` R2, now always on; `lean_barriers.txt` only switches R1). Custom maps now stream in `FR_STEP_BYTES` (4 MB) a frame (`fr_stream_step` in `app.c`, `wpk_open` + `wpk_upload`); draws skip batches not uploaded yet, `bind_batch` skips pools without buffers, `warm_batches` waits for the stream, and `wpk_upload` unbinds the vertex array first.
+- **Also fixed:** extra command-buffer blocks were destroyed while their frame could still be on the GPU; they now wait for that frame's fence (`cmd_retired`).
+- **Debug aid kept:** an empty `synclog.txt` in the Switch save folder writes the log line by line (slow; keeps the last lines before a crash).
+- **Verified on Switch by the user:** checklist D1-D3 passed (no crash, no white textures). The full GTA SA map loads slowly. The Nagoya road in local multi is no longer blue; what is left looks like the sun's reflection, which the user accepts.
+
 ### Replay, gallery photos, QoL Batch 2, and the renumber (2026-12-19)
 - **NPC Versus is a single-player mode now (user decision):** the replay also works there (`freecam_local_ok()`, seat 0). Seat 0's `car_state` already holds the other seats' cars in its `rival_*` fields, so `replay_record(&G.local_car[0])` records them as they are; `replay_car()` picks `G.local_car[0]` or `G.car`. Test hook: `MT3DX_REPLAY` also works in the local race. The manual checklist (step + expected output) is in `docs/TESTING.md` and every new feature adds to it (rule in `AGENTS.md`).
 - **Renumber:** `v1.3.2` was never built, the last tag is `v1.3.1`. So `v1.3.2` is now Free Cam + Replay + gallery photos + QoL Batch 2, and `v1.3.3` is Tier A routes + Tier B tracks + Tier B polish. `v1.3.4` stays the DLC Kit. Comments, roadmap, `DLC_KIT.md` and handover were renumbered. Older log entries keep the numbers they were written with.
