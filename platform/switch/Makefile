@@ -84,10 +84,10 @@ GFX_LIBS	:=	$(SDL_LIBS) -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lz -lnx -lm -lpthr
 EXCL_CFILES	:=	main_sdl.c net_stub.c dkgl.c dkgl_dksh.c
 endif
 ifeq ($(FURA_LITE),1)
-EXCL_CFILES	+=	ai.c dlc.c collide.c cmapphys.c freecam.c capture.c replay.c
+EXCL_CFILES	+=	ai.c dlc.c track.c collide.c cmapphys.c freecam.c capture.c replay.c
 endif
 APP_AUTHOR	:=	FuraHan
-APP_VERSION	:=	1.3.2
+APP_VERSION	:=	1.3.3
 NACPFLAGS	+=	--titleid=$(APP_TITLEID)
 
 # switch_rules' template discovers .c files only in these directories (not

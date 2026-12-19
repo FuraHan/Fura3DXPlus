@@ -60,6 +60,7 @@ Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **
 | [`ANDROID_ON_DEVICE.md`](ANDROID_ON_DEVICE.md) | Building the entire game directly on an Android device via Termux |
 | [`PI.md`](PI.md) | Raspberry Pi 5 KMS/DRM 480i composite CRT guide |
 | [`INPUT.md`](INPUT.md) | Keyboard, gamepad, steering wheel / FFB, touch, and HUD options reference |
+| [`dev/BUTTON_MAP.md`](dev/BUTTON_MAP.md) | Every key and button already in use (menus, race, fixed, Free Cam): check before binding a new one |
 | [`VERSUS.md`](VERSUS.md) | LAN/Online Versus hosting, netcode, protocol versions, and firewall notes |
 | [`TESTING.md`](TESTING.md) | Headless test hooks (`MT3DX_*`), local multi-client VS testing, C unit tests |
 | [`BUILDS.md`](BUILDS.md) | Known arcade dump builds (Japan vs Export 3DX+), address maps, and engine notes |

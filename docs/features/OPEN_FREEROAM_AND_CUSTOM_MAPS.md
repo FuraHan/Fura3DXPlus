@@ -70,7 +70,7 @@ Custom maps have two physics modes, chosen under **OPTIONS > GAMEPLAY > CUSTOM M
 - The step it can climb in one frame grows with the slope's own climb (3.7 du a frame up a 23° ramp at 190 km/h), so fast ramps are not mistaken for a ledge.
 
 **Rigid chassis (`chassis_ground`):** each wheel follows the ground on its own, then it is held to the car.
-- *Why:* GTA SA meshes are incomplete. The LS airport jump ramps, 4 m tall, have no real side walls. One wheel could ride up a ramp's side edge to 4.8 m while the other three stayed on the tarmac. The arcade's `CTouch` then got a 65° plane, slowed as if on a cliff, and its body stayed rolled over for seconds after all four wheels were back down. This is what the bug video showed.
+- *Why:* some imported meshes are incomplete. A test map's jump ramps, 4 m tall, have no real side walls. One wheel could ride up a ramp's side edge to 4.8 m while the other three stayed on the tarmac. The arcade's `CTouch` then got a 65° plane, slowed as if on a cliff, and its body stayed rolled over for seconds after all four wheels were back down. This is what the bug video showed.
 - *Wheel layout:* worked out once from the first four wheel positions. The nearest wheel is across the axle, the farthest across the car (`wheel_layout`).
 - **Twist:** at most 60 cm off the plane of the other three wheels. Only the wheel farthest from the median moves. A lone high wheel **slips off** (it is asked again, with the ground above the cap out of reach). A lone low wheel **hangs**.
 - **Roll:** at most 35° across an axle. **Pitch:** at most 30° along the car. A low wheel hangs. A high wheel is held down only while it is in the air; on the ground it is climbing a ramp.
@@ -97,9 +97,9 @@ Custom maps have two physics modes, chosen under **OPTIONS > GAMEPLAY > CUSTOM M
 | 60 cm ledge | blocks |
 | 4.5 m jump ramp | about 40 m flight, then lands |
 | dirt hill descent | wheels stay planted |
-| GTA SA Los Santos | drives over terrain and railway tracks, scrapes into an alley |
-| LS airport ramps, 190 km/h along a ramp's side edge (`MT3DX_CMAP_AT=1800,12.9,2541,270`) | was 65° pitch / 34° roll and a stall; now ≤ 10° and on at speed, then climbs the table-top ramp and jumps |
-| LS airport ramps, straight jumps at 110 and 190 km/h | flight attitude held (was nosing down to −52°) |
+| big imported city test map | drives over terrain and railway tracks, scrapes into an alley |
+| big test map jump ramps, 190 km/h along a ramp's side edge (`MT3DX_CMAP_AT=1800,12.9,2541,270`) | was 65° pitch / 34° roll and a stall; now ≤ 10° and on at speed, then climbs the table-top ramp and jumps |
+| big test map jump ramps, straight jumps at 110 and 190 km/h | flight attitude held (was nosing down to −52°) |
 | LS steep street (spawn 1, 120 km/h, steering) | ≤ 29° (was 65° and sliding back) |
 
 **Not tested:** Switch, Android, and how it feels with a real wheel or pad.

@@ -71,10 +71,10 @@ Audit date: 2026-12-18 (after `v1.3.1`). Numbers were measured on a 16-thread Li
 - **Risk:** these full barriers were added as part of the white-texture fix, which is still unverified on hardware ([`HANDOVER.md`](../../HANDOVER.md)). Narrow them only after that fix is confirmed, and compare a `DEBUG_BENCH` run (`build.py switch --debug`, `tools/compare_switch_perf.py`) before and after.
 
 ### R2 — Upload barriers (Implemented, always on)
-- **Evidence:** the texture upload path (the buffer-to-image copy used for uploads) ends with `DkBarrier_Full` plus an image, descriptor and L2 invalidate. The GTA SA full map has ~6k textures, so that is ~6k pipeline drains during loading.
+- **Evidence:** the texture upload path (the buffer-to-image copy used for uploads) ends with `DkBarrier_Full` plus an image, descriptor and L2 invalidate. The big test map has ~6k textures, so that is ~6k pipeline drains during loading.
 - **Proposal:** record a `pending_upload` flag and emit **one** barrier in `sync_state_before_draw()`, before the next draw or blit that may read a texture.
 - **Verify:** load time of a large `.F3DLC` map, and no white textures.
-- **Now always on (2026-12-19):** the full barrier after each upload (every mip level of every texture) hung the GPU when a GTA SA map streamed in: about 1250 drains plus L2 flushes in one command list, then the system closed the game with no deko3d error. One texture a frame worked. `upload_barrier()` now always defers; `lean_barriers.txt` only switches R1.
+- **Now always on (2026-12-19):** the full barrier after each upload (every mip level of every texture) hung the GPU when a big test map streamed in: about 1250 drains plus L2 flushes in one command list, then the system closed the game with no deko3d error. One texture a frame worked. `upload_barrier()` now always defers; `lean_barriers.txt` only switches R1.
 
 **R1 status** (R2 is always on, see above): implemented behind a runtime toggle, so it can be A/B tested on hardware without a rebuild:
 - Put an empty `lean_barriers.txt` next to the `.nro`. `dkgl_set_lean_barriers()` is called from `main_switch.c`.

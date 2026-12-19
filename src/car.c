@@ -239,6 +239,7 @@ static struct {
   int freeroam_unchained;
   int roam_no_traffic; /* car_set_roam_traffic(0): Open Roam without the traffic and the oncoming cars */
   int custom_route_on, custom_area, custom_traffic;
+  int route_fix; /* a Tier A route was set: car_start spreads CTimeKeeper's checkpoints over it (the last is the goal) */
   float custom_start_m, custom_len_m;
   /* Custom Open-World Map overlay on original phys_rc.c CMachine physics */
   int cmap_on;
@@ -1412,6 +1413,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
     WF(cfg + CFG_GOAL, (P.custom_start_m + P.custom_len_m) * 1000.0f);
     W32(cfg + CFG_TA_TRAFFIC, P.custom_traffic ? 1u : 0u);
     P.custom_route_on = 0;
+    P.route_fix = 1;
   } else if (P.freeroam_unchained) {
     WF(cfg + CFG_GOAL, MF(cfg + CFG_DIST) + 1.0e9f);
   }
@@ -2957,6 +2959,12 @@ static void first_frame(car_state *c) {
     c->n_oncomer = 0;
   }
   read_rival(c);
+  if (P.route_fix) { /* a Tier A route: the stage's own checkpoints are for its own length, so the goal would come as a TIME EXTEND at the route's end and the race run on */
+    uint32_t tk = M32(TIME_KEEPER_PTR);
+    int n = tk ? (int)M32(tk + TK_COUNT) : 0;
+    for (int k = 1; k < n; ++k) WF(M32(tk + TK_ODO) + 4u * (uint32_t)k, P.custom_start_m * 1000.0f + P.custom_len_m * 1000.0f * (float)k / (float)(n - 1));
+    P.route_fix = 0;
+  }
 #ifdef WMMT_EGL
   if (getenv("WMMT_TA_GOAL")) { /* test: the checkpoints and the goal (car_start) within this many m */
     uint32_t tk = M32(TIME_KEEPER_PTR);

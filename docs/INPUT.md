@@ -1,5 +1,7 @@
 # Menu input: keyboard, pad, mouse
 
+> Which key or button is already taken (menus, race, fixed keys, Free Cam): [`dev/BUTTON_MAP.md`](dev/BUTTON_MAP.md). Check it before binding a new one.
+
 The arcade's menus were driven by its controls: the **steering** (left, right), the **gas** (decide), the **brake** (back), the
 **shifter** (up, down, and characters of a name) and the **view button** (pages, the music). The port keeps the touch screen
 and the mouse working (the menus began as a touch interface), and puts those controls beside them. A keyboard and a pad press the

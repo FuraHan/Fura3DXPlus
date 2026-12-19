@@ -5,6 +5,18 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.3.3 (2026-12-19)
+
+### DLC courses (Full edition)
+- **`DLC COURSES`** on the time attack's course select (UP or a tap; TAB is the traffic key there): a carousel of course packs ([`CUSTOM_COURSES.md`](docs/features/CUSTOM_COURSES.md)).
+- **Tier A custom routes:** a stretch of a stock city's road (city, area, start, length, time of day, traffic) run by the arcade's own time attack; their name, record boxes and result page are the pack's own, kept in `dlc_times.txt`; the stock C1 records and ranking are untouched. A UI reference for the course HUD and result pages is in `ui-reference/` (47 to 51).
+- **Tier B scratch-built tracks:** a `WPK2` + `WCL2` road on the NATIVE custom-map physics with gates: laps, in-order checkpoints, split deltas against the best lap, best total and best lap kept, pause `RESTART`. The HUD is the arcade time attack's boxes (`LAP n / N` in place of the distance, `TOTAL TIME`, a `LAP TIME` row per lap); the finish ends the race like a goal (`FINISH`, the stock result page with a `SECTION` row per lap, then the menus).
+- **`tools/pack_custom_course.py`:** Tier A manifests, Tier B packs from a `.glb` / `.obj` and `route.json`, and an original sample circuit (`--make-sample`).
+- Test hook `MT3DX_COURSE=<idx>[,<night>]` (with `MT3DX_GOTO=60`); gate test `test/track_test.c`.
+- Docs no longer name third-party games.
+- **Removed:** the `T` key's Open Roam teleport to the next spawn (it clashed with the AT / MT key); the SPAWN pill and `R` (reset to road) stay.
+- New [`docs/dev/BUTTON_MAP.md`](docs/dev/BUTTON_MAP.md): every key and button already in use, to check before binding a new one.
+
 ## v1.3.2 (2026-12-19)
 
 ### Replay, gallery photos and QoL (Full edition, `v1.3.2`)
@@ -60,7 +72,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **No more hops on small bumps:** a wheel's vertical speed comes from the slope under it, not from height jumps. A wheel only leaves the ground when the ground drops away faster than it could fall. Downhills stay planted, and ramps still launch.
 - **Rigid chassis:** the four wheels are held to one car. It twists at most 60 cm, rolls at most 35° and pitches at most 30°. A lone wheel up a ramp's edge slips off, a wheel over a drop hangs, and a wheel pushed under a ramp's slope climbs onto it.
   - In the air the car keeps one attitude.
-  - Fixes the GTA SA airport ramps: the car tilted to 65°, stalled, then drove on rolled over, and nosed down in jumps.
+  - Fixes a test map's tall jump ramps: the car tilted to 65°, stalled, then drove on rolled over, and nosed down in jumps.
   - A ramp's side no longer stops a car head-on.
   - A reset onto a ramp no longer drops the front wheels through it.
 - **Exhaust fire on custom maps:** the backfire used the previous race's car (two pipes on a one-pipe car). It is now set up after the map's car is known.
@@ -77,7 +89,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - The lab's FREE DRIVE no longer inherits Open Roam's rules from an earlier run.
 
 ### Switch
-- **Big DLC maps no longer crash on load** (GTA SA): `dkgl` now always batches the texture-upload barriers (thousands of full GPU drains hung the GPU), and custom maps stream in 4 MB a frame, so you can drive while the map fills in.
+- **Big DLC maps no longer crash on load** (a ~400 MB test map): `dkgl` now always batches the texture-upload barriers (thousands of full GPU drains hung the GPU), and custom maps stream in 4 MB a frame, so you can drive while the map fills in.
 - `dkgl`: optional **lean barriers** (an empty `lean_barriers.txt` next to the `.nro`) now only narrows the per-frame copy barriers. Off by default until it has been A/B tested on hardware.
 
 ---

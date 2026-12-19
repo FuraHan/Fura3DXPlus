@@ -62,7 +62,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_FR_MAP=<map>[,<spawn>[,<night>]]` | with `MT3DX_GOTO=60` (Open Free Roam), launch that map once: 0..4 the stock cities, 5.. the DLC maps in the DLC MAPS order; spawn is the pack's spawn index |
 | `MT3DX_CMAP_LOG=[n]` | custom maps: the car every n frames (default 30). NATIVE: `cmap_nat:` lines with the position, yaw, body pitch/roll in degrees (`pr=`), speed, on-ground flag, surface, wall flag and the four wheels' ground (`wh=`), plus `cmapphys: placed` and `cmapphys: wheels` (the layout) lines; CLASSIC: `cmap_tel:` lines. Open Roam on a stock city: `roam:` lines (position, yaw, speed, area, km left, wall flag, traffic and oncoming cars shown) |
 | `MT3DX_CMAP_HITLOG=1` | NATIVE custom-map physics: every wall face tested (`wseg:` its slice, height and the ground at its foot) and every push out of one (`chit:`) |
-| `MT3DX_CMAP_AT=<x>,<y>,<z>,<yaw>` | custom maps: start there instead of the spawn, in the manifest's units (metres, degrees), e.g. the GTA SA LS airport ramps: `MT3DX_FR_MAP=8,2 MT3DX_CMAP_AT=1800,12.9,2541,270` |
+| `MT3DX_CMAP_AT=<x>,<y>,<z>,<yaw>` | custom maps: start there instead of the spawn, in the manifest's units (metres, degrees), e.g. the big test map's jump ramps: `MT3DX_FR_MAP=8,2 MT3DX_CMAP_AT=1800,12.9,2541,270` |
 | `MT3DX_CMAP_STEER=<steer>[,<from s>[,<for s>]]` | custom maps and Open Roam: a steady analog steer (-1..1) from that many seconds of driving, for that long (with `MT3DX_AUTODRIVE`) |
 | `MT3DX_CMAP_CLASSIC=1` | custom maps use the CLASSIC (projected) physics whatever GAMEPLAY > CUSTOM MAP PHYSICS says |
 | Android: `test.env` in the save folder | `KEY=VALUE` lines set as environment variables at start (`MT3DX_AUTODRIVE`, `MT3DX_AUTODRIVE_KMH`, `WMMT_PILOT*`); the menus are driven with `adb shell input gamepad keyevent`. Delete the file after a test: it makes the car drive itself |
@@ -150,6 +150,22 @@ Headless: `MT3DX_AUTOSTART=1 MT3DX_LOCAL_TEST=2:npc_race MT3DX_REPLAY=330:3:2 MT
 ### Big DLC maps on Switch (v1.3.2) **HW**
 | # | Step | Expected |
 |---|---|---|
-| D1 | Switch: FREE DRIVE > `gtasa_ls` | No crash; the car can drive at once, the map fills in around it over a few seconds; the log ends its load with `freeroam: the map is all uploaded (frame N)` |
-| D2 | Switch: FREE DRIVE > `gtasa_all` (the whole state) | The same; textures are not white |
-| D3 | Switch: a stock city, then a GTA map, then a stock city again | No crash, no white textures, no missing reflections |
+| D1 | Switch: FREE DRIVE > `big_map` | No crash; the car can drive at once, the map fills in around it over a few seconds; the log ends its load with `freeroam: the map is all uploaded (frame N)` |
+| D2 | Switch: FREE DRIVE > `big_map_all` (the whole state) | The same; textures are not white |
+| D3 | Switch: a stock city, then a big test map, then a stock city again | No crash, no white textures, no missing reflections |
+
+### DLC courses (v1.3.3)
+Pack the samples first: `python3 tools/pack_custom_course.py --make-sample fura_test_circuit.F3DLC` and `python3 tools/pack_custom_course.py --tier-a c1_sprint.F3DLC --id c1_sprint --name "C1 Sprint" --city tokyo --area 28 --start-m 1535 --length-m 3000`, then drop both in `dlc/` (Full edition).
+
+| # | Step | Expected |
+|---|---|---|
+| C1 | PC: time attack > course select | A `DLC COURSES (2)` pill above TRAFFIC; UP or a click opens the `DLC COURSES` carousel. Lite has no pill |
+| C2 | Carousel: both cards | `C1 Sprint` shows `TOKYO  3.0 KM`, `Fura Test Circuit` shows `TRACK  3 LAPS`; `NO TIME YET`. `TRAFFIC` pill only on the route; `TIME: DAY / NIGHT` on both |
+| C3 | Launch `C1 Sprint`, drive to the goal | The arcade's time attack on that stretch. The name box over the minimap says `C1 Sprint`; `RECORD TIME` / `YOUR RECORD` are `-'--"---` on a first run (not C1's). The result page says `C1 Sprint`, the Total / Car type / Personal best times are this pack's (equal to the run on a first run), no `Ranking`. `dlc_times.txt` gets `c1_sprint <ms> 0`; the stock ranking and `records/` files are unchanged. A second run shows its best in the record boxes |
+| C4 | Pause > RESTART on the route | The same route again (not the stock course) |
+| C5 | Launch `Fura Test Circuit` | The car starts 15 m before the line; the arcade time attack boxes are up (`LAP 1 / 3` where "till goal" is, `TOTAL TIME`, `LAP TIME`, `RECORD TIME`); the timer starts at the line (0 until then) |
+| C6 | Drive a lap | A gate toast per gate (`+0.34` / `-0.20` from lap 2), `LAP n  m'ss"mmm` at the line; the finished lap stays as a `LAP TIME` row, the lap in progress is the last row |
+| C7 | Finish lap 3 | The race ends: the car's sound stops, the `FINISH` banner, then the stock result page (`Fura Test Circuit`, the pack's best times, a `SECTION n` row per lap, `TOTAL TIME`, `Maximum Speed`, the red record marks on a first or better run), then the menus (press OK). The game does not run on. `dlc_times.txt` has the total and best lap; the carousel card shows `BEST` |
+| C8 | Drive the circuit backwards over the line, or skip a gate | The timer does not start / the lap is not counted |
+| C9 | Pause > RESTART on the circuit | The car is back before the line, the timer cleared, the stored best kept |
+| C10 | **HW** Switch and Android: C1 to C9 with touch and pad | The pill and the carousel respond to taps; the HUD strip is in the safe area; no stutter at gates |

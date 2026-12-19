@@ -9,7 +9,7 @@ into a ready-to-play Fura3DXPlus .F3DLC archive with:
 Usage:
   python3 tools/pack_custom_map.py --make-sample output/dlc_packs/fura_sandbox.F3DLC
   python3 tools/pack_custom_map.py input.obj output.F3DLC --id my_map --name "My Open Map"
-  python3 tools/pack_custom_map.py input.glb output.F3DLC --id gta_ls --name "Los Santos" --spawns spawns.json
+  python3 tools/pack_custom_map.py input.glb output.F3DLC --id big_city --name "Big City" --spawns spawns.json
 """
 import argparse
 import io

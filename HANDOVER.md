@@ -1,17 +1,17 @@
 # HANDOVER — Fura3DXPlus
 
 > **Every agent: read this file first, and update it before you finish any session that changes code, tools or docs.**
-> Keep entries short and factual. Project state, invariants and open items live here; each session's details go in `docs/fura/SESSION_LOG.md`. Never put copyrighted arcade data, GTA SA files or paths to private dumps here.
+> Keep entries short and factual. Project state, invariants and open items live here; each session's details go in `docs/fura/SESSION_LOG.md`. Never put copyrighted arcade data, third-party game files or paths to private dumps here.
 
 ## Project snapshot
 - Fork of Super3DX+ (see `AGENTS.md` / `GEMINI.md` for rules, build commands, platform rules).
 - Remotes: `origin` = FuraHan/Fura3DXPlus (push only when the user asks), `upstream` = smolderyguest/Super3DXPlus (**never push**).
-- Latest tag: `v1.3.1` (Lite edition, Rust Setup GUI, touch parity, Switch deko3d fixes). `v1.3.0` (Open Free Roam, DLC maps) stays as released — never move published tags. Commit only when the user says so, authored solely by the user (no Co-Authored-By).
+- Latest tag: `v1.3.3` (DLC courses: Tier A routes + Tier B tracks; local, not pushed). `v1.3.2` (Free Cam, replay) and `v1.3.1` (Lite edition, Rust Setup GUI, touch parity, Switch deko3d fixes) stay as released. `v1.3.0` (Open Free Roam, DLC maps) stays as released — never move published tags. Commit only when the user says so, authored solely by the user (no Co-Authored-By).
 - Editions: **Full** (default) and **Lite** (`-DFURA_LITE`; `build.py --lite`, or `setup.py --edition lite`; 100% vanilla + core fixes; Switch Title ID `0100F4A03D000001`, Android `com.furahan.fura3dxplus.lite`). Lite must never include Fura-only features/art.
 - Setup GUI: `tools/setup_gui/` (Rust, eframe/egui) → `output/Fura3DXPlus-Setup`; launched by `setup.sh` / `setup.bat` (`--cli` fallback).
 
 ## Hard invariants (easy to break)
-- `output/` is gitignored and is the single shared data/binary tree. Do not commit `output/`, GTA SA material, `src/*db.h`, `src/spriteids.h`, `src/phys/phys_rc.c`, `*.nro`, `*.apk`.
+- `output/` is gitignored and is the single shared data/binary tree. Do not commit `output/`, third-party game assets (test maps stay private), `src/*db.h`, `src/spriteids.h`, `src/phys/phys_rc.c`, `*.nro`, `*.apk`.
 - `phys.img` and the binary must come from the same `gensrc` build (else `rc: bad address`).
 - Switch: touch comes from libnx (`main_switch.c`, `WMMT_DK`); renderer is `platform/switch/dkgl.c` (deko3d GLES2 shim). Descriptor limits: `MAX_TEX 16384`, `MAX_SAMPLERS 256` (deduplicated, `dk_tex.samp_id`).
 - `src/phys/rc_fn.h` is generated (`tools/recomp/mkrcfn.py`, game-derived addresses): never commit. A `phys_rc.o` must be rebuilt when `rc_runtime.h` or `rc_fn.h` change (the build scripts check this), or NATIVE custom-map physics silently does nothing.
@@ -22,6 +22,7 @@
 Each session's entry lives in [`docs/fura/SESSION_LOG.md`](docs/fura/SESSION_LOG.md), newest on top. Read the entries for the area you are working on when a task continues earlier work.
 
 ## Open items / ideas
+- **DLC courses (v1.3.3):** run checklist C1-C10 in `docs/TESTING.md` (Tier A route, Tier B circuit with a pad / wheel, laps, splits, finish, RESTART) and on Switch / Android with touch. Not built: Blender course exporter, sky / fog / lighting, a minimap with the gates, rivals and traffic on tracks, saved splits. Check on hardware that a Tier B finish ends the race (sound off, result page, back to the menus on OK) and that Tier A's result page shows its own name and times. Tier A's `start_m` is metres along the area's own road: check a new route's start by driving it.
 - **Replay in NPC Versus (v1.3.2):** race one, pause, REPLAY; the CPU car must replay too, and CONTINUE must resume the race (checklist N1-N4 in `docs/TESTING.md`).
 - **Replay (v1.3.2):** on PC, race a minute, pause, press REPLAY and check play / pause, `0.5×` `1×` `2×`, the timeline (mouse drag), `FROM START`, the cameras `DRIVEN` / `TRACKSIDE` / `DRONE` / `ORBIT` / `FOLLOW`, and that leaving returns to the pause menu and the race goes on. On Switch and Android do the same with pad and touch. Not built: saved `.f3rep` files and the browser (needs a race-setup snapshot, see `docs/features/REPLAY_SYSTEM.md`).
 - **QoL (v1.3.2):** see `FPS + MS` (debug options), `SPEED UNIT: MPH` on the arcade plate and the touch HUD, the camera distance (`V`) per camera, and `BACK UP SAVE` (the toast and the `backups/` folder) on hardware.
@@ -31,13 +32,13 @@ Each session's entry lives in [`docs/fura/SESSION_LOG.md`](docs/fura/SESSION_LOG
 - **DLC Kit (planned `v1.3.4`):** design only, in `docs/features/DLC_KIT.md`. Nothing is built.
 - **Open Roam:** on hardware, drive a stock city backwards (Switch/Android), toggle TRAFFIC with touch, and try the ends of the non-loop areas going backwards.
 - **Custom map NATIVE physics:**
-  - Hardware-test on Switch and Android: drive the sandbox stairs/ledge/ramp and a GTA SA map, and watch for `rc: bad address` or freezes.
+  - Hardware-test on Switch and Android: drive the sandbox stairs/ledge/ramp and a big test map, and watch for `rc: bad address` or freezes.
   - Tune the feel with a pad and wheel, including the rigid-chassis limits (`TWIST_DU` 6, `ROLL_TAN` 35°, `PITCH_TAN` 30° in `cmapphys.c`).
-  - Re-drive the GTA SA LS airport ramps (the bug video) on hardware.
-  - Try GTA SA LV/SF/Country/All.
+  - Re-drive the big test map's tall jump ramps (the bug video) on hardware.
+  - Try the other big test-map regions and the whole-map load.
   - Possible follow-ups: per-surface grip (`N.surf` is tracked but not fed to the tyres), and a wall normal from the mesh for one-sided faces.
 - Device-test the Android armv7 APK (32-bit phone / TV box), Android TV remote-only navigation, the ES 2 fallback (ideally a Mali-400 / Adreno 3xx), and an arm64 regression check.
-- **Big DLC map load time on Switch:** works (D1-D3 passed) but `gtasa_all` fills in slowly at 4 MB a frame (`FR_STEP_BYTES`). Ideas: a bigger step on Switch, nearest chunks first, or R3 (background loader).
+- **Big DLC map load time on Switch:** works (D1-D3 passed) but `big_map_all` fills in slowly at 4 MB a frame (`FR_STEP_BYTES`). Ideas: a bigger step on Switch, nearest chunks first, or R3 (background loader).
 - Switch A/B of `lean_barriers.txt`, now only R1 (the per-frame copy barriers): perf CSV, watch for missing reflections. Make it the default if clean.
 - Hardware-verify the Switch fixes (white UI, DLC map textures, route indicator; see "Switch fixes" in `docs/fura/SESSION_LOG.md`).
 - P2P online NAT traversal deferred by the user.

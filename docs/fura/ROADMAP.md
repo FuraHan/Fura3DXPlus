@@ -18,12 +18,12 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 | **Fura3DXPlus Lite & Setup GUI** | Core / Distribution | **Done (`v1.3.1`)** | `-DFURA_LITE` 100% vanilla Super3DX+ `v1.2.3` build with all platform/net fixes, side-by-side install identity (own Title ID / package / output dir), and Rust `eframe`/`egui` one-click Setup GUI (see [`LITE_EDITION_AND_SETUP_GUI.md`](../features/LITE_EDITION_AND_SETUP_GUI.md)) |
 | **Free Cam (Drone / Orbit / Follow)** | Experimental | **Done (`v1.3.2`)** | Opened from the pause menu over a frozen scene: drone, orbit and car-parented follow modes, FOV / roll / speed, a freeze / run toggle, and AUTO drive (the arcade pilot or the CPU driver), photo / video capture, NPC Versus support, with pad, keyboard + mouse and twin-stick touch controls (see [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §5) |
 | **Fura DLC Kit (Creator Tools)** | Core / Tooling | **High (Planned `v1.3.4`)** | Tools rather than a full editor: a Rust CLI + `egui` GUI to pack, validate and inspect `.F3DLC` / `WPK2` / `WCL2`, with a 2D spawn / route editor over the minimap. Blender stays the modelling tool (see [`DLC_KIT.md`](../features/DLC_KIT.md)) |
-| **Custom Routes (Existing Cities + Minimap)** | Main (Tier A) | **High** | `phys_rc.c` already exposes all 73 `EAreaId` road areas across Tokyo/Osaka/Hakone/Nagoya/Fukuoka; `.F3DLC` route packs + Course Select DLC tab + live minimap |
-| **Scratch-Built Custom Tracks & Blender Script** | Main (Tier B) | **Medium–High** | `phys_rc.c` reads road geometry from `yt::SAreaData` + `yt::CSection` slices (`CSlit::SetFirst`); compile custom splines into an injected `rc_alloc()` buffer + `.wpk` scenery + Blender export script |
+| **Custom Routes (Existing Cities)** | Main (Tier A) | **Done (`v1.3.3`)** | `phys_rc.c` already exposes all 73 `EAreaId` road areas across Tokyo/Osaka/Hakone/Nagoya/Fukuoka; `.F3DLC` route packs from the course select's `DLC COURSES` carousel, with their own times (see [`CUSTOM_COURSES.md`](../features/CUSTOM_COURSES.md)) |
+| **Scratch-Built Custom Tracks (gates, laps, splits)** | Main (Tier B) | **Done (`v1.3.3`; Blender script later)** | A `WPK2` + `WCL2` road on the NATIVE custom-map physics plus manifest gates (`src/track.c`): laps, checkpoints, splits, best times. CPU rivals / traffic on tracks wait for the AI rework |
 | **Lightweight Replay System & QoL Bundle** | Core / QoL | **High** | Compact 60 Hz input/state recorder (`src/replay.c`) with zero idle overhead, playback using all 8 camera modes + Cinematic Cam, plus Quick Restart, DLC filters/live reload, HUD/unit/FPS toggles & save backup |
 | **Custom Story & Cutscene Editor** | Main | **High** | Story & in-engine cutscenes are already data-driven (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`); JSON chapters + PNG portraits + cutscene camera/dialogue authoring + `ai.c` rivals |
 | **Custom Cars (Brands & Card Select)** | Main | **Medium–High** | Custom `.wpk` 3D mesh + textures (reusing Tier B's `.glb`/`.obj` → `.wpk` pipeline) bound to an existing `ECarType` physics base + scaled `CHitDriver` hitboxes/wheels & C-level tuning modifiers |
-| **SP / HP Battle & Blur-Style Power-Ups** | Experimental | **High / Med–High** | Pure C ruleset + HUD + 3D pickup rendering (`render.c`) + custom `net.c` packet extension; works in 1P AI, Local Split-Screen, and 2–4P VS |
+| **SP / HP Battle & Arcade Power-Ups** | Experimental | **High / Med–High** | Pure C ruleset + HUD + 3D pickup rendering (`render.c`) + custom `net.c` packet extension; works in 1P AI, Local Split-Screen, and 2–4P VS |
 | **Big Lobby VS (8–10 Cars)** | Experimental | **Medium** | Arcade cabinet link (`phys_rc.c`) is hardcoded to 4 PCBs (`NET_PLAYERS = 4`); 8–10 cars requires networked ghost/entity interpolation + custom C collision outside the 4-slot link |
 
 ---
@@ -70,7 +70,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
   - **Switch `deko3d` stability:** `MAX_TEX` 16384 (fixes white textures on large DLC maps / intermittent white UI), deduplicated samplers, deferred texture-ID retirement, `GL_CURRENT_PROGRAM` query (fixes missing HUD route indicator); phantom turn chimes muted on custom maps.
   - **Built-in play-hub disc & title art** (`src/fura_discs_bin.h`) so release builds show custom discs even with an older `menu_extra.bin`.
 - [x] **Pre-`v1.3.3` (Unreleased) — NATIVE custom-map physics (Experimental):** the arcade's `CMachine` drives the DLC maps directly. A build-time `rc_fn.h` plus an `RC_ENTRY` hook answer its ground, wall-hit and road-assist calls from `WCL2`, with step-aware hitboxes (kerbs and stairs climbable, ledges and buildings solid). The same override hooks are an alternative to area injection for Tier B tracks ([guide §1a](../features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)).
-- [x] **`v1.3.2` — Free Cam, Lightweight Replay System, Handheld Gallery Photos & QoL Batch 2** *(built and hand-tested on PC and Switch, big GTA SA maps included; released 2026-12-19)*
+- [x] **`v1.3.2` — Free Cam, Lightweight Replay System, Handheld Gallery Photos & QoL Batch 2** *(built and hand-tested on PC and Switch, big test maps included; released 2026-12-19)*
   - [x] **Lightweight Replay System (`src/replay.c`, instant replay):** compact 30 Hz pose recorder (the newest 10 minutes, zero idle overhead when off), watched from the pause menu's `REPLAY` pill (also in NPC Versus): a timeline (`PLAY`/`PAUSE`, `0.5×`/`1×`/`2×`, scrub, from start) and cameras as driven, Free Cam (drone / orbit / follow) and a trackside Cinematic Cam ([`REPLAY_SYSTEM.md`](../features/REPLAY_SYSTEM.md)). **Saved `.f3rep` files and an `OPTION > REPLAYS` browser are deferred** (a file must carry the race's setup: card, car, paint, aero, rivals, time zone).
   - [x] **Free Cam (`src/freecam.c`):** opened from the pause menu (a `FREE CAM` pill under the discs) in single-player races, Full only. The scene starts **frozen** and can be set running (`SCENE: FROZEN / MOVING`).
     - Modes: `DRONE` (free flight with inertia), `ORBIT` (round the car), `FOLLOW` (a drone parented to the car: the combined mode, for watching AUTO).
@@ -83,11 +83,11 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
     - [x] Photos also go to the Switch Album and Android's `Pictures/Fura3DXPlus` gallery (video stays PC only). Still to do: hardware tests.
     - The Replay System's playback camera above reuses it.
   - [x] **QoL Batch 2:** `FPS COUNTER: FPS + MS` (frame time), `SPEED UNIT: KM/H / MPH` (the digital speed; the dials keep the arcade's km/h), the camera distance kept per camera (`V` in a race sets it for the camera in use; the option is the default), `BACK UP SAVE` in the options (copies the save files to `backups/`, the last 5 kept) and `REPLAY RECORDING`. Quick Restart is the pause menu's `RESTART`.
-- [ ] **`v1.3.3` — Tier A Custom Routes + Tier B Scratch-Built Racing Tracks + Tier B Polish**
-  - Reverse-engineer `yt::SAreaData` & `yt::CSection` road-slice layout in `phys_rc.c` and add runtime area injection (`rc_alloc()`) in `src/car.c` so scratch-built tracks run with authentic WMMT3DX+ driving physics, suspension, wall sparks, and AI navigation.
-  - Build `tools/pack_custom_course.py` (spline + optional `.glb`/`.obj` scenery → `track.f3road` + `track.wpk` + `sky.wpk` + `minimap.bin` → `.F3DLC`) and bundle a **Blender export script** (`tools/blender_export_f3course.py`) for visual curve/scenery authoring.
-  - Ship a clean proof-of-concept sample `.F3DLC` custom track to verify elevation, banking, walls, minimap, AI, and split-screen end-to-end.
-  - Multi-lap / circuit loop support, custom checkpoints/splits, custom skybox/fog/lighting, and optional traffic on Tier B tracks (moved here from the old `v1.3.3` list).
+- [x] **`v1.3.3` — DLC Courses: Tier A Custom Routes + Tier B Scratch-Built Tracks** *(built, verified on Linux; Switch / Android to test)* ([`CUSTOM_COURSES.md`](../features/CUSTOM_COURSES.md))
+  - **Tier A:** `.F3DLC` routes on the stock cities (city, `EAreaId`, start, length, time of day, traffic) from `time attack > course select > DLC COURSES`, run by the arcade's own time attack, with their own times (`dlc_times.txt`) and the stock records untouched.
+  - **Tier B:** a `WPK2` + `WCL2` road driven by the NATIVE custom-map physics, plus a manifest `track` of gates: laps, in-order checkpoints, splits against the best lap, a finish panel, best total and best lap kept, pause `RESTART`. (The earlier plan to inject arcade road areas was dropped: the NATIVE physics already drives any mesh with the arcade car.)
+  - `tools/pack_custom_course.py`: Tier A manifests, Tier B packs from a `.glb` / `.obj` + `route.json`, and an original procedural sample circuit (`--make-sample`).
+  - **Moved to later:** Blender course exporter and per-track sky / fog / lighting (the Kit, `v1.3.4`); a live minimap with the car and gates; CPU rivals and traffic on tracks (the `v1.6.0` AI rework); arcade area injection (research only).
 
 - [ ] **`v1.3.4` — Fura DLC Kit (creator tools)** *(Planned; design in [`DLC_KIT.md`](../features/DLC_KIT.md))*
   - **Decision:** tools, not a full 3D editor. Blender stays the modelling tool (`tools/blender_export_f3map.py`, the planned course exporter); the kit does everything around it. **Language: Rust**, because the repo already ships a Rust `egui` app (`tools/setup_gui/`), one static binary per OS needs no Python / `numpy` / Pillow / Blender to pack, and it cross-builds for Linux and Windows.
@@ -131,10 +131,10 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 - [ ] **AI / CPU Driver Rework (`src/ai.c`, `src/car.c`)**
   - Make the CPU drive smarter and smoother: the Free Cam's `AUTO: CPU` and the CPU levels exposed there (`EASY` … `ACE`) are the first test bed. Cleaner throttle and brake control (no on/off gas), better lines, overtaking and traffic handling, and routes for DLC maps and tracks so AUTO and CPU rivals work there too.
   - Later: CPU rivals for story, 10-in-a-row and Open Roam races that can keep up with the player, and the base for SP / HP Battle and Power-Up VS.
-- [ ] **SP / HP Battle Mode (Tokyo Xtreme Racer–Style)**
+- [ ] **SP / HP Battle Mode**
   - Configurable VS / 1P-AI / Local Split-Screen ruleset: players start with an SP bar that drains based on lead gap and wall/traffic collisions; first to 0 SP loses.
   - Custom SP gauge HUD (`hud.c`) + synced state in `net.c`.
-- [ ] **Power-Up VS Mode (Blur-Style Arcade Combat)**
+- [ ] **Power-Up VS Mode (Arcade Combat)**
   - Road-spline pickup orbs rendered in 3D (`render.c`) + HUD inventory slots (`hud.c`): Nitro Boost, Shunt/Projectile, Shock/EMP, Shield, Repair.
   - Implemented as an optional VS ruleset / toggleable `.F3DLC` pack so standard WMMT3DX+ purist VS remains untouched.
 

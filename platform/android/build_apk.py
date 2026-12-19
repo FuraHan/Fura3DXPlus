@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 API = 28
 WIN = os.name == "nt"
 TERMUX = os.environ.get("PREFIX", "").startswith("/data/data/com.termux")  # building on the phone itself, in Termux (docs/ANDROID_ON_DEVICE.md)
-NATIVE_SRCS = ("platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/dlc.c src/freecam.c src/capture.c src/replay.c src/pose.c src/collide.c src/cmapphys.c src/sound.c src/anm.c "
+NATIVE_SRCS = ("platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/dlc.c src/track.c src/freecam.c src/capture.c src/replay.c src/pose.c src/collide.c src/cmapphys.c src/sound.c src/anm.c "
                "src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/ztnx_ipc.c src/title.c src/phys/rc_runtime.c").split()
 STORE_PASS = "super3dxdebug"
 
@@ -258,7 +258,7 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
         run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-DRC_FPT=double", "-w"] + cpu_flags + phys_extra + ["-Isrc/phys", "-c", "src/phys/phys_rc.c", "-o", phys_o], env=env)
     say("compiling the game%s..." % (" (lite)" if lite else ""))
     so = os.path.join(work, "apk", "lib", lib_dir, "libwmmt.so")
-    srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/collide.c", "src/cmapphys.c", "src/freecam.c", "src/capture.c", "src/replay.c"))]
+    srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/track.c", "src/collide.c", "src/cmapphys.c", "src/freecam.c", "src/capture.c", "src/replay.c"))]
     srcs += [g for g in gfx if not g.startswith("-")]  # (vkgl.c and its SPIR-V table)
     extra_defs = ["-DFURA_LITE"] if lite else []
     cflags = clang + ["-O2", "-fPIC", "-ffp-contract=off", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + extra_defs + \
@@ -322,7 +322,7 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
     open(manifest, "w", encoding="utf-8").write(text)
     base = os.path.join(work, "base.apk")
     run([tool(bt, "aapt2"), "link", "-o", base, "-I", android_jar, "--manifest", manifest, "--min-sdk-version", str(API), "--target-sdk-version", "33",
-         "--version-code", "15", "--version-name", "1.3.2-fura", res_zip], env=env)
+         "--version-code", "16", "--version-name", "1.3.3-fura", res_zip], env=env)
 
     say("packing...")
     with zipfile.ZipFile(base, "a") as z:  # (the library stored, not deflated: it is mapped from the apk as it is, page-aligned by zipalign)

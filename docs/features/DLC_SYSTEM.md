@@ -64,3 +64,5 @@ Currently implemented pack types:
 | [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c) | `MENU_DLC` (`DLC MANAGER` screen), `dlc_pick_row` / `dlc_pick_req` capability hook |
 | [`src/app.c`](../../src/app.c) | Boot-time DLC scan, import status reporting, capability plumbing |
 | [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) | Desktop native `.F3DLC` file picker (`zenity` / `kdialog` / `GetOpenFileNameA` / `osascript`) |
+
+DLC courses (`type: "course"`, Tier A routes and Tier B tracks): see [`CUSTOM_COURSES.md`](CUSTOM_COURSES.md).

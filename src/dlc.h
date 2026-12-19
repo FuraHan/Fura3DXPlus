@@ -13,6 +13,7 @@
 #define DLC_MAX_PACKS 64
 #define DLC_MAX_TRACKS 64
 #define DLC_MAX_SPAWNS 16
+#define DLC_MAX_GATES 32
 
 enum {
   DLC_TYPE_CARS   = 0,
@@ -34,6 +35,13 @@ typedef struct {
   float pos[3]; /* meters (x, y, z) */
   float yaw;    /* degrees */
 } dlc_spawn;
+
+/* Tier B track gate: a line across the road, crossed in order (gate 0 = start / finish) */
+typedef struct {
+  float pos[3]; /* meters */
+  float yaw;    /* degrees: the direction of travel through the gate */
+  float width;  /* meters */
+} dlc_gate;
 
 typedef struct {
   char id[64];
@@ -66,6 +74,10 @@ typedef struct {
   float route_len_m;
   int route_tod;           /* 0 day, 1 night */
   int route_traffic;       /* 0 off, 1 on */
+  /* Tier B scratch-built track (cap_course && wcl[0]): gates + laps (0 laps = point to point) */
+  int track_laps;
+  int n_gates;
+  dlc_gate gates[DLC_MAX_GATES];
   int type;
   int enabled;
 } dlc_pack;

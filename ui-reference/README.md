@@ -80,5 +80,10 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 | `44_race_hud_arcade.png` | In-Race (`-1`) | Full Arcade HUD (meters, plate, map, timer, shifter) |
 | `45_race_pause_overlay.png` | In-Race Pause | Pause overlay (CONTINUE / RESTART / EXIT discs) |
 | `46_race_hud_touch.png` | In-Race (`--hud touch`) | Touch HUD with virtual pedals, steering & compact gauges |
+| `47_race_hud_track_laps.png` | In-Race, DLC track (Tier B circuit) | Time attack boxes with `LAP n / N` in place of "till goal", `TOTAL TIME`, `LAP TIME` rows, `RECORD TIME` / `YOUR RECORD` |
+| `48_race_hud_track_gates.png` | In-Race, DLC track (point to point) | The same with `GATE n / N` and `SECTION TIME` rows |
+| `49_track_result.png` | Result page, DLC track | The stock result page after the `FINISH` banner: pack name, pack bests, a `SECTION n` row per lap / gate, `TOTAL TIME`, `Maximum Speed` |
+| `50_race_hud_dlc_route.png` | In-Race, DLC route (Tier A) | The stock time attack HUD with the pack's own name over the minimap and its own record boxes |
+| `51_result_dlc_route.png` | Result page, DLC route (Tier A) | The stock result page with the pack's name and best times, no ranking |
 
 > **Note:** If you publish this repository publicly, consider adding `/ui-reference/screenshots/` to `.gitignore` since rendered screenshots contain original arcade visual assets. The JSON catalogs and markdown docs contain no copyrighted assets.

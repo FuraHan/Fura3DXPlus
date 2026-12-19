@@ -2557,11 +2557,43 @@ static void draw_ten(const car_state *car) {
   draw_rival_info(car, ten_round);
 }
 
+/* ---- a DLC Tier B track in the time attack's boxes: LAP (or GATE) in the till goal's place, the TOTAL TIME box, and under it the laps' times in the
+ * section rows (the last four, the one in progress last); the RECORD box beside it (hud_set_records). The words are drawn in draw_track_text. ---- */
+static struct { int on, point, cur, of, n; float total, cur_s, sec[32]; } TRK;
+static char ta_name[40];
+void hud_set_ta_name(const char *name) { snprintf(ta_name, sizeof ta_name, "%s", name ? name : ""); }
+void hud_set_track(int on, int point, int cur, int of, float total, const float *sec, int n_done, float cur_s) {
+  TRK.on = on, TRK.point = point, TRK.cur = cur, TRK.of = of, TRK.total = total, TRK.cur_s = cur_s;
+  TRK.n = n_done > 32 ? 32 : n_done;
+  for (int i = 0; i < TRK.n; ++i) TRK.sec[i] = sec[i];
+}
+static int trk_first_row(void) { return TRK.n + 1 > 4 ? TRK.n + 1 - 4 : 0; } /* the oldest section shown */
+static void draw_trk_digits(int v, float ax) { ta_blit(SPR_GOAL_DIGIT + (v < 0 ? 0 : v > 9 ? 9 : v), ax, 30); }
+static void draw_track_sprites(void) {
+  static const float TOTAL_X[8] = { 14, 27, 37, 51, 65, 75, 89, 103 };
+  static const float SECTION_X[8] = { 14, 26, 36, 49, 62, 72, 85, 98 };
+  draw_trk_digits(TRK.cur, 10);
+  draw_trk_digits(TRK.of, 100);
+  ta_blit(SPR_TA_PILL, -28, 87);
+  draw_laptime(TRK.total, 100, TOTAL_X);
+  ta_blit(SPR_TA_TOTAL, 13, 85);
+  int first = trk_first_row(), rows = TRK.n + 1 - first;
+  for (int k = 0; k < rows && k < 4; ++k) draw_laptime(first + k < TRK.n ? TRK.sec[first + k] : TRK.cur_s, 136 + 18 * k, SECTION_X);
+}
+
 static void draw_ta(const hud_state *h, const car_state *car, const mat4 *proj) {
   const car_race *r = &car->race;
   if (!SPR[SPR_TILL_GOAL].tex) return;
   glEnableVertexAttribArray(1);
   (void)proj;
+  if (TRK.on) {
+    el_begin(HUD_EL_RANK);
+    draw_track_sprites();
+    el_end();
+    el_begin(HUD_EL_RIVAL);
+    draw_records(1);
+    el_end();
+  }
   if (ten_level < 0 && !vs_n && !free_drive) { /* (FREE DRIVE: no goal or times to show) */
     el_begin(HUD_EL_RANK);
     draw_till_goal(r->remain);
@@ -2577,7 +2609,7 @@ static void draw_ta(const hud_state *h, const car_state *car, const mat4 *proj) 
     glEnableVertexAttribArray(1);
     /* the black box over the map: the course's name, in a story race the road's (S2DInfoMap +0x14) */
     /* (issue 73's courses: their road's name, as the cards' own have it, with no way: setMapNameTa's cells for ids 5, 7 and 11 read the other way) */
-    if (!ta_story && ta_course >= 0 && ta_course < CAR_COURSES) map_blit(SPR_MAP_NAME + car_course_road(ta_course), 15, 266);
+    if (!ta_name[0] && !ta_story && ta_course >= 0 && ta_course < CAR_COURSES) map_blit(SPR_MAP_NAME + car_course_road(ta_course), 15, 266);
     if (ta_story && r->map_text >= 1 && r->map_text <= 19) map_blit(SPR_MAP_TEXT + r->map_text - 1, 15, 266);
     el_end();
   }
@@ -3082,6 +3114,30 @@ static void draw_consoles(const hud_state *h, const car_state *car, const mat4 *
   el_end();
 }
 
+/* the words of the track's boxes and a route's own name over the map, in the same places as the arcade's sprites */
+static void draw_track_text(const hud_state *h) {
+  if (!TRK.on && !ta_name[0]) return;
+  hud_ui_begin(h->screen_w, h->screen_h);
+  if (ta_name[0] && !hide_minimap) {
+    float px = 2.0f;
+    while (px > 1.1f && hud_ui_text_width(ta_name, px) > 150.0f * HUD_K) px -= 0.1f;
+    hud_ui_rect(tx(15), ty(266) - MAP_UP, 150.0f * HUD_K, 22.0f * HUD_K, 0.0f, 0.0f, 0.0f, 0.78f);
+    hud_ui_text(ta_name, tx(21), ty(270) - MAP_UP, px, 1, 1, 1, 1);
+  }
+  if (TRK.on) {
+    hud_ui_text(TRK.point ? "GATE" : "LAP", tx(9), ty(8), 3.4f * HUD_K, 1, 1, 1, 1);
+    hud_ui_text("/", tx(66), ty(32), 6.0f * HUD_K, 1, 1, 1, 1);
+    hud_ui_text(TRK.point ? "SECTION TIME" : "LAP TIME", tx(16), ty(121), 2.4f * HUD_K, 1, 1, 1, 1);
+    int first = trk_first_row(), rows = TRK.n + 1 - first;
+    for (int k = 0; k < rows && k < 4; ++k) {
+      char t[8];
+      snprintf(t, sizeof t, "%d", first + k + 1);
+      hud_ui_text(t, tx(-6), ty(136 + 18 * k), 1.8f * HUD_K, 0.85f, 0.95f, 1.0f, 1);
+    }
+  }
+  hud_ui_end();
+}
+
 void hud_draw(const hud_state *h, const car_state *car, const car_input *in, float fps) {
   {
     static unsigned last[4] = { ~0u, ~0u, ~0u, ~0u };
@@ -3166,6 +3222,7 @@ void hud_draw(const hud_state *h, const car_state *car, const car_input *in, flo
   draw_countdown(car);
   draw_cutin();
   draw_story_cut();
+  draw_track_text(h);
   glDisable(GL_BLEND);
   if (h->readout) draw_readout(h, car, in);
   if (h->phys) draw_phys(h, car, in);

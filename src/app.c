@@ -1,5 +1,6 @@
 #include "app.h"
 #include "dlc.h"
+#include "track.h"
 #include "bind.h"
 
 #include <ctype.h>
@@ -253,7 +254,7 @@ static struct {
   car_state car;
   hud_state hud;
   menu_state menu;
-  /* Local split-screen multiplayer & NPC Versus (2P-4P Blur-style + 1P Full-Screen CPU Versus) */
+  /* Local split-screen multiplayer & NPC Versus (2P-4P + 1P Full-Screen CPU Versus) */
   int local_phase; /* 0: off, 1: car select, 2: map vote, 3: post-map tuning, 4: racing, 5: results */
   int local_n;     /* active cars: 2..4 */
   int local_npc_mode; /* 1: Single Player -> Versus Battle -> NPC VERSUS (P1 saved garage car + full-screen arcade HUD) */
@@ -285,6 +286,13 @@ static struct {
   int fr_streamed; /* the custom map is all in GL (it is uploaded a little each frame: fr_stream_step) */
   int fr_spawn_idx;
   char fr_pack_id[64];
+  /* DLC course (v1.3.3): a Tier A route on a stock city (dlc_tier_a) or a Tier B track (track_on, the gates run by track.c) */
+  char dlc_course_id[64];
+  const dlc_pack *track_pk; /* the Tier B pack on the road (its gates) */
+  char dlc_course_name[64];
+  int dlc_tier_a, track_on, track_prev_ok, track_finish_shown;
+  float track_t, track_prev[3], track_start[4], track_toast_s;
+  char track_msg[48];
   int flash_on; /* a headlight flash (three blinks) is running */
   unsigned flash_t0; /* the arcade frame it began on */
   int track_ready; /* as load_news.track: the loading's (the menus see seen.track) */
@@ -3227,7 +3235,7 @@ int app_freecam_active(void) { return freecam_active(); }
 void app_freecam_key(int k, int down) { freecam_key(k, down); }
 void app_freecam_mouse(float dx, float dy, float wheel) { freecam_mouse(dx, dy, wheel); }
 
-/* a custom map's next few MB into GL each frame: a big map (GTA SA's whole state is ~400 MB) in one go froze the
+/* a custom map's next few MB into GL each frame: a big map (one test map's whole state is ~400 MB) in one go froze the
  * game for its whole load; a frame at a time it fills in around the car while the car can already drive */
 #define FR_STEP_BYTES (4u << 20)
 static void fr_stream_step(void) {
@@ -3236,7 +3244,134 @@ static void fr_stream_step(void) {
   if (G.fr_streamed) fprintf(stderr, "freeroam: the map is all uploaded (frame %d)\n", G.race_frames);
 }
 
+#ifndef FURA_LITE
+/* ---- DLC course times (v1.3.3): <save>/dlc_times.txt, a line "id total_ms best_lap_ms" per pack ---- */
+#define DT_MAX 64
+typedef struct { char id[64]; int total, lap; } dlc_time;
+static int dlc_times_load(dlc_time *t) {
+  char path[1200], line[256];
+  int n = 0;
+  snprintf(path, sizeof path, "%s/dlc_times.txt", G.save_dir);
+  FILE *f = fopen(path, "r");
+  while (f && n < DT_MAX && fgets(line, sizeof line, f))
+    if (sscanf(line, "%63s %d %d", t[n].id, &t[n].total, &t[n].lap) == 3) n++;
+  if (f) fclose(f);
+  return n;
+}
+int app_dlc_best_ms(const char *id, int *lap_ms) {
+  dlc_time t[DT_MAX];
+  int n = dlc_times_load(t);
+  for (int i = 0; i < n; ++i)
+    if (!strcmp(t[i].id, id)) { if (lap_ms) *lap_ms = t[i].lap; return t[i].total; }
+  if (lap_ms) *lap_ms = 0;
+  return 0;
+}
+/* a finished run: keeps the better total and lap; returns 1 if the total is a new record */
+static int dlc_time_put(const char *id, int total_ms, int lap_ms) {
+  dlc_time t[DT_MAX];
+  int n = dlc_times_load(t), k = 0, rec = 1;
+  while (k < n && strcmp(t[k].id, id)) k++;
+  if (k == n) {
+    if (n >= DT_MAX) return 0;
+    snprintf(t[n].id, sizeof t[n].id, "%s", id);
+    t[n].total = t[n].lap = 0;
+    n++;
+  }
+  if (t[k].total > 0 && total_ms >= t[k].total) rec = 0;
+  if (rec) t[k].total = total_ms;
+  if (lap_ms > 0 && (t[k].lap <= 0 || lap_ms < t[k].lap)) t[k].lap = lap_ms;
+  char path[1200], tmp[1210];
+  snprintf(path, sizeof path, "%s/dlc_times.txt", G.save_dir);
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  FILE *f = fopen(tmp, "w");
+  if (!f) return rec;
+  for (int i = 0; i < n; ++i) fprintf(f, "%s %d %d\n", t[i].id, t[i].total, t[i].lap);
+  fclose(f);
+  rename(tmp, path);
+  return rec;
+}
+
+/* ---- Tier B track: the gates' timer, its HUD, the finish ---- */
+static void track_fmt(char *out, size_t n, float s) {
+  int ms = (int)(s * 1000.0f + 0.5f);
+  snprintf(out, n, "%d'%02d\"%03d", ms / 60000, ms / 1000 % 60, ms % 1000);
+}
+static void track_run_begin(const dlc_pack *pk) { /* the timer from the start line, the stored bests behind it */
+  int lap_ms = 0, best_ms = app_dlc_best_ms(pk->id, &lap_ms);
+  G.track_pk = pk;
+  snprintf(G.dlc_course_id, sizeof G.dlc_course_id, "%s", pk->id);
+  snprintf(G.dlc_course_name, sizeof G.dlc_course_name, "%s", pk->name);
+  hud_set_records((float)best_ms * 0.001f, (float)best_ms * 0.001f);
+  track_begin(pk->gates, pk->n_gates, pk->track_laps, (float)best_ms * 0.001f, (float)lap_ms * 0.001f);
+  G.track_on = 1, G.track_t = 0.0f, G.track_prev_ok = 0, G.track_finish_shown = 0;
+}
+static void track_frame(void) {
+  if (!G.track_on || G.in_menu || G.paused) return;
+  const track_info *ti = track_get();
+  if (!ti) return;
+  { /* the arcade's time attack boxes, with the lap (or gate) in place of the distance and a row per lap in place of the sections */
+    int cur = ti->laps > 0 ? (ti->lap > ti->laps ? ti->laps : ti->lap) : (ti->next > ti->n_gates - 1 ? ti->n_gates - 1 : ti->next);
+    hud_set_track(1, ti->laps == 0, cur, ti->laps > 0 ? ti->laps : ti->n_gates - 1, ti->started ? ti->total_s : 0.0f, ti->sec_t, ti->n_done, ti->started ? ti->cur_s : 0.0f);
+  }
+  if (ti->finished) { /* the line is crossed: the race ends as a goal does (the FINISH, the page, the menus), the arcade's own clock being off */
+    G.car.race.state = CAR_RACE_GOAL, G.car.race.over = 1, G.car.race.total = ti->total_s;
+    return;
+  }
+  float pos[3] = { G.car.pos[0] * 0.1f, G.car.pos[1] * 0.1f, G.car.pos[2] * 0.1f };
+  if (G.car.race.state != CAR_RACE_RUN) { G.track_prev_ok = 0; return; }
+  if (!G.track_prev_ok) memcpy(G.track_prev, pos, sizeof pos);
+  G.track_prev_ok = 1;
+  G.track_t += 1.0f / 60.0f;
+  int ev = track_step(G.track_prev, pos, G.track_t);
+  memcpy(G.track_prev, pos, sizeof pos);
+  if (!ev) return;
+  char a[24], msg[64];
+  if (ev & TRACK_EV_FINISH) {
+    int rec = dlc_time_put(G.dlc_course_id, (int)(ti->total_s * 1000.0f + 0.5f), (int)(ti->best_lap_s * 1000.0f + 0.5f));
+    G.track_finish_shown = 1 + rec;
+    fprintf(stderr, "track: finish %s total %.3f best lap %.3f%s\n", G.dlc_course_id, (double)ti->total_s, (double)ti->best_lap_s, rec ? " (record)" : "");
+    G.car.race.state = CAR_RACE_GOAL, G.car.race.over = 1, G.car.race.total = ti->total_s;
+    return;
+  } else if (ev & TRACK_EV_LAP) {
+    track_fmt(a, sizeof a, ti->last_lap_s);
+    snprintf(msg, sizeof msg, "LAP %d  %s", ti->lap, a);
+    fprintf(stderr, "track: lap %d %.3f\n", ti->lap, (double)ti->last_lap_s);
+  } else if (ti->has_delta && ti->last_gate > 0) {
+    snprintf(msg, sizeof msg, "%s%.2f", ti->split_delta_s < 0.0f ? "-" : "+", (double)fabsf(ti->split_delta_s));
+    fprintf(stderr, "track: gate %d delta %.3f\n", ti->last_gate, (double)ti->split_delta_s);
+  } else {
+    fprintf(stderr, "track: gate %d at (%.1f, %.1f, %.1f) m, t %.2f\n", ti->last_gate, (double)pos[0], (double)pos[1], (double)pos[2], (double)G.track_t);
+    return;
+  }
+  cam_toast_text(msg);
+}
+/* the result page's data for a finished track: the stock page, a lap (or gate stretch) per section row, the pack's name and bests */
+static void track_result(menu_result *res) {
+  const track_info *ti = track_get();
+  if (!ti) return;
+  memset(res, 0, sizeof *res);
+  snprintf(res->name, sizeof res->name, "%s", G.dlc_course_name);
+  for (int i = 0; i < ti->n_done && i < MENU_SECTIONS; ++i) res->section[i] = ti->sec_t[i] + 0.0005f; /* (the page cuts to ms: rounded here, as dlc_times.txt keeps them) */
+  res->total = ti->total_s + 0.0005f;
+  int b = app_dlc_best_ms(G.dlc_course_id, NULL); /* (stored at the finish) */
+  res->course_record = res->car_record = res->personal = b > 0 ? (float)b * 0.001f + 0.0005f : ti->total_s + 0.0005f;
+  res->new_course = res->new_car = res->new_personal = G.track_finish_shown == 2;
+  res->top_speed = (int)G.top_kmh;
+}
+#else
+static void track_run_begin(const dlc_pack *pk) { (void)pk; }
+static void track_frame(void) {}
+static void track_result(menu_result *res) { (void)res; }
+#endif
+
+static int restart_now; /* this menu frame is the pause menu's RESTART starting the race again */
+
 static void freeroam_cleanup(void) {
+  track_end();
+  hud_set_track(0, 0, 0, 0, 0.0f, NULL, 0, 0.0f);
+  hud_set_ta_name(NULL);
+  G.track_on = G.dlc_tier_a = G.track_finish_shown = 0;
+  G.dlc_course_id[0] = 0;
   car_custom_map_detach();
   if (G.fr_custom_map) {
     wpk_free(&G.fr_track);
@@ -3255,25 +3390,6 @@ void app_freeroam_reset(void) {
     car_custom_map_reset();
     cam_toast_text("RESET TO ROAD");
     fprintf(stderr, "freeroam: reset to road\n");
-  }
-}
-
-void app_freeroam_teleport_next(void) {
-  if (G.in_menu || !G.fr_active || !G.fr_custom_map) return;
-  int n_custom = dlc_freeroam_map_count();
-  for (int i = 0; i < n_custom; ++i) {
-    const dlc_pack *pk = dlc_freeroam_map_get(i);
-    if (pk && !strcmp(pk->id, G.fr_pack_id) && pk->n_spawns > 0) {
-      G.fr_spawn_idx = (G.fr_spawn_idx + 1) % pk->n_spawns;
-      car_custom_map_teleport(pk->spawns[G.fr_spawn_idx].pos, pk->spawns[G.fr_spawn_idx].yaw);
-      char msg[80];
-      snprintf(msg, sizeof msg, "WARP: %s", pk->spawns[G.fr_spawn_idx].name);
-      cam_toast_text(msg);
-      fprintf(stderr, "freeroam: teleport -> %s (%.1f, %.1f, %.1f)\n",
-              pk->spawns[G.fr_spawn_idx].name,
-              pk->spawns[G.fr_spawn_idx].pos[0], pk->spawns[G.fr_spawn_idx].pos[1], pk->spawns[G.fr_spawn_idx].pos[2]);
-      return;
-    }
   }
 }
 
@@ -6230,6 +6346,7 @@ static void menu_frame(float dt, double frame_start) {
     fprintf(stderr, "race title: loading still not done (track %d), starting\n", G.seen.track);
   G.menu.ready = all_in || G.pre_wait >= (G.hd_maps ? PRE_WAIT_HD : PRE_WAIT_MAX);
   int go = G.restart ? 1 : menu_update(&G.menu, dt); /* (the pause menu's RESTART: the race starts again at once, the menus as they were) */
+  restart_now = G.restart;
   G.restart = 0;
   if (G.menu.local_start_req) {
     G.menu.local_start_req = 0;
@@ -6307,6 +6424,30 @@ static void menu_frame(float dt, double frame_start) {
   if (G.menu.fr_launch_req) {
     G.menu.fr_launch_req = 0;
     freeroam_cleanup();
+    if (G.menu.fr_kind && G.menu.fr_map >= 5) {
+      const dlc_pack *ta = dlc_course_get(G.menu.fr_map - 5);
+      if (ta && !ta->wcl[0]) { /* Tier A: a stretch of a stock city's road, the arcade's own time attack on it */
+        static const int CITY_COURSE_A[5] = { 0, 7, 9, 6, 8 };
+        car_set_freeroam_unchained(0);
+        car_set_roam_traffic(1);
+        car_set_custom_route(ta->route_area, ta->route_start_m, ta->route_len_m, G.menu.fr_traffic);
+        car_set_ta_traffic(G.menu.fr_traffic);
+        G.fr_active = 0;
+        G.fr_custom_map = 0;
+        G.dlc_tier_a = 2; /* armed: the race start below takes it up */
+        snprintf(G.dlc_course_id, sizeof G.dlc_course_id, "%s", ta->id);
+        snprintf(G.dlc_course_name, sizeof G.dlc_course_name, "%s", ta->name);
+        G.menu.zone = G.menu.fr_tod ? 1 : 0;
+        G.menu.course = CITY_COURSE_A[ta->route_city < 0 || ta->route_city > 4 ? 0 : ta->route_city];
+        G.menu.game = MENU_GAME_TA;
+        G.menu.screen = MENU_PRE;
+        G.menu.t = 0;
+        G.menu.bars = 1;
+        G.menu.ready = 1;
+        fprintf(stderr, "course: Tier A %s (area %d, %.1f km from %.1f km)\n", ta->id, ta->route_area, (double)ta->route_len_m * 0.001, (double)ta->route_start_m * 0.001);
+        return;
+      }
+    }
     if (G.menu.fr_map < 5) {
       /* Stock City Free Roam (Unchained or Arcade Rules) */
       static const int CITY_COURSE[5] = { 0, 7, 9, 6, 8 }; /* Tokyo C1, Osaka, Hakone, Nagoya, Fukuoka */
@@ -6324,8 +6465,8 @@ static void menu_frame(float dt, double frame_start) {
       G.menu.ready = 1;
       return;
     }
-    /* Custom .F3DLC Open-World Map */
-    const dlc_pack *pk = dlc_freeroam_map_get(G.menu.fr_map - 5);
+    /* Custom .F3DLC Open-World Map, or a DLC course (Tier B track here; Tier A is above) */
+    const dlc_pack *pk = G.menu.fr_kind ? dlc_course_get(G.menu.fr_map - 5) : dlc_freeroam_map_get(G.menu.fr_map - 5);
     if (pk) {
       char wpk_p[1200], wcl_p[1200];
       const char *wpk_rel = (G.menu.fr_tod && pk->wpk_night[0]) ? pk->wpk_night : pk->wpk_day;
@@ -6349,6 +6490,17 @@ static void menu_frame(float dt, double frame_start) {
         float at_pos[4];
         if (getenv("MT3DX_CMAP_AT") && sscanf(getenv("MT3DX_CMAP_AT"), "%f,%f,%f,%f", &at_pos[0], &at_pos[1], &at_pos[2], &at_pos[3]) == 4)
           sp_pos = at_pos, sp_yaw = at_pos[3]; /* (test: start anywhere, in the manifest's units: metres, degrees) */
+        int is_track = G.menu.fr_kind && pk->n_gates >= 2;
+        if (is_track) { /* the start: 15 m before gate 0, so the car rolls over the line and the timer starts there */
+          const dlc_gate *g0 = &pk->gates[0];
+          float yr = g0->yaw * 0.01745329252f;
+          G.track_start[0] = g0->pos[0] - 15.0f * sinf(yr);
+          G.track_start[1] = g0->pos[1];
+          G.track_start[2] = g0->pos[2] - 15.0f * cosf(yr);
+          G.track_start[3] = g0->yaw;
+          sp_pos = G.track_start, sp_yaw = g0->yaw;
+        }
+        car_set_timer_off(is_track); /* (no time limit on a track: it ends at its own finish, not at TIME UP) */
         car_set_ta_traffic(0);
         car_set_freeroam_unchained(1);
         car_set_roam_traffic(1); /* (a DLC map: its traffic is not done yet; the course's under it is not shown) */
@@ -6366,6 +6518,7 @@ static void menu_frame(float dt, double frame_start) {
         G.fr_active = 1;
         G.fr_custom_map = 1;
         G.fr_spawn_idx = sp_i;
+        if (is_track) track_run_begin(pk);
         snprintf(G.fr_pack_id, sizeof G.fr_pack_id, "%s", pk->id);
         G.track_zone = G.menu.fr_tod ? 1 : 0;
         G.in_menu = 0;
@@ -6589,6 +6742,20 @@ static void menu_frame(float dt, double frame_start) {
     if (G.menu.lab_active && lab_allowed) menu_lab_apply(&G.menu);
     else { G.menu.lab_active = 0; car_lab_reset(); }
     int race_manual = (vs && G.menu.vs.ai_driver > 0) ? 0 : G.menu.manual;
+#ifndef FURA_LITE
+    /* a DLC Tier A route: armed by the DLC COURSES launch, kept over a pause menu RESTART, dropped by any other race */
+    if (G.dlc_tier_a == 2 || (G.dlc_tier_a == 1 && restart_now)) {
+      const dlc_pack *ta = NULL;
+      for (int i = 0; i < dlc_course_count() && !ta; ++i) {
+        const dlc_pack *c = dlc_course_get(i);
+        if (c && !c->wcl[0] && !strcmp(c->id, G.dlc_course_id)) ta = c;
+      }
+      if (ta) car_set_custom_route(ta->route_area, ta->route_start_m, ta->route_len_m, G.menu.fr_traffic), G.dlc_tier_a = 1;
+      else G.dlc_tier_a = 0;
+    } else {
+      G.dlc_tier_a = 0;
+    }
+#endif
     car_set_freeroam_unchained(vs && G.menu.vs.free && G.menu.fr_rules == 0);
     car_set_roam_traffic(G.menu.roam_traffic); /* (Open Roam's TRAFFIC pill; only an Open Roam race looks at it) */
     if (car_start(&G.car, course, race_manual, &spec) != 0) {
@@ -6706,6 +6873,14 @@ static void menu_frame(float dt, double frame_start) {
         hud_set_vs(box, n);
       }
       records_show(course);
+      hud_set_ta_name(NULL);
+#ifndef FURA_LITE
+      if (G.dlc_tier_a == 1) { /* a DLC route: its own record, its own name over the stock course's */
+        int b = app_dlc_best_ms(G.dlc_course_id, NULL);
+        hud_set_records((float)b * 0.001f, (float)b * 0.001f);
+        hud_set_ta_name(G.dlc_course_name);
+      }
+#endif
       G.race_pack = col->pack;
       effects_reset(); /* (again: the car's pack and the versus' dress known now) */
       if (G.story_race == 0) { /* (a select's second race: the card as the first started) */
@@ -7187,7 +7362,7 @@ static float frame_time(float dt) {
 }
 
 /* ============================================================================
- * Local Split-Screen Multiplayer (2P-4P Blur-style)
+ * Local Split-Screen Multiplayer (2P-4P)
  * ============================================================================ */
 
 static const float LOCAL_PCOL[4][3] = {
@@ -7708,7 +7883,7 @@ static void local_menu_frame(float dt, double frame_start) {
     }
   }
 
-  /* Render either Full-Screen 1P (NPC Versus / AUTO) or Blur-style Split-Viewport Menus */
+  /* Render either Full-Screen 1P (NPC Versus / AUTO) or Split-Viewport Menus */
   int orig_w = G.fb_w, orig_h = G.fb_h;
   float orig_edge = G.edge;
   glDisable(GL_SCISSOR_TEST);
@@ -8269,7 +8444,7 @@ static void local_race_frame(float dt) {
     }
   }
 
-  /* Render Blur-style 2P/3P/4P split-screen viewports */
+  /* Render 2P/3P/4P split-screen viewports */
   double bench_t1 = now_ms();
   G.rp.time += dt;
   glDisable(GL_SCISSOR_TEST);
@@ -8954,6 +9129,10 @@ static void app_frame_body(float dt) {
       if (G.fr_active && G.fr_custom_map) {
         G.paused = 0;
         G.hud.pause_pressed = 0;
+        if (G.track_on) { /* a track: the start again, the timer cleared */
+          track_run_begin(G.track_pk);
+          car_custom_map_teleport(G.track_start, G.track_start[3]);
+        }
         car_custom_map_reset();
         cam_toast_text("RESET TO ROAD");
         return;
@@ -9005,6 +9184,7 @@ static void app_frame_body(float dt) {
       G.epilogue = 2;
     }
     snd_quiet();
+    if (G.track_on || G.dlc_tier_a) freeroam_cleanup(); /* (a DLC course's run is over with its page) */
     car_lab_reset();
     hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
     if (G.menu.lab_active) menu_lab_open(&G.menu);
@@ -9229,6 +9409,7 @@ static void app_frame_body(float dt) {
 #ifndef FURA_LITE
     if (G.menu.replay_on && !G.vs_race && G.local_phase == 0 && !G.menu.lab_active && !G.paused && !G.menu.finish && !movie && !freecam_active()) replay_record(&G.car);
 #endif
+    track_frame();
     haptic_set_levels(G.menu.rum);
     haptic_step(&G.car, G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f && app_racing());
     ffb_step(&G.car, G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f && app_racing() && !G.paused);
@@ -9469,9 +9650,22 @@ static void app_frame_body(float dt) {
       menu_dress_win(&G.menu, getenv("WMMT_DRESS_WIN") ? atoi(getenv("WMMT_DRESS_WIN")) : beaten);
     } else {
       /* (every run counts, the traffic one too: a player who left it on never had a record kept) */
-      if (goal) records_goal(menu_ta_course(&G.menu), race, &res, 1);
+      if (goal && !G.track_on) records_goal(menu_ta_course(&G.menu), race, &res, !G.dlc_tier_a);
+      if (goal && G.track_on) track_result(&res); /* (a DLC route is its own: the stock records and ranking stay as they were) */
+#ifndef FURA_LITE
+      if (goal && G.dlc_tier_a) { /* its own records on the page: the stock ones are not this route's */
+        int ms = (int)(race->total * 1000.0f + 0.5f), prev = app_dlc_best_ms(G.dlc_course_id, NULL);
+        int rec = dlc_time_put(G.dlc_course_id, ms, 0);
+        float best = (float)(rec || prev <= 0 ? ms : prev) * 0.001f;
+        res.course_record = res.car_record = res.personal = best;
+        res.new_course = res.new_car = res.new_personal = rec;
+        res.rank = 0;
+        snprintf(res.name, sizeof res.name, "%s", G.dlc_course_name);
+        fprintf(stderr, "course: Tier A %s finished in %.3f s%s\n", G.dlc_course_id, (double)race->total, rec ? " (record)" : "");
+      }
+#endif
       menu_finish_open(&G.menu, goal, goal ? &res : NULL);
-      title_race_over(TITLE_TA, goal, race, menu_ta_course(&G.menu), goal && res.rank == 1);
+      if (!G.track_on) title_race_over(TITLE_TA, goal, race, menu_ta_course(&G.menu), goal && res.rank == 1);
       garage_save();
     }
   }

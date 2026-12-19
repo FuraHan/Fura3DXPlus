@@ -88,6 +88,7 @@ See [`docs/README.md`](README.md) for the complete documentation index:
   - [Experimental Lab (`v1.2.0`)](features/EXPERIMENTAL_LAB.md)
   - [Custom Camera Modes, Stationary Cinematic Cam & Free Cam](features/CAMERA_MODES.md)
   - [Replay](features/REPLAY_SYSTEM.md)
+  - [DLC Courses: custom routes and tracks](features/CUSTOM_COURSES.md)
   - [Fura DLC Kit (planned)](features/DLC_KIT.md)
   - [Cross-Platform DLC System (`.F3DLC`)](features/DLC_SYSTEM.md)
   - [Custom Music & Multi-Track DLC BGM](features/CUSTOM_BGM.md)

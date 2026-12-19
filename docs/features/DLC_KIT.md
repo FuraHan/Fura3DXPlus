@@ -62,13 +62,13 @@ tools/dlc_kit/
 | `manifest.json` | [`DLC_SYSTEM.md`](DLC_SYSTEM.md) §3, [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md) | form editor, schema per pack type |
 | `WPK2` (`map.wpk`, scenery, sky) | `src/render.h` (`wpk_*`), [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md) §3 | read, inspect, build |
 | `WCL2` (`map.wcl`) | `src/collide.h`, same doc §2 | build, validate |
-| Route / track data (`track.f3road`, planned in `v1.3.3`) | the `v1.3.3` work | spline editor, validate |
+| Route / track data (the manifest's `track` gates, `v1.3.3`) | [`CUSTOM_COURSES.md`](CUSTOM_COURSES.md) | gate editor, validate |
 | BGM packs | [`CUSTOM_BGM.md`](CUSTOM_BGM.md) | builder, validate |
 | Story packs, cars (`v1.4` / `v1.5`) | later | each phase adds its pack type here |
 
 ## 5. Plan
 
-1. **Reference first.** `tools/pack_custom_map.py` and the planned `pack_custom_course.py` stay the format reference. The Rust port must produce **byte-identical** `WPK2` / `WCL2` for the same input, checked against the Python output in a test.
+1. **Reference first.** `tools/pack_custom_map.py` and `pack_custom_course.py` stay the format reference. The Rust port must produce **byte-identical** `WPK2` / `WCL2` for the same input, checked against the Python output in a test.
 2. **`v1.3.4` MVP:** `lib` + `f3dlc` (`pack`, `unpack`, `validate`, `new`, `wpk info`, `wpk build`, `wcl build`, `minimap`), and the GUI's pack browser, validator and manifest form.
 3. **Then:** the 2D point editor, "test in game", and the BGM builder.
 4. When the port matches, the Python packers become thin wrappers over `f3dlc` (or are removed) and `docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`'s authoring section points at the kit.

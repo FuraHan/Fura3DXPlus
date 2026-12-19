@@ -1,0 +1,87 @@
+# Button map: what every key and button already does
+
+Read this **before binding a key, pad button or menu action to a new feature**, and add the new use here in the same change. The
+bindable defaults live in `src/bind.c` (`bind_context_defaults`); the fixed ones are in `platform/sdl2/main_sdl.c` (the `SDL_KEYDOWN`
+case), `platform/switch/main_switch.c`, `src/app.c` (`app_input`) and `src/freecam.c`. How the menus read input is in
+[`../INPUT.md`](../INPUT.md).
+
+A key that is free in one context can still clash: the menu, the race and the Free Cam each read the same physical key, and the fixed
+keys below fire **in addition** to whatever a binding does with them.
+
+## 1. Menus (bindable: OPTION > KEY BINDINGS)
+
+| Action | Keyboard | Pad (Switch name) |
+|---|---|---|
+| LEFT / RIGHT / UP / DOWN | arrows | d-pad, left stick |
+| OK | Enter, Space | A, `+` (Start) |
+| BACK | Backspace, X | B, ZL |
+| VIEW | **Tab**, C | Y, `-` (Back) |
+
+`VIEW` is the screen's own extra key. What it does per screen (a new screen must not give it a second meaning on a screen where it
+already has one):
+
+| Screen | VIEW (Tab / C / Y / `-`) | Other own keys |
+|---|---|---|
+| `MENU_COURSE` (time attack course select) | TRAFFIC on / off | UP, or a tap on the pill: `DLC COURSES` (Full) |
+| `MENU_GAME` | FREE DRIVE (also DOWN) | UP, or a tap on the key: OPEN ROAM (Full) |
+| `MENU_FREEROAM` (DLC maps / courses) | `TIME: DAY / NIGHT` | tab 1: SPAWN (maps) / TRAFFIC (Tier A); tab 2: DAY / NIGHT |
+| Time zone and music | the next music | |
+| Card check | METER / BGM | UP: dress-up |
+| Car setting | STOCK / FULL TUNE | |
+| Name | next page | |
+| Story level | UNLOCK ALL CHAPTERS | LEFT / RIGHT: chapters page |
+| Garage | the bin (twice) | |
+| Dress-up wheel, vinyl | next colour | |
+| Key layout (touch) | next group | |
+| Key bindings | switches the menu / race list | |
+
+The full per-screen table is in [`../INPUT.md`](../INPUT.md). The pause menu reads the menu actions (LEFT / RIGHT YES / NO, OK, BACK
+resumes).
+
+## 2. Race (bindable)
+
+| Action | Keyboard | Pad |
+|---|---|---|
+| Steer | Left, Right | d-pad, stick (axis) |
+| Gas / brake | Up, Down | A, B; ZR / ZL (axes) |
+| Shift up | X | R, d-pad up |
+| Shift down | Z | L, d-pad down |
+| Camera | C, Tab | Y, `-` |
+| Transmission AT / MT | T | none |
+| Pause | P | `+` |
+| Headlight flash | L | X |
+
+## 3. Fixed keys (not bindable, fire in every context)
+
+| Key | Does | Note |
+|---|---|---|
+| Esc | quit (twice within 2 s) | |
+| F3, F4, F5 | input readout, physics panel, steering filter panel | |
+| F9 | log world coords / yaw | |
+| F11, Alt+Enter | window / fullscreen | |
+| V | cycle camera distance in a race | |
+| B | stationary cinematic cam | the pad does it with `-` (`app.c`, `BP_BACK`) |
+| R | reset the car to the road in Open Roam | |
+| Ctrl+V | paste an address on the online versus screen | |
+| `-` (pad Back) in a race | cinematic cam toggle | **also the bound camera key** |
+
+## 4. Free Cam
+
+Keyboard (`fc_key_of` in `platform/sdl2/main_sdl.c`): W A S D fly, E / Q up / down, arrows look, Shift fast, Z / C roll, `+` / `-` zoom,
+F mode, Space scene (freeze / run), G AUTO, H hide the pills, Backspace reset, **Tab** exit, `[` `]` scrub the replay, Home start,
+P photo, R record. While the Free Cam is up, these also reach the bindings (Space and Backspace are menu keys, Tab / C the camera).
+
+Pad (`freecam_button`): L / R zoom (both: AUTO), ZL / ZR (held), d-pad left / right (held), d-pad up / down speed, A scene, X mode,
+Y hide, B exit, `+` photo, `-` record, L stick (held), R stick reset.
+
+## 5. Touch and mouse
+
+Touch keys are the HUD layout (`MENU_LAYOUT`, `docs/features/`): pedals, steering, shift, camera, pause. Menu pills and keys need a
+hit box (`ch_hit`) and the same action as a key (see `AGENTS.md`). The mouse: left click is a tap; right-drag looks in the Free Cam.
+
+## Free-ish keys (nothing uses them)
+
+Keyboard letters used by nobody in menus or race: **J, K, M, N, O, U, Y** and the number row; F1, F2, F6, F7, F8, F10 (check the
+platform: F1 and F10 are claimed by some desktops). On the pad nothing is free: every button is bound in the menus or the race, so a
+new pad action must be a chord (hold a bumper) or live in a menu screen only. Before using one, grep for it:
+`grep -n "SDLK_<key>" platform/sdl2/main_sdl.c src/*.c`.

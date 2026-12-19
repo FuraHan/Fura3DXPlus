@@ -220,3 +220,14 @@ Fura3DXPlus bakes custom arcade selector discs (**`Single Player`**, **`Local Mu
 
 - `build_fura_sprites()` generates supersampled (`SS = vsdiscs.SS`) disc icons, translucent description bands, and glowing red headlines into `EX_DISC_BASE` (`116000+`) and `EX_TITLE_BASE` (`116100+`).
 - Calling it inside `extrapack.py` ensures custom discs never revert when rebuilding `output/data/` for Export, Japan, or Gemballa dumps; `tools/pack_fura_discs.py` can also patch an existing `menu_extra.bin` in-place during rapid UI iteration.
+
+---
+
+## 8. DLC Course HUD & Result Page (v1.3.3)
+
+Screenshots: [`ui-reference/screenshots/`](../../ui-reference/screenshots/) `47` to `51`. Code: `src/hud.c` (`hud_set_track`, `draw_track_sprites`, `draw_track_text`, `hud_set_ta_name`), `src/menu.c` (`draw_result_name`).
+
+- **Tier B track (circuit / point to point).** Same boxes as the arcade time attack, nothing new drawn in the port style. Top left, where "till goal" is: the word `LAP` (`GATE` point to point) and `n / N` in the big goal digits (`SPR_GOAL_DIGIT` at x 10 and 100, y 30 in the 640x480 HUD space). Under it the red `TOTAL TIME` pill with the running total (`SPR_TA_PILL`, `SPR_TA_TOTAL`, y 85). Under that, the row title `LAP TIME` (`SECTION TIME` point to point) and up to four rows (y 136 + 18 k): a row per finished lap or gate and the one in progress last, with its number at x -6. Top right: the stock `RECORD TIME` / `YOUR RECORD` boxes, fed with the pack's best total. The minimap is hidden (a track has none yet).
+- **Tier B result page.** The stock result page (as a Tier A route and a stock course show it), after the `FINISH` banner: the pack's name in place of the course name, `Total best time` / `Car type best time` / `Personal best time` from the pack's best, one `SECTION n` row per lap (per gate point to point; the first seven, the page's limit), `TOTAL TIME`, `Maximum Speed`, no ranking. Filled by `track_result()` in `src/app.c`; no page of its own.
+- **Tier A route.** The stock HUD and result page; only the texts that name the course change: the name box over the minimap is a black strip with the pack's name in white (text shrinks to fit 150 units), and the result page's course-name sprite is replaced by the same name in the title place (x 222, y 70 at 1024x768); the ranking line is hidden.
+- When a pack has no record yet the boxes read `-'--"---`.

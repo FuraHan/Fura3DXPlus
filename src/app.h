@@ -180,7 +180,6 @@ void app_freecam_mouse(float dx, float dy, float wheel);
 
 /* Open Free Roam helpers (R: reset to safe road, T: teleport to next spawn, F9: log current coords/yaw). */
 void app_freeroam_reset(void);
-void app_freeroam_teleport_next(void);
 void app_freeroam_log_coord(void);
 
 #endif

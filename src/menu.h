@@ -62,6 +62,7 @@ typedef struct {
   float total;                               /* s */
   int top_speed;                             /* km/h */
   int rank;                                  /* the run's place in the machine's ranking (shown up to 100) */
+  char name[40];                             /* a DLC course's own name, over the stock one (empty: the stock course's) */
 } menu_result;
 
 #define MENU_GARAGE_MAKERS 7 /* CARDB_ALL: the makers and the hidden cars */
@@ -93,7 +94,7 @@ typedef struct {
 
 /* The time attack ranking, the machine's (every save's runs): per course (the time attack slot, 0..14) the best runs, fastest first,
  * for the attract loop's ranking screen, the result's place and the console's RECORD TIME. */
-#define PORT_VERSION "1.3.2" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
+#define PORT_VERSION "1.3.3" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
 #define MENU_RANK_COURSES 16 /* the arcade's 15 slots (stage - 363) and the port's Hakone Outbound (car.c, issue 73) */
 #define MENU_RANK_KEEP 30
 typedef struct {
@@ -617,6 +618,8 @@ typedef struct {
   int cmap_phys;         /* GAMEPLAY > CUSTOM MAP PHYSICS: 1 NATIVE (the arcade's car on the map, cmapphys.c), 0 CLASSIC (projected) */
   int roam_traffic;      /* Open Roam's TRAFFIC pill on the area select (stock cities): 1 ON (the versus' traffic, the oncoming cars), 0 OFF */
   int fr_launch_req;     /* 1 when LAUNCH is pressed on MENU_FREEROAM */
+  int fr_kind;           /* MENU_FREEROAM lists 0 DLC maps, 1 DLC courses (Tier A routes, Tier B tracks) */
+  int fr_traffic;        /* the DLC courses' TRAFFIC pill (Tier A): 0 off, 1 on */
   int dlc_filter;        /* 0 ALL, 1 BGM, 2 MAPS, 3 COURSES */
   char local_pad_names[4][48]; /* connected SDL controller names for slots 0..3 */
   int pad_only;          /* 1: console/handheld build with no keyboard (locks P1 to Pad 1, hides P1 INPUT) */
@@ -770,6 +773,7 @@ int menu_story_points(menu_state *m, int won);
 int menu_story_loop(const menu_state *m);
 /* the time attack's course (car.c's numbering) of the chosen card (its menu order, m->course); a versus' m->course is car.c's already */
 int menu_ta_course(const menu_state *m);
+int app_dlc_best_ms(const char *id, int *lap_ms); /* a DLC course's best total (ms, 0 none) and best lap (Tier B) */
 int app_best_ms(int course); /* the app's: the player's best time on a course (ms, 0 none), for the card check's time attack page */
 int menu_story_losses(const menu_state *m);
 /* The episode's end: a WIN clears its losses, a LOSE counts one */

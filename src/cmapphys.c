@@ -291,7 +291,7 @@ static void flight_attitude(void) {
  *    wheel hangs, a high one is held only in the air: on the ground it is climbing a ramp);
  *  - buried: a wheel pushed sideways under a ramp's slope climbs onto it; in flight the car keeps one attitude.
  * Without this the arcade's CTouch is given a plane no car could stand on (65 degrees on one wheel), slows or speeds as
- * on a cliff, and its body flips over and takes seconds to come back (the GTA SA airport ramps' sides).
+ * on a cliff, and its body flips over and takes seconds to come back (a test map's tall jump ramps' sides).
  * The wheels are asked one at a time: those asked later this step are judged at last step's heights. */
 static float chassis_ground(int k, float x, float z) {
   if (N.layout <= 0 || !(N.init[0] && N.init[1] && N.init[2] && N.init[3])) { /* (or a placement's first step) */

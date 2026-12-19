@@ -1,14 +1,22 @@
 # Session log — Fura3DXPlus
 
-> Moved out of `HANDOVER.md` so it is not loaded into every agent session. Newest session on top. Keep entries short and factual. Never put copyrighted arcade data, GTA SA files or paths to private dumps here.
+> Moved out of `HANDOVER.md` so it is not loaded into every agent session. Newest session on top. Keep entries short and factual. Never put copyrighted arcade data, third-party game files or paths to private dumps here.
+
+### v1.3.3: DLC courses, Tier A routes + Tier B tracks (2026-12-19)
+- **Scope (user's choice):** Tier A routes with a menu, Tier B tracks with a gate runtime + packer + original sample circuit. Tier B runs on the NATIVE custom-map physics with manifest gates, not on injected arcade road areas (`SAreaData` stays research). Blender course exporter, sky / fog / lighting, a live minimap, rivals and traffic on tracks: later.
+- **Code:** `src/track.c/.h` (gate / lap / split logic, Lite stubs), `dlc.c/.h` (`track` gates, `course_ok` validation: the area must be in the named city), `menu.c` (`fr_kind` on `MENU_FREEROAM`, `DLC COURSES` pill above the TRAFFIC key on `MENU_COURSE`), `app.c` (`track_frame`, `track_hud_draw`, `dlc_times.txt`, Tier A arming over RESTART, `!dlc_tier_a` as `records_goal`'s keep flag). `track.c` added to `build.py`, `build_apk.py` and the Switch Makefile's Lite exclusions.
+- **Packer:** `tools/pack_custom_course.py` (imports `pack_custom_map.py`).
+- **User feedback round (same day):** Tier B did not stop at the finish (the arcade's clock was off, so no goal): `track_frame()` now forces `race.state = CAR_RACE_GOAL`, `over = 1`, and the stock finish flow runs with the stock result page (`track_result()`: a section row per lap); the leave path calls `freeroam_cleanup()`. Tier A read C1's records and name: it now has its own name (`hud_set_ta_name`, `menu_result.name`) and its own bests (`app_dlc_best_ms`, record boxes, result page, no ranking). Tier B's HUD is the arcade time attack's boxes with a lap / gate counter and a row per lap (`hud_set_track`). Added `docs/dev/BUTTON_MAP.md` (every key and button in use; linked from AGENTS.md and INPUT.md). New UI reference: `ui-reference/screenshots/47` to `51`, `docs/dev/UI_REFERENCE.md` section 8. Headless-verified on Linux: Tier B HUD, finish, result page; Tier A name box, record boxes, result page. Not verified: the sound stopping (log only) and the return to the menus after the page (leave path), Switch, Android.
+- **Copyright clean-up:** every third-party game name was removed from tracked files (test map ids are now `big_map` / `big_map_all`). Git history and published tags still hold the old text.
+- **Verified on Linux (headless):** `test/track_test.c`; Tier A launches and the route is applied; Tier B gates are crossed in the log. **Not tested:** Switch and Android, a full Tier B lap with a pad, Lite build on the device (see `docs/TESTING.md` section C).
 
 ### Switch: big DLC maps crashed on load (2026-12-19)
-- **Cause:** commit `d70dd1e` (the white-texture fix) made every texture upload end with `DkBarrier_Full` plus an L2 flush and invalidate. A GTA SA map uploads each mip level of thousands of textures, so one command list held thousands of full drains. The GPU hung until the system closed the game, with no deko3d error in the log. Before `d70dd1e` only 2048 textures fit (the rest white) and the barrier was cheap.
+- **Cause:** commit `d70dd1e` (the white-texture fix) made every texture upload end with `DkBarrier_Full` plus an L2 flush and invalidate. A big test map uploads each mip level of thousands of textures, so one command list held thousands of full drains. The GPU hung until the system closed the game, with no deko3d error in the log. Before `d70dd1e` only 2048 textures fit (the rest white) and the barrier was cheap.
 - **How it was found:** a debug build that uploaded one texture a frame and waited for the GPU after each never crashed. 156 textures in one frame did. The `d70dd1e` build crashed too. Memory, the dkgl limits and single bad textures were ruled out on the way.
 - **Fix:** `upload_barrier()` in `platform/switch/dkgl.c` always defers to one barrier before the next draw, blit, mipmap or read-back (`OPTIMIZATION.md` R2, now always on; `lean_barriers.txt` only switches R1). Custom maps now stream in `FR_STEP_BYTES` (4 MB) a frame (`fr_stream_step` in `app.c`, `wpk_open` + `wpk_upload`); draws skip batches not uploaded yet, `bind_batch` skips pools without buffers, `warm_batches` waits for the stream, and `wpk_upload` unbinds the vertex array first.
 - **Also fixed:** extra command-buffer blocks were destroyed while their frame could still be on the GPU; they now wait for that frame's fence (`cmd_retired`).
 - **Debug aid kept:** an empty `synclog.txt` in the Switch save folder writes the log line by line (slow; keeps the last lines before a crash).
-- **Verified on Switch by the user:** checklist D1-D3 passed (no crash, no white textures). The full GTA SA map loads slowly. The Nagoya road in local multi is no longer blue; what is left looks like the sun's reflection, which the user accepts.
+- **Verified on Switch by the user:** checklist D1-D3 passed (no crash, no white textures). The full big test map loads slowly. The Nagoya road in local multi is no longer blue; what is left looks like the sun's reflection, which the user accepts.
 
 ### Replay, gallery photos, QoL Batch 2, and the renumber (2026-12-19)
 - **NPC Versus is a single-player mode now (user decision):** the replay also works there (`freecam_local_ok()`, seat 0). Seat 0's `car_state` already holds the other seats' cars in its `rival_*` fields, so `replay_record(&G.local_car[0])` records them as they are; `replay_car()` picks `G.local_car[0]` or `G.car`. Test hook: `MT3DX_REPLAY` also works in the local race. The manual checklist (step + expected output) is in `docs/TESTING.md` and every new feature adds to it (rule in `AGENTS.md`).
@@ -88,9 +96,9 @@
 - **Known, left:** the `fr_launch_req` stock-city time-attack path (`MT3DX_FR_MAP=0..4` only) is cleared to chained at race start; it isn't reachable from the menus.
 
 ### Custom map NATIVE physics: rigid chassis (2026-12-18)
-- **Bug** (user video, GTA SA LS airport ramps, NATIVE):
+- **Bug** (user video, big test map jump ramps, NATIVE):
   - The car pitched up to 65°, stalled in mid-air, then drove on rolled over.
-  - Cause: the wheels followed the ground independently. The GTA ramps have no real side walls, so one wheel rode the ramp's side edge 4.8 m up while the other three stayed down. The arcade's `CTouch` got an impossible plane.
+  - Cause: the wheels followed the ground independently. The test map's ramps have no real side walls, so one wheel rode the ramp's side edge 4.8 m up while the other three stayed down. The arcade's `CTouch` got an impossible plane.
 - **Fix** (`src/cmapphys.c`):
   - `chassis_ground` wraps `wheel_ground` with limits: twist 60 cm (only the median outlier moves: a high wheel slips off, a low one hangs), roll 35°, pitch 30°. A high wheel is held only in the air.
   - Buried wheels climb onto a ramp they were pushed under. In flight the car keeps one attitude (`flight_attitude`).
@@ -124,10 +132,10 @@
   - `build.py switch` removes a stale `platform/switch/build*/phys_rc.o`. Found because the Switch object lacked the hooks: the old build folder had no `phys_rc.d`.
 - **Sandbox pack** (`tools/pack_custom_map.py`): new Kerbs & Stairs and 60 cm Ledge areas, spawns 4 and 5. Regenerate with `python3 tools/pack_custom_map.py --make-sample output/dlc_packs/fura_sandbox.F3DLC`, then install it (the local `output/dlc/fura_sandbox` was regenerated this way).
 - **Verified here (Linux, headless):**
-  - Wall, corner, kerb, median, stairs, ledge, ramp and hill tests (see doc §1a), plus GTA SA Los Santos.
+  - Wall, corner, kerb, median, stairs, ledge, ramp and hill tests (see doc §1a), plus a big imported city test map.
   - The GAMEPLAY row, and the `cmapphys` save key.
   - Builds: Full and Lite Linux, Switch Full/Lite `.nro` (Full `phys_rc.o` references `rc_on_override`, Lite has no `cmapphys`), Android arm64 Full/Lite and armv7 Full.
-- **Not tested:** Switch and Android runtime, pad or wheel feel, GTA SA LV/SF/Country/All.
+- **Not tested:** Switch and Android runtime, pad or wheel feel, the other big test-map regions.
 
 ### Per-build runtime pass + Android 32-bit / TV (2026-12-18)
 - **Android:**
@@ -163,7 +171,7 @@
 - Bumped version to 1.3.1 (`src/menu.h` PORT_VERSION, Switch Makefile/`build_switch.py`, Android version code 14, macOS plist, setup GUI); ROADMAP: added `v1.3.1` as released, Custom Routes moved to `v1.3.2`, Replay/QoL to `v1.3.3`; CHANGELOG_FURA `v1.3.1` entry. Tagged `v1.3.1`.
 
 ### Switch fixes + persistent play-hub discs + handover
-- **Switch white textures (GTA SA maps / intermittent white UI)** — `dkgl.c`: `MAX_TEX` 2048→16384 (GTA SA full map has ~6k textures; overflow fell back to the white texture), buffers/VAOs/free-lists/img slabs raised; full barriers + L2/descriptor invalidation after every copy/blit/mipmap; sampler descriptors deduplicated (256 slots, indexed by `samp_id`); deleted texture IDs are retired for a frame (`alive = 2`, released in `drain_defer_slot`) so a reused ID can never overwrite a descriptor the GPU is still reading; `glGetIntegerv` now answers `GL_CURRENT_PROGRAM`, blend/depth state (HUD `el_apply` read `GL_CURRENT_PROGRAM` = 0 on deko3d, which could drop the program after `el_end()` → missing HUD pieces such as route-sign indicator). **Not hardware-tested yet** — ask the user to verify on a Switch.
+- **Switch white textures (big maps / intermittent white UI)** — `dkgl.c`: `MAX_TEX` 2048→16384 (the big test map has ~6k textures; overflow fell back to the white texture), buffers/VAOs/free-lists/img slabs raised; full barriers + L2/descriptor invalidation after every copy/blit/mipmap; sampler descriptors deduplicated (256 slots, indexed by `samp_id`); deleted texture IDs are retired for a frame (`alive = 2`, released in `drain_defer_slot`) so a reused ID can never overwrite a descriptor the GPU is still reading; `glGetIntegerv` now answers `GL_CURRENT_PROGRAM`, blend/depth state (HUD `el_apply` read `GL_CURRENT_PROGRAM` = 0 on deko3d, which could drop the program after `el_end()` → missing HUD pieces such as route-sign indicator). **Not hardware-tested yet** — ask the user to verify on a Switch.
 - **Indicator missing but sound plays** — same root cause (`glGetIntegerv(GL_CURRENT_PROGRAM)` returned 0 on deko3d so the HUD restored program 0 after `el_apply`); plus on custom free-roam maps the phantom C1 turn-sign chimes are now muted (`app.c`, `!G.fr_custom_map`).
 - **Play-hub 3 discs text-only on release builds** — art now embedded in the binary (`src/fura_discs_bin.h`, loaded by `anm.c` `extra_load` for any id missing from `menu_extra.bin`; skipped for Lite). `tools/extrapack.py` already bakes the same art for fresh data builds.
 - Added this `HANDOVER.md` + rule in `AGENTS.md` / `GEMINI.md`.

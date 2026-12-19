@@ -416,7 +416,7 @@ static void drain_defer_slot(int s) {
   D.n_tex_defer[s] = 0;
 }
 
-/* LEAN BARRIERS (docs/dev/OPTIMIZATION.md): R2, the upload barriers, always on since the GTA map hang; R1, the copy
+/* LEAN BARRIERS (docs/dev/OPTIMIZATION.md): R2, the upload barriers, always on since the big-map hang; R1, the copy
  * barriers, off by default (dkgl_set_lean_barriers, from a lean_barriers.txt beside the .nro).
  *  - texture uploads mark one pending barrier, flushed once before the next draw, blit, copy, mipmap or read-back,
  *    instead of a full GPU drain after every upload (a big DLC map uploads thousands of textures);
@@ -425,7 +425,7 @@ static void drain_defer_slot(int s) {
 static int lean_barriers, upload_pending;
 void dkgl_set_lean_barriers(int on) { lean_barriers = on != 0; }
 /* R2 is always on: a full drain + L2 flush after every upload (each mip level of each texture) put about 1250 of them
- * in one command list when a GTA map streamed 156 textures in a frame, and the GPU hung till the system closed the
+ * in one command list when a big test map streamed 156 textures in a frame, and the GPU hung till the system closed the
  * game (no deko3d error). The uploads write different images, so one barrier before their first use is enough. */
 static void upload_barrier(void) { upload_pending = 1; }
 static void flush_uploads(void) {

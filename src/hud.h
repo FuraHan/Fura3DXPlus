@@ -146,6 +146,10 @@ void hud_set_vs(const hud_vs_box *box, int n);
 /* FREE DRIVE (a versus of this machine alone): the route choice shown without the boxes */
 void hud_set_free_drive(int on);
 void hud_set_hide_minimap(int on);
+/* DLC courses (v1.3.3). A Tier B track's time attack boxes: cur of of (lap or gate, point = gates, not laps), the total, the section (lap) times
+ * so far and the one in progress; on 0 off. A Tier A route's own name for the map's name box (NULL = the stock course's). */
+void hud_set_track(int on, int point, int cur, int of, float total, const float *sec, int n_done, float cur_s);
+void hud_set_ta_name(const char *name);
 /* the rivals' ping under their advantage (NETWORK OPTIONS' PING ON THE HUD): on by default */
 void hud_set_ping(int on);
 /* The 10-in-a-row rivals' lines (Cut::clCutIn): `frames` arcade frames of them, from the

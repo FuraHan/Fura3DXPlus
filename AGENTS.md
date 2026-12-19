@@ -48,9 +48,11 @@
 | Build / setup / output layout | [`docs/platforms/UNIFIED_SETUP.md`](docs/platforms/UNIFIED_SETUP.md), [`docs/BUILDING.md`](docs/BUILDING.md) |
 | Lite edition / Setup GUI | [`docs/features/LITE_EDITION_AND_SETUP_GUI.md`](docs/features/LITE_EDITION_AND_SETUP_GUI.md) |
 | Versus / LAN / online | [`docs/features/CROSSPLATFORM_NET.md`](docs/features/CROSSPLATFORM_NET.md), [`docs/VERSUS.md`](docs/VERSUS.md) |
+| Binding a key / button / menu action | [`docs/dev/BUTTON_MAP.md`](docs/dev/BUTTON_MAP.md) (what is already used; add the new use there) |
 | Platform adaptation (PC vs handheld, pause, pacing) | [`docs/dev/MULTIPLATFORM_RULES.md`](docs/dev/MULTIPLATFORM_RULES.md) |
 | Split-screen / input | [`docs/features/LOCAL_MULTIPLAYER.md`](docs/features/LOCAL_MULTIPLAYER.md), [`docs/INPUT.md`](docs/INPUT.md) |
 | Free roam / custom maps / DLC | [`docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md), [`docs/features/DLC_SYSTEM.md`](docs/features/DLC_SYSTEM.md), planned creator tools: [`docs/features/DLC_KIT.md`](docs/features/DLC_KIT.md) |
+| DLC courses (custom routes, tracks) | [`docs/features/CUSTOM_COURSES.md`](docs/features/CUSTOM_COURSES.md) |
 | Camera modes / Free Cam | [`docs/features/CAMERA_MODES.md`](docs/features/CAMERA_MODES.md) |
 | Replay | [`docs/features/REPLAY_SYSTEM.md`](docs/features/REPLAY_SYSTEM.md) |
 | Physics / recompiler / game builds | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); overriding recompiled functions: [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md) §1a |

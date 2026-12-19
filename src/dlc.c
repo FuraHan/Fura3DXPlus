@@ -1,6 +1,8 @@
 /* dlc.c: Cross-platform DLC / Content Pack loader, .F3DLC ZIP extractor, and state persistence. */
 #include "dlc.h"
 
+int car_area_city(int area);
+
 #include <ctype.h>
 #include <dirent.h>
 #include <stdint.h>
@@ -454,6 +456,39 @@ static void parse_manifest_map_course(const char *json, const char *dir_path, dl
   if (json_get_str(json, "traffic", traf_s, sizeof traf_s) && (!strcmp(traf_s, "on") || !strcmp(traf_s, "1") || !strcmp(traf_s, "true"))) pk->route_traffic = 1;
   if (json_get_num(json, "traffic", &fval) && fval != 0.0f) pk->route_traffic = 1;
 
+  /* Tier B track: "track": { "laps": N, "gates": [ { "pos": [x,y,z], "yaw": deg, "width": m }, ... ] } */
+  const char *tk = strstr(json, "\"track\"");
+  if (tk) {
+    if (json_get_num(tk, "laps", &fval)) pk->track_laps = fval < 0.0f ? 0 : fval > 20.0f ? 20 : (int)fval;
+    const char *gs = strstr(tk, "\"gates\"");
+    const char *lb = gs ? strchr(gs, '[') : NULL;
+    const char *rb = NULL;
+    int depth = 0;
+    for (const char *p = lb; p && *p; ++p) {
+      if (*p == '[') depth++;
+      else if (*p == ']' && --depth == 0) { rb = p; break; }
+    }
+    for (const char *p = lb; rb && p < rb && pk->n_gates < DLC_MAX_GATES;) {
+      const char *ob = strchr(p, '{'), *oe = ob ? strchr(ob, '}') : NULL;
+      if (!ob || !oe || oe >= rb) break;
+      char obj[256];
+      size_t olen = (size_t)(oe - ob + 1);
+      if (olen >= sizeof obj) olen = sizeof obj - 1;
+      memcpy(obj, ob, olen);
+      obj[olen] = 0;
+      dlc_gate *g = &pk->gates[pk->n_gates];
+      memset(g, 0, sizeof *g);
+      g->width = 16.0f;
+      const char *pp = strstr(obj, "\"pos\"");
+      const char *plb = pp ? strchr(pp, '[') : NULL;
+      if (!plb || sscanf(plb + 1, " %f , %f , %f", &g->pos[0], &g->pos[1], &g->pos[2]) != 3) { p = oe + 1; continue; }
+      json_get_num(obj, "yaw", &g->yaw);
+      if (json_get_num(obj, "width", &fval) && fval > 0.5f) g->width = fval;
+      pk->n_gates++;
+      p = oe + 1;
+    }
+  }
+
   /* Default capabilities if omitted */
   if (!pk->cap_freeroam && !pk->cap_course) {
     if (pk->type == DLC_TYPE_MAP && pk->wcl[0]) pk->cap_freeroam = 1;
@@ -894,21 +929,23 @@ const dlc_pack *dlc_freeroam_map_get(int idx) {
   return NULL;
 }
 
+/* a DLC course: a Tier A route on a stock city (its area must be in the named city) or a Tier B track (a map with 2+ gates) */
+static int course_ok(const dlc_pack *p) {
+  if (!p->enabled || !p->cap_course) return 0;
+  if (p->wcl[0]) return p->n_gates >= 2;
+  return p->route_area > 0 && p->route_area <= 73 && p->route_len_m > 100.0f && car_area_city(p->route_area) == p->route_city;
+}
+
 int dlc_course_count(void) {
   int n = 0;
-  for (int i = 0; i < N_PACKS; ++i)
-    if (PACKS[i].enabled && PACKS[i].cap_course && PACKS[i].route_area > 0 && PACKS[i].route_len_m > 100.0f) n++;
+  for (int i = 0; i < N_PACKS; ++i) n += course_ok(&PACKS[i]);
   return n;
 }
 
 const dlc_pack *dlc_course_get(int idx) {
   int n = 0;
-  for (int i = 0; i < N_PACKS; ++i) {
-    if (PACKS[i].enabled && PACKS[i].cap_course && PACKS[i].route_area > 0 && PACKS[i].route_len_m > 100.0f) {
-      if (n == idx) return &PACKS[i];
-      n++;
-    }
-  }
+  for (int i = 0; i < N_PACKS; ++i)
+    if (course_ok(&PACKS[i]) && n++ == idx) return &PACKS[i];
   return NULL;
 }
 
