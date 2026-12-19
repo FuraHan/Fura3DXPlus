@@ -187,6 +187,7 @@ saved to `save/bindings`.
 
 - **Graphics Backend (`deko3d` default):** Uses native Maxwell `deko3d` (`dkgl.c`, 51 precompiled `.dksh` shaders) for locked **60 FPS** in both 1P and 4P split-screen and a ~5 MB smaller NRO (see [`DEKO3D_SWITCH.md`](DEKO3D_SWITCH.md)). Pass `--mesa` (`USE_DEKO3D=0`) to build the legacy `switch-mesa` GLES2 fallback.
 - **Music & Movies:** `platform/sdl2/bgm.c` natively decodes `.ogg`, `.flac`, `.mp3`, and `.wav` on Switch (including `CUSTOM MUSIC` and `.F3DLC` BGM packs; see [`CUSTOM_BGM.md`](../features/CUSTOM_BGM.md)).
+- **Title ID (NACP):** `0100F4A03D000000` (`PresenceGroupId` / `SaveDataOwnerId` / `LocalCommunicationId0`; `AddOnContentBaseId` = `0100F4A03D001000`). Lite uses `0100F4A03D000001`.
 - **Default Trademark-Free Icon + Custom `--icon` Override:**
   - Horizon OS and Sphaira forwarders require **256×256, 8-bit RGB, non-progressive baseline JFIF JPEG** (< 128 KB).
   - Tracked default: [`platform/switch/icon.jpg`](../../platform/switch/icon.jpg) (trademark-free bold black `FDX` on white).

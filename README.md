@@ -109,6 +109,7 @@ Full index: [`docs/README.md`](docs/README.md). Each custom **Fura3DXPlus** subs
 | [`docs/platforms/SWITCH.md`](docs/platforms/SWITCH.md) | Nintendo Switch 1 build/install, controls, custom `--icon` pipeline, and Horizon OS runtime hardening (`clkrst`, `nxport.h`, `--wrap`) |
 | [`docs/platforms/DEKO3D_SWITCH.md`](docs/platforms/DEKO3D_SWITCH.md) | Native Switch `deko3d` (`dkgl`) backend, `uam` `.dksh` shaders (51/51), locked 60 FPS 4P split-screen benchmarks |
 | [`docs/platforms/ANDROID.md`](docs/platforms/ANDROID.md) | Android `arm64-v8a` Vulkan/GLES3 APK pipeline, **Tabletop Face-to-Face** split-screen, resizable touch controls + `TOUCH GAS: AUTO`, 4-gamepad routing |
+| [`docs/dev/MULTIPLATFORM_RULES.md`](docs/dev/MULTIPLATFORM_RULES.md) | PC vs handheld/console adaptation rules |
 | [`docs/dev/UI_REFERENCE.md`](docs/dev/UI_REFERENCE.md) & [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Menu/UI developer reference (`pack_fura_discs.py` baked discs), engine architecture, and [upstream docs](docs/README.md) |
 | [`docs/dev/OPTIMIZATION.md`](docs/dev/OPTIMIZATION.md) | Build-time & runtime optimization audit: implemented build speedups (parallel Switch `make`, `-MMD` header tracking, incremental Android objects), planned Switch `deko3d`/loader work, and proven non-wins |
 | [`docs/fura/ROADMAP.md`](docs/fura/ROADMAP.md) | Fura3DXPlus roadmap: released milestones and upcoming phases with feasibility notes |
