@@ -5,7 +5,7 @@ This folder holds visual screenshots and structured catalogs extracted from the 
 See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full architectural and coding guide.
 
 ## Catalogs (`catalog/`)
-- [`menu_screens.json`](catalog/menu_screens.json) — Complete index of all 56 `MENU_*` screens (`0..55`), their C draw functions, categories, and types.
+- [`menu_screens.json`](catalog/menu_screens.json) — Index of 56 of the 61 `MENU_*` screens (`0..55`; the Fura screens `MENU_LOCAL_SETUP` … `MENU_FREEROAM`, `56..60`, are not catalogued yet), their C draw functions, categories, and types.
 - [`ui_design_tokens.json`](catalog/ui_design_tokens.json) — Exact RGBA palette, typography scales, coordinate conversions, `draw_optlist` metrics, and `draw_selmenu` disc specs.
 - [`menu_animations.json`](catalog/menu_animations.json) — Complete list of all 347 animations in `data/menu.bin` and 61 animations / 1,117 sprites in `data/menu_extra.bin`.
 

@@ -23,7 +23,7 @@
 
 | Path | Purpose |
 |---|---|
-| `src/` | Platform-neutral C engine: `app.c`, `menu.c` / `menu.h` (all 56 menus), `hud.c` / `hud.h` (HUD + `hud_ui_*` primitives), `anm.c` / `anm.h` (2D `.anm` sprite player), `render.c`, `car.c`, `net.c`, `sound.c`, etc. |
+| `src/` | Platform-neutral C engine: `app.c`, `menu.c` / `menu.h` (every menu screen: the `MENU_*` screen enum), `hud.c` / `hud.h` (HUD + `hud_ui_*` primitives), `anm.c` / `anm.h` (2D `.anm` sprite player), `render.c`, `car.c`, `net.c`, `sound.c`, etc. |
 | `src/phys/` | Statically recompiled i386 arcade physics (`phys_rc.c`, `rc_addr.h`, `rc_fn.h` generated from dump — never commit). `rc_fn.h` + `RC_ENTRY` let `src/cmapphys.c` override a few functions (custom-map NATIVE physics). |
 | `platform/switch/` | Nintendo Switch frontend (`main_switch.c`), POSIX/GLES shims (`nxport.h`), `Makefile`, `build_switch.py`, `icon.jpg`, portable `.devkitpro/`. |
 | `platform/android/` | Android `arm64-v8a` frontend (`main_android.c`, `MainActivity.java`), Vulkan-over-GLES translator (`vkgl.c`), APK builder (`build_apk.py`, `AndroidManifest.xml`). |
@@ -35,9 +35,9 @@
 | `docs/` | Developer & fork porting guides (index: [`docs/README.md`](docs/README.md)) — **`docs/features/`** (`LITE_EDITION_AND_SETUP_GUI.md`, `OPEN_FREEROAM_AND_CUSTOM_MAPS.md`, `LOCAL_MULTIPLAYER.md`, `EXPERIMENTAL_LAB.md`, `CAMERA_MODES.md`, `DLC_SYSTEM.md`, `CUSTOM_BGM.md`, `AI_NPC.md`, `CROSSPLATFORM_NET.md`), **`docs/platforms/`** (`UNIFIED_SETUP.md`, `SWITCH.md`, `DEKO3D_SWITCH.md`, `ANDROID.md`), **`docs/dev/`** (`UI_REFERENCE.md`, `OPTIMIZATION.md`), **`docs/fura/`** (`ROADMAP.md`), and upstream **`docs/`** references (`ARCHITECTURE.md`, `TESTING.md`, `BUILDING.md`, …). |
 | `ui-reference/` | Captured 1280×720 UI screenshots (`screenshots/`) + JSON catalogs (`catalog/menu_screens.json`, `ui_design_tokens.json`, `menu_animations.json`). |
 
-**Editions:** one tree builds **Full** (default) and **Lite** (`-DFURA_LITE`, `--lite` / `--edition lite`: 100% vanilla Super3DX+ feature set, staged to `output/lite/`, Switch Title ID `0100F4A03D000001`). Any Fura-only feature must be compiled out of Lite (`#ifndef FURA_LITE`); `ai.c`, `dlc.c` and `collide.c` are not built for Lite (inline stubs live in their headers).
+**Editions:** one tree builds **Full** (default) and **Lite** (`-DFURA_LITE`; `build.py --lite`, or `setup.py --edition lite`: 100% vanilla Super3DX+ feature set, staged to `output/lite/`, Switch Title ID `0100F4A03D000001`). Any Fura-only feature must be compiled out of Lite (`#ifndef FURA_LITE`); `ai.c`, `dlc.c` and `collide.c` are not built for Lite (inline stubs live in their headers).
 
-**Agent entry points:** `AGENTS.md` (this file, the shared rules) and [`HANDOVER.md`](HANDOVER.md) (the session log). [`CLAUDE.md`](CLAUDE.md) and [`GEMINI.md`](GEMINI.md) are thin agent-specific wrappers around them.
+**Agent entry points:** `AGENTS.md` (this file, the shared rules) and [`HANDOVER.md`](HANDOVER.md) (project state, invariants and open items; per-session entries in [`docs/fura/SESSION_LOG.md`](docs/fura/SESSION_LOG.md)). [`CLAUDE.md`](CLAUDE.md) and [`GEMINI.md`](GEMINI.md) are thin agent-specific wrappers around them.
 
 ### Task → read these docs (don't read all of `docs/`)
 
@@ -160,5 +160,5 @@ Never commit copyrighted arcade data or build artifacts:
 ## Handover Note Rule (mandatory for every agent)
 
 - At the start of every session read **[`HANDOVER.md`](HANDOVER.md)**.
-- Before finishing any session that changes code, tools, data formats or docs, **update `HANDOVER.md`** (new entry at the top of the Session log, update invariants / open items). Never record copyrighted data or private paths.
+- Before finishing any session that changes code, tools, data formats or docs, **update `HANDOVER.md`** (update invariants / open items here, and add a new entry at the top of `docs/fura/SESSION_LOG.md`). Never record copyrighted data or private paths.
 - If you delegate to another agent, tell it to follow this same rule.

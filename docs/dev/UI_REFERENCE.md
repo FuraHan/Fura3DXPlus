@@ -4,7 +4,7 @@ This guide documents how menus, arcade animations, custom port UI screens, and r
 
 Visual captures and machine-readable catalogs live in [`ui-reference/`](../../ui-reference/):
 - [`ui-reference/screenshots/`](../../ui-reference/screenshots/) — 1280×720 screenshots of menus, settings, car/mode selectors, and race HUDs captured from the Linux build.
-- [`ui-reference/catalog/menu_screens.json`](../../ui-reference/catalog/menu_screens.json) — All 56 `MENU_*` screens with IDs, draw functions, and categories.
+- [`ui-reference/catalog/menu_screens.json`](../../ui-reference/catalog/menu_screens.json) — 56 of the 61 `MENU_*` screens (not yet `MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `MENU_DLC`, `MENU_LAB`, `MENU_FREEROAM`) with IDs, draw functions, and categories.
 - [`ui-reference/catalog/ui_design_tokens.json`](../../ui-reference/catalog/ui_design_tokens.json) — Exact colors, font scales, coordinates, and reusable component metrics.
 - [`ui-reference/catalog/menu_animations.json`](../../ui-reference/catalog/menu_animations.json) — All 347 animations in `data/menu.bin` and 61 animations / 1,117 sprites in `data/menu_extra.bin`.
 

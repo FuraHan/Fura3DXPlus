@@ -48,5 +48,5 @@ Use the "Task → docs" table in `AGENTS.md` to pick the 1–3 docs a task needs
 - Keep the binary and `output/data/phys.img` from the same `gensrc`, otherwise you get `rc: bad address`.
 
 ### Handover
-- At the end of any session that changed code, tools, docs or data formats, add a dated entry at the top of the `HANDOVER.md` Session log, as `AGENTS.md` requires.
+- At the end of any session that changed code, tools, docs or data formats, add a dated entry at the top of `docs/fura/SESSION_LOG.md` and update `HANDOVER.md`'s invariants / open items, as `AGENTS.md` requires.
 - Durable preferences that aren't project rules go in Claude's memory, not here.

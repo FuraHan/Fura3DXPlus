@@ -9,7 +9,7 @@ Read **[`AGENTS.md`](AGENTS.md)** for full project instructions, build commands,
 - **Full UI Developer Guide:** [`docs/dev/UI_REFERENCE.md`](docs/dev/UI_REFERENCE.md)
 - **Visual Reference Gallery & Catalogs:** [`ui-reference/README.md`](ui-reference/README.md)
   - Screenshots (`1280×720`): `ui-reference/screenshots/`
-  - Screen Index (all 56 `MENU_*` screens): `ui-reference/catalog/menu_screens.json`
+  - Screen Index (56 of the 61 `MENU_*` screens; `MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `MENU_DLC`, `MENU_LAB` and `MENU_FREEROAM` are not catalogued yet): `ui-reference/catalog/menu_screens.json`
   - Colors, Font Scales & Layout Metrics: `ui-reference/catalog/ui_design_tokens.json`
   - Packed Animations (`menu.bin` + `menu_extra.bin`): `ui-reference/catalog/menu_animations.json`
 - **Core UI Source Files:**
@@ -30,5 +30,5 @@ Read **[`AGENTS.md`](AGENTS.md)** for full project instructions, build commands,
 ## Handover Note Rule (mandatory for every agent)
 
 - At the start of every session read **[`HANDOVER.md`](HANDOVER.md)**.
-- Before finishing any session that changes code, tools, data formats or docs, **update `HANDOVER.md`** (new entry at the top of the Session log, update invariants / open items). Never record copyrighted data or private paths.
+- Before finishing any session that changes code, tools, data formats or docs, **update `HANDOVER.md`** (update invariants / open items here, and add a new entry at the top of `docs/fura/SESSION_LOG.md`). Never record copyrighted data or private paths.
 - If you delegate to another agent, tell it to follow this same rule.
