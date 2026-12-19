@@ -1,7 +1,7 @@
 # Fura3DXPlus
 
 ![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Switch%201%20%7C%20Android-2F80ED?style=flat-square)
-![Release](https://img.shields.io/badge/Release-v1.3.1-brightgreen?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v1.3.2-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
 **FuraHan's multi-platform experimental feature fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus)** — an unofficial port of *Wangan Midnight Maximum Tune 3DX+* for **Linux, Windows, macOS, Nintendo Switch 1 (`deko3d`), and Android (`arm64-v8a` Vulkan)**, built on top of Super3DX+ (`v1.2.3`) and [Re3DX+](NOTICE.md).

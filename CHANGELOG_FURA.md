@@ -5,7 +5,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
-## Unreleased
+## v1.3.2 (2026-12-19)
 
 ### Replay, gallery photos and QoL (Full edition, `v1.3.2`)
 - **NPC Versus replay:** the replay (and the new pause pill) also works in a one-human NPC Versus race.
@@ -77,7 +77,8 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - The lab's FREE DRIVE no longer inherits Open Roam's rules from an earlier run.
 
 ### Switch
-- `dkgl`: optional **lean barriers** (an empty `lean_barriers.txt` next to the `.nro`). It batches the texture-upload barriers and narrows the per-frame copy barriers. Off by default until it has been A/B tested on hardware.
+- **Big DLC maps no longer crash on load** (GTA SA): `dkgl` now always batches the texture-upload barriers (thousands of full GPU drains hung the GPU), and custom maps stream in 4 MB a frame, so you can drive while the map fills in.
+- `dkgl`: optional **lean barriers** (an empty `lean_barriers.txt` next to the `.nro`) now only narrows the per-frame copy barriers. Off by default until it has been A/B tested on hardware.
 
 ---
 

@@ -483,8 +483,8 @@ def package(target, lite=False):
             '  <key>CFBundleIdentifier</key><string>%s</string>\n'
             '  <key>CFBundleExecutable</key><string>%s-launcher</string>\n'
             '  <key>CFBundlePackageType</key><string>APPL</string>\n'
-            '  <key>CFBundleVersion</key><string>1.3.1</string>\n'
-            '  <key>CFBundleShortVersionString</key><string>1.3.1</string>\n'
+            '  <key>CFBundleVersion</key><string>1.3.2</string>\n'
+            '  <key>CFBundleShortVersionString</key><string>1.3.2</string>\n'
             '  <key>NSHighResolutionCapable</key><true/>\n'
             '  <key>LSMinimumSystemVersion</key><string>10.13</string>\n'
             '</dict></plist>\n' % (title, title, "net.fura3dxplus.lite" if lite else "net.fura3dxplus.port", bin_base))

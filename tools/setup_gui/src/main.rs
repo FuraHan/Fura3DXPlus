@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-const APP_VERSION: &str = "v1.3.1";
+const APP_VERSION: &str = "v1.3.2";
 
 // Dark arcade color palette
 const BG_ROOT: Color32 = Color32::from_rgb(0x12, 0x15, 0x1C);
