@@ -7794,11 +7794,12 @@ static void menu_frame(float dt, double frame_start) {
         const cardb_color *col = chosen_color();
         int power = 0, handling = 0;
         menu_tune(&G.menu, &power, &handling);
-        car_spec spec = { (unsigned)col->type, col->gears, { 0 }, (int)CARDB_TYRES[col->pack][6], power, handling };
-        for (int i = 0; i < 6; ++i) spec.tyres[i] = CARDB_TYRES[col->pack][i];
+        car_spec spec = { (unsigned)col->type, col->gears, { 0 }, (int)CARDB_TYRES[cardb_base_pack(col->pack)][6], power, handling };
+        for (int i = 0; i < 6; ++i) spec.tyres[i] = CARDB_TYRES[cardb_base_pack(col->pack)][i]; /* (a rival's own car has no row of its own) */
         load_pause();
         G.fr_streamed = 0; /* (the map goes up a few MB a frame from the first one: fr_stream_step) */
         pack_load_now(col->pack, col->paint != 0);
+        load_sync(NULL); /* (car_pack sees it loaded: a rival's own car is not until asked for) */
         int sp_i = (G.menu.fr_spawn >= 0 && G.menu.fr_spawn < pk->n_spawns) ? G.menu.fr_spawn : 0;
         const float def_pos[3] = { 0.0f, 2.0f, 0.0f };
         const float *sp_pos = pk->n_spawns > 0 ? pk->spawns[sp_i].pos : def_pos;
@@ -9064,8 +9065,8 @@ static void local_race_start(void) {
     memset(&specs[p], 0, sizeof specs[p]);
     specs[p].type = (unsigned)cols[p]->type;
     specs[p].gears = cols[p]->gears;
-    for (int j = 0; j < 6; ++j) specs[p].tyres[j] = CARDB_TYRES[cols[p]->pack][j];
-    specs[p].spokes = (int)CARDB_TYRES[cols[p]->pack][6];
+    for (int j = 0; j < 6; ++j) specs[p].tyres[j] = CARDB_TYRES[cardb_base_pack(cols[p]->pack)][j];
+    specs[p].spokes = (int)CARDB_TYRES[cardb_base_pack(cols[p]->pack)][6];
     specs[p].power = pw;
     specs[p].handling = hd;
   }
@@ -10866,7 +10867,7 @@ static void app_frame_body(float dt) {
       float sb[16];
       car_effect se;
       lab_scale_body(G.car.body, fx_own_s, sb);
-      lab_scale_effect(G.car.body, &G.car.effect, fx_own_s, CARDB_TYRES[G.race_pack][2] * 0.01f, &se);
+      lab_scale_effect(G.car.body, &G.car.effect, fx_own_s, CARDB_TYRES[cardb_base_pack(G.race_pack)][2] * 0.01f, &se);
       spark_step(0, sb, &se);
     } else {
       spark_step(0, G.car.body, &G.car.effect);
