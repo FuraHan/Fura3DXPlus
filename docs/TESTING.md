@@ -190,3 +190,14 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 | U10 | Android | ONLINE SERVICES on; SAVE DATA export and import | The server answers; the file picker saves and loads the save |
 | U11 | All | Ghost Versus Battle offline: challenge a starter ghost and finish | The result screens show; coins and the card are kept after restart |
 
+### DLC Kit (`v1.3.5`, PC only; `cargo build --release -p dlc_kit`)
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| K1 | Linux, Windows | `f3dlc validate` on each installed pack | `OK` for every one |
+| K2 | Linux, Windows | Open a track in `Fura3DXPlus-DLC-Kit`; drag a gate, then drag its arrow tip | The gate moves along the road and turns; the list below stays green; a gate dragged off the road shows an error naming it |
+| K3 | Linux, Windows | Save, then **Test in game** and press START | The game opens on that map or course with the change; the real `dlc/` folder is unchanged |
+| K4 | Linux, Windows | **New** > `map`, then **Pack…** before adding any files | Errors for the missing `map.wpk` / `map.wcl`; nothing is written |
+| K5 | Linux, Windows | `f3dlc build course --make-sample s.F3DLC`, then `validate` it | The pack is written and passes |
+| K6 | PC with Blender | Export a scene with a moved and rotated road object and two `GATE_` Empties | The road and gates line up in the kit's top-down view |
+| K7 | Windows | Double-click `setup.bat` after `cargo build --release` | The Setup GUI still opens (its build output moved to `target/` at the root) |

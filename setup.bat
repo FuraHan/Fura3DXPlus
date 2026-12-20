@@ -15,7 +15,7 @@ if "%~1"=="--cli" goto run_cli
 if "%~1"=="" (
   if exist "Fura3DXPlus-Setup.exe" ( start "" "Fura3DXPlus-Setup.exe" & exit /b 0 )
   if exist "output\Fura3DXPlus-Setup.exe" ( start "" "output\Fura3DXPlus-Setup.exe" & exit /b 0 )
-  if exist "tools\setup_gui\target\release\Fura3DXPlus-Setup.exe" ( start "" "tools\setup_gui\target\release\Fura3DXPlus-Setup.exe" & exit /b 0 )
+  if exist "target\release\Fura3DXPlus-Setup.exe" ( start "" "target\release\Fura3DXPlus-Setup.exe" & exit /b 0 )
 )
 :run_cli
 

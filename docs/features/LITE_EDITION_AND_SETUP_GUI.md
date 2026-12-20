@@ -57,7 +57,7 @@ A lightweight native desktop application (**~5.4 MB** standalone binary built wi
 
 ```bash
 cargo build --release --manifest-path tools/setup_gui/Cargo.toml
-cp tools/setup_gui/target/release/Fura3DXPlus-Setup output/Fura3DXPlus-Setup
+cp target/release/Fura3DXPlus-Setup output/Fura3DXPlus-Setup
 ```
 
-Once present in `./`, `output/`, or `tools/setup_gui/target/release/`, running `./setup.sh` (Linux/macOS) or double-clicking `setup.bat` (Windows) launches the GUI automatically; pass `--cli` or any `--mode` arguments to run in terminal mode.
+Once present in `./`, `output/`, or `target/release/`, running `./setup.sh` (Linux/macOS) or double-clicking `setup.bat` (Windows) launches the GUI automatically; pass `--cli` or any `--mode` arguments to run in terminal mode.

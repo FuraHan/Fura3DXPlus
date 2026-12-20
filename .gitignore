@@ -80,7 +80,7 @@ __pycache__/
 /ui-reference/screenshots/
 
 # Rust Setup GUI build artifacts
-/tools/setup_gui/target/
+target/
 /Fura3DXPlus-Setup
 /Fura3DXPlus-Setup.exe
 

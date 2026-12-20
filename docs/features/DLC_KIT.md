@@ -1,6 +1,19 @@
 # Fura DLC Kit — creator tools for `.F3DLC` packs (planned)
 
-**Status: Theoretical / Planned** (roadmap `v1.3.5`). Nothing here is built yet. This is the decision and the design, written down so that the formats stay tool-friendly while `v1.3.3` finishes them.
+**Status: Partly implemented** (roadmap `v1.3.5`, unreleased). Built and tested on Linux: the library, the `f3dlc` CLI, the GUI and the Blender course exporter (§0). Still planned: the Rust mesh builders and the BGM builder. §2 onwards is the original design.
+
+## 0. What is built
+
+```bash
+cargo build --release -p dlc_kit      # target/release/f3dlc and Fura3DXPlus-DLC-Kit
+```
+
+- **CLI:** `f3dlc new <map|track|course|bgm> <id>`, `validate`, `pack`, `unpack`, `wpk info`, `build map|course …`. `validate` names the manifest key that is wrong (`track.gates[3].pos: below the ground`).
+- **`build`** passes its arguments to `tools/pack_custom_map.py` / `pack_custom_course.py` (Python 3, numpy, Pillow). The design's separate `wpk build` / `wcl build` / `minimap` commands are not there: the packers only write a whole `.F3DLC`.
+- **GUI** (`Fura3DXPlus-DLC-Kit [folder]`): a form for every manifest key, live checks, and a top-down view over `minimap.png` where spawns and gates are dragged (their height follows the ground), turned by the arrow tip, added and deleted. Tier A's `start_m` / `length_m` are edited in the form.
+- **Test in game:** saves, then starts the game at the map or course with `MT3DX_DLC_DIR` pointing at a temporary copy of only this pack. The real `dlc/` folder is not touched. Press START at the title.
+- **Blender:** `tools/blender_export_f3course.py` (Empties `GATE_0…n`, local +Y = driving direction; see its header).
+- **Code:** [`tools/dlc_kit/`](../../tools/dlc_kit/) (`src/lib.rs` formats and checks, `src/bin/f3dlc.rs`, `src/bin/gui.rs`), in the root Cargo workspace with the Setup GUI. `cargo test -p dlc_kit`.
 
 ## 1. The question
 

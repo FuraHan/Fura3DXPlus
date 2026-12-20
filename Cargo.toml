@@ -1,0 +1,10 @@
+[workspace]
+members = ["tools/setup_gui", "tools/dlc_kit"]
+resolver = "2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -89,7 +89,7 @@ See [`docs/README.md`](README.md) for the complete documentation index:
   - [Custom Camera Modes, Stationary Cinematic Cam & Free Cam](features/CAMERA_MODES.md)
   - [Replay](features/REPLAY_SYSTEM.md)
   - [DLC Courses: custom routes and tracks](features/CUSTOM_COURSES.md)
-  - [Fura DLC Kit (planned)](features/DLC_KIT.md)
+  - [Fura DLC Kit](features/DLC_KIT.md)
   - [Cross-Platform DLC System (`.F3DLC`)](features/DLC_SYSTEM.md)
   - [Custom Music & Multi-Track DLC BGM](features/CUSTOM_BGM.md)
   - [Tactical AI Racers & NPC Versus](features/AI_NPC.md)

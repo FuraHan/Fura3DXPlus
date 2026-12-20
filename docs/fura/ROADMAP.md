@@ -89,7 +89,8 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
   - `tools/pack_custom_course.py`: Tier A manifests, Tier B packs from a `.glb` / `.obj` + `route.json`, and an original procedural sample circuit (`--make-sample`).
   - **Moved to later:** Blender course exporter and per-track sky / fog / lighting (the Kit, `v1.3.5`); a live minimap with the car and gates; CPU rivals and traffic on tracks (the `v1.6.0` AI rework); arcade area injection (research only).
 
-- [ ] **`v1.3.5` — Fura DLC Kit (creator tools)** *(Planned; design in [`DLC_KIT.md`](../features/DLC_KIT.md))*
+- [ ] **`v1.3.5` — Fura DLC Kit (creator tools)** *(In progress: CLI, GUI and Blender course exporter built; [`DLC_KIT.md`](../features/DLC_KIT.md))*
+  - **Also in this release:** a live track minimap, per-track sky / fog, saved replays (`.f3rep`).
   - **Decision:** tools, not a full 3D editor. Blender stays the modelling tool (`tools/blender_export_f3map.py`, the planned course exporter); the kit does everything around it. **Language: Rust**, because the repo already ships a Rust `egui` app (`tools/setup_gui/`), one static binary per OS needs no Python / `numpy` / Pillow / Blender to pack, and it cross-builds for Linux and Windows.
   - `tools/dlc_kit/`: a library for the formats (`manifest.json`, `WPK2` `.wpk`, `WCL2` `.wcl`, `.F3DLC` ZIP, minimap), the `f3dlc` CLI (`pack`, `unpack`, `validate`, `new`, `wpk info`, `wpk build`, `wcl build`, `minimap`) and a GUI (pack browser + live validator, manifest form, a 2D top-down editor for spawns / route splines / checkpoints over the minimap, a "test in game" button).
   - The Rust packers must produce byte-identical `WPK2` / `WCL2` to `tools/pack_custom_map.py` (and the `v1.3.3` course packer) before the Python tools become wrappers. Later phases add their pack type to the kit: Story (`v1.4.0`), Cars (`v1.5.0`), BGM builder.

@@ -13,7 +13,7 @@ fi
 if [ "$1" = "--cli" ]; then
   shift
 elif [ "$#" -eq 0 ] && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] || [ "$(uname -s)" = "Darwin" ]; }; then
-  for gui_bin in "./Fura3DXPlus-Setup" "./output/Fura3DXPlus-Setup" "./tools/setup_gui/target/release/Fura3DXPlus-Setup"; do
+  for gui_bin in "./Fura3DXPlus-Setup" "./output/Fura3DXPlus-Setup" "./target/release/Fura3DXPlus-Setup"; do
     if [ -x "$gui_bin" ]; then
       exec "$gui_bin"
     fi

@@ -2,6 +2,14 @@
 
 > Moved out of `HANDOVER.md` so it is not loaded into every agent session. Newest session on top. Keep entries short and factual. Never put copyrighted arcade data, third-party game files or paths to private dumps here.
 
+### v1.3.5 (in progress): DLC Kit (2026-12-20)
+- **Plan (user):** Kit + live track minimap, per-track sky / fog, saved `.f3rep` replays; Rust mesh builders later behind a byte-diff test. `sync/upstream-1.3.0` fast-forwarded into `main` (not pushed); work on `feat/1.3.5-dlc-kit`.
+- **Built:** root Cargo workspace (lockfile, release profile and `target/` moved to the root); `tools/dlc_kit/` (library, `f3dlc`, GUI); `tools/blender_export_f3course.py`.
+- **Fixed:** `pack_custom_map.py` `load_glb` ignored glTF node transforms, so moved / rotated / scaled objects packed in the wrong place (map and course packs).
+- **Verified on Linux:** `cargo test -p dlc_kit`; all installed packs validate; Test-in-game env recipe reaches a map and a course (headless); Blender export of a transformed road. **Not checked:** the GUI's look and dialogs by hand, Windows.
+- **Seen:** the headless game segfaults inside NVIDIA's EGL library at exit (`SDL_VIDEODRIVER=offscreen`), after the screenshot.
+- **Next:** Rust mesh port, minimap, sky / fog, saved replays.
+
 ### v1.3.4: sync with upstream Super3DX+ v1.2.4 + v1.3.0 (2026-12-20)
 - **Method:** `git diff --binary 8172c69 <upstream main 6c9db1b> | git apply -3 --index` on `sync/upstream-1.3.0`, then 20 conflicted files resolved by hand. Fura fixes win on overlap.
 - **Decisions (user):** versus select is upstream's three discs, NPC VERSUS moved to the Local Multi hub (`npc_flow` in `menu.h`); Switch gets a `switch-curl` backend in `src/http.c`; release is `v1.3.4` (DLC Kit moves to `v1.3.5`); crossplay with vanilla (`VS_BUILD` 180).
