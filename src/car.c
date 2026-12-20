@@ -277,6 +277,7 @@ static struct {
   float cmap_prev_phy_yaw;
   int cmap_prev_yaw_ok;
   int cmap_recentered;
+  int cmap_warped; /* the car was put somewhere: that step's displacement is not speed */
   float cmap_last_fwd, cmap_last_lat, cmap_last_dyaw;
   float cmap_vis_y, cmap_ride_h, cmap_ramp_vy;
   float cmap_cam_yaw, cmap_cam_y, cmap_cam_at_y;
@@ -350,6 +351,7 @@ void car_custom_map_teleport(const float pos_m[3], float yaw_deg) {
   P.cmap_safe_pos[0] = x; P.cmap_safe_pos[1] = y; P.cmap_safe_pos[2] = z;
   P.cmap_safe_yaw = P.cmap_yaw;
   P.cmap_safe_t = 0.0f;
+  P.cmap_warped = 1;
 }
 
 void car_custom_map_attach(const void *col_world_ptr, const float spawn_pos_m[3], float spawn_yaw_deg, float kill_y_m) {
@@ -371,6 +373,7 @@ void car_custom_map_detach(void) {
 
 void car_custom_map_reset(void) {
   if (!P.cmap_on) return;
+  P.cmap_warped = 1;
   if (P.cmap_native && cmapphys_active()) {
     const float at[3] = { P.cmap_safe_pos[0], P.cmap_safe_pos[1] + 2.0f, P.cmap_safe_pos[2] };
     cmapphys_place(at, P.cmap_safe_yaw);
@@ -4044,6 +4047,7 @@ void car_update(car_state *c, const car_input *in) {
     c->camfx[0] = MF(P.m + 0xb60 + 8), c->camfx[1] = MF(P.m + 0xb60 + 0xc);
     c->camfx[2] = MF(P.m + 0xb60 + 0x14), c->camfx[3] = MF(P.m + 0xb60 + 0x18);
   }
+  if (P.cmap_warped) P.cmap_warped = 0, memcpy(prev, c->pos, sizeof prev);
   /* velocity from the frame's displacement (display units per frame -> m/s) */
   float v[3] = { (c->pos[0] - prev[0]) * 6.0f, (c->pos[1] - prev[1]) * 6.0f, (c->pos[2] - prev[2]) * 6.0f };
   const float *M = c->body;

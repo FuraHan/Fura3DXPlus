@@ -3609,6 +3609,7 @@ static void track_run_begin(const dlc_pack *pk) { /* the timer from the start li
   snprintf(G.dlc_course_name, sizeof G.dlc_course_name, "%s", pk->name);
   hud_set_records((float)best_ms * 0.001f, (float)best_ms * 0.001f);
   track_begin(pk->gates, pk->n_gates, pk->track_laps, (float)best_ms * 0.001f, (float)lap_ms * 0.001f);
+  G.top_kmh = 0;
   G.track_on = 1, G.track_t = 0.0f, G.track_prev_ok = 0, G.track_finish_shown = 0;
 }
 static void track_frame(void) {
