@@ -373,6 +373,16 @@ static void parse_manifest_map_course(const char *json, const char *dir_path, dl
   if (!pk->sky_day[0]) json_get_str(json, "sky", pk->sky_day, sizeof pk->sky_day);
   json_get_str(json, "sky_night", pk->sky_night, sizeof pk->sky_night);
   json_get_str(json, "wcl", pk->wcl, sizeof pk->wcl);
+  const char *fg = strstr(json, "\"fog\"");
+  const char *fo = fg ? strchr(fg, '{') : NULL, *fe = fo ? strchr(fo, '}') : NULL;
+  if (fe && fe - fo < 256) {
+    char obj[256];
+    memcpy(obj, fo, (size_t)(fe - fo));
+    obj[fe - fo] = 0;
+    const char *cp = strstr(obj, "\"color\""), *lb = cp ? strchr(cp, '[') : NULL;
+    pk->has_fog = json_get_num(obj, "near", &pk->fog_near) && json_get_num(obj, "far", &pk->fog_far) && pk->fog_far > pk->fog_near &&
+                  lb && sscanf(lb + 1, " %f , %f , %f", &pk->fog_color[0], &pk->fog_color[1], &pk->fog_color[2]) == 3;
+  }
   json_get_str(json, "minimap", pk->minimap, sizeof pk->minimap);
   if (!pk->minimap[0]) {
     char mp[1100];

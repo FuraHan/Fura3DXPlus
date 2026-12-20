@@ -246,3 +246,13 @@ cd output && SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_GOTO=10 MT3DX_SCR
 ```
 
 Without Python: the [DLC Kit](DLC_KIT.md) (`f3dlc import`, or its GUI) builds the same files from a `.glb` / `.obj`.
+
+---
+
+## Minimap, sky and fog (`v1.3.5`, Full only)
+
+- **Minimap:** a pack's `minimap.png` shows in the arcade's minimap window (`draw_navi` in `src/hud.c`, `hud_set_custom_map`): 400 m across, turned with the car, the red arrow, and a track's gates (the next one orange). A pack without the file has no minimap.
+- **The picture:** seen from above, **+x to the right and image row 0 = min z** (yaw 0 = +z points down), covering a square of side `max(width, depth) / 0.9` centred on `minimap_bounds`. PNG, 4096 px at most. The packers and the DLC Kit draw it this way; a picture drawn the other way up shows mirrored.
+- **Sky:** `sky_day` / `sky_night` name a `WPK` dome or box centred on the origin; it is drawn round the camera instead of the city's.
+- **Fog:** `"fog": { "near": 50, "far": 2000, "color": [0.6, 0.75, 0.8] }` (metres, colour 0..1). The `FOG` option moves or removes it as it does a city's. Without the key the map keeps the default fog.
+

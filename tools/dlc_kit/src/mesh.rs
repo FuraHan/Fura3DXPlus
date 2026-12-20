@@ -652,7 +652,7 @@ pub fn wcl2(scene: &Scene, cell_m: f64) -> Res<Collision> {
     Ok(Collision { wcl: out, bounds, ground_tris: ground.len(), wall_tris: walls, ground })
 }
 
-/// The top-down picture of the drivable ground. (Not the same pixels as Pillow's at the edges.)
+/// The top-down picture of the drivable ground: +x right, row 0 = min z. (Not the same pixels as Pillow's at the edges.)
 pub fn minimap(c: &Collision) -> RgbaImage {
     const SIZE: u32 = 512;
     let b = c.bounds;
@@ -669,7 +669,7 @@ pub fn minimap(c: &Collision) -> RgbaImage {
             4 => [55, 118, 185, 255],
             _ => [195, 202, 214, 255],
         });
-        let p: [(f64, f64); 3] = tri.map(|q| ((half + (f64::from(q[0]) - cx) * scale).floor(), (half - (f64::from(q[2]) - cz) * scale).floor()));
+        let p: [(f64, f64); 3] = tri.map(|q| ((half + (f64::from(q[0]) - cx) * scale).floor(), (half + (f64::from(q[2]) - cz) * scale).floor()));
         let edge = |a: (f64, f64), b: (f64, f64), x: f64, y: f64| (b.0 - a.0) * (y - a.1) - (b.1 - a.1) * (x - a.0);
         let area = edge(p[0], p[1], p[2].0, p[2].1);
         let clip = |v: f64| v.clamp(0.0, f64::from(SIZE - 1)) as u32;

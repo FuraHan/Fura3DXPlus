@@ -365,7 +365,8 @@ def build_wcl2(out_path: str, meshes: list, cell_m: float = 40.0):
 
 
 def render_minimap(out_path: str, ground_m: list, bounds_m: list, size: int = 512):
-    """Render an orthographic top-down minimap PNG from drivable ground triangles."""
+    """Render an orthographic top-down minimap PNG from drivable ground triangles.
+    As seen from above: +x to the right, image row 0 = min z (yaw 0 = +z points down)."""
     img = Image.new("RGBA", (size, size), (14, 18, 26, 210))
     dr = ImageDraw.Draw(img)
     min_x, min_z, max_x, max_z = bounds_m
@@ -375,7 +376,7 @@ def render_minimap(out_path: str, ground_m: list, bounds_m: list, size: int = 51
     pad = 0.90 * size / span
 
     def to_px(pt):
-        return (int(size * 0.5 + (pt[0] - cx) * pad), int(size * 0.5 - (pt[2] - cz) * pad))
+        return (int(size * 0.5 + (pt[0] - cx) * pad), int(size * 0.5 + (pt[2] - cz) * pad))
 
     surf_colors = {
         COL_SURF_ASPHALT: (195, 202, 214, 255),

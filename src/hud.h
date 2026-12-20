@@ -158,6 +158,15 @@ void hud_set_vs(const hud_vs_box *box, int n);
 /* FREE DRIVE (a versus of this machine alone): the route choice shown without the boxes */
 void hud_set_free_drive(int on);
 void hud_set_hide_minimap(int on);
+/* A custom map's picture in the minimap window: the pack's minimap.png (+x right, row 0 = min z) over minimap_bounds
+ * (metres: min x, min z, max x, max z), with a track's gates. NULL png: off. Returns 1 if the picture loaded. */
+#ifdef FURA_LITE
+static inline int hud_set_custom_map(const char *png, const float *bounds, const void *gates, int n_gates) {
+  (void)png; (void)bounds; (void)gates; (void)n_gates; return 0;
+}
+#else
+int hud_set_custom_map(const char *png, const float *bounds, const void *gates, int n_gates); /* gates: dlc_gate[] */
+#endif
 /* DLC courses (v1.3.3). A Tier B track's time attack boxes: cur of of (lap or gate, point = gates, not laps), the total, the section (lap) times
  * so far and the one in progress; on 0 off. A Tier A route's own name for the map's name box (NULL = the stock course's). */
 void hud_set_track(int on, int point, int cur, int of, float total, const float *sec, int n_done, float cur_s);

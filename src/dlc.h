@@ -65,6 +65,8 @@ typedef struct {
   char minimap[128];
   float minimap_bounds[4]; /* min_x, min_z, max_x, max_z (meters) */
   float kill_y;            /* meters */
+  int has_fog;             /* "fog": { "near", "far" (meters), "color": [r, g, b] 0..1 } */
+  float fog_near, fog_far, fog_color[3];
   dlc_spawn spawns[DLC_MAX_SPAWNS];
   int n_spawns;
   /* Tier A custom route on stock city (cap_course && !wcl[0]) */

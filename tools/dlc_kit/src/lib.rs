@@ -265,6 +265,16 @@ fn check_world(r: &mut Report, dir: &Path, m: &Value, is_course: bool) {
     let wcl = file_of(r, dir, "wcl", str_of(m, "wcl"))
         .and_then(|b| Wcl::read(&b).map_err(|e| r.error("wcl", e)).ok());
 
+    if let Some(fog) = m.get("fog") {
+        let num = |k: &str| fog.get(k).and_then(Value::as_f64);
+        if !matches!((num("near"), num("far")), (Some(n), Some(f)) if n >= 0.0 && f > n) {
+            r.error("fog", "needs near and far in metres, far beyond near");
+        }
+        if !vec3(fog.get("color")).is_some_and(|c| c.iter().all(|v| (0.0..=1.0).contains(v))) {
+            r.error("fog.color", "needs [r, g, b], each 0..1");
+        }
+    }
+
     let mm = str_of(m, "minimap");
     if !mm.is_empty() {
         file_of(r, dir, "minimap", mm);
@@ -549,8 +559,9 @@ mod tests {
         m["spawns"][0]["pos"] = json!([500.0, 2.0, 0.0]);
         m["track"]["gates"][1]["pos"] = json!([0.0, -30.0, 0.0]);
         m["wpk_day"] = json!("../map.wpk");
+        m["fog"] = json!({ "near": 500.0, "far": 100.0, "color": [2.0, 0.0, 0.0] });
         write(&d, &m);
-        assert_eq!(keys(&d), ["id", "wpk_day", "spawns[0].pos", "track.gates[1].pos"]);
+        assert_eq!(keys(&d), ["id", "wpk_day", "fog", "fog.color", "spawns[0].pos", "track.gates[1].pos"]);
         fs::remove_dir_all(&d).unwrap();
     }
 

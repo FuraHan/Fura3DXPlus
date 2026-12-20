@@ -507,13 +507,13 @@ impl Kit {
         if let Some(t) = &p.map {
             paint.image(t.id(), rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
-        // x to the right, z up
+        // as seen from above: x to the right, z down the screen (as minimap.png is drawn)
         let scale = len / side;
-        let to_screen = |x: f32, z: f32| rect.center() + vec2((x - cx) * scale, -(z - cz) * scale);
-        let to_world = |s: Pos2| (cx + (s.x - rect.center().x) / scale, cz - (s.y - rect.center().y) / scale);
+        let to_screen = |x: f32, z: f32| rect.center() + vec2((x - cx) * scale, (z - cz) * scale);
+        let to_world = |s: Pos2| (cx + (s.x - rect.center().x) / scale, cz + (s.y - rect.center().y) / scale);
         // a point off the picture (a starter gate after an import) waits at its edge, to be dragged in
         let pin = |x: f32, z: f32| rect.shrink(8.0).clamp(to_screen(x, z));
-        let tip = |at: Pos2, yaw: f32| at + 24.0 * vec2(yaw.to_radians().sin(), -yaw.to_radians().cos());
+        let tip = |at: Pos2, yaw: f32| at + 24.0 * vec2(yaw.to_radians().sin(), yaw.to_radians().cos());
 
         let pts = points(&p.manifest);
         if resp.drag_started() || resp.clicked() {
@@ -534,7 +534,7 @@ impl Kit {
                     if let Some((_, q, _)) = pts.iter().find(|(o, ..)| *o == s) {
                         let d = m - pin(q[0], q[2]);
                         if let Some(v) = point_mut(&mut p.manifest, s) {
-                            v["yaw"] = json!((d.x.atan2(-d.y).to_degrees() * 10.0).round() as f64 / 10.0);
+                            v["yaw"] = json!((d.x.atan2(d.y).to_degrees() * 10.0).round() as f64 / 10.0);
                             changed = true;
                         }
                     }
@@ -556,7 +556,7 @@ impl Kit {
             let color = if on { Color32::WHITE } else { color };
             if let Sel::Gate(i) = s {
                 let w = p.manifest["track"]["gates"][i]["width"].as_f64().unwrap_or(16.0) as f32;
-                let half = 0.5 * w * scale * vec2(yaw.to_radians().cos(), yaw.to_radians().sin());
+                let half = 0.5 * w * scale * vec2(yaw.to_radians().cos(), -yaw.to_radians().sin());
                 paint.line_segment([at - half, at + half], Stroke::new(3.0_f32, color));
             }
             paint.circle_filled(at, 5.0, color);
@@ -591,7 +591,12 @@ impl eframe::App for Kit {
             });
             egui::SidePanel::left("form").default_width(320.0).show(ctx, |ui| {
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                    if form(ui, "manifest", &mut p.manifest) {
+                    let mut changed = form(ui, "manifest", &mut p.manifest);
+                    if p.manifest.get("wcl").is_some() && p.manifest.get("fog").is_none() && ui.button("+ fog").clicked() {
+                        p.manifest["fog"] = json!({ "near": 50.0, "far": 2000.0, "color": [0.6, 0.75, 0.8] });
+                        changed = true;
+                    }
+                    if changed {
                         p.dirty = true;
                         p.stale = true;
                     }
@@ -671,14 +676,14 @@ mod tests {
             frame(kit, vec![egui::Event::PointerMoved(to)]);
             frame(kit, vec![button(to, false)]);
         };
-        // 30 m right and 20 m up from the centre
+        // 30 m right and 20 m up from the centre: up the screen is -z
         let to = rect.center() + vec2(30.0 * px, -20.0 * px);
         drag(&mut kit, rect.center(), to);
         let spawn = |kit: &Kit| kit.pack.as_ref().unwrap().manifest["spawns"][0].clone();
         assert!((spawn(&kit)["pos"][0].as_f64().unwrap() - 30.0).abs() < 0.5, "{}", spawn(&kit));
-        assert!((spawn(&kit)["pos"][2].as_f64().unwrap() - 20.0).abs() < 0.5, "{}", spawn(&kit));
-        // the arrow points up (yaw 0): drag its tip to the right (yaw 90, +x)
-        drag(&mut kit, to + vec2(0.0, -24.0), to + vec2(40.0, 0.0));
+        assert!((spawn(&kit)["pos"][2].as_f64().unwrap() + 20.0).abs() < 0.5, "{}", spawn(&kit));
+        // the arrow points down (yaw 0, +z): drag its tip to the right (yaw 90, +x)
+        drag(&mut kit, to + vec2(0.0, 24.0), to + vec2(40.0, 0.0));
         assert!((spawn(&kit)["yaw"].as_f64().unwrap() - 90.0).abs() < 1.0, "{}", spawn(&kit));
         assert!(kit.pack.unwrap().dirty);
     }

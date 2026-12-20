@@ -1041,6 +1041,82 @@ static struct {
   navi_mesh *mesh;
   int lit[3], next; /* the areas shown orange, and the next area they were set for */
 } NAVI;
+#ifndef FURA_LITE
+#include "dlc.h"
+#include "track.h"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC /* (platform/sdl2/movie.c has its own, JPEG only) */
+#define STBI_ONLY_PNG
+#include "stb_image.h"
+#pragma GCC diagnostic pop
+#endif
+/* a custom map in the window instead of the arcade's roads (hud_set_custom_map); tex 0 = none */
+static struct {
+  GLuint tex, white;
+  float quad[4]; /* the picture's square: min x, min z, max x, max z (display units) */
+  const void *gates;
+  int n_gates;
+} CMAP;
+
+#ifndef FURA_LITE
+int hud_set_custom_map(const char *png, const float *bounds, const void *gates, int n_gates) {
+  if (CMAP.tex) glDeleteTextures(1, &CMAP.tex);
+  CMAP.tex = 0, CMAP.gates = NULL, CMAP.n_gates = 0;
+  if (!png) return 0;
+  int w, h, comp;
+  if (!stbi_info(png, &w, &h, &comp) || w > 4096 || h > 4096) return 0;
+  unsigned char *px = stbi_load(png, &w, &h, &comp, 4);
+  if (!px) return 0;
+  CMAP.tex = upload(px, (unsigned)w, (unsigned)h);
+  stbi_image_free(px);
+  if (!CMAP.white) {
+    static const unsigned char one[4] = { 255, 255, 255, 255 };
+    CMAP.white = upload(one, 1, 1);
+  }
+  /* the packers draw the bounds centred in a square, at 90 % of its side */
+  float span = fmaxf(10.0f, fmaxf(bounds[2] - bounds[0], bounds[3] - bounds[1]));
+  float half = span / 0.9f * 0.5f, cx = 0.5f * (bounds[0] + bounds[2]), cz = 0.5f * (bounds[1] + bounds[3]);
+  CMAP.quad[0] = (cx - half) * 10.0f, CMAP.quad[1] = (cz - half) * 10.0f;
+  CMAP.quad[2] = (cx + half) * 10.0f, CMAP.quad[3] = (cz + half) * 10.0f;
+  CMAP.gates = gates, CMAP.n_gates = gates ? n_gates : 0;
+  return 1;
+}
+
+/* the picture as a square on the ground (so it lies as the world does, whatever the camera), the gates over it */
+static void draw_custom_map(void) {
+  /* drawn past its square by the window's reach: the edge's pixels (the background) repeat there */
+  const float m = 4000.0f, x0 = CMAP.quad[0], z0 = CMAP.quad[1], x1 = CMAP.quad[2], z1 = CMAP.quad[3];
+  const float u = m / (x1 - x0), w = m / (z1 - z0);
+  const float v[4][5] = { { x0 - m, 0, z0 - m, -u, -w }, { x1 + m, 0, z0 - m, 1 + u, -w }, { x0 - m, 0, z1 + m, -u, 1 + w }, { x1 + m, 0, z1 + m, 1 + u, 1 + w } };
+  glDisable(GL_DEPTH_TEST);
+  glVertexAttrib4f(2, 1, 1, 1, 1);
+  glBindTexture(GL_TEXTURE_2D, CMAP.tex);
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, v[0]);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, &v[0][3]);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  const dlc_gate *g = CMAP.gates;
+  const track_info *ti = track_get();
+  glBindTexture(GL_TEXTURE_2D, CMAP.white);
+  for (int i = 0; i < CMAP.n_gates; ++i) {
+    float yaw = g[i].yaw * 0.01745329252f, s = sinf(yaw), c = cosf(yaw);
+    float x = g[i].pos[0] * 10.0f, z = g[i].pos[2] * 10.0f;
+    float half = fmaxf(g[i].width * 5.0f, 150.0f), thick = 60.0f; /* (wide enough to see at the window's size) */
+    float ax = c * half, az = -s * half, tx = s * thick, tz = c * thick;
+    const float q[4][5] = { { x - ax - tx, 0, z - az - tz, 0, 0 }, { x + ax - tx, 0, z + az - tz, 0, 0 },
+                            { x - ax + tx, 0, z - az + tz, 0, 0 }, { x + ax + tx, 0, z + az + tz, 0, 0 } };
+    if (ti && ti->next == i) glVertexAttrib4f(2, 1.0f, 0.55f, 0.05f, 1.0f); /* the next one: the menus' orange */
+    else glVertexAttrib4f(2, 1.0f, 1.0f, 1.0f, 0.55f);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, q[0]);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, &q[0][3]);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
+  glVertexAttrib4f(2, 1, 1, 1, 1);
+}
+#else
+static void draw_custom_map(void) {}
+#endif
 static const float NAVI_ICON = 400; /* the arrow's half size (display units) */
 static const float NAVI_ICON_UV[4][2] = { { 0.0f, 0.5f }, { 0.34f, 0.5f }, { 0.0f, 1.0f }, { 0.34f, 1.0f } };
 #define NAVI_UNSET (-1000)
@@ -1229,28 +1305,34 @@ static void draw_navi(const hud_state *h, const car_race *r) {
   glUseProgram(NAVI.prog);
   glUniformMatrix4fv(NAVI.u_mvp, 1, GL_FALSE, mvp.m);
   glUniform1i(NAVI.u_tex, 0);
-  glBindTexture(GL_TEXTURE_2D, NAVI.tex[0]);
-  glBindBuffer(GL_ARRAY_BUFFER, NAVI.vbo);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, NAVI.ibo);
-  glEnableVertexAttribArray(1);
-  glEnableVertexAttribArray(2);
-  for (int pass = 0; pass < 2; ++pass) { /* the solid roads, then the blended ones */
-    glDepthMask(pass ? GL_FALSE : GL_TRUE);
-    for (int i = 0; i < NAVI.n; ++i) {
-      const navi_mesh *m = &NAVI.mesh[i];
-      if (m->blend != pass || (m->area >= 0 && navi_lit(m->area) != m->on)) continue;
-      const char *base = (const char *)((size_t)m->vert * NAVI_VERT);
-      glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, NAVI_VERT, base);
-      glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, NAVI_VERT, base + 12);
-      glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, NAVI_VERT, base + 20);
-      glDrawElements(GL_TRIANGLES, (GLsizei)m->n_index, GL_UNSIGNED_SHORT, (const void *)((size_t)m->index * 2));
-    }
+  if (CMAP.tex) {
+    glEnableVertexAttribArray(1);
+    draw_custom_map();
   }
-  glBindBuffer(GL_ARRAY_BUFFER, 0);
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-  glDisableVertexAttribArray(2);
-  glVertexAttrib4f(2, 1, 1, 1, 1);
+  else {
+    glBindTexture(GL_TEXTURE_2D, NAVI.tex[0]);
+    glBindBuffer(GL_ARRAY_BUFFER, NAVI.vbo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, NAVI.ibo);
+    glEnableVertexAttribArray(1);
+    glEnableVertexAttribArray(2);
+    for (int pass = 0; pass < 2; ++pass) { /* the solid roads, then the blended ones */
+      glDepthMask(pass ? GL_FALSE : GL_TRUE);
+      for (int i = 0; i < NAVI.n; ++i) {
+        const navi_mesh *m = &NAVI.mesh[i];
+        if (m->blend != pass || (m->area >= 0 && navi_lit(m->area) != m->on)) continue;
+        const char *base = (const char *)((size_t)m->vert * NAVI_VERT);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, NAVI_VERT, base);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, NAVI_VERT, base + 12);
+        glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, NAVI_VERT, base + 20);
+        glDrawElements(GL_TRIANGLES, (GLsizei)m->n_index, GL_UNSIGNED_SHORT, (const void *)((size_t)m->index * 2));
+      }
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glDisableVertexAttribArray(2);
+    glVertexAttrib4f(2, 1, 1, 1, 1);
 
+  }
   /* the arrows over the roads, each tip (+z) along its heading: a ghost battle's ghost the green one (car_icon's lower row, middle), under the
    * player's red */
   glBindTexture(GL_TEXTURE_2D, NAVI.tex[1]);
@@ -2663,7 +2745,7 @@ static void draw_ta(const hud_state *h, const car_state *car, const mat4 *proj) 
     glEnableVertexAttribArray(1);
     /* the black box over the map: the course's name, in a story race the road's (S2DInfoMap +0x14) */
     /* (issue 73's courses: their road's name, as the cards' own have it, with no way: setMapNameTa's cells for ids 5, 7 and 11 read the other way) */
-    if (!ta_name[0] && !ta_story && ta_course >= 0 && ta_course < CAR_COURSES) map_blit(SPR_MAP_NAME + car_course_road(ta_course), 15, 266);
+    if (!CMAP.tex && !ta_name[0] && !ta_story && ta_course >= 0 && ta_course < CAR_COURSES) map_blit(SPR_MAP_NAME + car_course_road(ta_course), 15, 266);
     if (ta_story && r->map_text >= 1 && r->map_text <= 19) map_blit(SPR_MAP_TEXT + r->map_text - 1, 15, 266);
     el_end();
   }
@@ -2679,7 +2761,7 @@ static void draw_ta(const hud_state *h, const car_state *car, const mat4 *proj) 
     el_end();
   }
   else if (ta_story && ten_level < 0 && STYLE == HUD_STYLE_ARCADE) draw_records(0);
-  if (!hide_minimap) draw_sign(r);
+  if (!hide_minimap && !CMAP.tex) draw_sign(r);
   if (r->state == CAR_RACE_RUN) draw_time_extend(r->total);
   glDisableVertexAttribArray(1);
 }

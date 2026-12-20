@@ -4039,6 +4039,10 @@ void car_update(car_state *c, const car_input *in) {
     c->race.extended = 0.0f;
     c->race.lines = 0;
   }
+  if (P.cmap_on) { /* a custom map's minimap looks at the car itself; its heading as the arcade's: the yaw turned half round */
+    c->race.map_x = c->pos[0], c->race.map_z = c->pos[2], c->race.map_angle = c->yaw + 3.14159265f;
+    c->race.ghost_map = 0;
+  }
   ghost_map(c);
   read_se(&c->se);
   if (P.cmap_on && !P.cmap_native) {

@@ -3673,7 +3673,14 @@ static void track_result(menu_result *res) { (void)res; }
 
 static int restart_now; /* this menu frame is the pause menu's RESTART starting the race again */
 
+static int pack_sky_city = -2; /* a DLC map's own sky is up in place of this city's (-2: it is not) */
+
 static void freeroam_cleanup(void) {
+  if (pack_sky_city != -2) { /* the city's skies again, for the next map without a sky of its own */
+    G.extras_city = -1;
+    extras_open(pack_sky_city < 0 ? 0 : pack_sky_city);
+    pack_sky_city = -2;
+  }
   track_end();
   hud_set_track(0, 0, 0, 0, 0.0f, NULL, 0, 0.0f);
   hud_set_ta_name(NULL);
@@ -3690,6 +3697,7 @@ static void freeroam_cleanup(void) {
   G.fr_pack_id[0] = 0;
   car_set_freeroam_unchained(0);
   hud_set_hide_minimap(0);
+  hud_set_custom_map(NULL, NULL, NULL, 0);
 }
 
 void app_freeroam_reset(void) {
@@ -7850,6 +7858,21 @@ static void menu_frame(float dt, double frame_start) {
         G.rp.fog_far = FOG[0][z].far * 2.0f;
         G.rp.fog_near = FOG[0][z].near * 2.0f;
         memcpy(G.rp.fog_color, FOG[0][z].color, sizeof G.rp.fog_color);
+        if (pk->has_fog) { /* the pack's own, in metres; the FOG option moves it as it does a city's */
+          const float k = G.menu.fog_lv == MENU_FOG_LIGHT ? 20.0f : 10.0f;
+          G.rp.fog_far = pk->fog_far * k, G.rp.fog_near = pk->fog_near * k;
+          if (G.menu.fog_lv == MENU_FOG_OFF) G.rp.fog_far = 2e9f, G.rp.fog_near = 1e9f;
+          memcpy(G.rp.fog_color, pk->fog_color, sizeof G.rp.fog_color);
+        }
+        const char *sky_rel = (G.menu.fr_tod && pk->sky_night[0]) ? pk->sky_night : pk->sky_day;
+        char sky_p[1200];
+        if (sky_rel[0] && dlc_resolve_path(pk->id, sky_rel, sky_p, sizeof sky_p)) { /* the pack's own sky over the city's */
+          wpk_free(&G.sky[z]);
+          memset(&G.sky[z], 0, sizeof G.sky[z]);
+          if (wpk_load(&G.sky[z], sky_p) == 0) G.sky[z].two_sided = G.sky[z].solid = 1;
+          else fprintf(stderr, "freeroam: cannot load the sky %s\n", sky_p);
+          pack_sky_city = G.extras_city; /* (freeroam_cleanup loads that city's skies again) */
+        }
         memcpy(G.rp.grade, MAP_GRADE[0][z], sizeof G.rp.grade);
         G.rp.wet = 0.0f;
         G.race_pack = col->pack;
@@ -7871,7 +7894,10 @@ static void menu_frame(float dt, double frame_start) {
         hud_set_story(0);
         hud_set_ten(-1);
         hud_set_free_drive(1);
-        hud_set_hide_minimap(1);
+        char mm[1200];
+        int has_map = pk->minimap[0] && dlc_resolve_path(pk->id, pk->minimap, mm, sizeof mm) &&
+                      hud_set_custom_map(mm, pk->minimap_bounds, is_track ? pk->gates : NULL, pk->n_gates);
+        hud_set_hide_minimap(!has_map); /* (a pack without a minimap.png has none) */
         fprintf(stderr, "freeroam: launched custom map '%s' (%s) at spawn '%s'\n",
                 pk->name, wpk_p, pk->n_spawns > 0 ? pk->spawns[sp_i].name : "default");
         return;
