@@ -476,6 +476,38 @@ def load_obj(obj_path: str):
 
 
 # ---- Minimal binary glTF (.glb) loader ----
+def glb_mesh_placements(gltf: dict) -> list:
+    """(mesh index, 4x4 world matrix) for every node with a mesh: an object's move / turn / scale is on its node."""
+    nodes = gltf.get("nodes", [])
+
+    def local(n):
+        if "matrix" in n:
+            return np.array(n["matrix"], dtype=np.float64).reshape(4, 4).T  # glTF is column-major
+        x, y, z, w = n.get("rotation", (0, 0, 0, 1))
+        m = np.eye(4)
+        m[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                              [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                              [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]) * np.array(n.get("scale", (1, 1, 1)))
+        m[:3, 3] = n.get("translation", (0, 0, 0))
+        return m
+
+    placed = []
+
+    def walk(i, parent):
+        world = parent @ local(nodes[i])
+        if "mesh" in nodes[i]:
+            placed.append((nodes[i]["mesh"], world))
+        for c in nodes[i].get("children", []):
+            walk(c, world)
+
+    children = {c for n in nodes for c in n.get("children", [])}
+    for i in range(len(nodes)):
+        if i not in children:
+            walk(i, np.eye(4))
+    # a file without nodes: the meshes as they are
+    return placed or [(i, np.eye(4)) for i in range(len(gltf.get("meshes", [])))]
+
+
 def load_glb(glb_path: str):
     with open(glb_path, "rb") as f:
         data = f.read()
@@ -525,7 +557,8 @@ def load_glb(glb_path: str):
                 mat_tex[mi] = tkey
 
     meshes = []
-    for mesh in gltf.get("meshes", []):
+    for mi_, world in glb_mesh_placements(gltf):
+        mesh = gltf["meshes"][mi_]
         mname = mesh.get("name", "mesh")
         for pi, prim in enumerate(mesh.get("primitives", [])):
             attrs = prim["attributes"]
@@ -535,6 +568,9 @@ def load_glb(glb_path: str):
                 idx = read_accessor(prim["indices"]).reshape(-1, 3).astype(np.int32)
             else:
                 idx = np.arange(len(pos), dtype=np.int32).reshape(-1, 3)
+            pos = (pos @ world[:3, :3].T + world[:3, 3]).astype(np.float32)
+            if np.linalg.det(world[:3, :3]) < 0:  # a mirrored object: keep the faces' front outwards
+                idx = idx[:, ::-1].copy()
             rgba = np.full((len(pos), 4), 230, dtype=np.uint8)
             rgba[:, 3] = 255
             mi = prim.get("material", -1)
