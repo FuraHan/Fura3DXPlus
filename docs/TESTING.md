@@ -198,6 +198,8 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 | K2 | Linux, Windows | Open a track in `Fura3DXPlus-DLC-Kit`; drag a gate, then drag its arrow tip | The gate moves along the road and turns; the list below stays green; a gate dragged off the road shows an error naming it |
 | K3 | Linux, Windows | Save, then **Test in game** and press START | The game opens on that map or course with the change; the real `dlc/` folder is unchanged |
 | K4 | Linux, Windows | **New** > `map`, then **Pack…** before adding any files | Errors for the missing `map.wpk` / `map.wcl`; nothing is written |
-| K5 | Linux, Windows | `f3dlc build course --make-sample s.F3DLC`, then `validate` it | The pack is written and passes |
+| K5 | Linux, Windows | **New** > `track`, **Import mesh…** (a `.glb` / `.obj` road), drag the gates from the edge onto the road, **Test in game** | The road, its textures and collision appear; the errors clear once the gates are on the road |
 | K6 | PC with Blender | Export a scene with a moved and rotated road object and two `GATE_` Empties | The road and gates line up in the kit's top-down view |
 | K7 | Windows | Double-click `setup.bat` after `cargo build --release` | The Setup GUI still opens (its build output moved to `target/` at the root) |
+| K8 | Linux, Windows | **New** > `bgm`, **Add music…** two files, reorder them, **Pack…**, install the pack, pick it in Meter & BGM > BGM sound source | Both tracks are listed in that order and play |
+| K9 | Linux, Windows | **Import mesh…** a big textured map you made (`.glb` with JPEG textures) | It finishes (the window waits); textures and collision are right in the game |

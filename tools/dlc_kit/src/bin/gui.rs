@@ -199,6 +199,24 @@ fn number(ui: &mut egui::Ui, v: &mut Value) -> bool {
     changed
 }
 
+/// Copies audio files into a BGM pack and lists them; the starter's placeholder track goes.
+fn add_tracks(dir: &Path, m: &mut Value, files: &[PathBuf]) -> Result<usize, String> {
+    let list = m.as_object_mut().ok_or("bad manifest")?.entry("tracks").or_insert_with(|| json!([]));
+    let list = list.as_array_mut().ok_or("tracks is not a list")?;
+    list.retain(|t| t["file"].as_str().is_some_and(|f| dir.join(f).is_file()));
+    for f in files {
+        let name = f.file_name().and_then(|n| n.to_str()).ok_or("bad file name")?;
+        let to = dir.join(name);
+        if !to.exists() {
+            fs::copy(f, &to).map_err(|e| format!("{name}: {e}"))?;
+        }
+        if !list.iter().any(|t| t["file"] == name) {
+            list.push(json!({ "name": f.file_stem().and_then(|s| s.to_str()).unwrap_or(name), "file": name }));
+        }
+    }
+    Ok(files.len())
+}
+
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)? {
@@ -324,6 +342,18 @@ impl Kit {
                 self.open(&ctx, &dir);
             }
         }
+        let kind = self.pack.as_ref().map(|p| p.manifest["type"].as_str().unwrap_or("").to_string()).unwrap_or_default();
+        let has_road = self.pack.as_ref().is_some_and(|p| p.manifest.get("wcl").is_some());
+        if (kind == "map" || has_road) && ui.button("Import mesh…").clicked() {
+            if let Some(f) = rfd::FileDialog::new().add_filter("mesh", &["glb", "obj"]).pick_file() {
+                self.import(&ctx, &f);
+            }
+        }
+        if kind == "bgm" && ui.button("Add music…").clicked() {
+            if let Some(files) = rfd::FileDialog::new().add_filter("audio", &["ogg", "flac", "mp3", "wav"]).pick_files() {
+                self.add_music(&files);
+            }
+        }
         if ui.button("Pack…").clicked() && self.save() {
             self.export();
         }
@@ -357,6 +387,73 @@ impl Kit {
         match res {
             Ok(()) => self.open(ctx, &dir),
             Err(e) => self.status = e.to_string(),
+        }
+    }
+
+    fn import(&mut self, ctx: &egui::Context, mesh: &Path) {
+        let Some(p) = &mut self.pack else { return };
+        // shortcut: the window waits while a mesh is built; a thread when big maps make that annoying
+        match dlc_kit::mesh::import(&p.dir, mesh, &mut p.manifest, 200.0, 40.0) {
+            Ok(done) => {
+                let dir = p.dir.clone();
+                if self.save() {
+                    self.open(ctx, &dir);
+                    self.status = done;
+                }
+            }
+            Err(e) => self.status = e,
+        }
+    }
+
+    fn add_music(&mut self, files: &[PathBuf]) {
+        let Some(p) = &mut self.pack else { return };
+        self.status = match add_tracks(&p.dir, &mut p.manifest, files) {
+            Ok(n) => format!("added {n} tracks"),
+            Err(e) => e,
+        };
+        p.dirty = true;
+        p.stale = true;
+    }
+
+    /// The BGM pack's track list: names, order, removal.
+    fn track_list(&mut self, ui: &mut egui::Ui) {
+        let Some(p) = &mut self.pack else { return };
+        let Some(tracks) = p.manifest.get_mut("tracks").and_then(Value::as_array_mut) else {
+            ui.label("No tracks: use Add music.");
+            return;
+        };
+        let (mut up, mut remove, mut changed) = (None, None, false);
+        let n = tracks.len();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for (i, t) in tracks.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(i > 0, egui::Button::new("⏶")).clicked() {
+                        up = Some(i);
+                    }
+                    if ui.add_enabled(i + 1 < n, egui::Button::new("⏷")).clicked() {
+                        up = Some(i + 1);
+                    }
+                    if ui.button("Remove").clicked() {
+                        remove = Some(i);
+                    }
+                    let mut name = t["name"].as_str().unwrap_or("").to_string();
+                    if ui.text_edit_singleline(&mut name).changed() {
+                        t["name"] = json!(name);
+                        changed = true;
+                    }
+                    ui.label(t["file"].as_str().unwrap_or(""));
+                });
+            }
+        });
+        if let Some(i) = up {
+            tracks.swap(i - 1, i);
+        }
+        if let Some(i) = remove {
+            tracks.remove(i);
+        }
+        if changed || up.is_some() || remove.is_some() {
+            p.dirty = true;
+            p.stale = true;
         }
     }
 
@@ -414,6 +511,8 @@ impl Kit {
         let scale = len / side;
         let to_screen = |x: f32, z: f32| rect.center() + vec2((x - cx) * scale, -(z - cz) * scale);
         let to_world = |s: Pos2| (cx + (s.x - rect.center().x) / scale, cz - (s.y - rect.center().y) / scale);
+        // a point off the picture (a starter gate after an import) waits at its edge, to be dragged in
+        let pin = |x: f32, z: f32| rect.shrink(8.0).clamp(to_screen(x, z));
         let tip = |at: Pos2, yaw: f32| at + 24.0 * vec2(yaw.to_radians().sin(), -yaw.to_radians().cos());
 
         let pts = points(&p.manifest);
@@ -421,11 +520,11 @@ impl Kit {
             if let Some(m) = ui.input(|i| i.pointer.press_origin()).or(resp.interact_pointer_pos()) {
                 let near = |a: Pos2| a.distance(m) < 10.0;
                 self.turning = false;
-                if let Some((s, ..)) = pts.iter().find(|(s, q, yaw)| self.sel == Some(*s) && near(tip(to_screen(q[0], q[2]), *yaw))) {
+                if let Some((s, ..)) = pts.iter().find(|(s, q, yaw)| self.sel == Some(*s) && near(tip(pin(q[0], q[2]), *yaw))) {
                     self.sel = Some(*s);
                     self.turning = true;
                 } else {
-                    self.sel = pts.iter().rev().find(|(_, q, _)| near(to_screen(q[0], q[2]))).map(|(s, ..)| *s);
+                    self.sel = pts.iter().rev().find(|(_, q, _)| near(pin(q[0], q[2]))).map(|(s, ..)| *s);
                 }
             }
         }
@@ -433,7 +532,7 @@ impl Kit {
             if let (Some(s), Some(m)) = (self.sel, resp.interact_pointer_pos()) {
                 if self.turning {
                     if let Some((_, q, _)) = pts.iter().find(|(o, ..)| *o == s) {
-                        let d = m - to_screen(q[0], q[2]);
+                        let d = m - pin(q[0], q[2]);
                         if let Some(v) = point_mut(&mut p.manifest, s) {
                             v["yaw"] = json!((d.x.atan2(-d.y).to_degrees() * 10.0).round() as f64 / 10.0);
                             changed = true;
@@ -448,7 +547,7 @@ impl Kit {
         }
 
         for (s, q, yaw) in points(&p.manifest) {
-            let at = to_screen(q[0], q[2]);
+            let at = pin(q[0], q[2]);
             let on = self.sel == Some(s);
             let (color, text) = match s {
                 Sel::Spawn(i) => (Color32::from_rgb(90, 220, 120), format!("S{}", i + 1)),
@@ -499,7 +598,13 @@ impl eframe::App for Kit {
                 });
             });
         }
-        egui::CentralPanel::default().show(ctx, |ui| self.map_view(ui));
+        egui::CentralPanel::default().show(ctx, |ui| {
+            if self.pack.as_ref().is_some_and(|p| p.manifest["type"] == "bgm") {
+                self.track_list(ui);
+            } else {
+                self.map_view(ui);
+            }
+        });
         // checking reads the pack's files: not while something is being dragged
         if let Some(p) = &mut self.pack {
             if p.stale && !ctx.input(|i| i.pointer.any_down()) {
@@ -576,5 +681,18 @@ mod tests {
         drag(&mut kit, to + vec2(0.0, -24.0), to + vec2(40.0, 0.0));
         assert!((spawn(&kit)["yaw"].as_f64().unwrap() - 90.0).abs() < 1.0, "{}", spawn(&kit));
         assert!(kit.pack.unwrap().dirty);
+    }
+
+    #[test]
+    fn music_is_copied_and_listed_once() {
+        let d = std::env::temp_dir().join(format!("dlc_kit-bgm-{}", std::process::id()));
+        fs::create_dir_all(d.join("src")).unwrap();
+        fs::write(d.join("src/one.ogg"), "x").unwrap();
+        let mut m = dlc_kit::starter("bgm", "b").unwrap();
+        add_tracks(&d, &mut m, &[d.join("src/one.ogg")]).unwrap();
+        add_tracks(&d, &mut m, &[d.join("src/one.ogg")]).unwrap();
+        assert_eq!(m["tracks"], json!([{ "name": "one", "file": "one.ogg" }]));
+        assert!(!dlc_kit::has_errors(&dlc_kit::validate_manifest(&d, &m)));
+        fs::remove_dir_all(&d).unwrap();
     }
 }

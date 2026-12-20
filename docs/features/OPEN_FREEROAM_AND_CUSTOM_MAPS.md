@@ -244,3 +244,5 @@ cd output && SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_GOTO=10 MT3DX_SCR
   MT3DX_AUTODRIVE=1 MT3DX_AUTODRIVE_KMH=40 MT3DX_CMAP_STEER=1.0,12,5 MT3DX_CMAP_LOG=30 MT3DX_AUTOQUIT=110 \
   ../build/linux/Fura3DXPlus data --save /tmp/test_save --size 1280x720 2>&1 | grep -E "^roam:|open roam"
 ```
+
+Without Python: the [DLC Kit](DLC_KIT.md) (`f3dlc import`, or its GUI) builds the same files from a `.glb` / `.obj`.

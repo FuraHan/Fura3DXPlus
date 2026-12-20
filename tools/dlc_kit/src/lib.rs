@@ -1,6 +1,8 @@
 //! Fura DLC Kit: reads, checks and packs `.F3DLC` content.
 //! The rules here mirror what the game reads (`src/dlc.c`, `src/collide.c`, `src/render.c`).
 
+pub mod mesh;
+
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, Read, Write};

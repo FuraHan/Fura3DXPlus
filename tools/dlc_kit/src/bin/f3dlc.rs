@@ -1,7 +1,7 @@
 //! `f3dlc`: the Fura DLC Kit command line.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::ExitCode;
 
 const USAGE: &str = "\
 f3dlc - Fura DLC Kit
@@ -11,8 +11,8 @@ f3dlc - Fura DLC Kit
   f3dlc pack <dir> [-o pack.F3DLC]              validate, then zip
   f3dlc unpack <pack.F3DLC> <dir>
   f3dlc wpk info <file.wpk>
-  f3dlc build map <in.glb|obj> <out.F3DLC> ...  runs tools/pack_custom_map.py (Python, numpy, Pillow)
-  f3dlc build course ... <out.F3DLC>            runs tools/pack_custom_course.py
+  f3dlc import <in.glb|obj> <pack dir> [--chunk 200] [--cell 40]
+                                                map.wpk, map.wcl and minimap.png from a mesh
 ";
 
 type Res = Result<(), String>;
@@ -31,34 +31,20 @@ fn check(path: &Path) -> Res {
     Ok(())
 }
 
-/// `tools/`, from `F3DLC_TOOLS`, or above the current folder or this program.
-fn tools_dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("F3DLC_TOOLS") {
-        return Some(d.into());
+fn import(input: &str, dir: &str, opts: &[&str]) -> Res {
+    let (mut chunk, mut cell) = (200.0f32, 40.0f64);
+    for o in opts.chunks(2) {
+        match o {
+            ["--chunk", v] => chunk = v.parse().map_err(err)?,
+            ["--cell", v] => cell = v.parse().map_err(err)?,
+            _ => return Err(USAGE.into()),
+        }
     }
-    let starts = [std::env::current_dir().ok(), std::env::current_exe().ok()];
-    starts.iter().flatten().flat_map(|s| s.ancestors()).map(|a| a.join("tools")).find(|t| t.join("pack_custom_map.py").is_file())
-}
-
-fn build(kind: &str, args: &[String]) -> Res {
-    let script = match kind {
-        "map" => "pack_custom_map.py",
-        "course" => "pack_custom_course.py",
-        _ => return Err("build: map or course".into()),
-    };
-    let tools = tools_dir().ok_or("cannot find the game's tools/ folder; set F3DLC_TOOLS")?;
-    let venv = tools.join("../.super3dx/venv/bin/python");
-    let python = if venv.is_file() { venv } else if cfg!(windows) { "python".into() } else { "python3".into() };
-    let status = Command::new(&python)
-        .arg(tools.join(script))
-        .args(args)
-        .status()
-        .map_err(|e| format!("cannot run {}: {e}. Building from a mesh needs Python 3 with numpy and Pillow", python.display()))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("{script} failed"))
-    }
+    let dir = dlc_kit::pack_root(Path::new(dir));
+    let mut m = dlc_kit::load_manifest(&dir)?;
+    println!("{}", dlc_kit::mesh::import(&dir, Path::new(input), &mut m, chunk, cell)?);
+    std::fs::write(dir.join("manifest.json"), format!("{m:#}\n")).map_err(err)?;
+    check(&dir)
 }
 
 fn run(args: &[String]) -> Res {
@@ -102,7 +88,7 @@ fn run(args: &[String]) -> Res {
             i.textures.iter().for_each(|(n, w, h)| println!("  {w}x{h} {n}"));
             Ok(())
         }
-        ["build", kind, ..] => build(kind, &args[2..]),
+        ["import", input, dir, opts @ ..] => import(input, dir, opts),
         _ => Err(USAGE.into()),
     }
 }

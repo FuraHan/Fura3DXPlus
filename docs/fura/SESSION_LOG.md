@@ -8,7 +8,9 @@
 - **Fixed:** `pack_custom_map.py` `load_glb` ignored glTF node transforms, so moved / rotated / scaled objects packed in the wrong place (map and course packs).
 - **Verified on Linux:** `cargo test -p dlc_kit`; all installed packs validate; Test-in-game env recipe reaches a map and a course (headless); Blender export of a transformed road. **Not checked:** the GUI's look and dialogs by hand, Windows.
 - **Seen:** the headless game segfaults inside NVIDIA's EGL library at exit (`SDL_VIDEODRIVER=offscreen`), after the screenshot.
-- **Next:** Rust mesh port, minimap, sky / fog, saved replays.
+- **Then:** the Rust mesh port (`src/mesh.rs`, `f3dlc import`, GUI Import mesh; no `build` pass-through any more) and the BGM track list. `.wpk` / `.wcl` are byte-identical to Python (`tests/python_parity.rs`).
+- **Also fixed in `pack_custom_map.py`:** negative `.obj` face indices were off by one; the texture resize order is now pinned (Pillow 13 chose it by shape, so output depended on the Pillow version).
+- **Next:** live track minimap, per-track sky / fog, saved replays.
 
 ### v1.3.4: sync with upstream Super3DX+ v1.2.4 + v1.3.0 (2026-12-20)
 - **Method:** `git diff --binary 8172c69 <upstream main 6c9db1b> | git apply -3 --index` on `sync/upstream-1.3.0`, then 20 conflicted files resolved by hand. Fura fixes win on overlap.
