@@ -191,7 +191,9 @@ def write_wpk2(out_path: str, meshes: list, textures: dict, chunk_m: float = 200
         nw = min(512, 1 << max(2, int(round(math.log2(max(4, w))))))
         nh = min(512, 1 << max(2, int(round(math.log2(max(4, h))))))
         if (nw, nh) != (w, h):
-            im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+            # width, then height: Pillow picks the order itself by shape and version, and the DLC Kit must match
+            im = im.convert("RGBa").resize((nw, im.height), Image.Resampling.LANCZOS)
+            im = im.resize((nw, nh), Image.Resampling.LANCZOS).convert("RGBA")
         raw = im.tobytes()
         off = put_blob(raw)
         tex_records.append((n, nw, nh, 16, off, len(raw)))
@@ -430,8 +432,10 @@ def load_obj(obj_path: str):
                 poly = []
                 for tok in parts[1:]:
                     sp = tok.split("/")
-                    vi = int(sp[0]) - 1
-                    ti = int(sp[1]) - 1 if len(sp) > 1 and sp[1] else -1
+                    vi = int(sp[0]) - 1 if int(sp[0]) > 0 else len(verts) + int(sp[0])
+                    ti = -1
+                    if len(sp) > 1 and sp[1]:
+                        ti = int(sp[1]) - 1 if int(sp[1]) > 0 else len(uvs) + int(sp[1])
                     ni = int(sp[2]) - 1 if len(sp) > 2 and sp[2] else -1
                     poly.append((vi, ti, ni))
                 for k in range(1, len(poly) - 1):
