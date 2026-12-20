@@ -2,6 +2,16 @@
 
 > Moved out of `HANDOVER.md` so it is not loaded into every agent session. Newest session on top. Keep entries short and factual. Never put copyrighted arcade data, third-party game files or paths to private dumps here.
 
+### v1.3.4: sync with upstream Super3DX+ v1.2.4 + v1.3.0 (2026-12-20)
+- **Method:** `git diff --binary 8172c69 <upstream main 6c9db1b> | git apply -3 --index` on `sync/upstream-1.3.0`, then 20 conflicted files resolved by hand. Fura fixes win on overlap.
+- **Decisions (user):** versus select is upstream's three discs, NPC VERSUS moved to the Local Multi hub (`npc_flow` in `menu.h`); Switch gets a `switch-curl` backend in `src/http.c`; release is `v1.3.4` (DLC Kit moves to `v1.3.5`); crossplay with vanilla (`VS_BUILD` 180).
+- **Merged by hand:** options file keys (Fura's first, then upstream's), screen ids (Fura keeps 56..60, upstream's follow), dual-socket host with upstream traversal on the main socket, sprite ids in `pack_fura_discs.py`, Fura's own address typing path removed in favour of upstream's join field.
+- **Unchanged:** the junction drop fix (`link_branch_guard`).
+- **Data:** upstream changed the core hash, so data is fully reconverted; `phys.img` and the binary must be rebuilt together.
+- **Merge slips found by building and by screenshots:** `ghost_map()` body and the join-screen keyboard helpers were dropped, `extrapack.py` had a `car` name clash, and merged option rows overflowed (GAMEPLAY, Local Multi).
+- **Verified on Linux:** builds (Linux, Switch, Android; Full and Lite), `server-py` tests, `ghost_store_test`, headless screenshots, NPC Versus and LAN races, a 3-player LAN race with one client killed (course without the Tonbori fork). **Not tested:** online host / browse between two game instances, the Tonbori junction drop, any hardware.
+- **Ghost Battle stuck on NOW LOADING (upstream bug, reported by the user):** the title page waits for the ghost car's paint, but `load_wants_now()` never asked for it, so a painted rival hung until the long timeout. Fixed there (`src/app.c`). The upstream build shows the same hang with `MT3DX_GHOST_SEED=1` on Mesa/Intel.
+
 ### v1.3.3: DLC courses, Tier A routes + Tier B tracks (2026-12-19)
 - **Scope (user's choice):** Tier A routes with a menu, Tier B tracks with a gate runtime + packer + original sample circuit. Tier B runs on the NATIVE custom-map physics with manifest gates, not on injected arcade road areas (`SAreaData` stays research). Blender course exporter, sky / fog / lighting, a live minimap, rivals and traffic on tracks: later.
 - **Code:** `src/track.c/.h` (gate / lap / split logic, Lite stubs), `dlc.c/.h` (`track` gates, `course_ok` validation: the area must be in the named city), `menu.c` (`fr_kind` on `MENU_FREEROAM`, `DLC COURSES` pill above the TRAFFIC key on `MENU_COURSE`), `app.c` (`track_frame`, `track_hud_draw`, `dlc_times.txt`, Tier A arming over RESTART, `!dlc_tier_a` as `records_goal`'s keep flag). `track.c` added to `build.py`, `build_apk.py` and the Switch Makefile's Lite exclusions.

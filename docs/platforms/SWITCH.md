@@ -1,7 +1,7 @@
 # Fura3DXPlus — Nintendo Switch port
 
 `platform/switch/` builds `Fura3DXPlus.nro`, a Nintendo Switch 1 homebrew port of
-**Fura3DXPlus** (engine synced with **Super3DX+ v1.2.3**) using **devkitA64 + libnx + deko3d (`dkgl`, default) + switch-sdl2** (with `switch-mesa` preserved as a `--mesa` developer fallback; see [`DEKO3D_SWITCH.md`](DEKO3D_SWITCH.md)).
+**Fura3DXPlus** (engine synced with **Super3DX+ v1.3.0**) using **devkitA64 + libnx + deko3d (`dkgl`, default) + switch-sdl2** (with `switch-mesa` preserved as a `--mesa` developer fallback; see [`DEKO3D_SWITCH.md`](DEKO3D_SWITCH.md)).
 It includes a dedicated Switch frontend (`main_switch.c`), pad-only Local Split-Screen Multiplayer
 (1P–4P controllers + CPU racers), native Switch Controller Support pairing applet (`hidLaShowControllerSupport`),
 per-player HD Rumble, official Horizon OS DVFS clock boost via `clkrst` (`sys-clk` compatible), physical
@@ -31,7 +31,7 @@ PowerShell):
 2. In the MSYS2 shell, install the Switch toolchain and the SDL2/GLES2/zlib ports:
 
    ```bash
-   pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib
+   pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib switch-curl
    ```
 
    If you prefer not to run the elevated Windows installer, you can extract the

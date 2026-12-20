@@ -5,6 +5,19 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.3.4 (2026-12-20)
+
+### Upstream sync: Super3DX+ v1.2.4 and v1.3.0
+- **Online (from upstream, both editions):** the official server, server browser, direct connect with room codes, hole punching and relay (STUN / TURN), room password and kick, Ghost Versus Battle, time attack ranking and save export. Versus builds as `180`, so it plays with vanilla builds. See [`docs/GHOST.md`](docs/GHOST.md) and [`CHANGELOG.md`](CHANGELOG.md).
+- **Versus select** is upstream's three discs (LAN, server browser, direct connect). **NPC VERSUS** moved to the Local Multi hub (Full edition).
+- **Kept from Fura:** ZeroTier hosting beside the normal socket (online traversal uses the normal socket), the junction drop fix, DNS hostnames in the address field, camera and HUD options, DLC and Free Roam.
+- **Switch:** the online services use `switch-curl`. Run the Switch dependency setup again (`tools/setup_switch.py`) to get the package.
+- **Data:** the converted game data changed upstream, so existing data is converted again.
+- **Fixed:** Ghost Versus Battle could stay on NOW LOADING before the race when the rival's car had a paint that was not loaded yet (also present upstream).
+- **Sources:** upstream's `server/` and `server-py/` (the server code) are included.
+
+---
+
 ## v1.3.3 (2026-12-19)
 
 ### DLC courses (Full edition)

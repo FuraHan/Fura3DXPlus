@@ -48,7 +48,8 @@ The asset converters (`python tools/pipeline.py convert <dump>`) on the Export d
   and `phys.img` (built from each build's own executable).
 - Needed changes, all made: the region art lives in `sprite-us`, `anime-us` and `movie-us` in the Export dump (the plain
   folders are empty), so the converters read a view of the dump (`python tools/pipeline.py convert <dump>` builds it); some sprites exist
-  only as `.tga` there (`tools/hudpack.py` falls back to them); three scripts hard-coded the Japan folder; the car packer
+  only as `.tga` there (`tools/hudpack.py` falls back to them; for the dials it takes the file the arcade's sprite table names, as
+  the Japan dump has the R35 needles both ways and only the `.tga` is the arcade's); three scripts hard-coded the Japan folder; the car packer
   skips the cars whose folders are empty.
 - The **generator** (not only the converter) reads region text too: `storycut.py` reads the story's dialogue from
   `cutin/jp`, which is empty in the export dump (the files are in `cutin/us`). It used to write an empty table and
@@ -326,8 +327,8 @@ TRAFFIC and ALL PARTS on and off, with nothing on screen saying so for now).
 ## look.txt (the cars' paint and glass)
 
 `<save dir>/look.txt`, written with its defaults on first run and read again whenever it changes: the environment map's gain and contrast,
-the windows' alpha and reflection, the specular, and the menus' lighting (see `render.h` render_look). `race_*` is for the race (the car reflects
-the frame), `menu_*` for the menus' cars. `WMMT_LOOK=<file>` reads another file (tests).
+the windows' alpha and reflection and the specular (see `render.h` render_look). `race_*` is for the race (the car reflects
+the frame), `menu_*` for the menus' cars, 1 being the arcade's. `WMMT_LOOK=<file>` reads another file (tests).
 
 - **Android's music** is bgm.c's too (`platform/sdl2/bgm.c` with pthreads in place of SDL's): the `.ogg` tracks decoded whole and wrapped sample-accurately in
   the AAudio callback, the 10-in-a-row's next loop crossfaded in. (A `MediaPlayer` loop of the `.m4a` leaves a gap at each wrap; the Java
@@ -404,11 +405,10 @@ stand on it, each in seconds' rebuild (a local dev script (not kept here)) rathe
 
 - **the bottom bar's key glyphs** (`menu_g_bottombar_*`: the wheel turning, the pedals pressed, the view key, each with its label), drawn over the bar
   by the screens that have them (`menu.c` `draw_bottom`, `bottom_kind` chosen per screen at the top of `menu_draw`);
-- **the card check's nine pages** (`src/cardpages.h`, "Card data confirmed (n/9)"): the registration (1), story (2), ghost versus battle (3) and its
-  record (4), 10 out run (5), versus (6), time attack (7) and the two settings pages (8: transmission, retire, meter; 9: BGM volume, sound source,
-  the password). The view key steps through them, the gas confirms; on 8 and 9 up/down chooses the row and left/right the choice (transmission,
-  meter, music volume and sound source are the port's own; retire and the password are shown at rest). Figures the port does not keep (ghost
-  matches, conquered areas, the driving style, the time attack's cars) show as an empty card's. Their text is the arcade's own fonts 1, 2 and 5 as
+- **the card check's seven pages** (`src/cardpages.h`, "Card data confirmed (n/7)"): the registration (1), story (2), ghost versus battle (3) and its
+  record (4), 10 out run (5), versus (6) and time attack (7); the arcade's two settings pages are the port's settings menus instead. The view key steps
+  through them, the gas confirms. Figures the port does not keep (the
+  driving style, the time attack's cars) show as an empty card's. Their text is the arcade's own fonts 1, 2 and 5 as
   ASCII glyphs (`EXF_BASE`, `ex_text`). New JID(...) ids written into `cardpages.h` need `tools/dev/mkjpids.py` (then merge with the old
   `jpids.json`: it alone drops the converters' computed ids).
 

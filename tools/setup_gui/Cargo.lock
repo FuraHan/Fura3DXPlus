@@ -938,7 +938,7 @@ dependencies = [
 
 [[package]]
 name = "fura3dxplus-setup"
-version = "1.3.3"
+version = "1.3.4"
 dependencies = [
  "eframe",
  "rfd",

@@ -29,6 +29,8 @@ already has one):
 | Card check | METER / BGM | UP: dress-up |
 | Car setting | STOCK / FULL TUNE | |
 | Name | next page | |
+| Online join screen (`MENU_VS`, direct connect) | the system keyboard (Switch / Android) | Ctrl+A / C / X / V on a PC keyboard; typing fills the field |
+| Ghost Versus / server screens (upstream) | see [`../GHOST.md`](../GHOST.md) and [`../VERSUS.md`](../VERSUS.md) | |
 | Story level | UNLOCK ALL CHAPTERS | LEFT / RIGHT: chapters page |
 | Garage | the bin (twice) | |
 | Dress-up wheel, vinyl | next colour | |
@@ -48,21 +50,21 @@ resumes).
 | Shift down | Z | L, d-pad down |
 | Camera | C, Tab | Y, `-` |
 | Transmission AT / MT | T | none |
-| Pause | P | `+` |
+| Pause | P, Esc | `+` |
+| Quit (twice within 2 s) | F10 | none |
 | Headlight flash | L | X |
 
 ## 3. Fixed keys (not bindable, fire in every context)
 
 | Key | Does | Note |
 |---|---|---|
-| Esc | quit (twice within 2 s) | |
 | F3, F4, F5 | input readout, physics panel, steering filter panel | |
 | F9 | log world coords / yaw | |
 | F11, Alt+Enter | window / fullscreen | |
 | V | cycle camera distance in a race | |
 | B | stationary cinematic cam | the pad does it with `-` (`app.c`, `BP_BACK`) |
 | R | reset the car to the road in Open Roam | |
-| Ctrl+V | paste an address on the online versus screen | |
+| Ctrl+A / C / X / V | select, copy, cut, paste on the online join screen's field | right click pastes |
 | `-` (pad Back) in a race | cinematic cam toggle | **also the bound camera key** |
 
 ## 4. Free Cam

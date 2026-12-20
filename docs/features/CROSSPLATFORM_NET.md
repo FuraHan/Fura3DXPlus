@@ -211,19 +211,8 @@ Reference implementation: [`tools/vs_server.py`](../../tools/vs_server.py).
 To let Switch and PC players enter domain names (`vs.example.com:27015`) or paste room codes cleanly without touching the numeric arcade keypad:
 
 1. **Expand `menu_state.vs.ip`** from `char ip[16]` to `char ip[64]` in `src/menu.h`, update `vs_ip_load()` in `src/app.c` to allow `[0-9a-zA-Z.\-:]`, and expand the temporary display buffer in `draw_vs()` (`src/menu.c`) to `char ip[72]`.
-2. **Add platform capability hooks in `src/app.h` / `src/app.c`:**
-   ```c
-   void app_vs_kbd_row(int on);                 /* Switch/handheld calls with 1 */
-   int  app_vs_kbd_req(char *initial, int cap); /* Polled on main thread -> opens OSK */
-   void app_vs_set_addr(const char *addr);      /* Writes sanitized text back */
-   int  app_vs_typing(void);                    /* 1 when MENU_VS ONLINE is idle */
-   void app_vs_type_char(int ch);               /* Direct keyboard char / backspace */
-   ```
-3. **Add `VS_ADDRBOX` button in `src/menu.c`** over `{ VS_LEFT, 182, 410, 56 }` (visible when `MENU_VS_NET && MENU_VS_OFF`):
-   - Tapping the box or pressing `VIEW` (`X` on Switch) sets `m->vs_kbd_req = 1` when `m->vs_kbd_row` is enabled.
-   - Shorten the header to `"ADDRESS / ROOM CODE"` (`2.2f`) when `m->vs_kbd_row && off` so the right-aligned `"[X] KEYBOARD"` (`2.0f`) badge has plenty of breathing room without overlapping.
-4. **Switch frontend (`platform/switch/main_switch.c`):** Call `app_vs_kbd_row(1)` after `app_init()`, poll `app_vs_kbd_req()` in the main loop, pause audio/rumble, run libnx `swkbdCreate` / `swkbdShow` (`SwkbdType_QWERTY`), drain stale SDL events, call `app_vs_set_addr()`, and reset frame `last = now_s()`.
-5. **Desktop frontend (`platform/sdl2/main_sdl.c`):** On `SDL_TEXTINPUT` (when `app_vs_typing()` is true), forward valid characters through the thread-safe event queue (`app_vs_type_char()`); on `Ctrl+V` / `Cmd+V`, read `SDL_GetClipboardText()` and pass to `app_vs_set_addr()`.
+2. **On-screen keyboard (Switch / Android):** the frontend calls `app_vs_kbd_row(1)`, polls `app_vs_kbd_req()` on the main thread, shows the system keyboard (libnx `swkbd` on Switch) and writes the text back with `app_vs_set_addr()`. A tap on the join screen's field, or `VIEW`, asks for it.
+3. **Desktop typing and paste:** since `v1.3.4` this is upstream's join-screen field (`menu_vs_type()` / `menu_vs_ctrl()` in `src/menu.c`: typing, selection, Ctrl+A / C / X / V, right click). Fura's earlier `SDL_TEXTINPUT` path and `VS_ADDRBOX` button were removed.
 
 ---
 
@@ -277,63 +266,31 @@ wait
 | [`src/net.c`](../../src/net.c) | Switch subnet-directed `DISCOVER`, DNS `getaddrinfo`, extended `net_room_parse()` |
 | [`src/vs_host.c`](../../src/vs_host.c) | Switch `self_ip` loopback guard |
 | [`tools/vs_server.py`](../../tools/vs_server.py) | `PING`/`PONG` echo, `TIMEOUT_RACED`, `TAKEOVER_AFTER`, `time.monotonic()` |
-| [`src/app.h`](../../src/app.h), [`src/app.c`](../../src/app.c), [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c), [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) | 64-byte `vs.ip`, `VS_ADDRBOX`, Switch `swkbd` hook, desktop typing & `Ctrl+V` paste |
+| [`src/app.h`](../../src/app.h), [`src/app.c`](../../src/app.c), [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c), [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) | 64-byte `vs.ip`, Switch `swkbd` hook, DNS hostnames in the address field |
 
 
 ---
 
-## 7. Zero-Port-Forwarding P2P NAT Traversal (NAT-PMP, UDP Hole Punching & Automatic Relay Fallback)
+## 7. Zero-Port-Forwarding Online Play (UDP Hole Punching & Relay Fallback)
 
-> **Status: Theoretical / Planned (Not Yet Implemented)** — Researched and architecturally verified for future implementation in Fura3DXPlus or other Super3DX+ forks. Sections 1–6 above are **Implemented & Verified**.
+> **Status: Implemented upstream (Super3DX+ `v1.3.0`), merged in Fura3DXPlus `v1.3.4`. Not hardware-tested by this fork yet.** It replaces the design this section used to hold (message types `12..17` on `tools/vs_server.py`), which was never built.
 
-### 7.1 Why `ldn` / `ldn_mitm` Does Not Solve Serverless Internet P2P
+With **ONLINE SERVICES** on (Network Options), hosting online needs no open port:
 
-- **Native Switch `ldn`** is short-range local Wi-Fi Direct (~10 m in the same room) with zero Internet routing.
-- **`ldn_mitm` / `switch-lan-play` / RyuLDN** only work over the Internet because they connect to a **central relay/room server** that forwards tunneled frames between consoles — they are not serverless P2P, and they break native Switch ↔ PC/Android crossplay.
-- True zero-port-forwarding P2P over standard BSD UDP sockets (`bsd:u`) works across **every** platform (Switch, Linux, Windows, macOS, Android) using standard NAT-traversal techniques below.
+1. The host's game asks Cloudflare's STUN server for the address its game socket is seen at, and registers it with the chosen server under the room code.
+2. A joiner gets that address from the server, leaves its own, and both send to each other so both routers let the game through.
+3. If that fails within 6 seconds, the joiner goes through a relay (Cloudflare's TURN), when the server's owner has it switched on (`server/RELAY.md`).
 
-### 7.2 NAT Traversal Comparison Matrix
+| File | Role |
+|---|---|
+| [`src/stun.c`](../../src/stun.c) | STUN binding and TURN client on the game's own socket |
+| [`src/punch.c`](../../src/punch.c) | The server's calls: register, join, take joiner, relay credentials |
+| [`src/http.c`](../../src/http.c) | HTTP backend: WinHTTP, libcurl (loaded at run time), Java on Android, static `switch-curl` on Switch |
+| [`server/`](../../server), [`server-py/`](../../server-py) | The server (Cloudflare Workers, or Python for a local one) |
 
-| Strategy | Manual Port Forward? | External Server? | Works Behind CGNAT / Mobile Hotspot? | Typical Success Rate | Race Latency |
-|---|---|---|---|---|---|
-| **UPnP + NAT-PMP** *(UPnP already in `src/nat.c`; NAT-PMP planned)* | **No** | **None** | **No** (fails on CGNAT or disabled router mapping) | ~45–55% | Direct P2P (lowest) |
-| **Zero-Server STUN UDP Hole Punch** *(peers swap STUN codes out-of-band)* | **No** | **None** (public STUN only) | **Cone CGNAT: Yes** / Symmetric: No | ~65–75% | Direct P2P (lowest) |
-| **Rendezvous + UDP Hole Punch (ICE-Lite)** | **No** | Tiny stateless UDP introducer (0 race bandwidth) | **Cone CGNAT: Yes** / Symmetric↔Symmetric: No | ~75–85% | Direct P2P (lowest) |
-| **Rendezvous + Hole Punch + Automatic Relay Fallback** *(Steam / Discord / Tailscale model)* | **No** | One tiny UDP server (`vs_server.py` v2; relays only when punch fails) | **Yes — 100%** (even strict 4G/5G Symmetric CGNAT) | **~100%** | Direct P2P (~80%), Relay (~20%) |
+**Fork rule (dual socket, see §8):** STUN, TURN and punch packets use only the main socket `H.fd`. `vs_host.c` checks for STUN replies only when `!via_zt`; `traverse()` sends with `via_zt = 0`. ZeroTier peers on `H.zt_fd` need no traversal.
 
-> **Hard NAT Limit:** When **both** peers sit behind **Symmetric NAT** (common on 4G/5G cellular hotspots and strict carrier CGNAT), each outbound destination gets a different unpredictable external port. No direct P2P technique can traverse Symmetric↔Symmetric NAT without falling back to a relay server.
-
-### 7.3 Planned Architecture
-
-#### Phase A — Pure Zero-Server Improvements (`src/nat.c`)
-1. **NAT-PMP (RFC 6886) alongside UPnP SSDP:** Send a 12-byte UDP mapping request (`ver=0, op=1 (UDP), internal_port, external_port, lifetime=7200`) and external-IP request (`ver=0, op=0`) to `<gateway>:5351` using the real gateway IP (`nifmGetCurrentIpConfigInfo()` on Switch). Enables automatic port opening in <300 ms on OpenWrt, pfSense, UniFi, AirPort, and routers where UPnP is disabled.
-2. **Dual-STUN NAT-Type Probing:** Query two STUN servers from the same local UDP port to classify **Cone NAT** (same mapped external port → hole-punchable) vs. **Symmetric NAT** (different mapped external port → relay required) and show an explicit diagnostic line on `HOST ONLINE`.
-
-#### Phase B — Multi-Room Rendezvous, Simultaneous UDP Hole Punch & Relay Fallback (`tools/vs_server.py`, `src/net.c`, `src/vs_host.c`)
-
-Extends the `WV\x01` UDP protocol with message types `12..17` (keeping types `1..11` 100% untouched for direct LAN/IPv4 compatibility):
-
-| Type | Name | Direction | Purpose |
-|---|---|---|---|
-| `12` | `ROOM_CREATE` | Host (`H.fd`) → Server | Registers host's live NAT-mapped `IPv4:port`; server creates a room |
-| `13` | `ROOM_CREATED` | Server → Host | Returns a short 6-digit room code (e.g. `482-917`) |
-| `14` | `ROOM_JOIN` | Client (`N.fd`) → Server | Submits 6-digit room code from client's live UDP socket |
-| `15` | `PEER_INTRO` | Server → Host & Client | Introduces each peer's public `IPv4:port` + player ID |
-| `16` | `PUNCH` | Peer ↔ Peer | Direct UDP hole-punch probe sent every 100 ms for up to 1.5 s |
-| `17` | `PUNCH_ACK` | Peer ↔ Peer | Confirms direct P2P path open; switches traffic off the server |
-
-**Connection Flow:**
-1. Host opens `H.fd` (`vs_host.c`) and sends `ROOM_CREATE` to the rendezvous server → receives 6-digit room code (`482-917`).
-2. Joining player (Switch or PC) enters `482917`; `net.c` uses an **unconnected** UDP socket (`sendto`/`recvfrom` instead of `connect()`, so `N.fd` can talk to both the rendezvous server and the direct host simultaneously) and sends `ROOM_JOIN`.
-3. Server sends `PEER_INTRO` to both Host and Client. Both immediately blast `PUNCH` probes directly to each other's public `IPv4:port`.
-4. **Direct P2P Win (~80% of networks, including Cone CGNAT):** Upon receiving `PUNCH_ACK`, `net.c` switches its peer target to the Host's direct `IPv4:port` — 60 Hz race packets bypass the server completely (`DIRECT P2P` shown in Network Options).
-5. **Automatic Relay Fallback (~20% strict Symmetric CGNAT):** If no `PUNCH_ACK` arrives within `1.5 s`, `net.c` and `vs_host.c` transparently relay room packets through `tools/vs_server.py` (`RELAY` shown in Network Options) with zero user reconfiguration.
-
-### 7.4 Future Verification Strategy
-- **Simulated NAT Harness (Python + Headless Linux):**
-  - **Cone NAT ↔ Cone NAT:** Local UDP proxy drops unsolicited inbound packets until an outbound packet is sent → verify `PUNCH`/`PUNCH_ACK` succeeds and 2-instance `MT3DX_VS_AI` race relays **0** race packets through `vs_server.py`.
-  - **Symmetric NAT ↔ Symmetric NAT:** Local UDP proxy randomizes source port per destination → verify `1.5 s` fallback to relay and clean `0.0 frames` clock lock.
-- **Real Hardware Test:** Nintendo Switch on a 4G/5G phone hotspot ↔ Linux/Windows PC on home Wi-Fi (zero port forwarding on either router) racing via 6-digit room code with `DRIVER: AI (ACE)`.
+**Limit:** when both sides are behind symmetric NAT, only the relay works.
 
 ---
 

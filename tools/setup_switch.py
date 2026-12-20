@@ -31,7 +31,7 @@ REQUIRED_GEN = [
     "src/traildb.h",
 ]
 REQ_MODULES = ("capstone", "unicorn", "PIL", "numpy")
-SWITCH_DKP_PKGS = ["switch-dev", "switch-sdl2", "switch-mesa", "switch-zlib"]
+SWITCH_DKP_PKGS = ["switch-dev", "switch-sdl2", "switch-mesa", "switch-zlib", "switch-curl"]
 LOCAL_DKP = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
 
 
@@ -256,6 +256,7 @@ def _missing_dkp_components(root):
         ("switch-sdl2", os.path.join(root, "portlibs", "switch", "lib", "libSDL2.a")),
         ("switch-mesa", os.path.join(root, "portlibs", "switch", "include", "GLES2", "gl2.h")),
         ("switch-zlib", os.path.join(root, "portlibs", "switch", "include", "zlib.h")),
+        ("switch-curl", os.path.join(root, "portlibs", "switch", "lib", "libcurl.a")),
         ("switch-tools", os.path.join(root, "tools", "bin", "elf2nro" + exe)),
     ]
     return [name for name, path in checks if not os.path.isfile(path)]
@@ -323,7 +324,7 @@ def ensure_devkitpro(auto_yes=False):
             say("\ndevkitPro at %s is missing components: %s" % (partial_root, ", ".join(partial_missing)))
         else:
             say("\ndevkitPro Switch toolchain was not found.")
-        if _confirm("Download portable devkitPro (~250 MB: devkitA64, libnx, switch-sdl2, switch-mesa, switch-zlib)\n"
+        if _confirm("Download portable devkitPro (~250 MB: devkitA64, libnx, switch-sdl2, switch-mesa, switch-zlib, switch-curl)\n"
                     "into platform/switch/.devkitpro/ now?", auto_yes):
             builder = os.path.join(ROOT, "platform", "switch", "build_switch.py")
             r = subprocess.run([sys.executable, builder, "setup-dkp"], cwd=ROOT)

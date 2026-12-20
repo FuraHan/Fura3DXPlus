@@ -58,7 +58,7 @@ TARGET	:=	Fura3DXPlus
 BUILD	:=	build
 endif
 GFX_DEF		:=	-DWMMT_DK
-GFX_LIBS	:=	-lSDL2 -ldeko3d -lz -lnx -lm -lpthread -lstdc++
+GFX_LIBS	:=	-lSDL2 -ldeko3d -lcurl -lz -lnx -lm -lpthread -lstdc++
 EXCL_CFILES	:=	main_sdl.c net_stub.c
 else
 ifeq ($(DEBUG_BENCH),1)
@@ -80,14 +80,14 @@ TARGET	:=	Fura3DXPlus-mesa
 BUILD	:=	build-mesa
 endif
 GFX_DEF		:=	-DWMMT_EGL
-GFX_LIBS	:=	$(SDL_LIBS) -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lz -lnx -lm -lpthread -lstdc++
+GFX_LIBS	:=	$(SDL_LIBS) -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lcurl -lz -lnx -lm -lpthread -lstdc++
 EXCL_CFILES	:=	main_sdl.c net_stub.c dkgl.c dkgl_dksh.c
 endif
 ifeq ($(FURA_LITE),1)
 EXCL_CFILES	+=	ai.c dlc.c track.c collide.c cmapphys.c freecam.c capture.c replay.c
 endif
 APP_AUTHOR	:=	FuraHan
-APP_VERSION	:=	1.3.3
+APP_VERSION	:=	1.3.4
 NACPFLAGS	+=	--titleid=$(APP_TITLEID)
 
 # switch_rules' template discovers .c files only in these directories (not

@@ -9,7 +9,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_LOG=1` | log to stderr as the player runs (frame lines, the versus' events) |
 | `MT3DX_STAGEFX_LOG=1`, `MT3DX_STAGEFX_PIN`, `MT3DX_STAGEFX_FWTEST`, `MT3DX_LAMPTEST`, `MT3DX_NO_FIREWORKS`, `MT3DX_NO_SMOKE`, `MT3DX_SMOKETEST`, `MT3DX_ORVISTEST`, `MT3DX_ONCOMER`, `MT3DX_ONCDBG` | the moving scenery's (`docs/STAGEFX.md`) |
 | `MT3DX_AUTOSTART=n` | press START each second from n seconds on |
-| `MT3DX_GOTO=n` | after START go straight to menu screen n (the `MENU_` enum in `src/menu.h`; 36 is the versus' lobby) |
+| `MT3DX_GOTO=n` | after START go straight to menu screen n (the `MENU_` enum in `src/menu.h`; 36 is the versus' lobby, 17 the story's tuning screen), with `MT3DX_OWNSEL=<n>` the card in hand |
 | `MT3DX_SCRIPT="screen:step;..."` | steps by screen: `@OK`, `@DOWN`, `@LEFT`..., or a tap `x,y`; a `+` repeats until the screen changes (`platform/sdl2/main_sdl.c`) |
 | `MT3DX_SHOT=s,s` `MT3DX_SHOT_DIR=dir` | the frame as `shot_<s>.ppm` at those seconds |
 | `MT3DX_AUTOQUIT=s` | leave after s seconds |
@@ -22,12 +22,14 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_INTERP=0\|1` | force smooth motion off or on for this run (it is otherwise on for a screen that is not 60 Hz and in every versus race, unless OPTIONS > DISPLAY > MOTION INTERPOLATION is off) |
 | `MT3DX_FAKE_HZ=n` | (PC player) run as on an n Hz display without one: no vsync, paced in software to n frames a second, smooth motion on in races (40 shows a slow screen, 144 a fast one). `MT3DX_INTERP_LOG` buffers its output for this, as a line a frame to an unbuffered stderr cost 20 ms |
 | `MT3DX_STORY_N=<n>` | the story's rival select plays episode n (0 the first; "chapter 103" is 102) whatever was chosen: with race_run.ps1's story path, a given race's course, rivals and stage effects (`WMMT_PILOT_BIAS=0.15` gets episode 102's self-driving car past the truck it sticks behind) |
-| `MT3DX_FULLTUNE=1` | the race's car fully tuned and balanced (power 17, handling 17), whatever the card has: a self-driving test car that keeps up |
+| `MT3DX_FULLTUNE=1` | the race's car fully tuned and balanced (power 17, handling 17), whatever the card has: a self-driving test car that keeps up; 10 to 24 sets that power level |
+| `MT3DX_VWHEEL="<s>:AX<n>=<v>;<s>:B<n>"` | a virtual steering wheel, its forces logged (`docs/INPUT.md`, "The virtual wheel") |
 | `MT3DX_KMLOG=1` | a race's km left, the car's place and the clock every second (`km:` lines): to find when a run reaches a given point, for `MT3DX_SHOT` and `MT3DX_SHOT_BURST` |
 | `MT3DX_NOCULL=1` | every map chunk drawn whatever its distance and the view: two runs of the same self-driving race, with and without, show whether something is missing because of the culling |
 | `MT3DX_NO_FLARE=1` | without the night maps' fake bloom (render.c render_flare, the arcade's clFlare), whatever GRAPHICS > NEON GLOW says, to compare; the log's `render_flare:` line says which buffers it made |
 | `MT3DX_NOCORE=1` | the maps' blended scenery (trees, power towers, fences, frosted walls) without its solid core pass: drawn in the old way, all blended in pack order, to compare |
-| `MT3DX_HQ_STEP=<s>:<level>` | render_hq's level (0 to 9: the frame's size, MSAA, bloom, the last frame's reflections; `src/render.c` HQ_LEVEL) set at the race's second s, as the frame rate's governor does on a slow device: what changes on screen when it steps (Android: in test.env) |
+| `MT3DX_HQ_STEP=<s>:<level>[,<s>:<level>...]` | render_hq's level (0 to 9: the frame's size, MSAA, bloom, NEON GLOW, the last frame's reflections; `src/render.c` HQ_LEVEL; on a Mali or with DYNAMIC RESOLUTION off 0 to 4, effects alone, HQ_FX) set at the race's second s, as the frame rate's governor does on a slow device: what changes on screen when it steps (Android: in test.env) |
+| `MT3DX_GOV_SLOW=<s>` | the frame rate's governor counts every race frame slow until second s, so it steps down (the perf log's `render_hq level` lines), then back up once the frames are fine again (20 s a step) |
 | `MT3DX_NOBREAK=1` | a 60 Hz race that falls into catch-up (a frame late, the next running two steps and late again) stays there, as before: without the one-step frame that gets it back to 60 (the log's `frame rate: ... one step this frame`) |
 | `MT3DX_HK_ARROW_SPEED=x` | Hakone's arrow boards' chase at x times the rate of its keys in the arcade's file (0.1 s a step); 0.5 by default, as 1 looked far too fast. The log says the rate |
 | `MT3DX_STORY_KM=<km>` `MT3DX_STORY_WIN=1\|0` | a story race of this many km, and its result forced to a win (or a loss), to see the end sequence: the result, the tuning points, the tuning work, the mileage |
@@ -35,7 +37,6 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_STORY_STREAK=<n>` | the story win streak shown with a won (cleared) episode: 2 to 99999 shows the result's "N WINS" |
 | `MT3DX_OWNSEL=<n>` | the card in hand is this garage car when a race starts with none (the mileage counts for it) |
 | `MT3DX_VSPAUSE=<n>` | a versus race is paused at its frame n and left after 10 s (the pilot drives the car meanwhile: the log's `versus: paused, the pilot drives...` and `the pause is left` lines) |
-| `MT3DX_BBTEST=<n>` | the black box (`bb` lines in the log: it records itself when the car turns over 200 degrees a second or the eye jumps 0.3 m) fires at the race's n-th step, to see its lines |
 | `MT3DX_RANK_TEST=<ms>` | a run of this time on course 0 is added as the player's own through the code a finished run takes (docs/RECORDS.md): it shows in the ranking and in `records/my-times.rec`; `MT3DX_RANK_TEST_CAR=<text>` makes it the first car whose name has the text (the Supra by default) |
 | `MT3DX_RANK_DEMO=<n>` | the attract mode's ranking opens on round n's course (`ORDER_TO_COURSE`'s place; 8 Nagoya, 9 Osaka); the log names its id, slot and rows. With `MT3DX_SCRIPT='3:@OK'` the boot skips to the title, the ranking follows |
 | `MT3DX_TA_START=<area>,<mm>` | the time attack starts at that area and distance, its goal 2 km on: where a road runs, how long an area is (the log names it) |
@@ -65,6 +66,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_CMAP_AT=<x>,<y>,<z>,<yaw>` | custom maps: start there instead of the spawn, in the manifest's units (metres, degrees), e.g. the big test map's jump ramps: `MT3DX_FR_MAP=8,2 MT3DX_CMAP_AT=1800,12.9,2541,270` |
 | `MT3DX_CMAP_STEER=<steer>[,<from s>[,<for s>]]` | custom maps and Open Roam: a steady analog steer (-1..1) from that many seconds of driving, for that long (with `MT3DX_AUTODRIVE`) |
 | `MT3DX_CMAP_CLASSIC=1` | custom maps use the CLASSIC (projected) physics whatever GAMEPLAY > CUSTOM MAP PHYSICS says |
+| Android: `VKGL_MALI=1` `MT3DX_FAKE_LOST=<frame>` (test.env) | the Vulkan layer as on a Mali GPU (issue 117); the GPU taken as lost at that frame: the message, then the fixed resolution at the next start (delete `gpu_lost` after) |
 | Android: `test.env` in the save folder | `KEY=VALUE` lines set as environment variables at start (`MT3DX_AUTODRIVE`, `MT3DX_AUTODRIVE_KMH`, `WMMT_PILOT*`); the menus are driven with `adb shell input gamepad keyevent`. Delete the file after a test: it makes the car drive itself |
 | `MT3DX_VSAUTO=host[:n]\|join` | host a LAN game and start it once n machines are in, or join the first found |
 | `MT3DX_VSAWAY=<k>:<s>:<s>[:<car>]` | a joined versus player goes out of the lobby (k 1 CHANGE CAR, 2 CUSTOMIZE CAR) after the first number of seconds there, and back after the second; CHANGE CAR takes garage car `<car>` (1..). `MT3DX_VSAUTO=join` readies only after it. With `tools/test/vs2.ps1 -SaveFrom <a save with cars> -Client 'MT3DX_VSAWAY=1:3:8:2'` the host waits for it (the log's `versus: CHANGE CAR from the lobby` and `back in the lobby`) |
@@ -75,7 +77,8 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_FREECAM=<n>[:<mode>[:<moving>[:<hidden>]]]` | the Free Cam opened at a race's frame n (Full, a race of one's own): mode 0 drone, 1 orbit, 2 follow; moving 1 runs the scene (it starts frozen); hidden 1 hides its controls. `MT3DX_FREECAM_AUTO=1\|2` sets AUTO to PILOT or CPU (needs moving 1 and a stock road). Shots: `docs/features/CAMERA_MODES.md` §5 |
 | `MT3DX_REPLAY=<frame>[:camera[:seconds]]` / `MT3DX_REPLAY_LEAVE=<n>` | the replay ([`REPLAY_SYSTEM.md`](features/REPLAY_SYSTEM.md)) opened at a race's frame (Full, a race of one's own, 2 s or more recorded): camera 0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside; paused at that second; `_LEAVE` presses EXIT n frames after it opened |
 | `MT3DX_FREECAM_PHOTO=<n>` / `MT3DX_FREECAM_REC=<a>:<b>` | with the Free Cam open: take a photo n frames after it opened; start recording at frame a and stop at b. Files land in `<save>/captures/photos\|videos` (use a copy of the save). |
-| `MT3DX_TIMER=0\|1` | GAME OPTIONS > GAMEPLAY > TIME LIMIT for this run (0: the time held at 999; a versus host's goes to every player: the log's `race: TIME LIMIT off`) |
+| `MT3DX_TIMER=0\|1` | TIME LIMIT for this run, GAMEPLAY's and versus' own (0: the time held at 999; a versus host's goes to every player: the log's `race: TIME LIMIT off`) |
+| `MT3DX_ALLOUT=0\|1`, `MT3DX_VSTRAFFIC=n` | a versus host's GO ALL OUT; its traffic: 0 none, 1 ARCADE, 2 LIGHT, 3 NORMAL, 4 HEAVY, 5 EXTREME (every player's log has `versus: no traffic` or `versus: traffic density`) |
 | `MT3DX_VSKM=n` | a versus race of n km (short, to test the flow) |
 | `MT3DX_NETLOG=1`, `MT3DX_NET_LAG=ms` | the netcode's measurements; an artificial lag on received packets |
 
@@ -121,7 +124,7 @@ Setup: PC, a time attack or story race (the `REPLAY` pill needs 2 s of recording
 | R13 | Lite build | No `REPLAY` pill, no REPLAY RECORDING row |
 
 ### Replay in NPC Versus (v1.3.2)
-Setup: VS > NPC VS, one human, a CPU rival, start the race.
+Setup: Local Multi > NPC VERSUS, one human, a CPU rival, start the race.
 
 | # | Step | Expected |
 |---|---|---|
@@ -169,3 +172,21 @@ Pack the samples first: `python3 tools/pack_custom_course.py --make-sample fura_
 | C8 | Drive the circuit backwards over the line, or skip a gate | The timer does not start / the lap is not counted |
 | C9 | Pause > RESTART on the circuit | The car is back before the line, the timer cleared, the stored best kept |
 | C10 | **HW** Switch and Android: C1 to C9 with touch and pad | The pill and the carousel respond to taps; the HUD strip is in the safe area; no stutter at gates |
+
+### Upstream 1.3.0 sync (v1.3.4)
+Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`, `MENU_GHOST_GET`, `MENU_ONLINE_ASK`, `MENU_SERVERS`, `MENU_SAVEDATA` are 61 to 66 here.
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| U1 | All | Open VERSUS BATTLE | Three discs: LAN, SERVER BROWSER, DIRECT CONNECT; no NPC VERSUS |
+| U2 | All, Full | Local Multi > NPC VERSUS, pick a car, race, then BACK from the setup screen | The race runs against the CPU; BACK returns to the Local Multi screen |
+| U3 | All, Lite | Open the main menu and VERSUS BATTLE | No Local Multi and no NPC VERSUS; three discs |
+| U4 | PC + PC | ONLINE SERVICES on, one side hosts PUBLIC, the other joins from the server browser | The lobby opens on both without port forwarding; the race runs |
+| U5 | Switch | ONLINE SERVICES on, open SERVER BROWSER and Ghost Versus Battle | The server answers over HTTPS; no connection error |
+| U6 | Switch + PC | Host on each side in turn over two different networks | Joins by room code; with hole punching blocked it falls back to the relay if the server gives one |
+| U7 | All | Join by a DNS hostname, `IP:port` and an 8-character code | All three connect |
+| U8 | Switch | Host with ZeroTier running, join from a ZeroTier PC | Connects as before (CROSSPLATFORM_NET §8) |
+| U9 | PC, 3 instances | LAN race, SIGKILL one client before the Tonbori junction | The others keep racing; no `0.00 km` (CROSSPLATFORM_NET §9.3) |
+| U10 | Android | ONLINE SERVICES on; SAVE DATA export and import | The server answers; the file picker saves and loads the save |
+| U11 | All | Ghost Versus Battle offline: challenge a starter ghost and finish | The result screens show; coins and the card are kept after restart |
+

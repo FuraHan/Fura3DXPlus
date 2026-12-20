@@ -30,7 +30,7 @@ SDCARD_DIR = os.path.join(ROOT, "output", "switch")
 NRO_NAME = "Fura3DXPlus.nro"
 APP_TITLE = "Fura3DXPlus"
 APP_AUTHOR = "FuraHan"
-APP_VERSION = "1.3.3"
+APP_VERSION = "1.3.4"
 APP_TITLEID = "0100F4A03D000000"
 
 DKP_LINUX_BASE = "https://pkg.devkitpro.org/packages/linux/x86_64"
@@ -49,6 +49,7 @@ LIBS_PKGS = [
     "libnx",
     "deko3d",
     "switch-zlib",
+    "switch-curl",
     "switch-libdrm_nouveau",
     "switch-mesa",
     "switch-sdl2",
@@ -78,6 +79,14 @@ SRCS = [
     "src/net.c",
     "src/vs_host.c",
     "src/nat.c",
+    "src/http.c",
+    "src/cardkey.c",
+    "src/tarank.c",
+    "src/lobby.c",
+    "src/stun.c",
+    "src/punch.c",
+    "src/savedata.c",
+    "src/ghost.c",
     "src/title.c",
     "src/ai.c",
     "src/dlc.c",
@@ -188,13 +197,14 @@ def setup_dkp():
             or os.path.isfile(os.path.join(existing, "libnx", "lib", "libdeko3d.a"))
         )
         has_uam = os.path.isfile(os.path.join(existing, "tools", "bin", "uam"))
-        if has_dk and has_uam:
+        has_curl = os.path.isfile(os.path.join(existing, "portlibs", "switch", "lib", "libcurl.a"))
+        if has_dk and has_uam and has_curl:
             say("devkitPro ready at:", existing)
             return existing
         if existing != LOCAL_DKP:
-            say("devkitPro ready at:", existing, "(note: install deko3d + uam via dkp-pacman for deko3d builds)")
+            say("devkitPro ready at:", existing, "(note: install deko3d, uam and switch-curl via dkp-pacman)")
             return existing
-        say("Updating portable devkitPro at %s with deko3d + uam..." % existing)
+        say("Updating portable devkitPro at %s with the missing packages (deko3d, uam, switch-curl)..." % existing)
 
     if platform.system() != "Linux" or platform.machine() not in ("x86_64", "AMD64"):
         die("portable devkitPro download is supported on Linux x86_64 only; install devkitPro manually and set DEVKITPRO (see docs/SWITCH.md)")

@@ -1,6 +1,6 @@
 # Fura DLC Kit — creator tools for `.F3DLC` packs (planned)
 
-**Status: Theoretical / Planned** (roadmap `v1.3.4`). Nothing here is built yet. This is the decision and the design, written down so that the formats stay tool-friendly while `v1.3.3` finishes them.
+**Status: Theoretical / Planned** (roadmap `v1.3.5`). Nothing here is built yet. This is the decision and the design, written down so that the formats stay tool-friendly while `v1.3.3` finishes them.
 
 ## 1. The question
 
@@ -69,7 +69,7 @@ tools/dlc_kit/
 ## 5. Plan
 
 1. **Reference first.** `tools/pack_custom_map.py` and `pack_custom_course.py` stay the format reference. The Rust port must produce **byte-identical** `WPK2` / `WCL2` for the same input, checked against the Python output in a test.
-2. **`v1.3.4` MVP:** `lib` + `f3dlc` (`pack`, `unpack`, `validate`, `new`, `wpk info`, `wpk build`, `wcl build`, `minimap`), and the GUI's pack browser, validator and manifest form.
+2. **`v1.3.5` MVP:** `lib` + `f3dlc` (`pack`, `unpack`, `validate`, `new`, `wpk info`, `wpk build`, `wcl build`, `minimap`), and the GUI's pack browser, validator and manifest form.
 3. **Then:** the 2D point editor, "test in game", and the BGM builder.
 4. When the port matches, the Python packers become thin wrappers over `f3dlc` (or are removed) and `docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md`'s authoring section points at the kit.
 5. The kit is **not** part of the game and not part of Lite. It ships as a separate download next to the Setup GUI.

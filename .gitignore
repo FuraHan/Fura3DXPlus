@@ -83,3 +83,11 @@ __pycache__/
 /tools/setup_gui/target/
 /Fura3DXPlus-Setup
 /Fura3DXPlus-Setup.exe
+
+# a server owner's secrets: never committed (the admin key lives outside the repo; these are a backstop)
+ADMIN-KEY*
+.dev.vars
+*.secret
+
+# working notes, drafts and players' logs: never committed
+/work/

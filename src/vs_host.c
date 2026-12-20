@@ -16,12 +16,17 @@
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
+#include "stun.h"
 
-enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, PING, PONG };
+enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, PING, PONG, REFUSED /* (u8 why: net.h NET_REFUSED_*) */, PUNCH /* (to a joiner's router: taken for nothing) */ };
+#define BANS 16
 #define TIMEOUT 6.0
-#define TIMEOUT_RACING 20.0 /* a player loading or racing (status 1): its device may stall a while at the start */
+#define TIMEOUT_RACING 20.0 /* a player loading or racing (status 1), or in PRACTICE (13, its own race's loading): its device may stall a while at the start */
 #define TIMEOUT_RACED 5.0 /* a machine whose race packets had begun: gone once they stop (the others' cars must not coast on 20 s) */
 #define RACES 4
+#define PUNCHES 8
+#define PUNCH_FOR 4.0 /* a joiner's address is sent to this long (its router opened by the host's packets: its own come in then) */
+#define STUN_KEEP 20.0 /* the public address asked again this often: the router's mapping for the socket kept open */
 
 typedef struct {
   struct sockaddr_in a; /* a UDP address */
@@ -48,12 +53,23 @@ static struct {
   uint32_t zt_ip;   /* Switch zerotier-nx IPv4 (network byte order), 0 when inactive */
   player p[NET_PLAYERS];
   int n;
-  int ramp, km, song;
+  int ramp, km, song, rules;
   uint32_t race_id;
   /* the races' machines (by PCB) as the players' ids, the newest RACES */
   uint32_t race[RACES], machine[RACES][NET_PLAYERS];
   int machines[RACES];
   int solo; /* (FREE DRIVE: a race of the host's machine alone) */
+  char pass[NET_PASS]; /* the password ("": none) */
+  uint32_t ban_id[BANS], ban_ip[BANS]; /* the players kicked: their ids and addresses (0: none), kept out till the game closes */
+  int bans;
+  /* getting through routers (an online game, online services on): this socket's public address (STUN), and the joiners being punched to
+   * (the public internet goes through fd only, never zt_fd) */
+  addr stun_srv, mapped;
+  unsigned char stun_tid[12];
+  int has_mapped;
+  double stun_at;
+  addr punch[PUNCHES];
+  double punch_until[PUNCHES], punch_at;
 } H = { .fd = NET_NOFD, .zt_fd = NET_NOFD };
 
 void vs_host_solo(int on) { H.solo = on != 0; }
@@ -96,6 +112,13 @@ static void lobby_to(int i) {
     at += 7 + NET_NAME + q->profile_len;
   }
   send_to(H.p[i].via_zt, &H.p[i].from, b, at);
+}
+
+static void refuse(int via_zt, const addr *to, int why) {
+  unsigned char b[5];
+  head(b, REFUSED);
+  b[4] = (unsigned char)why;
+  send_to(via_zt, to, b, sizeof b);
 }
 
 static void lobby_all(void) {
@@ -195,6 +218,23 @@ static void got(const unsigned char *b, int len, const addr *from, int via_zt, d
     if (k >= 0 && !same(&H.p[k].from, from) && now - H.p[k].seen < TAKEOVER_AFTER) return;
     for (int j = 0; j < H.n; ++j) /* (one socket, one player) */
       if (j != k && same(&H.p[j].from, from)) return;
+    if (k < 0 && id != H.owner) { /* a new player: not one kicked, the password, room */
+      const uint32_t ip = from->a.sin_addr.s_addr;
+      for (int j = 0; j < H.bans; ++j)
+        if (H.ban_id[j] == id || (H.ban_ip[j] && H.ban_ip[j] == ip)) {
+          refuse(via_zt, from, NET_REFUSED_KICKED);
+          return;
+        }
+      const unsigned char *pw = len >= 6 + NET_NAME + n + NET_PASS ? p + 6 + NET_NAME + n : NULL;
+      if (H.pass[0] && (!pw || memcmp(pw, H.pass, NET_PASS))) {
+        refuse(via_zt, from, NET_REFUSED_PASSWORD);
+        return;
+      }
+      if (H.n >= NET_PLAYERS) {
+        refuse(via_zt, from, NET_REFUSED_FULL);
+        return;
+      }
+    }
     if (k < 0) {
       if (H.n >= NET_PLAYERS) return;
       /* the host's own player first: it is the lobby's host (slot 0) */
@@ -224,6 +264,7 @@ static void got(const unsigned char *b, int len, const addr *from, int via_zt, d
     if (i != 0 || len < 2 || H.n < (H.solo ? 1 : 2)) return;
     H.ramp = p[0], H.km = p[1];
     H.song = len >= 3 ? p[2] : 0;
+    H.rules = len >= 4 ? p[3] : 0;
     H.race_id = H.race_id + 1 ? H.race_id + 1 : 1;
     uint32_t seed = (uint32_t)rand() & 0x7fffffff;
     int r = (int)(H.race_id % RACES);
@@ -248,6 +289,7 @@ static void got(const unsigned char *b, int len, const addr *from, int via_zt, d
         at += 6 + NET_NAME + q->profile_len;
       }
       g[at++] = (unsigned char)H.song; /* everyone's BGM (an older client stops at the machines) */
+      g[at++] = (unsigned char)H.rules; /* and the host's traffic (net.h NET_RULE_*) */
       for (int t = 0; t < 3; ++t) send_to(H.p[k].via_zt, &H.p[k].from, g, at); /* said more than once: the first counts */
     }
     return;
@@ -273,7 +315,7 @@ int vs_host_open(uint32_t owner, int online) {
    * second socket can never share it and take the packets */
   net_fd fd = NET_NOFD;
   int port = 0;
-  /* an online game takes a random high port first: scanners look at the usual one, and the room code carries the port anyway */
+  /* an online game takes a random high port of the room code's 256 first (NET_ROOM_PORT): scanners look at the usual one, and the code carries which */
   int tries = NET_PORT_TRIES + (online ? 20 : 0);
   for (int t = 0; t <= tries; ++t) {
     fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -282,7 +324,7 @@ int vs_host_open(uint32_t owner, int online) {
     struct sockaddr_in a;
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
-    int want = online && t < 20 ? 20000 + (int)(net_random32() % 40000) : t - (online ? 20 : 0) < NET_PORT_TRIES ? NET_PORT + t - (online ? 20 : 0) : 0;
+    int want = online && t < 20 ? NET_ROOM_PORT(getenv("MT3DX_VSROOM") && t == 0 ? atoi(getenv("MT3DX_VSROOM")) % 256 : online >= 2 && t == 0 ? (online - 2) % 256 : (int)(net_random32() % 256)) : /* (test: MT3DX_VSROOM=k the first try) */ t - (online ? 20 : 0) < NET_PORT_TRIES ? NET_PORT + t - (online ? 20 : 0) : 0;
     a.sin_port = htons((uint16_t)want);
     a.sin_addr.s_addr = htonl(INADDR_ANY);
     if (bind(fd, (struct sockaddr *)&a, sizeof a) == 0) {
@@ -351,7 +393,71 @@ void vs_host_close(void) {
 }
 
 int vs_host_is_open(void) { return H.open; }
+
+void vs_host_password(const char *pass) {
+  memset(H.pass, 0, sizeof H.pass);
+  for (int i = 0; pass && pass[i] && i < NET_PASS; ++i) H.pass[i] = pass[i] >= 'a' && pass[i] <= 'z' ? (char)(pass[i] - 32) : pass[i];
+}
+
+int vs_host_kick(uint32_t id) {
+  if (!H.open || id == H.owner) return 0;
+  for (int i = 0; i < H.n; ++i) {
+    if (H.p[i].id != id) continue;
+    const int b = H.bans < BANS ? H.bans++ : BANS - 1; /* (past 16, the newest takes the last place) */
+    H.ban_id[b] = id;
+    H.ban_ip[b] = loopback_addr(&H.p[i].from) ? 0 : H.p[i].from.a.sin_addr.s_addr; /* (this machine's own address never: the host's player comes from it) */
+    for (int t = 0; t < 3; ++t) refuse(H.p[i].via_zt, &H.p[i].from, NET_REFUSED_KICKED);
+    fprintf(stderr, "versus host: %.16s kicked\n", (const char *)H.p[i].name);
+    drop(i);
+    return 1;
+  }
+  return 0;
+}
 int vs_host_port(void) { return H.open ? H.port : 0; }
+
+static int to_addr(const char *ip, int port, addr *a) {
+  memset(a, 0, sizeof *a);
+  a->a.sin_family = AF_INET, a->a.sin_port = htons((uint16_t)port);
+  return port > 0 && port < 65536 && inet_pton(AF_INET, ip, &a->a.sin_addr) == 1;
+}
+
+void vs_host_stun(const char *ip, int port) {
+  if (H.open && to_addr(ip, port, &H.stun_srv)) H.stun_at = -1e9;
+}
+int vs_host_mapped(char ip[16], int *port) {
+  if (!H.open || !H.has_mapped) return 0;
+  inet_ntop(AF_INET, &H.mapped.a.sin_addr, ip, 16);
+  *port = ntohs(H.mapped.a.sin_port);
+  return 1;
+}
+void vs_host_punch(const char *ip, int port, double now) {
+  addr a;
+  if (!H.open || !to_addr(ip, port, &a)) return;
+  int k = 0;
+  for (int i = 0; i < PUNCHES; ++i) {
+    if (same(&H.punch[i], &a)) { k = i; break; }
+    if (H.punch_until[i] < H.punch_until[k]) k = i;
+  }
+  H.punch[k] = a, H.punch_until[k] = now + PUNCH_FOR;
+  H.punch_at = -1e9;
+}
+
+/* the binding asked (again), the joiners punched to (a small packet a client takes for nothing: its router lets the host's packets in then) */
+static void traverse(double now) {
+  if (H.stun_srv.a.sin_port && now - H.stun_at > (H.has_mapped ? STUN_KEEP : 1.0)) {
+    unsigned char q[20];
+    stun_binding(q, H.stun_tid);
+    send_to(0, &H.stun_srv, q, 20);
+    H.stun_at = now;
+  }
+  if (now - H.punch_at < 0.2) return;
+  H.punch_at = now;
+  unsigned char b[8];
+  head(b, PUNCH);
+  put32(b + 4, H.owner);
+  for (int i = 0; i < PUNCHES; ++i)
+    if (H.punch_until[i] > now) send_to(0, &H.punch[i], b, sizeof b);
+}
 
 static void poll_fd(net_fd s, int via_zt, double now, const char *name) {
   if (!net_fd_ok(s)) return;
@@ -362,6 +468,14 @@ static void poll_fd(net_fd s, int via_zt, double now, const char *name) {
     net_len al = sizeof from.a;
     net_ssize n = recvfrom(s, (char *)b, sizeof b, 0, (struct sockaddr *)&from.a, &al);
     if (n <= 0) break;
+    if (!via_zt && H.stun_srv.a.sin_port && same(&from, &H.stun_srv) && stun_is(b, (int)n)) {
+      addr m;
+      if (stun_binding_got(b, (int)n, H.stun_tid, &m.a)) {
+        if (!H.has_mapped || !same(&m, &H.mapped)) fprintf(stderr, "versus host: public address found\n");
+        H.mapped = m, H.has_mapped = 1;
+      }
+      continue;
+    }
     got(b, (int)n, &from, via_zt, now, name);
   }
 }
@@ -372,11 +486,12 @@ void vs_host_poll(double now, const char *name) {
   poll_fd(H.zt_fd, 1, now, name);
   int dropped = 0;
   for (int i = H.n - 1; i >= 0; --i)
-    if (now - H.p[i].seen > (H.p[i].status == 1 ? (H.p[i].raced ? TIMEOUT_RACED : TIMEOUT_RACING) : TIMEOUT)) {
+    if (now - H.p[i].seen > (H.p[i].status == 1 ? (H.p[i].raced ? TIMEOUT_RACED : TIMEOUT_RACING) : H.p[i].status == 13 ? TIMEOUT_RACING : TIMEOUT)) {
       fprintf(stderr, "versus host: %.16s timed out\n", (const char *)H.p[i].name);
       memmove(&H.p[i], &H.p[i + 1], sizeof H.p[0] * (size_t)(H.n - i - 1));
       H.n--;
       dropped = 1;
     }
   if (dropped) lobby_all();
+  traverse(now);
 }

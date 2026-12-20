@@ -217,10 +217,10 @@ def ensure_platform_tools(targets, auto_yes=False):
             elif os.name == "nt":
                 say("[switch] devkitPro MSYS2 was not found at C:\\devkitPro.")
                 say("  Install devkitPro Updater (https://github.com/devkitPro/installer/releases), select 'Nintendo Switch Development',")
-                say("  then in devkitPro MSYS2 run: dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib")
+                say("  then in devkitPro MSYS2 run: dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib switch-curl")
                 ok = False
             else:
-                say("[switch] Set DEVKITPRO and install switch-dev, switch-sdl2, switch-mesa, switch-zlib (see docs/SWITCH.md).")
+                say("[switch] Set DEVKITPRO and install switch-dev, switch-sdl2, switch-mesa, switch-zlib, switch-curl (see docs/SWITCH.md).")
                 ok = False
         elif t == "android":
             sdk = B.find_android_sdk()

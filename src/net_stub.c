@@ -17,7 +17,7 @@ const net_lobby *net_lobby_now(void) {
   return &none;
 }
 double net_silence(double now) { return (void)now, 1e9; }
-void net_start(int ramp, int km, int song) { (void)ramp, (void)km, (void)song; }
+void net_start(int ramp, int km, int song, int rules) { (void)ramp, (void)km, (void)song, (void)rules; }
 int net_host_closed(void) { return 0; }
 int net_take_go(net_go *go) { return (void)go, 0; }
 void net_race_send(const unsigned char *packet, int len) { (void)packet, (void)len; }
@@ -35,6 +35,6 @@ int net_ping_ms(int pcb) { return (void)pcb, -1; }
 void net_set_flash(int off) { (void)off; }
 int net_flash_of(int pcb) { return (void)pcb, 0; }
 void net_log_force(int on) { (void)on; }
-void net_stats_text(char *out, int n) { snprintf(out, (size_t)n, ""); }
+int net_stats_text(char *out, int n) { return snprintf(out, (size_t)n, ""), 0; }
 int log_scrub_file(const char *path) { return (void)path, -1; }
 void log_mask_ip(const char *ip, char out[24]) { (void)ip, snprintf(out, 24, "[public ip hidden]"); }

@@ -262,18 +262,18 @@ def write_c_header(path, font=None):
     import extrapack
     iw, ih = (vsdiscs.BOX[2] - vsdiscs.BOX[0] - 8) * SS, (vsdiscs.BOX[3] - vsdiscs.BOX[1] - 8) * SS
     # Only embed 100% original PIL-generated assets (zero arcade-derived files):
-    # - 116019 Single Player, 116020 Local Multi, 116021 NPC versus, 116023 Experimental Lab
-    # - 116135..116138 glowing red topbar titles (SIL OFL Libre Franklin)
+    # - 116030 Single Player, 116031 Local Multi, 116032 NPC versus, 116033 Experimental Lab
+    # - 116160..116163 glowing red topbar titles (SIL OFL Libre Franklin)
     # - 123014 NEW RACE pause word
     items = [
-        (EX_DISC_BASE + 19, render_disc_two_line(draw_picto_single(iw, ih, extrapack.car), "Single", "Player", font, is_sub=False)),
-        (EX_DISC_BASE + 20, render_disc_two_line(draw_picto_local(iw, ih), "Local", "Multi", font, is_sub=False)),
-        (EX_DISC_BASE + 21, render_disc_two_line(draw_picto_npc(iw, ih, extrapack.car), "NPC", "versus", font, is_sub=True)),
-        (EX_DISC_BASE + 23, render_disc_two_line(draw_picto_lab(iw, ih), "Experimental", "Lab", font, is_sub=False)),
-        (EX_TITLE_BASE + 35, headline.render_title_sprite("Select play mode")),
-        (EX_TITLE_BASE + 36, headline.render_title_sprite("Local multiplayer")),
-        (EX_TITLE_BASE + 37, headline.render_title_sprite("NPC versus battle")),
-        (EX_TITLE_BASE + 38, headline.render_title_sprite("Experimental Lab")),
+        (EX_DISC_BASE + 30, render_disc_two_line(draw_picto_single(iw, ih, extrapack.car), "Single", "Player", font, is_sub=False)),
+        (EX_DISC_BASE + 31, render_disc_two_line(draw_picto_local(iw, ih), "Local", "Multi", font, is_sub=False)),
+        (EX_DISC_BASE + 32, render_disc_two_line(draw_picto_npc(iw, ih, extrapack.car), "NPC", "versus", font, is_sub=True)),
+        (EX_DISC_BASE + 33, render_disc_two_line(draw_picto_lab(iw, ih), "Experimental", "Lab", font, is_sub=False)),
+        (EX_TITLE_BASE + 60, headline.render_title_sprite("Select play mode")),
+        (EX_TITLE_BASE + 61, headline.render_title_sprite("Local multiplayer")),
+        (EX_TITLE_BASE + 62, headline.render_title_sprite("NPC versus battle")),
+        (EX_TITLE_BASE + 63, headline.render_title_sprite("Experimental Lab")),
         (123014, extrapack.pause_word("NEW RACE", font)),
     ]
     lines = [

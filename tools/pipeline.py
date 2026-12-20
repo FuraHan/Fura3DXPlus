@@ -27,6 +27,7 @@ DATA_DIR = os.path.abspath(os.environ.get("FURA_DATA_DIR") or os.path.join(ROOT,
 DATA_REL = os.path.relpath(DATA_DIR, ROOT).replace("\\", "/")
 PY = sys.executable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import menubgm  # noqa: E402  (the other versions' menu music: a list of its own, a quick step of the setup)
 import gemballa  # noqa: E402  (the export build's Gemballa cars from a Japan dump, issue 79)
 
 
@@ -243,7 +244,7 @@ def gen(arcade, phys):
     run("tools/neondb.py", main)
     run("tools/stage/pack_cars.py", view, "--wheel-table")
     print("dress-up, names, sounds, sparks, titles...")
-    for t in ("dressdb", "weartexts", "sounddb", "sparkdb", "titledb"):
+    for t in ("dressdb", "weartexts", "sounddb", "sparkdb", "titledb", "ghostdb"):
         run("tools/%s.py" % t, main)
     run("tools/uvtab.py")
     print("story and 10-in-a-row...")
@@ -458,14 +459,14 @@ BGM = ("maxi3plus/wm3DX_P_sys_01_ent maxi3plus/wm3DX_P_sys_02_sel maxi3/sys_04 m
        + " ".join("r/wmr_%02d" % n for n in range(1, 13))).split()
 
 
-def prepare_bgm(ctx, formats=("m4a", "ogg")):
+def prepare_bgm(ctx, formats=("m4a", "ogg"), tracks=BGM):
     """the menu and race BGM to AAC (m4a: Android's) and Ogg Vorbis (the SDL2 player's: Windows, Linux, the Raspberry Pi), the tracks
     already encoded kept (a stopped run leaves no half-written track behind)"""
     ff = ffmpeg_exe()
     src = os.path.join(ctx.d, "sound", "bgm")
     out = os.path.join(DATA_DIR, "sound", "bgm")
     os.makedirs(out, exist_ok=True)
-    for f in BGM:
+    for f in tracks:
         for fmt in formats:
             dst = os.path.join(out, "%s.%s" % (os.path.basename(f), fmt))
             if os.path.isfile(dst):
@@ -547,9 +548,12 @@ def steps(ctx):
     st += [("menu-discs", 1800, py("tools/vsdiscs.py", os.path.join(d, "sprite"))),
            ("menu", 3600, py("tools/menupack.py", view, os.path.join(DATA_DIR, "menu.bin"))),
            ("extras", 600, py("tools/extrapack.py", view, os.path.join(DATA_DIR, "menu_extra.bin"))),
+           ("ghosts", 600, py("tools/ghostpack.py", d, os.path.join(DATA_DIR, "ghosts.bin"))),
+           ("coin", 300, py("tools/stage/pack_coin.py", view, os.path.join(DATA_DIR, "coin.wpk"))),
            ("runtime-files", 300, lambda: copy_runtime(ctx))]
     if ctx.media:
-        st += [("sound", 600, lambda: prepare_sound(ctx)), ("bgm", 3600, lambda: prepare_bgm(ctx)), ("movies", 3600, lambda: prepare_movies(ctx))]
+        st += [("sound", 600, lambda: prepare_sound(ctx)), ("bgm", 3600, lambda: prepare_bgm(ctx)),
+               ("menu-music", 600, lambda: prepare_bgm(ctx, tracks=menubgm.TRACKS)), ("movies", 3600, lambda: prepare_movies(ctx))]
     return st
 
 

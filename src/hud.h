@@ -62,6 +62,11 @@ void hud_init(hud_state *h, float screen_w, float screen_h);
  * 1024x768 layout (0 on the iPad); the consoles move out to the sides, the race's touch keys
  * too, key_k times their size. */
 void hud_wide(float edge, float key_k);
+/* The picture with black bars beside it (ASPECT RATIO on a phone, issue 111): the race's touch keys go out into the bars, edge layout px each side of the
+ * 1024x768 layout (0: the picture's own sides). Before hud_wide. hud_keys_overlay draws the keys drawn this frame again over the whole screen (the
+ * viewport), for a player that has put the picture on it and allows only the bars (the scissor); dim: their opacity, as under the pause. VAO 0 bound. */
+void hud_key_edge(float edge);
+void hud_keys_overlay(float dim);
 /* The race's look: HUD_STYLE_TOUCH (the default) is the iPad's, smaller consoles around the on-screen touch keys; HUD_STYLE_ARCADE is the
  * cabinet's, each console at its own place at the arcade's size and no keys. Before hud_wide (app_wide); the touch style is kept for
  * the phones. */
@@ -107,6 +112,8 @@ void hud_set_meter(int style);
 int hud_warm(float screen_w, float screen_h, int n);
 /* The car's tune on its plate: horsepower (car_tune_hp) and handling grade (car_tune_grade). */
 void hud_set_tune(int hp, int grade);
+/* An R35's plate shows its tune's steps in their place (clMeterConsole's cons_g_speed_ph); power -1: the horsepower and the grade. */
+void hud_set_steps(int power, int handling);
 /* The race's course (car_start's), for the time attack console: its name on the route map,
  * and the map starts afresh. */
 void hud_set_course(int course);
@@ -124,6 +131,10 @@ int hud_sign_blinks(int sign);
 void hud_set_records(float record, float yours);
 /* A story race: the time attack's records and course name are left out. */
 void hud_set_story(int story);
+/* A ghost battle (EGameMode 8): clStandardConsole's TOTAL TIME (cons_g_totaltime_tg) and the "Refusing challengers" pill, as the arcade's */
+void hud_set_tg(int on);
+/* the car's turbo kit (a power tune of 1 or more): the boost dial of a car with no turbo from the factory (issue 129) */
+void hud_set_turbo(int on);
 /* A story race's rivals by their place (RIVALDB's slot): ECharacter and whether they get a box
  * (src/storyinfo.h's STORYINFO_SHOWN), n of them; sel the story select (the marks over the
  * cars: nsMenuCheck::checkSrotyIrregularRival) */
@@ -141,6 +152,7 @@ void hud_set_ten(int level);
 typedef struct {
   short name[5];
   int title, plate, hp, grade, power, handling, steps, seat;
+  int crown; /* a ghost battle's rival holds this area's crown: 1 + the area (src/ghost.h), over its mark */
 } hud_vs_box;
 void hud_set_vs(const hud_vs_box *box, int n);
 /* FREE DRIVE (a versus of this machine alone): the route choice shown without the boxes */

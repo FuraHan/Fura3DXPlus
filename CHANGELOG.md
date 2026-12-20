@@ -7,6 +7,132 @@ What upstream Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longe
 
 ---
 
+## Unreleased
+
+- **Android: smoother night races on slower phones (issues 133, 135).** When a race can't hold 60 fps, the game now also turns NEON GLOW off for a while. On Mali GPUs, and with DYNAMIC RESOLUTION off, the resolution stays as it is and the game turns effects off one at a time instead (ambient occlusion, NEON GLOW, bloom, reflections), then back on once the frame rate recovers. Before, nothing was lowered there.
+- `tools/perf_summary.py` sums up a perf.log and log.txt for reading an issue's logs.
+
+## 1.3.0
+
+**Versus: protocol 180** (the story rivals' cars, PRACTICE, passwords and kicks): it does not race 1.2.4 or older. **Updating:** the setup converts the game data in full again, from any earlier version (the time a first setup takes): the turbo gauge, the ghost battle's pictures and the makers' numbers changed, and a whole conversion leaves nothing half updated.
+
+- **Ghost Battle online** (with ONLINE SERVICES on and a server chosen): other players' ghosts come up among the starter ghosts, and the crowns, re-match challenges, battle history and name search are the server's. Coins, the gauge and wins stay on the card. Each card gets a key the first time it goes online, kept in its garage file; a server only sees a token made from it for that server. CONNECTING shows while it waits; if the server can't be reached: RETRY, RACE OFFLINE GHOSTS or EXIT. A race the server never got doesn't count online. Time attack rankings online: with ONLINE SERVICES on, a run that reaches the goal is sent to the server (its time, sections, top speed, car and tune, and the recorded run, for review and later for racing the top times' ghosts), and the ranking screen shows the server's top ten per course instead of this machine's. Turn ONLINE SERVICES off to see the local ranking again. The official server is now set up.
+
+The server's code is in `server/` (Cloudflare Workers), with an admin page for its owner and moderators: crowns, names to look at, removing runs, bans, and runs to download and race with `MT3DX_GHOST_REVIEW`.
+- **Lobby passwords and kicks**: the host's GAME SETTINGS has PASSWORD: turning it on makes a 6-character one, shown above the players to give to the others; a game with one shows PASSWORD in the server browser. Joining asks for it on the keyboard (WRONG PASSWORD if it doesn't match). The host's KICK beside a player (press twice) sends them away, and they can't come back until the game closes. A full game now says so instead of waiting.
+- **Two challengers of one crown** (online Ghost Versus Battle): the first win in takes it. The server only moves the crown while it is still the raced ghost's, so two wins in the same moment cannot both take it. The one too late keeps the win (its points as a crown race) and is told who took it, with RACE FOR THE CROWN (that card's ghost, straight to the opponent screen) or NOT NOW. Test: `MT3DX_GHOST_TAKEN=1` with `MT3DX_GOTO=10`.
+- **No port forwarding** (with ONLINE SERVICES on): hosting online works without opening a port. The host's game registers the address its socket is seen at (Cloudflare's STUN) with the server under its room code, a joiner gets it from there and leaves its own, and each sends to the other so both routers let the game through (hole punching). When that fails within 6 seconds the joiner goes through a relay (Cloudflare's TURN), if the server gives one: it is off until the server's owner turns it on, and it has limits, warnings and a monthly cap (`server/RELAY.md`). The game's code: `src/stun.c` (STUN and TURN on the game's own socket), `src/punch.c` (the server's calls).
+- **Server browser**: VERSUS BATTLE now has three discs, words only: LAN, SERVER BROWSER and DIRECT CONNECT (the old online versus: a room code), the server's public games of this version, with players, FULL and an estimated ping (from the two players' rough locations, which Cloudflare provides, so no address is given out), the lowest first; PREV and NEXT, or the d-pad past the first or last row, scroll it. Picking one joins it. In an online lobby the host's SERVER BROWSER line is PRIVATE until switched to PUBLIC, and needs ONLINE SERVICES on. The list never carries room codes or addresses, and a game joined from it doesn't show them. An older version is told to update.
+- **Online services switch**: NETWORK OPTIONS' first row, ONLINE SERVICES, is off by default; the first start asks once. CHANGE SERVER lists the servers (the official one, plus any added by address) and checks whether each one is online. The official server can't be removed there; a line `official 0` in the save folder's `online` file hides it. Off means local ghosts, offline records, direct connect and hosting only, as before. Settings are kept in the save folder's `online` file. Windows uses WinHTTP; Linux, macOS and the Pi load libcurl if it is installed. Android uses Java's HTTP client.
+- **The online versus screens are new** (`docs/VERSUS.md`):
+  - A join screen comes first: type the room code or IP address with a controller on a keyboard like the name entry's, or with a PC keyboard. CONNECT or HOST GAME. On a PC the field takes the mouse (click, drag to select), Ctrl+A, C, X and V, and a right click pastes. Letters are shown small, so O and 0 can't be mixed up.
+  - **Room codes are 8 letters and digits** (`7K3M-Q9XA`). Old 15-digit codes, `IP` and `IP:port` still work.
+  - **PRACTICE** (idea from kaiffu207-bit's PR 126): a free drive of your own while you wait. The lobby shows you as PRACTICING, and a panel in the race shows who is ready. You come back to the lobby by EXIT, when the host starts, or (for the host) when everyone else is ready.
+  - CHANGE CAR and CUSTOMIZE CAR are one GARAGE button, with two discs. The distance is in the host's GAME SETTINGS. The lobby shows the room code (with COPY on a PC), the IP address (hidden until SHOW), the distance and the traffic.
+  - Local Battle (LAN) is as before.
+- **Ghost Versus Battle.** The arcade's mode against other players' recorded runs, offline (`docs/GHOST.md`):
+  - The ghosts are the ones the arcade game comes with, taken from your own game files, plus those your own cards leave behind.
+  - Find a rival by level, from your history, from those who beat your ghost, or by card name. Level 10 is the crown holders.
+  - Eight crowns, Maxi Coins, the challenge screen, the tutorial, the arcade's result screens, and the two ghost pages of the card.
+  - The cars' fly-in has the arcade's white room, and the fire only for a Re-Match (crown or not). In the crown holders' list, only crowns your own cars hold are gold.
+  - The race is the arcade's own code: the ghost is a solid car that can be bumped.
+- **The story rivals' cars can be driven.** Twenty-three of them, under "?": the Devil Z, the Blackbird, and the cars of Reina, Kijima, Ko, Masaki, Ogishima, Oki, Ota, Eiji, Maki, Rikako, Akio, Harada, Makoto (Fairlady Z and Impreza), Yamashita, Aizawa, Gacchan, Kuroki, Tomoya, Goto and Yamamoto.
+  - They drive exactly as the standard versions of their cars. Their looks cannot be changed: CUSTOMIZE is off and they win no dress-up parts.
+  - The Devil Z and the Blackbird have their own name plates in versus.
+  - The Blackbird is the 38RS in the Japan version and with the Gemballa cars put back, the Z33 otherwise.
+  - The "?" page opens on the Devil Z and goes round all 31 cars.
+- **Dress-up parts are earned on new cars.** A new car starts without parts and wins them in Ghost Versus Battle, as in the arcade. **Cars you already have keep every part.** Playing them in an older version and coming back opens every part on those cars; coins, crowns and ghosts are kept.
+- **Challenges from starter ghosts are the port's own:** now and then, never twice running. In the arcade only other players challenge you.
+- **The versus stars screen** no longer shows the game's logo, which the arcade never does there; its title row is the arcade's (solid name, tune at full width), and the car has its aura.
+- **Export version, screens wider than 4:3:** the menus' top and bottom bars and the TIME plate reach the screen's edges, as they already did in the Japan version.
+- **Paint color (CUSTOMIZE, issue 120)** has three pages:
+  - **Body color (Factory)** changes the car's factory color at any time. Colors that are another trim of the car (the Evo RS colors, the R34 Nür, the GDB spec C, the GC8 RA) switch the model too, as picking the car new does. Tunes, records, parts and play count stay.
+  - **Body color (Special)** is the earned special colors, as before.
+  - **Roll cage color** paints the roll cage one of nine colors (among them the R32's orange, green and purple and the light teal of Aizawa's Supra), or leaves it the body's color as the arcade does. It shows once handling is tuned up, in the menus, the race and to other players in versus.
+- **CHASE CAMERA FOV (GAMEPLAY).** The same steps as the bumper camera's.
+- **Tuning: right is now power, left is handling.** The hint on the screen says so too. (The arcade has them the other way round.)
+- **Menus on 120 Hz screens (issue 130):** the menus step 60 times a second and draw every refresh; small differences in frame timing put two steps in one frame and none in the next, so moving things (the tuning bars most) jittered. A menu frame now counts as the refreshes it was on screen, so the steps fall evenly.
+- **Online safety:** ghosts from a server are checked before they're raced, and lobby names are filtered like card names. Hosting a public game now says that the players who join can see your IP address.
+- **A server can switch each online service off on its own** (versus, ghost battles, time attack); the game says which one is off (ghost battles offer OFFLINE MODE). The server browser refreshes less often and stops refreshing itself after a few minutes without a press.
+- **A card keeps its online identity after its save is opened in an older version.**
+- **Online fixes,** and a server address typed in capitals on ADD SERVER is kept after a restart.
+- **QUIT GAME is its own control** (KEY BINDINGS, RACE list; F10 by default, pressed twice). Esc now pauses the race and goes back in the menus instead of quitting.
+- **Ghost Versus Battle:** the cars' fly-in shows your roll cage's colour.
+- **ONLINE SERVICES SETTINGS (NETWORK OPTIONS):** online versus, online Ghost VS battles and online time attack each on or off. Turning all three off turns ONLINE SERVICES off; turning it on again turns all three on.
+- **NETWORK OPTIONS** no longer shows "no host or join attempt yet" or "no race yet"; COPY DIAGNOSTICS still includes them.
+- **HOST PORT (NETWORK OPTIONS, issue 71):** pick one of 256 UDP ports (20000 and up, left / right on the row) to host every online game on, so it only has to be forwarded once. RANDOM (the default) picks a new one each time, as before.
+- **NETWORK OPTIONS** sits right below GAMEPLAY in the game options.
+- **Time attack's course select** shows CONNECTED: <server> when online time attack is on.
+- **Mali GPUs keep one resolution through a race (issue 117).** A second log from a Mali-G610 showed the GPU lost again right after the 3D went down a step mid-race, even with the earlier changes. On Mali GPUs the race now stays at the resolution the settings ask for (DYNAMIC RESOLUTION is hidden there); `MT3DX_MALI_STEPS=1` brings the steps back for tests.
+- **SCREEN RESOLUTION (DISPLAY, Android, issue 127):** the whole picture, HUD included, drawn into a smaller buffer that the phone scales up (100% to 50%), for phones that are slow at the panel's full size.
+- **Free drive ends with the mileage tally**, when you drove at least a kilometre.
+- **Music preview:** after a free drive or a versus, the preview kept the soundtrack of that race's car when you changed to another car (issue 132).
+- **Tuning screen (issue 132):** switching between power and handling left a gap where the cell given up had been. It shows as an empty cell again.
+- **Car select:** the menus hold six body kits at once, not four, so a page of five cars with kits shows every kit.
+- **SAVE DATA (GAMEPLAY):** export the whole save to one file, or import one. Exports go to the save folder's `exports` (on Android, Downloads/Super3DX). An import is checked first, the save as it was is exported before it, and it is put in place at the next start. On Android, RESTART NOW closes the game and starts it again to do that.
+- **SPECIAL meter:** locked again until the story's second undefeated bonus, as in the arcade: the 100th episode won with no race lost since the story began. A fully tuned car, which starts at episode 101, earns it at its 200th. Cars that already have it keep it.
+- **Ghost Versus Battle online:** if the server stops answering during a race, a line at the top says so (and again when it is back). A race the server could not take still pays its coins and dress-up points, but no crown.
+- **Ghost battle, wide screens:** TOTAL TIME stays at the screen's left edge, with the distance.
+- **Online ranking:** a run made in a car another region's game does not have shows ??? in place of its name plate.
+- **Hosting online, same house:** a player joining from the same network as the host is sent to the host's LAN address too, which works where the router does not loop back.
+- **Tail light trails** stay on the lamps in the bumper camera with motion interpolation on.
+- **Menu cars look like the arcade's.** They now use the arcade's own menu paint, glass and lights, set per screen, in place of the race's. The driver no longer sits in them, as in the arcade (the versus entrance keeps it).
+- **The menus' title bar** no longer has a faint light box behind the words.
+- **The ghost battle's fly-in** is the arcade's: the floor grid under the cars, the fire behind them for a re-match, VS at the top (lower for a re-match, at the bottom under a crown) and the name plates before it. A re-match no longer drops back to Local Battle instead of starting its race.
+- **Menu cars** no longer reflect the last race in their windows.
+- **Ghost battle, arcade details (Dec 18):**
+  - The crown-taken screen opens with YOUR CROWN WAS STOLEN! and says how long ago it was taken.
+  - The crown screens show the turning car.
+  - The fly-in starts the race's music, which plays on into the race. The result screens play the result music and the arcade's sound effects.
+  - The fire is behind every crown battle, not only re-matches.
+  - Rival ghosts show on the minimap as the green arrow.
+  - The rival preview car sits further right. A ghost asking for a body kit its car lacks shows the stock body instead of nothing.
+  - The finish's extra screens (RE-MATCH SUCCESSFUL and the rest) show.
+  - The card's crown page asks the server only when it is opened.
+- **Card page 8, TOOLS:** STORY CHAPTER SET goes to a set of 20 episodes already reached (the ones after it show grey, up to the end of the car's story), and UNLOCK ALL PARTS wins every dress-up part. The turning car is behind the buttons, as on the other pages. Going to a set starts a new undefeated run from it.
+- **A new body kit's first screen** shows the car wearing it.
+- **CONNECTED: <server>** at the top of the server browser and the ghost battle screens.
+- **VERSUS BATTLE:** SERVER BROWSER and DIRECT CONNECT lose the word VERSUS; LAN VERSUS is bigger.
+- **Controller bindings:** a LAYOUTS tab saves, loads and deletes whole layouts (files `bindlayout1`, `bindlayout2`... in the save folder). Left or right past a page's edge goes to the next page.
+- **DISPLAY:** FRAME PACING moved under GRAPHICS API, with new VSYNC, FPS LIMIT and AUDIO LATENCY rows.
+- **Servers can turn old games away:** a game older than the server's oldest allowed version is told to update, with the releases page, and isn't let in. Direct connect still works. A versus version mismatch now says so in one short line and leaves the lobby instead of letting the player in.
+- **The panic switch:** a server's owner can stop every online service at once. The game then shows the server as "online, but currently disabled" with RETURN (and OFFLINE MODE in Ghost Battle).
+- **Cars match across versions online:** ghosts, time attack rows and lobbies use the arcade's maker numbers, so an Export game and a Gemballa or Japan game see the same car. A Gemballa car shows as the Z33 stand-in on an Export game without the Gemballa cars.
+- **Online ghost battle stability fixes.**
+- **Relay fixes** for some home and mobile networks.
+- **Android: online services.** Android now has an HTTP client (through Java), so ghosts, crowns, time attack and the server browser work there.
+- **The server browser with no card in hand** says CHOOSE A CARD FIRST instead of waiting forever.
+- **Turbo dial on the stock gauges (issue 129):** a car with no turbo from the factory shows its boost dial from its first power tune (the arcade's turbo kit).
+- **Versus pause (issue 132):** a race that ended under the pause menu left it paused over the result, a soft lock. The pause menu now closes.
+- **Android: a race that hangs while the music goes on (issue 117).** On a Mali-G610 the driver lost the GPU right after the game lowered its 3D resolution mid-race to keep the frame rate, and the last picture stayed up. The cause inside the driver is not known and no Mali phone was at hand, so this takes away what is suspect there: on Mali GPUs the multisampled buffers no longer use memory the GPU has to ask for as it draws, and the GPU finishes its work before the 3D's buffers are made again.
+- **Android: a lost GPU closes the game with a message** instead of leaving it hanging. The next start (until the next version) keeps the 3D at one resolution from the beginning, so it never changes in a race (`gpu_lost` in the game's folder; delete it to go back).
+- **Android: the car no longer flashes when the 3D resolution changes mid-race.** The paint, the glass and the wet road reflect the last frame, and the first frame in a new size had an empty texture to reflect: whatever the GPU's memory held, coloured noise on an Adreno. That frame now reflects the last one in the old size.
+- **Android: DYNAMIC RESOLUTION (DISPLAY).** Off keeps the 3D at what the settings ask for through the race, whatever the frame rate. On by default, as before. Kept in the options file's `dynres` line.
+- **Android: 16-bit textures asked for a use some GPUs do not have for them** (found with Vulkan's validation layer; drivers let it by).
+
+## 1.2.4
+
+**Versus: protocol 176** (the host's GAME SETTINGS travel with its start): it does not race 1.2.3 or older. **Updating:** no full conversion from 1.2.0 or newer: the setup's update builds the game, redoes the menu_extra.bin and HUD steps and converts four music tracks (seconds each).
+
+- **Outrun: medals are saved again, and STAGE CLEAR shows (issue 125; added to 1.2.4 on Dec 16).** In the first 1.2.4, of Dec 15, a cleared level 1 to 10 counted as lost: no medal kept, no STAGE CLEAR, and no titles that ask for a clear. Level ?'s result was not kept either. Run the setup's update to get the fix: it only builds the game. Levels cleared on the first 1.2.4 have to be cleared again; medals from before it are still there.
+- **Outrun: STAGE CLEAR, level ?'s music and its title (issue 108).** After a 10-in-a-row level is cleared the arcade's STAGE CLEAR screen shows the ten levels' medals, the new one rolling in. Level ? plays its own songs, one after another as rivals are beaten, and its result is saved, with the title the arcade gives for a run without hitting a wall.
+- **The R35s tell their tune in steps, as in the arcade (issue 121).** The GT-R and the GT-R SpecV showed horsepower like every other car; the arcade shows steps: `P:24 /H:10` on the race's plate, STEP 34 and the P and H markers in the car setting, `STEP34 P:24 / H:10` on the card and the versus stars, STEP on the garage's tiles and the mileage screen (the port's own), and their own story tuning screen (the GT-R badge and STEP n in place of the part and the tuner) with STEP n to n+1 and the Step 20 / 30 complete pictures after it.
+- **Japan version: the R35s' needles (issue 121).** The rev counter's needle ran past the dial's rim in the first-person view. The Japan dump has those needles twice, as the files the arcade loads and as longer drafts it does not, and the conversion took the drafts. The Export version was right.
+- **The race nameplate as the arcade's.** A single-letter handling grade stood off to the right (`740HP/  B`): its pieces came from draft pictures in the dump that the arcade never shows. All of them now come from the arcade's own sheet by its own rectangles, which also sets the speed's digits two pixels lower and gives km/h its thinner letters.
+- **The menus by steering wheel (issue 88).** Turning a bound wheel past a third of its lock moves the selection that way, once; it has to come back past that point before it moves that way again. The gas is OK and the brake BACK. The wheel pulls steadily to the middle, and lets go for a moment with a short shake at each move, as the arcade's does (there the cursor also goes on moving while the wheel is held over; here it does not). It works in the pause menu too, and the gas leaves a result or the title. Not yet felt on a real wheel. `docs/INPUT.md`.
+- **Versus lobby: GAME SETTINGS (issue 99).** The host has the button where the other players have AUTO READY. Its settings count for everyone and are saved:
+  - **GO ALL OUT:** the arcade's hidden link setting (isJoinNoRubberBand): the cars behind get no speed boost. Off by default.
+  - **TIME LIMIT:** versus' own now; the one under GAMEPLAY is for the other modes. Off holds the timer at 999. An options file from before starts with what its one setting said.
+  - **TRAFFIC:** off leaves no traffic cars on the road.
+  - **TRAFFIC DENSITY:** ARCADE keeps the arcade's choice between its two versus settings, by how far the cars are tuned (34 steps of power and handling on average); NORMAL and HEAVY are those two for any cars, LIGHT is half of NORMAL's cars, EXTREME twice HEAVY's places. At most 12 cars are on the road at once (9 with three players, 8 with four), and Hakone has none in versus, as in the arcade.
+- **Game speed on uneven frame times (issue 102).** A frame always took at least one 60 Hz step and rounded the rest away, so a display whose frames came unevenly could run the game fast (frames of 8.3 and 25 ms in turn: 1.5 times). What the rounding adds or drops is now carried over. An even display is as it was.
+- **Android: ASPECT RATIO (DISPLAY, issue 111).** 4:3, the arcade's picture, or 16:9, as on the desktop. The race's touch controls stay where a full screen has them, out in the black bars, and TOUCH LAYOUT's positions hold in both. Not in an OpenGL ES build (`--novk`).
+- **VOLUME > MUSIC (issue 94):** a page of its own for MUSIC TEST, with the new MENU MUSIC: the entry and select music of 3DX+ (the default), 3DX or Maxi 3; the older two sit unused in the arcade's data. MUSIC TEST lists them too. Kept in the options file's `menumusic` line. VOLUME's level for the music is now called MUSIC VOLUME.
+- **The menus' music comes up in half the time** (0.15 s, a race's song 0.3 s as before; the desktop players: Android's starts at full): entry to select, the BGM select's songs and MUSIC TEST.
+- **A hitch every five seconds on some integrated GPUs (Linux).** The game's GPU timing sample stalled the driver each time it ran.
+- **The menus' descriptions reworded:** the line under every option says what it does in plain sentences, a little larger than before. ROTARY BUZZER is called REV LIMIT BUZZER.
+- **Options: a two-line note no longer runs under the bottom bar.**
+
 ## 1.2.3
 
 **Versus: protocol 174, as 1.2.0 to 1.2.2:** they all race each other (a 1.2.2 player still has the log stalls below on its side). **Updating:** no full conversion: the setup's update builds the game and redoes the menu_extra.bin step (seconds) and the car steps (a few minutes).

@@ -6,11 +6,14 @@
 ## Project snapshot
 - Fork of Super3DX+ (see `AGENTS.md` / `GEMINI.md` for rules, build commands, platform rules).
 - Remotes: `origin` = FuraHan/Fura3DXPlus (push only when the user asks), `upstream` = smolderyguest/Super3DXPlus (**never push**).
-- Latest tag: `v1.3.3` (DLC courses: Tier A routes + Tier B tracks; local, not pushed). `v1.3.2` (Free Cam, replay) and `v1.3.1` (Lite edition, Rust Setup GUI, touch parity, Switch deko3d fixes) stay as released. `v1.3.0` (Open Free Roam, DLC maps) stays as released — never move published tags. Commit only when the user says so, authored solely by the user (no Co-Authored-By).
+- Latest tag: `v1.3.4` (sync with upstream Super3DX+ 1.2.4 + 1.3.0; local, not pushed). `v1.3.3` (DLC courses), `v1.3.2` (Free Cam, replay) and `v1.3.1` (Lite edition, Rust Setup GUI, touch parity, Switch deko3d fixes) stay as released. `v1.3.0` (Open Free Roam, DLC maps) stays as released — never move published tags. Commit only when the user says so, authored solely by the user (no Co-Authored-By).
 - Editions: **Full** (default) and **Lite** (`-DFURA_LITE`; `build.py --lite`, or `setup.py --edition lite`; 100% vanilla + core fixes; Switch Title ID `0100F4A03D000001`, Android `com.furahan.fura3dxplus.lite`). Lite must never include Fura-only features/art.
 - Setup GUI: `tools/setup_gui/` (Rust, eframe/egui) → `output/Fura3DXPlus-Setup`; launched by `setup.sh` / `setup.bat` (`--cli` fallback).
 
 ## Hard invariants (easy to break)
+- Upstream sync is a content sync (unrelated histories): last synced upstream commit `6c9db1b` (`v1.3.0` + 3). Next time diff from that commit. Upstream's tag names clash with ours: always `git fetch upstream --no-tags`.
+- Fura sprite ids in `menu_extra.bin` are `EX_DISC+30..33` and `EX_TITLE+60..63` (upstream uses the lower ones).
+- STUN / TURN / punch packets go only on the main host socket `H.fd`, never `H.zt_fd`.
 - `output/` is gitignored and is the single shared data/binary tree. Do not commit `output/`, third-party game assets (test maps stay private), `src/*db.h`, `src/spriteids.h`, `src/phys/phys_rc.c`, `*.nro`, `*.apk`.
 - `phys.img` and the binary must come from the same `gensrc` build (else `rc: bad address`).
 - Switch: touch comes from libnx (`main_switch.c`, `WMMT_DK`); renderer is `platform/switch/dkgl.c` (deko3d GLES2 shim). Descriptor limits: `MAX_TEX 16384`, `MAX_SAMPLERS 256` (deduplicated, `dk_tex.samp_id`).
@@ -22,6 +25,7 @@
 Each session's entry lives in [`docs/fura/SESSION_LOG.md`](docs/fura/SESSION_LOG.md), newest on top. Read the entries for the area you are working on when a task continues earlier work.
 
 ## Open items / ideas
+- **Upstream 1.3.0 sync (v1.3.4, branch `sync/upstream-1.3.0`, not yet merged into `main`):** run checklist U1-U11 in `docs/TESTING.md`. Switch HTTPS (`switch-curl`), relay, ZeroTier hosting beside punch, and Android online / save picker are not hardware-tested.
 - **DLC courses (v1.3.3):** run checklist C1-C10 in `docs/TESTING.md` (Tier A route, Tier B circuit with a pad / wheel, laps, splits, finish, RESTART) and on Switch / Android with touch. Not built: Blender course exporter, sky / fog / lighting, a minimap with the gates, rivals and traffic on tracks, saved splits. Check on hardware that a Tier B finish ends the race (sound off, result page, back to the menus on OK) and that Tier A's result page shows its own name and times. Tier A's `start_m` is metres along the area's own road: check a new route's start by driving it.
 - **Replay in NPC Versus (v1.3.2):** race one, pause, REPLAY; the CPU car must replay too, and CONTINUE must resume the race (checklist N1-N4 in `docs/TESTING.md`).
 - **Replay (v1.3.2):** on PC, race a minute, pause, press REPLAY and check play / pause, `0.5×` `1×` `2×`, the timeline (mouse drag), `FROM START`, the cameras `DRIVEN` / `TRACKSIDE` / `DRONE` / `ORBIT` / `FOLLOW`, and that leaving returns to the pause menu and the race goes on. On Switch and Android do the same with pad and touch. Not built: saved `.f3rep` files and the browser (needs a race-setup snapshot, see `docs/features/REPLAY_SYSTEM.md`).
@@ -29,7 +33,7 @@ Each session's entry lives in [`docs/fura/SESSION_LOG.md`](docs/fura/SESSION_LOG
 - **Gallery photos (v1.3.2):** on Switch take a photo in the Free Cam while the game runs as an application (title takeover) and check the Album; from the applet (hbmenu album) it should say `NOT IN THE GALLERY`. On Android 10+ check `Pictures/Fura3DXPlus` in the gallery.
 - **Free Cam capture / NPC Versus (v1.3.2):** on Switch and Android, take a photo with the shutter and check the file lands in the save folder (`captures/photos`); video recording on Switch / Android is still to do (`CAN_RECORD 0` in `src/capture.c`). On Windows test a recording (`_popen` + ffmpeg). On any platform open the Free Cam from an NPC Versus pause menu and leave it.
 - **Free Cam (v1.3.2):** on Switch and Android, open it from the pause menu and check the pad's two-stick flight, the touch sticks / `UP` / `DOWN` / pills (and the Android back key), freeze / run, and AUTO PILOT / CPU on a stock city. On PC, try the keyboard and the right-drag look by hand. Not yet done: hand-test of the AUTO hand-back when you exit while the car is moving, and a race that ends (goal / time up) while the scene runs.
-- **DLC Kit (planned `v1.3.4`):** design only, in `docs/features/DLC_KIT.md`. Nothing is built.
+- **DLC Kit (planned `v1.3.5`):** design only, in `docs/features/DLC_KIT.md`. Nothing is built.
 - **Open Roam:** on hardware, drive a stock city backwards (Switch/Android), toggle TRAFFIC with touch, and try the ends of the non-loop areas going backwards.
 - **Custom map NATIVE physics:**
   - Hardware-test on Switch and Android: drive the sandbox stairs/ledge/ramp and a big test map, and watch for `rc: bad address` or freezes.

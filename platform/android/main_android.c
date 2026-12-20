@@ -26,8 +26,10 @@
 
 #include "app.h"
 #include "netdiag.h"
+#include "savedata.h"
 #include "bgm.h"
 #include "bind.h"
+#include "http.h"
 #include "gl.h"
 #include "hud.h"
 #include "sound.h"
@@ -44,7 +46,7 @@ typedef struct { int player; int axis; int code; float v; } pad_ev;
 static struct {
   JavaVM *vm;
   jobject activity;
-  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, exit_app, rumble_p, prefer_refresh, save_photo, show_vs_kbd, back_result, pick_dlc;
+  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, fail_exit, exit_app, restart_app, rumble_p, prefer_refresh, save_photo, show_vs_kbd, back_result, pick_dlc, save_copy_out, save_pick;
   int exit_sent;
   char data_dir[512], save_dir[512];
   char dlc_import_path[512];
@@ -75,7 +77,13 @@ static struct {
   EGLContext ctx, load_ctx;
   EGLSurface surface;
   int fb_w, fb_h;
+  int view_w, view_h, view_x, view_y, aspect; /* the picture's place on the screen (ASPECT RATIO: picture_layout) and the choice it was made for */
+  GLuint pic_fbo, pic_tex, pic_rb; /* the picture's own buffer while it does not fill the screen */
+  int pic_w, pic_h;
   float touch_k, touch_edge;
+  int panel_w, panel_h; /* the SurfaceView's own size (MainActivity's surfaceChanged), whatever the buffers' */
+  int out_pct;          /* SCREEN RESOLUTION as the window's buffers have it: 100 the panel's own, less a smaller buffer the system scales up (issue 127) */
+  float touch_s;        /* the touches' panel pixels to the buffers' */
   int movie; /* shown, -1 none */
   const char *bgm;
   AAudioStream *audio;
@@ -154,6 +162,10 @@ int platform_gallery_photo(const char *png_path, const unsigned char *rgba, int 
   return ok;
 }
 
+/* SAVE DATA (app_savedata_hooks): an export copied to Downloads/Super3DX, the file picker for an import (MainActivity.saveCopyOut, savePick) */
+static void save_copy_out(const char *path) { call_str(A.save_copy_out, path); }
+static void save_pick(const char *exports_dir) { call_str(A.save_pick, exports_dir); }
+
 /* the movie the attract loop wants and the BGM (main.m syncMovie) */
 static void sync_movie(void) {
   int want = app_movie();
@@ -217,6 +229,23 @@ static void *loader(void *arg) {
   return NULL;
 }
 
+/* SCREEN RESOLUTION (issue 127): the window's buffers at a share of the panel, the system's compositor scaling them up; what stayed at the
+ * panel's size whatever the 3D's own scale (the HUD, the picture's last pass, the swapchain's store) is drawn smaller. 100: the panel's own. */
+static void out_geometry(void) {
+  if (!A.window) return;
+  const int pw = A.panel_w > 0 ? A.panel_w : ANativeWindow_getWidth(A.window), ph = A.panel_h > 0 ? A.panel_h : ANativeWindow_getHeight(A.window);
+  if (A.out_pct > 0 && A.out_pct < 100 && pw > 0 && ph > 0) {
+    ANativeWindow_setBuffersGeometry(A.window, (pw * A.out_pct / 100) & ~1, (ph * A.out_pct / 100) & ~1, 0);
+  } else {
+    ANativeWindow_setBuffersGeometry(A.window, 0, 0, 0); /* (the window's own size again) */
+  }
+}
+
+static void touch_scale(void) {
+  A.touch_s = A.panel_w > 0 && A.fb_w > 0 ? (float)A.fb_w / (float)A.panel_w : 1.0f;
+  fprintf(stderr, "screen resolution %d%%: buffers %dx%d on a %dx%d panel\n", A.out_pct > 0 ? A.out_pct : 100, A.fb_w, A.fb_h, A.panel_w, A.panel_h);
+}
+
 /* the surface MainActivity has now (under A.mx): its swapchain, or none */
 static void take_window(void) {
   A.window_changed = 0;
@@ -228,6 +257,7 @@ static void take_window(void) {
   if (!A.window) return;
   VkAndroidSurfaceCreateInfoKHR ci = { VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR };
   ci.window = A.window;
+  out_geometry();
   if (vkCreateAndroidSurfaceKHR(vkgl_instance(), &ci, NULL, &A.vk_surface) != VK_SUCCESS ||
       vkgl_surface(A.vk_surface, ANativeWindow_getWidth(A.window), ANativeWindow_getHeight(A.window)) != 0) {
     fprintf(stderr, "no Vulkan surface\n");
@@ -236,6 +266,7 @@ static void take_window(void) {
   A.have_surface = 1;
   vkgl_screen_size(&A.fb_w, &A.fb_h);
   fprintf(stderr, "surface %dx%d (Vulkan)\n", A.fb_w, A.fb_h);
+  touch_scale();
 }
 #define SURFACE_UP A.have_surface
 #else
@@ -285,6 +316,7 @@ static void take_window(void) {
   }
   A.window_changed = 0;
   if (!A.window) return;
+  out_geometry();
   A.surface = eglCreateWindowSurface(A.dpy, A.config, A.window, NULL);
   if (A.surface == EGL_NO_SURFACE || !eglMakeCurrent(A.dpy, A.surface, A.surface, A.ctx)) {
     fprintf(stderr, "no window surface: 0x%x\n", eglGetError());
@@ -295,6 +327,7 @@ static void take_window(void) {
   eglQuerySurface(A.dpy, A.surface, EGL_HEIGHT, &A.fb_h);
   eglSwapInterval(A.dpy, 1);
   fprintf(stderr, "surface %dx%d\n", A.fb_w, A.fb_h);
+  touch_scale();
 }
 #endif
 
@@ -499,13 +532,100 @@ static void frame_lock_wait(void) {
   if (at && at > begun + (long)(period * 2.5)) begun = at; /* (late by more than two refreshes) */
 }
 
+/* The picture's place on the screen, and the touches' way to the game's 1024x768 layout (768 high in the picture; a phone's 16:9 is wider: main.m).
+ * ASPECT RATIO (the display options' row, issue 111): FREE the whole screen, 4:3 or 16:9 the largest of that shape in the middle. */
+static void picture_layout(void) {
+  A.view_w = A.fb_w, A.view_h = A.fb_h;
+#ifdef WMMT_VK
+  if (A.aspect == 1 || A.aspect == 2) {
+    const long aw = A.aspect == 1 ? 4 : 16, ah = A.aspect == 1 ? 3 : 9;
+    long w = A.fb_h * aw / ah, h = A.fb_w * ah / aw;
+    if (w < A.fb_w - 1) A.view_w = (int)(w & ~1L);
+    else if (h < A.fb_h - 1) A.view_h = (int)(h & ~1L);
+  }
+#endif
+  A.view_x = (A.fb_w - A.view_w) / 2, A.view_y = (A.fb_h - A.view_h) / 2;
+  A.touch_k = 768.0f / (float)A.view_h;
+  A.touch_edge = ((float)A.view_w * A.touch_k - 1024.0f) * 0.5f;
+  if (A.touch_edge < 1.0f) A.touch_edge = 0;
+}
+
+/* once a frame: another ASPECT RATIO, or a screen of another size (a folding phone opened) */
+static void picture_update(void) {
+  static int w, h;
+  const int asp = app_aspect();
+  if (asp == A.aspect && w == A.fb_w && h == A.fb_h) return;
+  if (asp != A.aspect) fprintf(stderr, "aspect ratio: %s\n", asp == 1 ? "4:3" : asp == 2 ? "16:9" : "FREE");
+  A.aspect = asp, w = A.fb_w, h = A.fb_h;
+  picture_layout();
+  /* (the race's touch keys stay at the screen's own sides, out in the bars) */
+  app_key_edge(A.view_x > 0 ? ((float)A.fb_w * A.touch_k - 1024.0f) * 0.5f : 0.0f);
+  app_resize(A.view_w, A.view_h);
+}
+
+#ifdef WMMT_VK
+/* the picture drawn into a buffer of its size, when it does not fill the screen */
+static void picture_begin(void) {
+  if (A.view_w == A.fb_w && A.view_h == A.fb_h) return;
+  if (!A.pic_fbo) {
+    glGenTextures(1, &A.pic_tex);
+    glGenRenderbuffers(1, &A.pic_rb);
+    glGenFramebuffers(1, &A.pic_fbo);
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, A.pic_fbo);
+  if (A.pic_w == A.view_w && A.pic_h == A.view_h) return;
+  A.pic_w = A.view_w, A.pic_h = A.view_h;
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, A.pic_tex);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, A.pic_w, A.pic_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glBindRenderbuffer(GL_RENDERBUFFER, A.pic_rb);
+  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8_OES, A.pic_w, A.pic_h);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, A.pic_tex, 0);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, A.pic_rb);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, A.pic_rb);
+  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) fprintf(stderr, "aspect ratio: the picture's framebuffer is incomplete\n");
+}
+
+/* ... and put on the screen: black, the touch keys across all of it, then the picture over its middle (the keys' part on it is in it already, under
+ * its fades and the pause) */
+static void picture_end(void) {
+  if (A.view_w == A.fb_w && A.view_h == A.fb_h) return;
+  static PFNGLDISCARDFRAMEBUFFEREXTPROC discard_fb;
+  static PFNGLBLITFRAMEBUFFERNVPROC blit;
+  if (!discard_fb) discard_fb = (PFNGLDISCARDFRAMEBUFFEREXTPROC)eglGetProcAddress("glDiscardFramebufferEXT");
+  if (!blit) blit = (PFNGLBLITFRAMEBUFFERNVPROC)eglGetProcAddress("glBlitFramebuffer");
+  const GLenum at[] = { GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT }, screen[] = { GL_DEPTH_EXT, GL_STENCIL_EXT };
+  glBindFramebuffer(GL_FRAMEBUFFER, A.pic_fbo);
+  if (discard_fb) discard_fb(GL_FRAMEBUFFER, 2, at);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glBindVertexArrayOES(0);
+  glViewport(0, 0, A.fb_w, A.fb_h);
+  glDisable(GL_SCISSOR_TEST);
+  glDisable(GL_STENCIL_TEST);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  glDepthMask(GL_TRUE);
+  glStencilMask(0xff);
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+  app_bar_keys();
+  if (discard_fb) discard_fb(GL_FRAMEBUFFER, 2, screen);
+  glBindFramebuffer(0x8CA8 /* GL_READ_FRAMEBUFFER */, A.pic_fbo);
+  if (blit) blit(0, 0, A.view_w, A.view_h, A.view_x, A.view_y, A.view_x + A.view_w, A.view_y + A.view_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+#else
+static void picture_begin(void) {}
+static void picture_end(void) {}
+#endif
+
 static int start_game(void) {
   fprintf(stderr, "start_game\n");
   app_save_dir(A.save_dir);
-  /* the game's 1024x768 layout, 768 high on screen; a phone's 16:9 is wider (main.m) */
-  A.touch_k = 768.0f / (float)A.fb_h;
-  A.touch_edge = ((float)A.fb_w * A.touch_k - 1024.0f) * 0.5f;
-  if (A.touch_edge < 1.0f) A.touch_edge = 0;
+  picture_layout();
   app_console();
   app_frame_lock_row(1);
   app_pad_only(1);
@@ -515,6 +635,10 @@ static int start_game(void) {
   app_vs_kbd_row(1);
 #ifndef FURA_LITE
   app_dlc_pick_row(1);
+#endif
+  app_out_row(1);
+#ifdef WMMT_VK
+  app_aspect_row(1);
 #endif
   /* the keys a little smaller than the iPhone's 1.3, under the meters' plate and the shift gate */
   app_wide(A.touch_edge, A.touch_edge > 0 ? 1.2f : 1.0f);
@@ -672,20 +796,32 @@ static void *game(void *arg) {
     if (touch_ui_new) hud_set_style(touch_ui ? HUD_STYLE_TOUCH : HUD_STYLE_ARCADE);
     for (int s = 0; s < 4; ++s) if (pn_dirty[s]) app_set_pad_info(s, pn[s]);
     if (vs_addr_dirty) app_vs_set_addr(vs_addr);
+    picture_update();
     pad_events(pv, np);
     for (int i = 0; i < nt; ++i)
-      app_touch((void *)(intptr_t)(tv[i].id + 1), tv[i].phase, tv[i].x * A.touch_k - A.touch_edge, tv[i].y * A.touch_k);
+      app_touch((void *)(intptr_t)(tv[i].id + 1), tv[i].phase, (tv[i].x * A.touch_s - (float)A.view_x) * A.touch_k - A.touch_edge, (tv[i].y * A.touch_s - (float)A.view_y) * A.touch_k);
+    { /* SCREEN RESOLUTION changed (or read from the options at the start): the surface again, its buffers at the new size, next frame */
+      const int want = app_out_pct();
+      if (want != (A.out_pct > 0 ? A.out_pct : 100) && A.window) {
+        A.out_pct = want;
+        pthread_mutex_lock(&A.mx);
+        A.window_changed = 1;
+        pthread_mutex_unlock(&A.mx);
+      }
+    }
     A.wants_tilt = app_wants_tilt();
     if (tilt_new) app_tilt(tilt);
     double now = now_s();
     float dt = last > 0 ? (float)(now - last) : 1.0f / 30.0f;
     last = now;
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    picture_begin();
     if (getenv("MT3DX_AUTODRIVE") && app_racing()) { /* tests: the accelerator held in a race, only below MT3DX_AUTODRIVE_KMH */
       app_key(APP_KEY_ACCEL, !getenv("MT3DX_AUTODRIVE_KMH") || app_speed_kmh() < (float)atof(getenv("MT3DX_AUTODRIVE_KMH")));
     }
     FT_APP0 = now_s();
     app_frame(dt);
+    picture_end();
     FT_APP1 = now_s();
     frame_lock_apply();
     FT_LOCK = now_s();
@@ -714,7 +850,7 @@ static void *game(void *arg) {
     if (app_exit_requested() && !A.exit_sent) { /* the main menu's EXIT: MainActivity closes the app */
       A.exit_sent = 1;
       app_vs_leave();
-      (*env_here())->CallVoidMethod(env_here(), A.activity, A.exit_app);
+      (*env_here())->CallVoidMethod(env_here(), A.activity, app_exit_for_import() && A.restart_app ? A.restart_app : A.exit_app); /* (SAVE DATA's import: the game starts again) */
     }
     /* depth and stencil need not go out to memory */
     static PFNGLDISCARDFRAMEBUFFEREXTPROC discard_fb;
@@ -725,7 +861,18 @@ static void *game(void *arg) {
     FT_P0 = p0;
 #ifdef WMMT_VK
     /* (the swapchain made again for a new size or rotation) */
-    if (vkgl_present() != 0 && A.window) {
+    int presented = vkgl_present();
+    { /* test: MT3DX_FAKE_LOST=<frame>, as if the GPU was lost there */
+      static int fake = -1, frames;
+      if (fake < 0) fake = getenv("MT3DX_FAKE_LOST") ? atoi(getenv("MT3DX_FAKE_LOST")) : 0;
+      if (vkgl_lost() || (fake > 0 && ++frames >= fake)) {
+        app_gpu_lost();
+        if (A.audio) AAudioStream_requestPause(A.audio);
+        call_str(A.fail_exit, "The phone's graphics driver stopped working, so the game has to close.\n\nStart it again: it now keeps a fixed 3D resolution, which should prevent this.");
+        return NULL;
+      }
+    }
+    if (presented != 0 && A.window) {
       pthread_mutex_lock(&A.mx);
       A.window_changed = 1;
       pthread_mutex_unlock(&A.mx);
@@ -790,13 +937,19 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   A.bgm_next = (*env)->GetMethodID(env, cls, "bgmNext", "(Ljava/lang/String;)V");
   A.bgm_level = (*env)->GetMethodID(env, cls, "bgmLevel", "(F)V");
   A.fail = (*env)->GetMethodID(env, cls, "fail", "(Ljava/lang/String;)V");
+  A.fail_exit = (*env)->GetMethodID(env, cls, "failExit", "(Ljava/lang/String;)V");
   A.exit_app = (*env)->GetMethodID(env, cls, "exitApp", "()V");
+  A.restart_app = (*env)->GetMethodID(env, cls, "restartApp", "()V");
   A.rumble_p = (*env)->GetMethodID(env, cls, "rumbleP", "(IFF)V");
   A.prefer_refresh = (*env)->GetMethodID(env, cls, "preferRefresh", "(I)V");
   A.save_photo = (*env)->GetMethodID(env, cls, "savePhoto", "(Ljava/lang/String;)Z");
   A.show_vs_kbd = (*env)->GetMethodID(env, cls, "showVsKeyboard", "(Ljava/lang/String;)V");
   A.back_result = (*env)->GetMethodID(env, cls, "backResult", "(I)V");
   A.pick_dlc = (*env)->GetMethodID(env, cls, "pickDlcFile", "()V");
+  A.save_copy_out = (*env)->GetMethodID(env, cls, "saveCopyOut", "(Ljava/lang/String;)V");
+  A.save_pick = (*env)->GetMethodID(env, cls, "savePick", "(Ljava/lang/String;)V");
+  app_savedata_hooks(save_copy_out, save_pick); /* (SAVE DATA: Downloads and the system's file picker) */
+  http_android_vm(A.vm, env, cls); /* (src/http.c: the online services' requests through MainActivity.httpRequest) */
   const char *d = (*env)->GetStringUTFChars(env, data, NULL), *s = (*env)->GetStringUTFChars(env, save, NULL);
   snprintf(A.data_dir, sizeof A.data_dir, "%s", d);
   snprintf(A.save_dir, sizeof A.save_dir, "%s", s);
@@ -809,6 +962,7 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   setvbuf(stderr, NULL, _IONBF, 0);
   log_async_start();
   fprintf(stderr, "start (android)\n");
+  savedata_apply_pending(A.save_dir); /* (an import asked for last time: before anything reads the save) */
   { /* tests: <save>/test.env, KEY=VALUE lines set as environment variables (MT3DX_AUTODRIVE, WMMT_PILOT, ... as docs/TESTING.md) */
     char tp[600], ln[200];
     snprintf(tp, sizeof tp, "%s/test.env", A.save_dir);
@@ -834,6 +988,7 @@ JNIEXPORT void JNICALL JFN(nativeSurface)(JNIEnv *env, jclass cls, jobject surfa
   ANativeWindow *win = surface ? ANativeWindow_fromSurface(env, surface) : NULL;
   fprintf(stderr, "nativeSurface %p %dx%d\n", (void *)win, (int)w, (int)h);
   pthread_mutex_lock(&A.mx);
+  if (surface && w > 0 && h > 0) A.panel_w = w, A.panel_h = h;
   if (A.window) ANativeWindow_release(A.window);
   A.window = win;
   A.window_changed = 1;
@@ -939,6 +1094,14 @@ JNIEXPORT void JNICALL JFN(nativeBack)(JNIEnv *env, jclass cls) {
   pthread_mutex_lock(&A.mx);
   A.back_ev++;
   pthread_mutex_unlock(&A.mx);
+}
+
+/* the file picker's file, copied into the exports folder by MainActivity: its name ("" none picked, "?" not copied) */
+JNIEXPORT void JNICALL JFN(nativeSavePicked)(JNIEnv *env, jclass cls, jstring name) {
+  (void)cls;
+  const char *s = name ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
+  app_savedata_picked(s ? s : "");
+  if (s) (*env)->ReleaseStringUTFChars(env, name, s);
 }
 
 JNIEXPORT void JNICALL JFN(nativeMemoryWarning)(JNIEnv *env, jclass cls) {

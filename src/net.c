@@ -20,15 +20,26 @@
 #include <ifaddrs.h>
 #include <net/if.h>
 #endif
+#include "stun.h"
 
-enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED };
+enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, REFUSED = 12 /* (after PING and PONG) */ };
 #define SCAN_EVERY 1.0
 #define SCAN_GONE 4.0
 #define HELLO_EVERY 0.5
 #define PACKET_COUNT 0x34 /* SLxPacket: CLinx's frame count (older packets are dropped) */
 
 static struct {
-  net_fd fd; /* the server's UDP socket */
+  net_fd fd; /* the server's UDP socket (not connected: the host may answer from another port, and the STUN and TURN servers come in on it too) */
+  struct sockaddr_in host, alt, lan; /* (lan: the host's LAN address when the server says it is in this house) */
+  /* the host's address (the room code's, then the one it was heard from), and the one the online server gave (0: none) */
+  int locked; /* heard from the host: only its address now */
+  /* getting through routers (online services on): the address this socket is seen at (STUN), and the relay (TURN) when that is not enough */
+  struct sockaddr_in stun_srv, mapped;
+  unsigned char stun_tid[12];
+  int stun_tries, has_mapped;
+  double stun_at;
+  turn_client turn;
+  int relayed; /* the host is heard through the relay */
   uint32_t id;
   double last_hello, last_heard, now;
   int last_status;
@@ -37,6 +48,8 @@ static struct {
   net_go go;
   int go_new;
   int closed; /* the host's CLOSED came */
+  int refused; /* the host's REFUSED came: its reason (net.h NET_REFUSED_*) */
+  char pass[NET_PASS]; /* the password the HELLOs carry */
   uint32_t race; /* the race this machine is in (0 none) */
   /* the newest race packet from each machine, not yet handed over */
   unsigned char rx[CAR_LINK_MACHINES][CAR_LINK_PACKET];
@@ -55,8 +68,20 @@ static uint32_t get32(const unsigned char *p) { return p[0] | (uint32_t)p[1] << 
 
 static void head(unsigned char *p, int kind) { p[0] = 'W', p[1] = 'V', p[2] = 1, p[3] = (unsigned char)kind; }
 
+static void send_raw(const struct sockaddr_in *to, const unsigned char *b, int len) {
+  if (net_fd_ok(N.fd)) sendto(N.fd, (const char *)b, len, 0, (const struct sockaddr *)to, sizeof *to);
+}
+static int same_addr(const struct sockaddr_in *x, const struct sockaddr_in *y) { return x->sin_addr.s_addr == y->sin_addr.s_addr && x->sin_port == y->sin_port; }
+
+/* to the host: through the relay once it is up (and the host not heard directly), else straight; till the host is heard, to the online server's
+ * address for it too */
 static void tx(const unsigned char *b, int len) {
-  if (net_fd_ok(N.fd)) send(N.fd, (const char *)b, len, 0);
+  if (!net_fd_ok(N.fd)) return;
+  if (N.turn.state == TURN_READY && (N.relayed || !N.locked)) turn_send(&N.turn, b, len, send_raw);
+  if (N.relayed || (getenv("MT3DX_RELAY_NOW") && ntohl(N.host.sin_addr.s_addr) >> 24 != 127)) return; /* (test: the relay's way only) */
+  send_raw(&N.host, b, len);
+  if (!N.locked && N.alt.sin_port && !same_addr(&N.alt, &N.host)) send_raw(&N.alt, b, len);
+  if (!N.locked && N.lan.sin_port && !same_addr(&N.lan, &N.host)) send_raw(&N.lan, b, len);
 }
 
 /* ---- measuring (netdiag.h) ---- */
@@ -114,9 +139,9 @@ int net_log_on(void) {
 }
 
 /* a line for the network options: the last race's packets from the others, those that never came and those that came late, and the longest wait between two */
-void net_stats_text(char *out, int n) {
-  if (!tot_n) snprintf(out, (size_t)n, "NO RACE YET, SO NO PACKET STATISTICS");
-  else snprintf(out, (size_t)n, "LAST RACE: %ld PACKETS, %ld LOST, %ld LATE. LONGEST GAP: %.0f MS", tot_n, tot_lost, tot_late, tot_gap_max);
+int net_stats_text(char *out, int n) {
+  if (!tot_n) return snprintf(out, (size_t)n, "NO RACE YET, SO NO PACKET STATISTICS"), 0;
+  return snprintf(out, (size_t)n, "LAST RACE: %ld PACKETS, %ld LOST, %ld LATE. LONGEST GAP: %.0f MS", tot_n, tot_lost, tot_late, tot_gap_max), 1;
 }
 
 int net_age_frames(int pcb) { return pcb >= 0 && pcb < CAR_LINK_MACHINES && St[pcb].any ? St[pcb].age_last : -1000; }
@@ -172,13 +197,63 @@ static void stat_log(double t) {
   }
 }
 
+/* the binding's retries and the relay's requests */
+static void traverse_tick(void) {
+  const double t = mono();
+  if (N.stun_srv.sin_port && !N.has_mapped && N.stun_tries < 6 && t - N.stun_at > 1.0) {
+    unsigned char q[20];
+    stun_binding(q, N.stun_tid);
+    send_raw(&N.stun_srv, q, 20);
+    N.stun_at = t, N.stun_tries++;
+  }
+  turn_tick(&N.turn, t, send_raw);
+}
+
+/* the host's next packet: one from the host (by its address, or another port of its address before it was heard), or the relay's from it; the
+ * STUN and TURN servers' own answers taken here */
 static int rx_raw(unsigned char *b, int max) {
-  net_ssize n = recv(N.fd, (char *)b, max, 0);
-  return n > 0 ? (int)n : 0;
+  unsigned char tmp[2048];
+  for (;;) {
+    struct sockaddr_in from;
+    net_len fl = sizeof from;
+    net_ssize n = recvfrom(N.fd, (char *)tmp, sizeof tmp, 0, (struct sockaddr *)&from, &fl);
+    if (n <= 0) return 0;
+    if (N.stun_srv.sin_port && same_addr(&from, &N.stun_srv) && stun_is(tmp, (int)n)) {
+      if (!N.has_mapped && stun_binding_got(tmp, (int)n, N.stun_tid, &N.mapped)) {
+        N.has_mapped = 1, fprintf(stderr, "versus: this game's public address found\n");
+        continue;
+      }
+      if (N.turn.state == TURN_OFF || !same_addr(&from, &N.turn.server)) continue; /* (the STUN and TURN servers may be one: the relay's reply) */
+    }
+    if (N.turn.state != TURN_OFF && same_addr(&from, &N.turn.server)) {
+      struct sockaddr_in peer;
+      int pn = 0;
+      /* (from the host: its address in the code, or the one the server saw it at, which the relay was set up to: the two differ behind a
+       * carrier-grade NAT, where the code can carry the router's inner address) */
+      if (!turn_got(&N.turn, tmp, (int)n, mono(), b, &pn, &peer) || pn > max) continue;
+      if (peer.sin_addr.s_addr != N.host.sin_addr.s_addr && !(N.alt.sin_port && peer.sin_addr.s_addr == N.alt.sin_addr.s_addr)) continue;
+      if (!same_addr(&peer, &N.turn.peer)) turn_set_peer(&N.turn, &peer); /* (the host's router gave the relay another port: that one's channel) */
+      if (!N.relayed && !N.locked) N.relayed = N.locked = 1, fprintf(stderr, "versus: the host is reached through the relay\n");
+      if (!N.relayed) continue;
+      return pn;
+    }
+    if (n > max || stun_is(tmp, (int)n)) continue;
+    if (getenv("MT3DX_RELAY_NOW") && !N.locked && ntohl(N.host.sin_addr.s_addr) >> 24 != 127) continue; /* (test: nothing direct taken) */
+    const int from_host = same_addr(&from, &N.host) || (N.alt.sin_port && same_addr(&from, &N.alt)) || (N.lan.sin_port && same_addr(&from, &N.lan));
+    if (!from_host && (N.locked || from.sin_addr.s_addr != N.host.sin_addr.s_addr)) continue; /* (no one else's) */
+    if (!N.locked) {
+      N.host = from, N.locked = 1;
+      if (!N.relayed && N.turn.state != TURN_OFF) fprintf(stderr, "versus: the host is reached directly\n");
+    }
+    if (N.relayed) continue; /* (the relay's way taken: one way only, the packets would come twice) */
+    memcpy(b, tmp, (size_t)n);
+    return (int)n;
+  }
 }
 
 static int rx(unsigned char *b, int max) {
   if (!net_fd_ok(N.fd)) return 0;
+  traverse_tick();
   lag_setup();
   if (lag_ms <= 0 && lag_loss <= 0 && lag_stall <= 0) return rx_raw(b, max);
   double t = mono();
@@ -228,12 +303,17 @@ int net_open(const char *host, int port, uint32_t id) {
   net_fd fd = socket(AF_INET, SOCK_DGRAM, 0);
   if (!net_fd_ok(fd)) return -1;
   net_fd_nonblock(fd);
-  if (connect(fd, (struct sockaddr *)&a, sizeof a) != 0) {
+  struct sockaddr_in any;
+  memset(&any, 0, sizeof any);
+  any.sin_family = AF_INET;
+  if (bind(fd, (struct sockaddr *)&any, sizeof any) != 0) {
     net_fd_close(fd);
     return -1;
   }
   memset(&N, 0, sizeof N);
   N.fd = fd;
+  N.host = a;
+  N.locked = ntohl(a.sin_addr.s_addr) >> 24 == 127; /* (the host on this machine: its own answers only) */
   N.id = id;
   N.last_hello = -1e9;
   return 0;
@@ -245,12 +325,56 @@ void net_close(void) {
   head(b, BYE);
   put32(b + 4, N.id);
   for (int t = 0; t < 3; ++t) tx(b, sizeof b); /* said more than once so UDP loss does not stall rival drop */
+  turn_stop(&N.turn, send_raw);
   if (net_fd_ok(N.fd)) net_fd_close(N.fd);
   memset(&N, 0, sizeof N);
   N.fd = NET_NOFD;
 }
 
 int net_is_open(void) { return net_fd_ok(N.fd); }
+
+static int to_addr(const char *ip, int port, struct sockaddr_in *a) {
+  memset(a, 0, sizeof *a);
+  a->sin_family = AF_INET, a->sin_port = htons((uint16_t)port);
+  return port > 0 && port < 65536 && inet_pton(AF_INET, ip, &a->sin_addr) == 1;
+}
+static void from_addr(const struct sockaddr_in *a, char ip[16], int *port) {
+  inet_ntop(AF_INET, &a->sin_addr, ip, 16);
+  *port = ntohs(a->sin_port);
+}
+
+void net_stun(const char *ip, int port) {
+  if (!net_is_open() || !to_addr(ip, port, &N.stun_srv)) return;
+  N.stun_tries = 0, N.stun_at = -1e9;
+}
+int net_mapped(char ip[16], int *port) {
+  if (!N.has_mapped) return 0;
+  from_addr(&N.mapped, ip, port);
+  return 1;
+}
+void net_host_alt(const char *ip, int port) {
+  struct sockaddr_in a;
+  if (net_is_open() && !N.locked && to_addr(ip, port, &a)) N.alt = a;
+}
+void net_host_lan(const char *ip, int port) {
+  struct sockaddr_in a;
+  if (net_is_open() && !N.locked && to_addr(ip, port, &a)) N.lan = a, fprintf(stderr, "versus: the host is in this house: its LAN address tried too\n");
+}
+int net_heard(void) { return N.locked && N.heard; }
+void net_relay(const char *ip, int port, const char *user, const char *pass) {
+  struct sockaddr_in a;
+  if (!net_is_open() || N.locked || !to_addr(ip, port, &a)) return;
+  turn_start(&N.turn, &a, user, pass, N.alt.sin_port ? &N.alt : &N.host);
+  fprintf(stderr, "versus: asking the relay\n");
+}
+int net_relay_state(char ip[16], int *port) {
+  if (N.turn.state == TURN_READY || N.turn.state == TURN_BINDING) {
+    from_addr(&N.turn.relayed, ip, port);
+    return 2;
+  }
+  return N.turn.state == TURN_ALLOCATING ? 1 : N.turn.state == TURN_FAILED ? -1 : 0;
+}
+int net_relayed(void) { return N.relayed; }
 
 const net_lobby *net_lobby_now(void) { return &N.lobby; }
 
@@ -302,6 +426,10 @@ static void got(const unsigned char *b, int len, double now) {
     N.closed = 1;
     return;
   }
+  if (b[3] == REFUSED) { /* (from the host's address only: the socket is connected to it) */
+    if (len >= 1 && p[0] >= NET_REFUSED_PASSWORD && p[0] <= NET_REFUSED_FULL) N.refused = p[0];
+    return;
+  }
   if (b[3] == LOBBY) {
     if (len < 9) return;
     net_lobby l;
@@ -332,7 +460,7 @@ static void got(const unsigned char *b, int len, double now) {
     g.km = p[9];
     g.n = p[10] > NET_PLAYERS ? NET_PLAYERS : p[10];
     g.pcb = p[11];
-    if (g.n < 1 || g.pcb >= g.n || (g.ramp & 0x3f) >= NET_RAMPS || g.km < 1 || g.km > 99) return; /* (the numbers the race indexes with, checked here once; the ramp's top bit is the night zone, bit 6 the host's TIME LIMIT off) */
+    if (g.n < 1 || g.pcb >= g.n || (g.ramp & 0x1f) >= NET_RAMPS || g.km < 1 || g.km > 99) return; /* (the numbers the race indexes with, checked here once; the ramp's top bit is the night zone, bit 6 the host's TIME LIMIT off, bit 5 its GO ALL OUT) */
     if (g.race == N.go.race || g.race == N.race) return; /* said again */
     int at = 12;
     for (int i = 0; i < g.n; ++i) {
@@ -345,6 +473,7 @@ static void got(const unsigned char *b, int len, double now) {
       at += 1 + k;
     }
     if (at < len) g.song = p[at]; /* after the machines: a newer host's */
+    if (at + 1 < len) g.rules = p[at + 1]; /* (the density is held to its range by car_set_vs_traffic) */
     N.go = g;
     N.go_new = 1;
     N.last_heard = now, N.heard = 1;
@@ -371,7 +500,7 @@ void net_poll(double now, int status, const char *name, const unsigned char *pro
   N.last_hello = now;
   N.last_status = status;
   int pl = profile_len < 0 ? 0 : profile_len > NET_PROFILE ? NET_PROFILE : profile_len;
-  unsigned char h[4 + 4 + 1 + NET_NAME + 1 + NET_PROFILE];
+  unsigned char h[4 + 4 + 1 + NET_NAME + 1 + NET_PROFILE + NET_PASS];
   head(h, HELLO);
   put32(h + 4, N.id);
   h[8] = (unsigned char)status;
@@ -379,20 +508,27 @@ void net_poll(double now, int status, const char *name, const unsigned char *pro
   if (name) memcpy(h + 9, name, strlen(name) < NET_NAME ? strlen(name) : NET_NAME);
   h[9 + NET_NAME] = (unsigned char)pl;
   if (pl) memcpy(h + 10 + NET_NAME, profile, (size_t)pl);
-  tx(h, 10 + NET_NAME + pl);
+  memcpy(h + 10 + NET_NAME + pl, N.pass, NET_PASS); /* (the password after the profile: protocol 180; an older host reads up to the profile) */
+  tx(h, 10 + NET_NAME + pl + NET_PASS);
 }
 
-void net_start(int ramp, int km, int song) {
+void net_start(int ramp, int km, int song, int rules) {
   if (!net_is_open()) return;
-  unsigned char b[7];
+  unsigned char b[8];
   head(b, START);
   b[4] = (unsigned char)ramp;
   b[5] = (unsigned char)km;
   b[6] = (unsigned char)song;
+  b[7] = (unsigned char)rules;
   tx(b, sizeof b);
 }
 
 int net_host_closed(void) { return N.closed; }
+int net_refused(void) { return N.refused; }
+void net_set_password(const char *pass) {
+  memset(N.pass, 0, sizeof N.pass);
+  for (int i = 0; pass && pass[i] && i < NET_PASS; ++i) N.pass[i] = pass[i] >= 'a' && pass[i] <= 'z' ? (char)(pass[i] - 32) : pass[i];
+}
 
 int net_take_go(net_go *go) {
   if (!N.go_new) return 0;
@@ -610,69 +746,65 @@ int net_found_list(net_found *out, int max) {
   return n;
 }
 
-/* ---- the room code: a game's address and port as one number (ip * 65536 + port, 15 digits), which the keypad can type and which keeps the
- * port; an address typed with its dots is the usual port's */
+/* ---- the room code: a game's address and port. For one of the online host's ports (NET_ROOM_PORT) the address and the port's number in 40 bits,
+ * 8 characters of Crockford's base 32 (no I, L, O or U: an I or L typed is a 1, an O a 0), shown XXXX-XXXX; for any other port (a router that
+ * mapped another) the older 15 digits (ip * 65536 + port), which still parse. An address typed with its dots is the usual port's, or :port's */
+static const char ROOM32[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 void net_room_code(const char *ip, int port, char out[24]) {
   struct in_addr a;
   if (inet_pton(AF_INET, ip, &a) != 1) {
     out[0] = 0;
     return;
   }
+  int k = (port - NET_ROOM_PORT(0)) / 157;
+  if (k >= 0 && k < 256 && NET_ROOM_PORT(k) == port) {
+    unsigned long long v = ((unsigned long long)ntohl(a.s_addr) << 8) | (unsigned)k;
+    for (int i = 7; i >= 0; --i, v >>= 5) out[i] = ROOM32[v & 31];
+    out[8] = 0;
+    return;
+  }
   unsigned long long v = ((unsigned long long)ntohl(a.s_addr) << 16) | (unsigned)(port & 0xffff);
   snprintf(out, 24, "%015llu", v);
 }
 
-int net_room_parse(const char *text, char ip[16], int *port) {
-  if (!text) return -1;
-  while (*text == ' ' || *text == '\t') ++text;
-  char clean[128];
-  int clen = 0;
-  while (text[clen] && clen < (int)sizeof clean - 1) clean[clen] = text[clen], ++clen;
-  while (clen > 0 && (clean[clen - 1] == ' ' || clean[clen - 1] == '\t' || clean[clen - 1] == '\r' || clean[clen - 1] == '\n')) --clen;
-  clean[clen] = 0;
-  if (!clen) return -1;
+/* a letter code's character's value, -1 none */
+static int room32(char c) {
+  if (c >= 'a' && c <= 'z') c = (char)(c - 32);
+  if (c == 'I' || c == 'L') c = '1';
+  if (c == 'O') c = '0';
+  const char *p = c ? strchr(ROOM32, c) : NULL;
+  return p ? (int)(p - ROOM32) : -1;
+}
 
-  /* 1. 15-digit room code (optionally grouped with dashes/spaces, e.g. 12345-67890-12345) */
-  int only_code = 1, ndig = 0;
-  unsigned long long v = 0;
-  for (int i = 0; i < clen; ++i) {
-    if (clean[i] >= '0' && clean[i] <= '9') {
-      if (ndig < 15) v = v * 10 + (unsigned)(clean[i] - '0');
-      ++ndig;
-    } else if (clean[i] != '-' && clean[i] != ' ') {
-      only_code = 0;
-      break;
-    }
-  }
-  if (only_code && ndig >= 10 && ndig <= 15 && !(v >> 48)) {
-    struct in_addr a;
-    a.s_addr = htonl((uint32_t)(v >> 16));
-    if (inet_ntop(AF_INET, &a, ip, 16)) {
-      *port = (int)(v & 0xffff);
-      return *port > 0 ? 0 : -1;
-    }
-    return -1;
-  }
+int net_has_network(void) {
+  uint32_t ip[8], mask[8];
+  if (net_sock_init() != 0) return 0;
+  return net_ifs(ip, mask, 8) > 0;
+}
 
-  /* 2. Dotted IPv4 or DNS hostname, with optional :port suffix (e.g. 192.168.1.50:27015 or vs.example.com:27015) */
+/* Upstream's codes (8 letters, 15 digits) and dotted IPv4, plus Fura's DNS hostnames; each address with an optional :port */
+int net_room_parse(const char *in, char ip[16], int *port) {
+  if (!in) return -1;
+  while (*in == ' ' || *in == '\t') ++in;
   char host[128];
-  snprintf(host, sizeof host, "%s", clean);
+  int hl = 0;
+  while (in[hl] && hl < (int)sizeof host - 1) host[hl] = in[hl], ++hl;
+  while (hl > 0 && (host[hl - 1] == ' ' || host[hl - 1] == '\t' || host[hl - 1] == '\r' || host[hl - 1] == '\n')) --hl;
+  host[hl] = 0;
+  if (!hl) return -1;
   int p = NET_PORT;
   char *colon = strrchr(host, ':');
   if (colon) {
     *colon++ = 0;
     if (!*colon) return -1;
-    long pv = 0;
+    p = 0;
     for (const char *q = colon; *q; ++q) {
       if (*q < '0' || *q > '9') return -1;
-      pv = pv * 10 + (*q - '0');
-      if (pv > 65535) return -1;
+      p = p * 10 + (*q - '0');
+      if (p > 65535) return -1;
     }
-    if (pv < 1) return -1;
-    p = (int)pv;
+    if (p < 1 || !host[0]) return -1;
   }
-  if (!host[0]) return -1;
-
   struct in_addr a;
   if (inet_pton(AF_INET, host, &a) == 1) {
     if (!inet_ntop(AF_INET, &a, ip, 16)) return -1;
@@ -680,13 +812,48 @@ int net_room_parse(const char *text, char ip[16], int *port) {
     return 0;
   }
 
-  /* Reject pure digits/junk that failed room-code length check before hitting DNS */
-  int has_alpha_or_dot = 0;
-  for (const char *q = host; *q; ++q) {
-    if ((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z') || *q == '.') has_alpha_or_dot = 1;
-    else if (!((*q >= '0' && *q <= '9') || *q == '-')) return -1;
+  if (!colon && !strchr(host, '.')) { /* a room code (its dash and spaces dropped) */
+    char text[48];
+    int n = 0, digits = 1;
+    for (const char *s = host; *s && n < (int)sizeof text - 1; ++s)
+      if (*s != ' ' && *s != '-') {
+        if (*s < '0' || *s > '9') digits = 0;
+        text[n++] = *s;
+      }
+    text[n] = 0;
+    unsigned long long v = 0;
+    if (n == 8) { /* a letter code */
+      int i = 0;
+      for (; i < 8; ++i) {
+        int d = room32(text[i]);
+        if (d < 0) break;
+        v = v << 5 | (unsigned)d;
+      }
+      if (i == 8) {
+        a.s_addr = htonl((uint32_t)(v >> 8));
+        if (!inet_ntop(AF_INET, &a, ip, 16)) return -1;
+        *port = NET_ROOM_PORT((int)(v & 255));
+        return 0;
+      }
+    }
+    if (digits) { /* the 15 digit code: ip * 65536 + port */
+      if (n < 10 || n > 15) return -1;
+      for (int i = 0; i < n; ++i) v = v * 10 + (unsigned)(text[i] - '0');
+      if (v >> 48) return -1;
+      a.s_addr = htonl((uint32_t)(v >> 16));
+      if (!inet_ntop(AF_INET, &a, ip, 16)) return -1;
+      *port = (int)(v & 0xffff);
+      return *port > 0 ? 0 : -1;
+    }
   }
-  if (!has_alpha_or_dot) return -1;
+
+  /* a DNS hostname: letters needed, so digit junk never reaches the resolver */
+  int has_alpha = 0;
+  for (const char *q = host; *q; ++q) {
+    if ((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z')) has_alpha = 1;
+    else if (!((*q >= '0' && *q <= '9') || *q == '-' || *q == '.')) return -1;
+  }
+  if (!has_alpha) return -1;
 
   if (net_sock_init() != 0) return -1;
   struct addrinfo hint, *res = NULL;
@@ -757,6 +924,13 @@ static int digits_at(const char *in, int i, int n) {
     if (in[i + k] < '0' || in[i + k] > '9') return 0;
   return 1;
 }
+/* a letter room code as shown, XXXX-XXXX (capitals and digits of its alphabet) */
+static int code32_at(const char *in, int i) {
+  for (int k = 0; k < 9; ++k)
+    if (k == 4 ? in[i + k] != '-' : !in[i + k] || !strchr(ROOM32, in[i + k])) return 0;
+  char e = in[i + 9];
+  return !((e >= '0' && e <= '9') || (e >= 'A' && e <= 'Z') || (e >= 'a' && e <= 'z'));
+}
 
 /* one line scrubbed into out (at most cap - 1 bytes) */
 static void scrub_line(const char *in, char *out, size_t cap) {
@@ -765,8 +939,13 @@ static void scrub_line(const char *in, char *out, size_t cap) {
   for (int i = 0; i < n && o + 24 < cap;) {
     char prev = i ? in[i - 1] : ' ';
     int word_start = !((prev >= '0' && prev <= '9') || prev == '.' || (prev >= 'a' && prev <= 'z') || (prev >= 'A' && prev <= 'Z'));
+    if (word_start && code32_at(in, i)) {
+      o += (size_t)snprintf(out + o, cap - o, "[room code hidden]");
+      i += 9;
+      continue;
+    }
     if (word_start && in[i] >= '0' && in[i] <= '9') {
-      /* a room code: 5-5-5 digits, or 15 */
+      /* a room code: 5-5-5 digits, or 15 (a letter one: above) */
       if (digits_at(in, i, 5) && in[i + 5] == '-' && digits_at(in, i + 6, 5) && in[i + 11] == '-' && digits_at(in, i + 12, 5) && !(in[i + 17] >= '0' && in[i + 17] <= '9')) {
         o += (size_t)snprintf(out + o, cap - o, "[room code hidden]");
         i += 17;
