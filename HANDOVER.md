@@ -6,7 +6,7 @@
 ## Project snapshot
 - Fork of Super3DX+ (see `AGENTS.md` / `GEMINI.md` for rules, build commands, platform rules).
 - Remotes: `origin` = FuraHan/Fura3DXPlus (push only when the user asks), `upstream` = smolderyguest/Super3DXPlus (**never push**).
-- Latest tag: `v1.3.4` (sync with upstream Super3DX+ 1.2.4 + 1.3.0; local, not pushed). `v1.3.3` (DLC courses), `v1.3.2` (Free Cam, replay) and `v1.3.1` (Lite edition, Rust Setup GUI, touch parity, Switch deko3d fixes) stay as released. `v1.3.0` (Open Free Roam, DLC maps) stays as released — never move published tags. Commit only when the user says so, authored solely by the user (no Co-Authored-By).
+- Latest tag: `v1.3.5` (DLC Kit, custom map minimap / sky / fog; tested on Linux only; local, not pushed; on `feat/1.3.5-dlc-kit`, not merged into `main`). Older tags stay as released — never move published tags. Commit only when the user says so, authored solely by the user (no Co-Authored-By).
 - Editions: **Full** (default) and **Lite** (`-DFURA_LITE`; `build.py --lite`, or `setup.py --edition lite`; 100% vanilla + core fixes; Switch Title ID `0100F4A03D000001`, Android `com.furahan.fura3dxplus.lite`). Lite must never include Fura-only features/art.
 - Setup GUI: `tools/setup_gui/` (Rust, eframe/egui) → `output/Fura3DXPlus-Setup`; launched by `setup.sh` / `setup.bat` (`--cli` fallback).
 
@@ -25,7 +25,8 @@
 Each session's entry lives in [`docs/fura/SESSION_LOG.md`](docs/fura/SESSION_LOG.md), newest on top. Read the entries for the area you are working on when a task continues earlier work.
 
 ## Open items / ideas
-- **DLC Kit (`v1.3.5`, branch `feat/1.3.5-dlc-kit`):** try the GUI by hand and run checklist K1-K9 (`docs/TESTING.md`). `tools/dlc_kit/src/mesh.rs` and `tools/pack_custom_map.py` must change together (`cargo test -p dlc_kit` compares them). Still to build: live track minimap, per-track sky / fog, saved replays (plan order). The packers' `minimap.png` covers a square of side `max span / 0.9` centred on `minimap_bounds`, +x right, +z up.
+- **`v1.3.5` on hardware:** the user tested it on Linux. Switch / Android: run M4, F1-F2, S1-S2 (`docs/TESTING.md`).
+- **Later:** saved replays (`.f3rep`). `tools/dlc_kit/src/mesh.rs` and `tools/pack_custom_map.py` must change together (`cargo test -p dlc_kit` compares them).
 - **Upstream 1.3.0 sync (v1.3.4, branch `sync/upstream-1.3.0`, not yet merged into `main`):** run checklist U1-U11 in `docs/TESTING.md`. Switch HTTPS (`switch-curl`), relay, ZeroTier hosting beside punch, and Android online / save picker are not hardware-tested.
 - **DLC courses (v1.3.3):** run checklist C1-C10 in `docs/TESTING.md` (Tier A route, Tier B circuit with a pad / wheel, laps, splits, finish, RESTART) and on Switch / Android with touch. Not built: Blender course exporter, sky / fog / lighting, a minimap with the gates, rivals and traffic on tracks, saved splits. Check on hardware that a Tier B finish ends the race (sound off, result page, back to the menus on OK) and that Tier A's result page shows its own name and times. Tier A's `start_m` is metres along the area's own road: check a new route's start by driving it.
 - **Replay in NPC Versus (v1.3.2):** race one, pause, REPLAY; the CPU car must replay too, and CONTINUE must resume the race (checklist N1-N4 in `docs/TESTING.md`).

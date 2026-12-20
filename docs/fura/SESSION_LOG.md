@@ -2,6 +2,25 @@
 
 > Moved out of `HANDOVER.md` so it is not loaded into every agent session. Newest session on top. Keep entries short and factual. Never put copyrighted arcade data, third-party game files or paths to private dumps here.
 
+### v1.3.5: release (2026-12-20)
+- The user tested the features on Linux; version bumped and tagged. Saved replays moved to later.
+
+### v1.3.5 (in progress): hidden rival cars on custom maps (2026-12-20)
+- **Fixed:** Blackbird and the other rival cars read `CARDB_TYRES` past its end on custom maps and local split (car on its side in NATIVE); now `cardb_base_pack`. A custom map also crashed if that car's model was not loaded yet (`load_sync` added).
+- **Verified on Linux (headless):** Blackbird and a normal card launch level on the hitbox circuit. Local split not run. Linux and Lite build.
+
+### v1.3.5 (in progress): track top speed 999, hitbox test pack (2026-12-20)
+- **Fixed:** on custom maps and tracks a reset / RESTART counted the jump as speed (59131 km/h, shown as 999), and the top speed was not cleared per track run.
+- **Local only:** `output/make_hitbox_circuit.py` builds `fura_hitbox_circuit` (test circuit, collision separate from visuals, day + night).
+- **Verified on Linux (headless):** forced reset in native and classic physics; solid and invisible blocks stop the car, the ghost block does not. Linux and Lite build.
+
+### v1.3.5 (in progress): custom map minimap, sky and fog (2026-12-20)
+- **Built:** `hud_set_custom_map` draws `minimap.png` in the arcade's window (car from `car.c`, track gates); `sky_day` / `sky_night` and a new `fog` key on custom maps and tracks; Kit fog check and `+ fog` button.
+- **Fixed:** the packers' and the editor's `minimap.png` was mirrored; now row 0 = min z (nothing released had drawn it).
+- **Local only:** `output/import_gtasa.py --radar` draws the GTA SA packs' minimaps from the game's radar tiles (gitignored; no GTA data in the repo). The installed packs are updated; their `.F3DLC` copies are not.
+- **Verified on Linux (headless):** sandbox orientation, circuit gates, Los Santos radar, pack fog and night sky; Linux, Lite, Switch and Android build. **Not tested:** Switch / Android hardware.
+- **Next:** saved replays.
+
 ### v1.3.5 (in progress): DLC Kit (2026-12-20)
 - **Plan (user):** Kit + live track minimap, per-track sky / fog, saved `.f3rep` replays; Rust mesh builders later behind a byte-diff test. `sync/upstream-1.3.0` fast-forwarded into `main` (not pushed); work on `feat/1.3.5-dlc-kit`.
 - **Built:** root Cargo workspace (lockfile, release profile and `target/` moved to the root); `tools/dlc_kit/` (library, `f3dlc`, GUI); `tools/blender_export_f3course.py`.

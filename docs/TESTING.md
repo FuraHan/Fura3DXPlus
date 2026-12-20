@@ -203,3 +203,22 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 | K7 | Windows | Double-click `setup.bat` after `cargo build --release` | The Setup GUI still opens (its build output moved to `target/` at the root) |
 | K8 | Linux, Windows | **New** > `bgm`, **Add music…** two files, reorder them, **Pack…**, install the pack, pick it in Meter & BGM > BGM sound source | Both tracks are listed in that order and play |
 | K9 | Linux, Windows | **Import mesh…** a big textured map you made (`.glb` with JPEG textures) | It finishes (the window waits); textures and collision are right in the game |
+
+### Custom map minimap, sky and fog (`v1.3.5`, Full)
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| M1 | All | Free roam on the sandbox map, drive and turn | The minimap turns with the car; what is on your right in the world is right of the arrow |
+| M2 | All | DLC course `Fura Test Circuit`, drive a lap | The next gate is orange on the map and changes as you pass it |
+| M3 | All | A GTA SA pack (local), drive from Grove Street | GTA SA's radar map lines up with the roads under the car |
+| M4 | Switch, Android | The same with touch controls on | The window is not covered by a button and the frame rate holds on a big map |
+| F1 | All | A map pack with `fog` and `sky_day` (Kit: **+ fog**) | The fog colour and distance and the pack's sky show; `FOG: OFF` removes the fog |
+| F2 | All | Leave that map and start a city race | The city's own sky and fog are back |
+
+### Track top speed (`v1.3.5`, Full)
+
+| # | Platform | Step | Expected output |
+|---|---|---|---|
+| S1 | All | On a DLC track, pause and RESTART (or use the road reset) mid-race, then finish | The result page's top speed is what you really reached, never `999` |
+| S2 | All | Fresh start, drive a DLC map with a rival's own car (Blackbird) | The car sits level and drives; no crash |
+

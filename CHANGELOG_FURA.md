@@ -5,6 +5,19 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.3.5 (2026-12-20)
+
+### Fura DLC Kit, custom map minimap, sky and fog
+- **DLC Kit:** `f3dlc` CLI and GUI to create, validate, pack and edit `.F3DLC` packs, mesh import without Python, BGM track lists, Blender course exporter ([`docs/features/DLC_KIT.md`](docs/features/DLC_KIT.md)).
+- **Minimap:** custom maps and tracks draw their `minimap.png` in the arcade's minimap window, with the car and the track gates.
+- **Sky and fog:** packs can carry their own day / night skies and a `fog` setting.
+- **Fixed:** the top speed could read `999` after a reset or RESTART on a custom map.
+- **Fixed:** hidden rival cars (such as the Blackbird) could start on their side, or crash, on custom maps.
+- **Fixed:** the DLC packers ignored glTF node transforms, miscounted negative `.obj` indices and drew minimaps mirrored.
+- **Tested on Linux only.** Switch and Android are not hardware-tested. Saved replays are not in this release.
+
+---
+
 ## v1.3.4 (2026-12-20)
 
 ### Upstream sync: Super3DX+ v1.2.4 and v1.3.0

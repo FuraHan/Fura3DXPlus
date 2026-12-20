@@ -628,7 +628,7 @@ dependencies = [
 
 [[package]]
 name = "dlc_kit"
-version = "1.3.4"
+version = "1.3.5"
 dependencies = [
  "eframe",
  "image",
@@ -975,7 +975,7 @@ dependencies = [
 
 [[package]]
 name = "fura3dxplus-setup"
-version = "1.3.4"
+version = "1.3.5"
 dependencies = [
  "eframe",
  "rfd",
