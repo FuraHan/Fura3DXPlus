@@ -872,6 +872,8 @@ static int game(void *arg) {
       else if (ev[i].kind == 17) app_freecam_mouse(ev[i].x, ev[i].y, 0.0f);    /* ... a right drag */
       else if (ev[i].kind == 18) app_freecam_mouse(0.0f, 0.0f, ev[i].x);       /* ... the wheel */
       else if (ev[i].kind == 15) { if (!app_bind_capturing() && app_racing()) app_freeroam_log_coord(); } /* F9 key: log current world coords/yaw JSON */
+      else if (ev[i].kind == 9) app_mouse_right(ev[i].phase, ev[i].x, ev[i].y); /* (the right button's drag) */
+      else if (ev[i].kind == 10) app_mouse_wheel(ev[i].x);
       else if (ev[i].kind == 2) app_input_p(ev[i].player, ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
     }
@@ -909,6 +911,12 @@ static int game(void *arg) {
       if (act == 1) firewall_repair();
       if (act == 2) ShellExecuteA(NULL, "open", app_save_folder(), NULL, NULL, SW_SHOWNORMAL); /* (log.txt is in it) */
       if (act == 7) ShellExecuteA(NULL, "open", app_exports_folder(), NULL, NULL, SW_SHOWNORMAL); /* (SAVE DATA's exports) */
+#else
+      if (act == 2) { /* (Linux and macOS: the file manager, through SDL) */
+        char url[1300], abs_dir[1200];
+        snprintf(url, sizeof url, "file://%s", realpath(app_save_folder(), abs_dir) ? abs_dir : app_save_folder());
+        if (SDL_OpenURL(url) != 0) fprintf(stderr, "open log folder: %s (%s)\n", SDL_GetError(), app_save_folder());
+      }
 #endif
     }
     if (app_dlc_pick_req()) {
@@ -1365,7 +1373,13 @@ static void push_axis_p(int player, int axis, int v) {
 
 /* a steering wheel's axis and button (wheel.c): the same events the pad's make (the bindings say what they steer) */
 static void wheel_axis_sink(int axis, int v) {
-  if (getenv("MT3DX_LOG")) fprintf(stderr, "input: wheel axis %d %d\n", axis - AXIS_W0, v);
+  if (getenv("MT3DX_LOG") && v != WHEEL_AXIS_GONE) fprintf(stderr, "input: wheel axis %d %d\n", axis - AXIS_W0, v);
+  if (v == WHEEL_AXIS_GONE) { /* (bind.h AXIS_GONE) */
+    SDL_LockMutex(P.mx);
+    if (P.n_ev < EV_MAX) P.ev[P.n_ev++] = (input_ev){ 3, axis, AXIS_GONE, 0, 0, 0, 0 };
+    SDL_UnlockMutex(P.mx);
+    return;
+  }
   push_axis_p(0, axis, v);
 }
 static void wheel_button_sink(int code, int down) {
@@ -1663,6 +1677,24 @@ int main(int argc, char **argv) {
       if (freopen(lp, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
     }
   }
+#else
+  /* Linux and macOS likewise: <save>/log.txt, the last run's kept as log-prev.txt, whether started from a terminal, play.sh or a desktop launcher
+   * (whose stderr is a pipe or socket to the system journal, so a pipe is not taken as "sent somewhere"). Left alone when stderr already goes to
+   * a file (the Pi's service appends to game.log, `2> log.txt`) or with MT3DX_STDERR set. A terminal is told where the log went. */
+  if (!getenv("MT3DX_STDERR")) {
+    struct stat st;
+    if (fstat(2, &st) != 0 || !S_ISREG(st.st_mode)) {
+      char lp[1200], pp[1200];
+      snprintf(lp, sizeof lp, "%s/log.txt", P.save_dir);
+      snprintf(pp, sizeof pp, "%s/log-prev.txt", P.save_dir);
+      if (isatty(2)) fprintf(stderr, "the log is in %s (MT3DX_STDERR=1 keeps it here)\n", lp);
+      log_scrub_file(lp);
+      remove(pp);
+      rename(lp, pp);
+      snprintf(P.log_file, sizeof P.log_file, "%s", lp);
+      if (freopen(lp, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);
+    }
+  }
 #endif
   log_async_start(); /* (the log's lines written by a thread of their own, not the game's: log_async_start) */
   savedata_apply_pending(P.save_dir); /* (an import asked for last time: before anything reads the save) */
@@ -1888,6 +1920,26 @@ int main(int argc, char **argv) {
         SDL_PushEvent(&ev);
         break;
       }
+      /* MT3DX_DRAG="<s>:<x>,<y>,<x2>,<y2>;...": a left-button drag (a swipe) from one place to the other at those seconds, window pixels */
+      static int di;
+      s = getenv("MT3DX_DRAG");
+      for (int k = 0; s && *s; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL, ++k) {
+        double at;
+        int x0, y0, x1, y1;
+        if (k < di || sscanf(s, "%lf:%d,%d,%d,%d", &at, &x0, &y0, &x1, &y1) < 5 || t < at) continue;
+        di = k + 1;
+        SDL_Event ev = { 0 };
+        ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = SDL_BUTTON_LEFT, ev.button.x = x0, ev.button.y = y0;
+        SDL_PushEvent(&ev);
+        for (int j = 1; j <= 10; ++j) {
+          SDL_Event mv = { 0 };
+          mv.type = SDL_MOUSEMOTION, mv.motion.x = x0 + (x1 - x0) * j / 10, mv.motion.y = y0 + (y1 - y0) * j / 10;
+          SDL_PushEvent(&mv);
+        }
+        ev.type = SDL_MOUSEBUTTONUP, ev.button.x = x1, ev.button.y = y1;
+        SDL_PushEvent(&ev);
+        break;
+      }
       /* MT3DX_KEYS="<s>:<key name>;..." presses and lets go of that keyboard key (SDL_GetKeyFromName: Return, Left, Delete, Escape, A ...)
        * at those seconds: the keyboard path, bindings and all */
       s = getenv("MT3DX_KEYS");
@@ -1962,16 +2014,22 @@ int main(int argc, char **argv) {
       }
       if (e.button.button == SDL_BUTTON_RIGHT) right_down = 1;
       if (e.button.button == SDL_BUTTON_RIGHT && !left_down) push_ev(8, 0, to_layout_x(e.button.x), to_layout_y(e.button.y)); /* a right click: the menus' BACK (issue 105) */
+      if (e.button.button == SDL_BUTTON_RIGHT && !right_down) right_down = 1, push_ev(9, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y)); /* (the car viewer's right drag) */
       break;
     case SDL_MOUSEMOTION:
       if (left_down) push_ev(0, TOUCH_MOVED, to_layout_x(e.motion.x), to_layout_y(e.motion.y));
       if (right_down && app_freecam_active()) push_ev(17, 0, (float)e.motion.xrel, (float)e.motion.yrel); /* the Free Cam's look: a right drag */
+      else if (right_down) push_ev(9, TOUCH_MOVED, to_layout_x(e.motion.x), to_layout_y(e.motion.y)); /* (the car viewer's) */
       break;
-    case SDL_MOUSEWHEEL:
+    case SDL_MOUSEWHEEL: {
+      int wy = e.wheel.y;
+      if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) wy = -wy;
       if (app_freecam_active()) push_ev(18, 0, (float)e.wheel.y, 0); /* the Free Cam's zoom */
+      else if (wy) push_ev(10, 0, (float)wy, 0); /* (the car viewer's zoom) */
       break;
+    }
     case SDL_MOUSEBUTTONUP:
-      if (e.button.button == SDL_BUTTON_RIGHT) right_down = 0;
+      if (e.button.button == SDL_BUTTON_RIGHT && right_down) right_down = 0, push_ev(9, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));
       if (e.button.button == SDL_BUTTON_LEFT && left_down) {
         left_down = 0;
         push_ev(0, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));

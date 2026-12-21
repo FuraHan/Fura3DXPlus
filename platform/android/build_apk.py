@@ -99,6 +99,92 @@ def obj_stale(src, obj):
     return False
 
 
+VERSION_CODE, VERSION_NAME = "18", "1.3.5-fura"
+
+# The parts of the app that are the port's own and the same on every build, made once on a PC (--make-prebuilt) and kept in the code: the Java side
+# (classes.dex), the resources and manifest for the two usual apps, and the Vulkan programs as SPIR-V. With them a build on the phone needs only
+# clang and Python (no Java, d8, aapt2, apksigner, shader compiler or Android platform download). They are used while their inputs are unchanged
+# (prebuilt/stamp.json): a change to the Java, the manifest, the programs or the version without a new --make-prebuilt falls back to the tools.
+PREBUILT = os.path.join(ROOT, "platform", "android", "prebuilt")
+PREBUILT_APPS = {"com.furahan.fura3dxplus": "Fura3DXPlus", "com.furahan.fura3dxplus.lite": "Fura3DXPlus Lite"}
+
+
+def prebuilt_inputs():
+    import hashlib
+    h = hashlib.sha256((VERSION_CODE + VERSION_NAME + repr(sorted(PREBUILT_APPS.items()))).encode())
+    files = ["platform/android/AndroidManifest.xml", "platform/android/java/com/wmmt/port/MainActivity.java", "tools/vkglsl.py"]
+    files += sorted(os.path.relpath(f, ROOT).replace(os.sep, "/") for f in glob.glob(os.path.join(ROOT, "tools", "vkprogs", "*")))
+    for f in files:
+        h.update(f.encode() + b"\0" + open(os.path.join(ROOT, f), "rb").read().replace(b"\r\n", b"\n"))
+    return h.hexdigest()
+
+
+def prebuilt_ok(pkg, label, vulkan):
+    """whether the prebuilt parts fit this build: made from today's inputs, for this app id and name (no --label: the prebuilt one's)"""
+    import json
+    if not vulkan or pkg not in PREBUILT_APPS or label not in (None, PREBUILT_APPS[pkg]):
+        return False
+    try:
+        stamp = json.load(open(os.path.join(PREBUILT, "stamp.json")))
+    except (OSError, ValueError):
+        return False
+    need = ("classes.dex", "vkgl_spv.c.gz", "res-%s.ap_" % pkg)
+    return stamp.get("inputs") == prebuilt_inputs() and all(os.path.isfile(os.path.join(PREBUILT, f)) for f in need)
+
+
+def make_prebuilt(sdk, jdk):
+    """platform/android/prebuilt from the SDK's tools (a PC with the Android SDK and a JDK)"""
+    import gzip
+    import json
+    work = os.path.join(ROOT, "build", "android-prebuilt")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(os.path.join(work, "classes"))
+    os.makedirs(PREBUILT, exist_ok=True)
+    bt = os.path.join(sdk, "build-tools", latest(os.path.join(sdk, "build-tools")))
+    plat = os.path.join(sdk, "platforms", latest(os.path.join(sdk, "platforms")))
+    ndk = os.path.join(sdk, "ndk", latest(os.path.join(sdk, "ndk")))
+    host = latest(os.path.join(ndk, "toolchains", "llvm", "prebuilt"))
+    android_jar = os.path.join(plat, "android.jar")
+    env = dict(os.environ, JAVA_HOME=jdk, PATH=os.path.join(jdk, "bin") + os.pathsep + os.environ.get("PATH", ""))
+    if not shutil.which("glslangValidator"):
+        env["VKGLSL_CC"] = os.path.join(ndk, "shader-tools", host, "glslc" + (".exe" if WIN else ""))
+    spv = os.path.join(work, "vkgl_spv.c")
+    run([sys.executable, os.path.join(ROOT, "tools", "vkglsl.py"), "table", os.path.join(ROOT, "tools", "vkprogs"), spv], env=env)
+    with open(spv, "rb") as f, gzip.GzipFile(os.path.join(PREBUILT, "vkgl_spv.c.gz"), "wb", 9, mtime=0) as g:
+        g.write(f.read().replace(b"\r\n", b"\n"))
+    classes = os.path.join(work, "classes")
+    run([tool(os.path.join(jdk, "bin"), "javac"), "-source", "8", "-target", "8", "-nowarn", "-classpath", android_jar, "-d", classes,
+         "platform/android/java/com/wmmt/port/MainActivity.java"], env=env)
+    class_files = sorted(os.path.join(dp, f) for dp, _, fn in os.walk(classes) for f in fn if f.endswith(".class"))
+    run([tool(bt, "d8"), "--release", "--min-api", str(API), "--lib", android_jar, "--output", work] + class_files, env=env)
+    shutil.copyfile(os.path.join(work, "classes.dex"), os.path.join(PREBUILT, "classes.dex"))
+    icon = os.path.join(work, "icon.png")
+    run([sys.executable, os.path.join(ROOT, "tools", "dev", "placeholder_icon.py"), icon], env=env)
+    res_zip = os.path.join(work, "res.zip")
+    for pkg, label in PREBUILT_APPS.items():
+        res = os.path.join(work, "res")
+        shutil.rmtree(res, ignore_errors=True)
+        icon_mipmaps(icon, res)
+        tv_banner(icon, label, res)
+        run([tool(bt, "aapt2"), "compile", "--dir", res, "-o", res_zip], env=env)
+        manifest = app_manifest(pkg, label, work)
+        run([tool(bt, "aapt2"), "link", "-o", os.path.join(PREBUILT, "res-%s.ap_" % pkg), "-I", android_jar, "--manifest", manifest,
+             "--min-sdk-version", str(API), "--target-sdk-version", "33", "--version-code", VERSION_CODE, "--version-name", VERSION_NAME, res_zip], env=env)
+    json.dump({"inputs": prebuilt_inputs(), "apps": PREBUILT_APPS, "version": VERSION_NAME}, open(os.path.join(PREBUILT, "stamp.json"), "w"), indent=1)
+    say("made %s" % PREBUILT)
+
+
+def app_manifest(pkg, label, work):
+    """the manifest for another application id and name (a second build, Export, installs beside the first with a data folder of its own)"""
+    manifest = os.path.join(ROOT, "platform", "android", "AndroidManifest.xml")
+    text = open(manifest, encoding="utf-8").read()
+    text = text.replace('package="com.wmmt.port"', 'package="%s"' % pkg).replace('android:name=".MainActivity"', 'android:name="com.wmmt.port.MainActivity"')
+    text = re.sub(r'android:label="[^"]*"', 'android:label="%s"' % label, text)
+    out = os.path.join(work, "AndroidManifest.xml")
+    open(out, "w", encoding="utf-8").write(text)
+    return out
+
+
 PLATFORM_URL = "https://dl.google.com/android/repository/platform-34-ext7_r03.zip"  # the SDK's "platforms;android-34" (the same file for every host)
 PLATFORM_SHA1 = "1f2e9478d6a7601425ceaa553311dc43191f103d"
 
@@ -191,57 +277,9 @@ def tv_banner(icon_path, label, res):
     im.save(os.path.join(out, "banner.png"), optimize=True)
 
 
-def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keystore=None, work=None, jobs=None, android_jar=None, icon=None, lite=False, abi="arm64"):
-    if abi not in ABIS:
-        raise SystemExit("unknown --abi %s (arm64 or armv7)" % abi)
+def compile_native(clang, termux, work, gfx, gfx_libs, env, lite=False, abi="arm64", jobs=None):
+    """libwmmt.so: the arcade physics (kept while its sources are unchanged) and the game, one object per source"""
     triple, lib_dir, cpu_flags, sys_lib = ABIS[abi]
-    if abi == "armv7" and vulkan:
-        say("armv7: OpenGL ES (the 32-bit build has no Vulkan path)")
-        vulkan = False
-    work = work or os.path.join(ROOT, "build", ("android-lite" if lite else "android") + ("" if abi == "arm64" else "-" + abi))
-    if icon:
-        icon_picture(icon)  # (a picture that will not do: said now, not after the compile)
-        say("app icon: " + icon)
-    if TERMUX and not sdk:  # (the tools came with `pkg install`: no SDK folder, no NDK; the platform's android.jar is a download)
-        bt = plat = ndk = host = llvm = None
-        android_jar = android_jar or os.environ.get("ANDROID_JAR") or os.path.join(ROOT, ".super3dx", "android", "android.jar")
-        if not os.path.isfile(android_jar):
-            fetch_android_jar(android_jar)
-    else:
-        bt = os.path.join(sdk, "build-tools", latest(os.path.join(sdk, "build-tools")))
-        plat = os.path.join(sdk, "platforms", latest(os.path.join(sdk, "platforms")))
-        ndk = os.path.join(sdk, "ndk", latest(os.path.join(sdk, "ndk")))
-        host = latest(os.path.join(ndk, "toolchains", "llvm", "prebuilt"))
-        llvm = os.path.join(ndk, "toolchains", "llvm", "prebuilt", host, "bin")
-        if vkey(os.path.basename(bt)) < [35]:
-            raise SystemExit("build-tools %s is too old: zipalign -P needs 35 or newer" % os.path.basename(bt))
-        android_jar = os.path.join(plat, "android.jar")
-    for f in ("src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"):
-        if not os.path.isfile(os.path.join(ROOT, f)):
-            raise SystemExit("missing %s: run `python build.py gensrc <your game folder>` first (the generated sources)" % f)
-    env = dict(os.environ, JAVA_HOME=jdk, PATH=os.path.join(jdk, "bin") + os.pathsep + os.environ.get("PATH", ""))
-    clang = [tool(llvm, "clang"), "--target=%s%d" % (triple, API)]
-    if ndk is None:  # (Termux's sysroot has no GLES2 or EGL headers: the Khronos ones in third_party are looked at last)
-        clang += ["-idirafter", "third_party/khronos"]
-
-    shutil.rmtree(os.path.join(work, "apk"), ignore_errors=True)
-    shutil.rmtree(os.path.join(work, "classes"), ignore_errors=True)
-    for d in ("apk/lib/" + lib_dir, "classes", "obj", "res"):
-        os.makedirs(os.path.join(work, d), exist_ok=True)
-
-    gfx, gfx_libs = [], ["-lEGL", "-lGLESv2"]
-    if vulkan:  # the programs' SPIR-V (tools/vkglsl.py) from their sources, by glslangValidator or the NDK's glslc
-        spv = os.path.join(work, "vkgl_spv.c")
-        glslc = shutil.which("glslc") if ndk is None else os.path.join(ndk, "shader-tools", host, "glslc" + (".exe" if WIN else ""))
-        if not shutil.which("glslangValidator") and glslc and os.path.isfile(glslc):
-            env["VKGLSL_CC"] = glslc
-        newest = max([os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, "tools", "vkprogs", "*"))] + [os.path.getmtime(os.path.join(ROOT, "tools", "vkglsl.py"))])
-        if not os.path.exists(spv) or os.path.getmtime(spv) < newest:
-            say("the programs to SPIR-V...")
-            run([sys.executable, os.path.join(ROOT, "tools", "vkglsl.py"), "table", os.path.join(ROOT, "tools", "vkprogs"), spv], env=env)
-        gfx = ["-DWMMT_VK", "platform/android/vkgl.c", os.path.relpath(spv, ROOT)]
-        gfx_libs = [sys_lib + "/libvulkan.so" if ndk is None else "-lvulkan"]  # (Termux's own libvulkan is another loader, with another soname)
-
     sys.path.insert(0, os.path.join(ROOT, "tools", "recomp"))
     import mkrcfn  # (src/phys/rc_fn.h: the physics functions the port overrides, found by name in phys_rc.c)
     mkrcfn.ensure(ROOT)
@@ -286,7 +324,188 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
             raise SystemExit("compiling failed: %s\n  Its own message is just above." % ", ".join(bad))
         open(key_file, "w", encoding="utf-8").write(key)
     run(clang + ["-shared"] + objs + [phys_o, "-o", so,
-         "-landroid"] + gfx_libs + ["-laaudio", "-llog", sys_lib + "/libz.so" if ndk is None else "-lz", "-lm", "-Wl,-z,max-page-size=16384"], env=env)
+         "-landroid"] + gfx_libs + ["-laaudio", "-llog", sys_lib + "/libz.so" if termux else "-lz", "-lm", "-Wl,-z,max-page-size=16384"], env=env)
+    return so
+
+
+def build_prebuilt(sdk, out_apk, pkg, embed, keystore, work, icon, lite=False, jobs=None):
+    """the app from the ready-made parts (PREBUILT): clang for the game, Python for the rest"""
+    import gzip
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import apkpack
+    for f in ("src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"):
+        if not os.path.isfile(os.path.join(ROOT, f)):
+            raise SystemExit("missing %s: run `python build.py gensrc <your game folder>` first (the generated sources)" % f)
+    try:
+        import cryptography  # noqa: F401
+    except ImportError:
+        raise SystemExit("the app is signed with Python's cryptography package: " +
+                         ("pkg install python-cryptography" if TERMUX else "pip install cryptography"))
+    env = dict(os.environ)
+    if sdk:  # (a PC: the NDK's clang)
+        ndk = os.path.join(sdk, "ndk", latest(os.path.join(sdk, "ndk")))
+        host = latest(os.path.join(ndk, "toolchains", "llvm", "prebuilt"))
+        clang = [tool(os.path.join(ndk, "toolchains", "llvm", "prebuilt", host, "bin"), "clang"), "--target=aarch64-linux-android%d" % API]
+        termux = False
+    else:
+        clang = [tool(None, "clang"), "--target=aarch64-linux-android%d" % API, "-idirafter", "third_party/khronos"]
+        termux = True
+    for d in ("apk/lib/arm64-v8a", "obj"):
+        os.makedirs(os.path.join(work, d), exist_ok=True)
+    spv = os.path.join(work, "vkgl_spv.c")
+    text = gzip.open(os.path.join(PREBUILT, "vkgl_spv.c.gz")).read()
+    if not os.path.isfile(spv) or open(spv, "rb").read() != text:
+        open(spv, "wb").write(text)
+    gfx = ["-DWMMT_VK", "platform/android/vkgl.c", os.path.relpath(spv, ROOT)]
+    so = compile_native(clang, termux, work, gfx, ["/system/lib64/libvulkan.so" if termux else "-lvulkan"], env, lite, "arm64", jobs)
+
+    say("packing...")
+    if not icon:
+        icon = os.path.join(ROOT, "output", "data", "icon", "Icon-76@2x.png")
+        icon = icon if os.path.isfile(icon) else None  # (the prebuilt resources already hold the plain placeholder)
+    mips = {}
+    if icon:
+        from PIL import Image
+        im = icon_picture(icon)
+        for density, n in ICON_DENSITIES:
+            b = io.BytesIO()
+            im.resize((n, n), Image.LANCZOS).save(b, "PNG", optimize=True)
+            mips[density] = b.getvalue()
+    base = os.path.join(work, "base.apk")
+    with zipfile.ZipFile(os.path.join(PREBUILT, "res-%s.ap_" % pkg)) as zr, zipfile.ZipFile(base, "w") as z:
+        for info in zr.infolist():
+            m = re.match(r"res/mipmap-(\w+?)(-v\d+)?/icon\.png$", info.filename)
+            data = mips.get(m.group(1)) if m else None
+            tmp = os.path.join(work, "entry.tmp")
+            open(tmp, "wb").write(data if data is not None else zr.read(info.filename))
+            apkpack.add_aligned(z, tmp, info.filename, stored=info.compress_type == zipfile.ZIP_STORED)
+            os.remove(tmp)
+        apkpack.add_aligned(z, os.path.join(PREBUILT, "classes.dex"), "classes.dex", stored=False)
+        apkpack.add_aligned(z, so, "lib/arm64-v8a/libwmmt.so", stored=True, align=apkpack.PAGE)
+        if embed:
+            say("putting the game's data inside (%s)..." % embed)
+            n = 0
+            for f, arc in embed_files(embed):
+                apkpack.add_aligned(z, f, arc, stored=False, level=1)
+                n += 1
+                if n % 500 == 0:
+                    say("  %d files..." % n)
+    size = os.path.getsize(base)
+    if size >= 4 * 1024 ** 3 - 1:
+        raise SystemExit("the APK would be %.1f GB; Android's signature format allows under 4 GB" % (size / 1024 ** 3))
+    keystore = keystore or os.path.join(ROOT, ".super3dx", "android", "debug.keystore")  # (the same key as the SDK path: updates install over)
+    os.makedirs(os.path.dirname(os.path.abspath(out_apk)), exist_ok=True)
+    say("signing...")
+    apkpack.sign(base, out_apk, keystore, say=say, aligned=True)
+    os.remove(base)
+    say("built %s (%.0f MB)" % (out_apk, os.path.getsize(out_apk) / 1e6))
+    return out_apk
+
+
+# the arcade game's own data (the Japan and Export versions' data folders) that the port's converted data never has, by its path in the data folder:
+# copied into a build's data folder by hand it doubled the APK past Android's 4 GB ("the APK would be 4.0 GB"), and the game does not read it.
+# (The port's music is flat in sound/bgm, its sound effects at the top of sound/; the arcade's are in the folders below.)
+ARCADE_ONLY = {"anime", "anime-cn", "anime-us", "audio.lua", "car", "car_height.lua", "car_light.lua", "car_list.lua", "car_list2.lua", "car_sample.lua",
+               "changewheel", "characar", "clipplane", "config.lua", "config.lua.original", "coursearrow", "effect", "effect_config.lua", "fukuoka",
+               "game_config.lua", "graphic", "hakone", "lua_common", "map_list.lua", "menu", "menu3d", "minimap", "movie", "movie-cn", "movie-us", "nagoya",
+               "oosaka", "orvis.lua", "other_stage", "othercar", "otherlight", "shader", "sprite", "sprite-cn", "sprite-us", "stage_common",
+               "stage_load_pre.lua", "system", "target", "test", "tokyo", "wheel", "wheel_list.lua",
+               "sound/race_se", "sound/system_se", "sound/bgm/attract", "sound/bgm/maxi1", "sound/bgm/maxi2", "sound/bgm/maxi3", "sound/bgm/maxi3dx",
+               "sound/bgm/maxi3plus", "sound/bgm/r", "sound/bgm/test", "carconfig/yt_DummyArgs.txt"}
+
+
+def embed_files(embed):
+    """(path, name in the APK) of the data folder's files that go inside the app: not the saves, the PC's movies and logs, or the arcade's own
+    files copied into it (ARCADE_ONLY)"""
+    skip_dirs = {"save", "save-run"}
+    arcade = 0
+    for dp, dn, fn in os.walk(embed):
+        rel = os.path.relpath(dp, embed).replace(os.sep, "/")
+        at = lambda name: name if rel == "." else rel + "/" + name
+        for d in [d for d in dn if at(d) in ARCADE_ONLY]:
+            arcade += sum(len(f) for _, _, f in os.walk(os.path.join(dp, d)))
+        dn[:] = sorted(d for d in dn if d not in skip_dirs and at(d) not in ARCADE_ONLY)
+        for f in sorted(fn):
+            if at(f) in ARCADE_ONLY:
+                arcade += 1
+                continue
+            if f.endswith((".wmv", ".log", ".part")):
+                continue
+            # Android uses bgm.c (.ogg) rather than MediaPlayer (.m4a); skip duplicate .m4a when .ogg exists
+            if f.endswith(".m4a") and os.path.isfile(os.path.join(dp, f[:-4] + ".ogg")):
+                continue
+            full = os.path.join(dp, f)
+            yield full, "assets/wmmt/" + at(f)
+    if arcade:
+        say("  left out %d files of the arcade game's own that are in %s (the game does not use them: they can be deleted)" % (arcade, embed))
+
+
+def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keystore=None, work=None, jobs=None, android_jar=None, icon=None, lite=False, abi="arm64",
+          prebuilt=None):
+    if abi not in ABIS:
+        raise SystemExit("unknown --abi %s (arm64 or armv7)" % abi)
+    pkg = pkg or ("com.furahan.fura3dxplus.lite" if lite else "com.furahan.fura3dxplus")
+    label = label or ("Fura3DXPlus Lite" if lite else "Fura3DXPlus")
+    triple, lib_dir, cpu_flags, sys_lib = ABIS[abi]
+    if abi == "armv7" and vulkan:
+        say("armv7: OpenGL ES (the 32-bit build has no Vulkan path)")
+        vulkan = False
+    work = work or os.path.join(ROOT, "build", ("android-lite" if lite else "android") + ("" if abi == "arm64" else "-" + abi))
+    if icon:
+        icon_picture(icon)  # (a picture that will not do: said now, not after the compile)
+        say("app icon: " + icon)
+    if prebuilt is None:  # (on the phone, whenever they fit; on a PC when asked for)
+        prebuilt = TERMUX and not sdk
+    if prebuilt and not prebuilt_ok(pkg, label, vulkan):
+        if TERMUX and not sdk and not (shutil.which("aapt2") and shutil.which("d8")):
+            raise SystemExit("this app (%s, %s) needs the Android tools: the ready-made parts are for %s only.\n"
+                             "  Use one of those, or run: pkg install aapt2 apksigner d8 openjdk-17 shaderc" %
+                             (pkg, label, " / ".join("--pkg %s" % k for k in PREBUILT_APPS)))
+        say("(the ready-made Android parts do not fit this build: made with the Android tools)")
+        prebuilt = False
+    if prebuilt:
+        return build_prebuilt(sdk, out_apk, pkg, embed, keystore, work, icon, lite, jobs)
+    if TERMUX and not sdk:  # (the tools came with `pkg install`: no SDK folder, no NDK; the platform's android.jar is a download)
+        bt = plat = ndk = host = llvm = None
+        android_jar = android_jar or os.environ.get("ANDROID_JAR") or os.path.join(ROOT, ".super3dx", "android", "android.jar")
+        if not os.path.isfile(android_jar):
+            fetch_android_jar(android_jar)
+    else:
+        bt = os.path.join(sdk, "build-tools", latest(os.path.join(sdk, "build-tools")))
+        plat = os.path.join(sdk, "platforms", latest(os.path.join(sdk, "platforms")))
+        ndk = os.path.join(sdk, "ndk", latest(os.path.join(sdk, "ndk")))
+        host = latest(os.path.join(ndk, "toolchains", "llvm", "prebuilt"))
+        llvm = os.path.join(ndk, "toolchains", "llvm", "prebuilt", host, "bin")
+        if vkey(os.path.basename(bt)) < [35]:
+            raise SystemExit("build-tools %s is too old: zipalign -P needs 35 or newer" % os.path.basename(bt))
+        android_jar = os.path.join(plat, "android.jar")
+    for f in ("src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"):
+        if not os.path.isfile(os.path.join(ROOT, f)):
+            raise SystemExit("missing %s: run `python build.py gensrc <your game folder>` first (the generated sources)" % f)
+    env = dict(os.environ, JAVA_HOME=jdk, PATH=os.path.join(jdk, "bin") + os.pathsep + os.environ.get("PATH", ""))
+    clang = [tool(llvm, "clang"), "--target=%s%d" % (triple, API)]
+    if ndk is None:  # (Termux's sysroot has no GLES2 or EGL headers: the Khronos ones in third_party are looked at last)
+        clang += ["-idirafter", "third_party/khronos"]
+
+    shutil.rmtree(os.path.join(work, "apk"), ignore_errors=True)
+    shutil.rmtree(os.path.join(work, "classes"), ignore_errors=True)
+    for d in ("apk/lib/" + lib_dir, "classes", "obj", "res"):
+        os.makedirs(os.path.join(work, d), exist_ok=True)
+
+    gfx, gfx_libs = [], ["-lEGL", "-lGLESv2"]
+    if vulkan:  # the programs' SPIR-V (tools/vkglsl.py) from their sources, by glslangValidator or the NDK's glslc
+        spv = os.path.join(work, "vkgl_spv.c")
+        glslc = shutil.which("glslc") if ndk is None else os.path.join(ndk, "shader-tools", host, "glslc" + (".exe" if WIN else ""))
+        if not shutil.which("glslangValidator") and glslc and os.path.isfile(glslc):
+            env["VKGLSL_CC"] = glslc
+        newest = max([os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, "tools", "vkprogs", "*"))] + [os.path.getmtime(os.path.join(ROOT, "tools", "vkglsl.py"))])
+        if not os.path.exists(spv) or os.path.getmtime(spv) < newest:
+            say("the programs to SPIR-V...")
+            run([sys.executable, os.path.join(ROOT, "tools", "vkglsl.py"), "table", os.path.join(ROOT, "tools", "vkprogs"), spv], env=env)
+        gfx = ["-DWMMT_VK", "platform/android/vkgl.c", os.path.relpath(spv, ROOT)]
+        gfx_libs = [sys_lib + "/libvulkan.so" if ndk is None else "-lvulkan"]  # (Termux's own libvulkan is another loader, with another soname)
+
+    so = compile_native(clang, ndk is None, work, gfx, gfx_libs, env, lite, abi, jobs)
 
     say("the Java side...")
     classes = os.path.join(work, "classes")
@@ -312,17 +531,10 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
     tv_banner(icon, label or ("Fura3DXPlus Lite" if lite else "Fura3DXPlus"), os.path.join(work, "res"))
     res_zip = os.path.join(work, "res.zip")
     run([tool(bt, "aapt2"), "compile", "--dir", os.path.join(work, "res"), "-o", res_zip], env=env)
-    manifest = os.path.join(ROOT, "platform", "android", "AndroidManifest.xml")
-    pkg = pkg or ("com.furahan.fura3dxplus.lite" if lite else "com.furahan.fura3dxplus")
-    label = label or ("Fura3DXPlus Lite" if lite else "Fura3DXPlus")
-    text = open(manifest, encoding="utf-8").read()
-    text = text.replace('package="com.wmmt.port"', 'package="%s"' % pkg).replace('android:name=".MainActivity"', 'android:name="com.wmmt.port.MainActivity"')
-    text = re.sub(r'android:label="[^"]*"', 'android:label="%s"' % label, text)
-    manifest = os.path.join(work, "AndroidManifest.xml")
-    open(manifest, "w", encoding="utf-8").write(text)
+    manifest = app_manifest(pkg, label, work)
     base = os.path.join(work, "base.apk")
     run([tool(bt, "aapt2"), "link", "-o", base, "-I", android_jar, "--manifest", manifest, "--min-sdk-version", str(API), "--target-sdk-version", "33",
-         "--version-code", "18", "--version-name", "1.3.5-fura", res_zip], env=env)
+         "--version-code", VERSION_CODE, "--version-name", VERSION_NAME, res_zip], env=env)
 
     say("packing...")
     with zipfile.ZipFile(base, "a") as z:  # (the library stored, not deflated: it is mapped from the apk as it is, page-aligned by zipalign)
@@ -330,21 +542,12 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
         z.write(so, "lib/%s/libwmmt.so" % lib_dir, zipfile.ZIP_STORED)
         if embed:
             say("putting the game's data inside (%s)..." % embed)
-            skip_dirs = {"save", "save-run"}
             n = 0
-            for dp, dn, fn in os.walk(embed):
-                dn[:] = [d for d in dn if d not in skip_dirs]
-                for f in fn:
-                    if f.endswith((".wmv", ".log", ".part")):
-                        continue
-                    # Android uses bgm.c (.ogg) rather than MediaPlayer (.m4a); skip duplicate .m4a when .ogg exists
-                    if f.endswith(".m4a") and os.path.isfile(os.path.join(dp, f[:-4] + ".ogg")):
-                        continue
-                    full = os.path.join(dp, f)
-                    z.write(full, "assets/wmmt/" + os.path.relpath(full, embed).replace(os.sep, "/"), zipfile.ZIP_DEFLATED, compresslevel=1)
-                    n += 1
-                    if n % 500 == 0:
-                        say("  %d files..." % n)
+            for full, arc in embed_files(embed):
+                z.write(full, arc, zipfile.ZIP_DEFLATED, compresslevel=1)
+                n += 1
+                if n % 500 == 0:
+                    say("  %d files..." % n)
     size = os.path.getsize(base)
     if size >= 4 * 1024 ** 3 - 1:
         raise SystemExit("the APK would be %.1f GB; Android's signature format allows under 4 GB" % (size / 1024 ** 3))
@@ -389,7 +592,15 @@ def main():
     ap.add_argument("--android-jar", help="Termux only: the Android platform's android.jar (downloaded to .super3dx/android/ when not given)")
     ap.add_argument("--lite", action="store_true", help="build Fura3DXPlus Lite (100%% vanilla Super3DX+ + platform/net fixes)")
     ap.add_argument("--abi", choices=sorted(ABIS), default="arm64", help="arm64 (default) or armv7 (32-bit phones, Android TV boxes; OpenGL ES)")
+    ap.add_argument("--prebuilt", action="store_true", help="use the ready-made parts (platform/android/prebuilt) on a PC too: only the NDK is needed")
+    ap.add_argument("--make-prebuilt", action="store_true", help="remake platform/android/prebuilt (a PC with the SDK and a JDK)")
+    if "--make-prebuilt" in sys.argv:
+        sys.argv.append("--out=-")
     a = ap.parse_args()
+    if a.make_prebuilt:
+        return make_prebuilt(a.sdk, a.jdk)
+    if a.prebuilt:
+        return build(a.sdk, a.jdk, a.out, a.pkg, a.label, a.embed, not a.novk, a.keystore, icon=a.icon, lite=a.lite, abi=a.abi, prebuilt=True)
     if TERMUX and not a.jdk:
         a.jdk = os.environ.get("JAVA_HOME") or os.path.join(os.environ["PREFIX"], "lib", "jvm", "java-17-openjdk")
     if not a.jdk or (not a.sdk and not TERMUX):

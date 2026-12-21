@@ -58,6 +58,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_FAKE_AMD=1` | (Windows) act as if the card were an AMD one: the player starts again on ANGLE, and the new log (the old one is `log-prev.txt`) says "ANGLE chosen automatically". No effect now: every card starts on ANGLE, and one asked onto the driver's own OpenGL ES is not checked |
 | `MT3DX_NOREADY=1` | a `MT3DX_VSAUTO=join` player does not click READY |
 | `MT3DX_CALLTEST=km` | show the "Remaining km" callout (3 or 5) at a race's start and again every 4 s |
+| `MT3DX_DRAG=<s>:<x>,<y>,<x2>,<y2>;...` | a left-button drag (a swipe) from one place to the other at those seconds, in window pixels (a hidden window is 1600x1200): the long option lists scroll by it |
 | `MT3DX_AUTODRIVE=1` `MT3DX_AUTODRIVE_KMH=n` | hold the accelerator in a race (below n km/h) |
 | `WMMT_PILOT=1` `WMMT_PILOT_BIAS=x` `WMMT_PILOT_LOG=1` | the arcade's own pilot steers (with `MT3DX_AUTODRIVE`); BIAS adds a steady steering offset (about -0.05 or 0.05) to hug a lane and clear the centre dividers; LOG prints the pilot's numbers every 2 s |
 | `MT3DX_FR_MAP=<map>[,<spawn>[,<night>]]` | with `MT3DX_GOTO=60` (Open Free Roam), launch that map once: 0..4 the stock cities, 5.. the DLC maps in the DLC MAPS order; spawn is the pack's spawn index |
@@ -80,6 +81,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_TIMER=0\|1` | TIME LIMIT for this run, GAMEPLAY's and versus' own (0: the time held at 999; a versus host's goes to every player: the log's `race: TIME LIMIT off`) |
 | `MT3DX_ALLOUT=0\|1`, `MT3DX_VSTRAFFIC=n` | a versus host's GO ALL OUT; its traffic: 0 none, 1 ARCADE, 2 LIGHT, 3 NORMAL, 4 HEAVY, 5 EXTREME (every player's log has `versus: no traffic` or `versus: traffic density`) |
 | `MT3DX_VSKM=n` | a versus race of n km (short, to test the flow) |
+| `MT3DX_VS_LOADSLOW=<s>` | this machine loads a versus race s seconds late, so the others wait for it (`tools/test/vs2.ps1 -Client 'MT3DX_VS_LOADSLOW=5'`) |
 | `MT3DX_NETLOG=1`, `MT3DX_NET_LAG=ms` | the netcode's measurements; an artificial lag on received packets |
 
 ## Versus on one PC
@@ -222,3 +224,17 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 | S1 | All | On a DLC track, pause and RESTART (or use the road reset) mid-race, then finish | The result page's top speed is what you really reached, never `999` |
 | S2 | All | Fresh start, drive a DLC map with a rival's own car (Blackbird) | The car sits level and drives; no crash |
 
+
+### Upstream 1.3.1 sync (`v1.3.6`)
+
+| # | Platform | Step | Expected output |
+|---|---|---|---|
+| V1 | All | Main menu, choose EXTRAS, then CAR VIEWER | The disc and list show; a car is drawn on its background; BACK returns |
+| V2 | PC | In the car viewer, right-drag and turn the mouse wheel | The car turns / moves and zooms |
+| V3 | Switch, Android | In the car viewer, drag and tap the buttons | Every button answers touch; the pad / remote reaches all of them |
+| V4 | All | OPTIONS > GRAPHICS and GAMEPLAY, move to the last row; on touch, swipe the list | The list scrolls; every row is reachable; the scroll bar and arrows show |
+| V5 | All | Local Multi setup, Lab and Free Roam setup: move to the last row | The list scrolls to it; a tap picks the row shown |
+| V6 | All | GRAPHICS > RACE WHEELS off and on, then race | The arcade's wheels, or the detailed ones |
+| V7 | 2 devices | In a lobby, the host opens a player's `...` menu: MAKE HOST, then KICK | The host moves and the lobby stays; the kicked player leaves; ping shows on each row |
+| V8 | PC | `./card-import.sh` with a YACardEmu card, on a copy of `output/save/` | The car appears in the chosen save slot |
+| V9 | Android phone | `bash setup-termux.sh` in Termux (and with `--lite`) | The APK builds, installs beside nothing else, and starts |

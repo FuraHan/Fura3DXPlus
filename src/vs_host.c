@@ -18,7 +18,8 @@
 #endif
 #include "stun.h"
 
-enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, PING, PONG, REFUSED /* (u8 why: net.h NET_REFUSED_*) */, PUNCH /* (to a joiner's router: taken for nothing) */ };
+enum { HELLO = 1, LOBBY, START, GO, RACE, BYE, DISCOVER, OFFER, CLOSED, PING, PONG, REFUSED /* (u8 why: net.h NET_REFUSED_*) */, PUNCH /* (to a joiner's router: taken for nothing) */, RACEZ /* (RACE with the car link packet deflated: net.c) */,
+       MOVE /* (the game moving to another player's machine: vs_host_handoff) */, CODE /* (that player's new game's room code, to the host) */ };
 #define BANS 16
 #define TIMEOUT 6.0
 #define TIMEOUT_RACING 20.0 /* a player loading or racing (status 1), or in PRACTICE (13, its own race's loading): its device may stall a while at the start */
@@ -42,6 +43,7 @@ typedef struct {
   int profile_len;
   double seen;
   int raced; /* its race packets are coming: a silence of TIMEOUT_RACED is its leaving (not a slow start) */
+  int loaded; /* it has said LOADED since the GO (it may say 1 again a frame later, racing) */
 } player;
 
 static struct {
@@ -70,6 +72,15 @@ static struct {
   double stun_at;
   addr punch[PUNCHES];
   double punch_until[PUNCHES], punch_at;
+  /* the hand-off (vs_host_handoff): stage 1 the next host asked to open its game (MOVE with no code), 2 its room code (or LAN address) sent to
+   * everyone (MOVE with it), -1 no one took it */
+  int move_stage;
+  uint32_t move_to, move_tried[NET_PLAYERS];
+  int move_tries;
+  double move_t0, move_at;
+  unsigned char move_cfg[VS_HOST_MOVE_CFG];
+  int move_cfg_len;
+  char move_code[VS_HOST_MOVE_CODE];
 } H = { .fd = NET_NOFD, .zt_fd = NET_NOFD };
 
 void vs_host_solo(int on) { H.solo = on != 0; }
@@ -123,6 +134,41 @@ static void refuse(int via_zt, const addr *to, int why) {
 
 static void lobby_all(void) {
   for (int i = 0; i < H.n; ++i) lobby_to(i);
+}
+
+/* MOVE: u32 the next host's id, u8 the settings' length, the settings (app.c vs_move_cfg), u8 the code's length, the code ("": open your game and
+ * send its code) */
+static void move_to(int i) {
+  unsigned char b[4 + 4 + 1 + VS_HOST_MOVE_CFG + 1 + VS_HOST_MOVE_CODE];
+  head(b, MOVE);
+  put32(b + 4, H.move_to);
+  b[8] = (unsigned char)H.move_cfg_len;
+  memcpy(b + 9, H.move_cfg, (size_t)H.move_cfg_len);
+  int at = 9 + H.move_cfg_len;
+  const size_t cl = H.move_stage == 2 ? strlen(H.move_code) : 0;
+  b[at] = (unsigned char)cl;
+  memcpy(b + at + 1, H.move_code, cl);
+  send_to(H.p[i].via_zt, &H.p[i].from, b, at + 1 + (int)cl);
+}
+/* the next host: the first player in join order (after this machine's own) not tried yet; 0 none */
+static uint32_t move_next(void) {
+  for (int k = 0; k < H.n; ++k) {
+    int tried = H.p[k].id == H.owner;
+    for (int t = 0; t < H.move_tries; ++t) tried |= H.move_tried[t] == H.p[k].id;
+    if (!tried) return H.p[k].id;
+  }
+  return 0;
+}
+static void move_pick(double now) {
+  H.move_to = move_next();
+  if (!H.move_to) {
+    H.move_stage = -1;
+    fprintf(stderr, "versus host: no player could take the game\n");
+    return;
+  }
+  if (H.move_tries < NET_PLAYERS) H.move_tried[H.move_tries++] = H.move_to;
+  H.move_stage = 1, H.move_t0 = now, H.move_at = 0;
+  fprintf(stderr, "versus host: handing the game to %08x\n", H.move_to);
 }
 
 static void drop(int i) {
@@ -188,7 +234,8 @@ static void got(const unsigned char *b, int len, const addr *from, int via_zt, d
     }
     return;
   }
-  case RACE: {
+  case RACE:
+  case RACEZ: { /* (relayed as they are: the host does not open them) */
     if (len < 5 || len > RACE_PACKET_MAX || i < 0) return;
     uint32_t race = get32(p);
     H.p[i].seen = now, H.p[i].raced = 1;
@@ -201,6 +248,23 @@ static void got(const unsigned char *b, int len, const addr *from, int via_zt, d
         for (int j = 0; j < H.n; ++j)
           if (j != i && H.p[j].id == H.machine[r][k]) send_to(H.p[j].via_zt, &H.p[j].from, b, len + 4);
     }
+    return;
+  }
+  case CODE: { /* u16 the new game's port, u8 the code's length, the code ("": a LAN game: its address as this host sees it) */
+    if (H.move_stage != 1 || i < 0 || H.p[i].id != H.move_to || len < 3 || 3 + p[2] > len || p[2] >= VS_HOST_MOVE_CODE) return;
+    const int port = p[0] | p[1] << 8;
+    if (p[2]) {
+      for (int k = 0; k < p[2]; ++k)
+        if (p[3 + k] < 0x20 || p[3 + k] > 0x7e) return; /* (plain characters only: a code goes into the others' join field) */
+      memcpy(H.move_code, p + 3, p[2]), H.move_code[p[2]] = 0;
+    } else {
+      char ip[16];
+      inet_ntop(AF_INET, &from->a.sin_addr, ip, sizeof ip);
+      if (port < 1 || port > 65535) return;
+      snprintf(H.move_code, sizeof H.move_code, "%s:%d", ip, port);
+    }
+    H.move_stage = 2, H.move_t0 = now, H.move_at = 0;
+    fprintf(stderr, "versus host: %.16s's game is ready: everyone sent to it\n", (const char *)H.p[i].name);
     return;
   }
   case HELLO: {
@@ -252,6 +316,7 @@ static void got(const unsigned char *b, int len, const addr *from, int via_zt, d
     q->from = *from;
     q->via_zt = via_zt;
     q->status = p[4];
+    if (p[4] == VS_HOST_LOADED) q->loaded = 1;
     memcpy(q->name, p + 5, NET_NAME);
     q->profile_len = n;
     memcpy(q->profile, p + 6 + NET_NAME, (size_t)n);
@@ -270,7 +335,7 @@ static void got(const unsigned char *b, int len, const addr *from, int via_zt, d
     int r = (int)(H.race_id % RACES);
     H.race[r] = H.race_id;
     H.machines[r] = H.n;
-    for (int k = 0; k < H.n; ++k) H.machine[r][k] = H.p[k].id, H.p[k].status = 1, H.p[k].raced = 0;
+    for (int k = 0; k < H.n; ++k) H.machine[r][k] = H.p[k].id, H.p[k].status = 1, H.p[k].raced = H.p[k].loaded = 0;
     fprintf(stderr, "versus host: race %u, ramp %d, %d km, %d players\n", H.race_id, H.ramp, H.km, H.n);
     for (int k = 0; k < H.n; ++k) {
       unsigned char g[1024];
@@ -394,6 +459,12 @@ void vs_host_close(void) {
 
 int vs_host_is_open(void) { return H.open; }
 
+int vs_host_loaded(uint32_t id) {
+  for (int k = 0; H.open && k < H.n; ++k)
+    if (H.p[k].id == id) return H.p[k].loaded || H.p[k].raced;
+  return -1;
+}
+
 void vs_host_password(const char *pass) {
   memset(H.pass, 0, sizeof H.pass);
   for (int i = 0; pass && pass[i] && i < NET_PASS; ++i) H.pass[i] = pass[i] >= 'a' && pass[i] <= 'z' ? (char)(pass[i] - 32) : pass[i];
@@ -486,7 +557,7 @@ void vs_host_poll(double now, const char *name) {
   poll_fd(H.zt_fd, 1, now, name);
   int dropped = 0;
   for (int i = H.n - 1; i >= 0; --i)
-    if (now - H.p[i].seen > (H.p[i].status == 1 ? (H.p[i].raced ? TIMEOUT_RACED : TIMEOUT_RACING) : H.p[i].status == 13 ? TIMEOUT_RACING : TIMEOUT)) {
+    if (now - H.p[i].seen > (H.p[i].status == 1 || H.p[i].status == VS_HOST_LOADED ? (H.p[i].raced ? TIMEOUT_RACED : TIMEOUT_RACING) : H.p[i].status == 13 ? TIMEOUT_RACING : TIMEOUT)) {
       fprintf(stderr, "versus host: %.16s timed out\n", (const char *)H.p[i].name);
       memmove(&H.p[i], &H.p[i + 1], sizeof H.p[0] * (size_t)(H.n - i - 1));
       H.n--;
@@ -494,4 +565,38 @@ void vs_host_poll(double now, const char *name) {
     }
   if (dropped) lobby_all();
   traverse(now);
+  /* the hand-off: the next host asked (again every 0.3 s; 10 s without its code, or gone: the one after it), then everyone told its code */
+  if (H.move_stage == 1) {
+    int k = -1;
+    for (int j = 0; j < H.n; ++j)
+      if (H.p[j].id == H.move_to) k = j;
+    if (k < 0 || now - H.move_t0 > 10.0) move_pick(now);
+    else if (now - H.move_at >= 0.3) H.move_at = now, move_to(k);
+  } else if (H.move_stage == 2 && now - H.move_at >= 0.3) {
+    H.move_at = now;
+    for (int j = 0; j < H.n; ++j) move_to(j);
+  }
+}
+
+void vs_host_handoff(uint32_t to, const unsigned char *cfg, int cfg_len, double now) {
+  if (!H.open || H.move_stage > 0) return;
+  H.move_cfg_len = cfg_len < 0 ? 0 : cfg_len > VS_HOST_MOVE_CFG ? VS_HOST_MOVE_CFG : cfg_len;
+  memcpy(H.move_cfg, cfg, (size_t)H.move_cfg_len);
+  H.move_tries = 0;
+  if (to && to != H.owner) {
+    for (int k = 0; k < H.n; ++k)
+      if (H.p[k].id == to) {
+        H.move_to = to, H.move_tried[H.move_tries++] = to;
+        H.move_stage = 1, H.move_t0 = now, H.move_at = 0;
+        fprintf(stderr, "versus host: handing the game to %.16s\n", (const char *)H.p[k].name);
+        return;
+      }
+  }
+  move_pick(now);
+}
+
+int vs_host_handoff_state(char code[VS_HOST_MOVE_CODE], double *since) {
+  if (code) snprintf(code, VS_HOST_MOVE_CODE, "%s", H.move_stage == 2 ? H.move_code : "");
+  if (since) *since = H.move_t0;
+  return H.open ? H.move_stage : 0;
 }

@@ -4,7 +4,7 @@
 ![Release](https://img.shields.io/badge/Release-v1.3.5-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
-**FuraHan's multi-platform experimental feature fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus)** — an unofficial port of *Wangan Midnight Maximum Tune 3DX+* for **Linux, Windows, macOS, Nintendo Switch 1 (`deko3d`), and Android (`arm64-v8a` Vulkan)**, built on top of Super3DX+ (`v1.3.0`) and [Re3DX+](NOTICE.md).
+**FuraHan's multi-platform experimental feature fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus)** — an unofficial port of *Wangan Midnight Maximum Tune 3DX+* for **Linux, Windows, macOS, Nintendo Switch 1 (`deko3d`), and Android (`arm64-v8a` Vulkan)**, built on top of Super3DX+ (`v1.3.1`) and [Re3DX+](NOTICE.md).
 
 > [!IMPORTANT]
 > - **No Copyrighted Assets Included:** This repository contains **source code and build tools only**. No ROMs, arcade dumps, or `menu.bin` files are provided. You must supply your own legal dump of *Wangan Midnight Maximum Tune 3DX+* (Export or Japan).
@@ -24,7 +24,7 @@
 
 ## Features
 
-- **Synced with Super3DX+ v1.2.3:** Gemballa Export support, neon night glow, fog/blur/FOV/mirror options, smooth roof/bumper view + 60 Hz arcade shake, oncoming-lane traffic, stage effects, tail-lamp trails, `SPEED CAMERA FLASH`, Free Drive, Time Attack records, VPN LAN discovery, `VS_BUILD 174`, and audio/visual refinements.
+- **Synced with Super3DX+ v1.3.1:** EXTRAS menu with a car viewer, lobby host hand-off with KICK / MAKE HOST and live ping, arcade race wheels, scrolling option pages, YACardEmu card import (`card-import.sh` / `.bat`), faster setup, on-device Android build in Termux ([`docs/ANDROID_ON_DEVICE.md`](docs/ANDROID_ON_DEVICE.md)), and `VS_BUILD 182`.
 
 ### Exclusive Features in Fura3DXPlus
 
@@ -35,7 +35,7 @@
 - **8 Camera Modes + Stationary Cinematic Cam (`v1.1.0`–`v1.1.1`):** `ARCADE CHASE`, `DYNAMIC CHASE` (`TIGHT`/`BALANCED`/`LOOSE`), NFS-style `ACTION CAM`, `MOUNTED CAM` (wide rear-boom), `DRIFT CAM`, `DRONE CAM` (FPV), adaptive `HOOD CAM` (with rearview mirror & tall-vehicle bounds), and `BUMPER CAM`, plus global `CAMERA DISTANCE` (`V` key) and 4-angle `Stationary Cinematic Cam` (`B` / `SELECT`).
 - **Cross-Platform `.F3DLC` DLC System & Multi-Format Custom BGM:** Toggleable/uninstallable `.F3DLC` ZIP archives and unpacked `manifest.json` packs (`OPTIONS → DLC MANAGER`), native PC file picker, `CUSTOM MUSIC` (`bgm/` folder), and multi-track BGM DLC packs integrated into **BGM sound source** with native zero-dependency `.ogg`, `.flac`, `.mp3`, and `.wav` decoding across Switch, Android, and PC (plus `.m4a`/`.aac`/`.opus`/`.wma` via `ffmpeg` on PC).
 - **Tactical Battle AI & Single-Player `NPC VERSUS`:** Zero-lag Stanley + yaw-rate PD steering controller paired with a 5-layer tactical AI (`EASY`–`ACE`, randomized Smooth/Rough & Aggressive/Calm personalities, slipstream drafting, traffic weaving, stuck escape, and course-accurate WMMT 3DX+ HP meta tuning) playable in 1P **NPC Versus** (from the Local Multi hub) or mixed human/CPU split-screen.
-- **Cross-Platform LAN & Online Versus (PC ↔ Switch ↔ Android):** Wire-compatible `VS_BUILD 174` UDP crossplay with no `ldn_mitm` or Nintendo Switch Online required, Switch `zerotier-nx` dual-socket hosting & `ztnx:ctl` IPC, `<save>/lan_peers.txt` unicast discovery, `vs_server.py` `PING`/`PONG` clock sync, native Switch `swkbd` / Android software keyboard / PC typing & `Ctrl+V` paste, and `AI DRIVER` lobby benchmark mode.
+- **Cross-Platform LAN & Online Versus (PC ↔ Switch ↔ Android):** Wire-compatible `VS_BUILD 182` UDP crossplay with no `ldn_mitm` or Nintendo Switch Online required, Switch `zerotier-nx` dual-socket hosting & `ztnx:ctl` IPC, `<save>/lan_peers.txt` unicast discovery, `vs_server.py` `PING`/`PONG` clock sync, native Switch `swkbd` / Android software keyboard / PC typing & `Ctrl+V` paste, and `AI DRIVER` lobby benchmark mode.
 - **Unified Multi-Platform Setup & Shared `output/` Layout:** Single interactive/CLI builder (`./setup.sh`, `setup.bat`, `python3 setup.py`) that converts shared `output/data/` once and stages Linux, Windows, macOS, Switch `.nro`, and Android `.apk` outputs without duplicating game data.
 
 ---
