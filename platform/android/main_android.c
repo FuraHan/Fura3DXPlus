@@ -190,6 +190,23 @@ static void sync_movie(void) {
 
 /* ---- GL ---- */
 
+/* SCREEN RESOLUTION (issue 127): the window's buffers at a share of the panel, the system's compositor scaling them up; what stayed at the
+ * panel's size whatever the 3D's own scale (the HUD, the picture's last pass, the swapchain's store) is drawn smaller. 100: the panel's own. */
+static void out_geometry(void) {
+  if (!A.window) return;
+  const int pw = A.panel_w > 0 ? A.panel_w : ANativeWindow_getWidth(A.window), ph = A.panel_h > 0 ? A.panel_h : ANativeWindow_getHeight(A.window);
+  if (A.out_pct > 0 && A.out_pct < 100 && pw > 0 && ph > 0) {
+    ANativeWindow_setBuffersGeometry(A.window, (pw * A.out_pct / 100) & ~1, (ph * A.out_pct / 100) & ~1, 0);
+  } else {
+    ANativeWindow_setBuffersGeometry(A.window, 0, 0, 0); /* (the window's own size again) */
+  }
+}
+
+static void touch_scale(void) {
+  A.touch_s = A.panel_w > 0 && A.fb_w > 0 ? (float)A.fb_w / (float)A.panel_w : 1.0f;
+  fprintf(stderr, "screen resolution %d%%: buffers %dx%d on a %dx%d panel\n", A.out_pct > 0 ? A.out_pct : 100, A.fb_w, A.fb_h, A.panel_w, A.panel_h);
+}
+
 #ifdef WMMT_VK
 /* Vulkan (vkgl): the pipelines it made last time from save_dir; the programs it has no SPIR-V
  * for written there too, for the next build */
@@ -227,23 +244,6 @@ static void *loader(void *arg) {
   vkgl_thread_loader();
   app_loader();
   return NULL;
-}
-
-/* SCREEN RESOLUTION (issue 127): the window's buffers at a share of the panel, the system's compositor scaling them up; what stayed at the
- * panel's size whatever the 3D's own scale (the HUD, the picture's last pass, the swapchain's store) is drawn smaller. 100: the panel's own. */
-static void out_geometry(void) {
-  if (!A.window) return;
-  const int pw = A.panel_w > 0 ? A.panel_w : ANativeWindow_getWidth(A.window), ph = A.panel_h > 0 ? A.panel_h : ANativeWindow_getHeight(A.window);
-  if (A.out_pct > 0 && A.out_pct < 100 && pw > 0 && ph > 0) {
-    ANativeWindow_setBuffersGeometry(A.window, (pw * A.out_pct / 100) & ~1, (ph * A.out_pct / 100) & ~1, 0);
-  } else {
-    ANativeWindow_setBuffersGeometry(A.window, 0, 0, 0); /* (the window's own size again) */
-  }
-}
-
-static void touch_scale(void) {
-  A.touch_s = A.panel_w > 0 && A.fb_w > 0 ? (float)A.fb_w / (float)A.panel_w : 1.0f;
-  fprintf(stderr, "screen resolution %d%%: buffers %dx%d on a %dx%d panel\n", A.out_pct > 0 ? A.out_pct : 100, A.fb_w, A.fb_h, A.panel_w, A.panel_h);
 }
 
 /* the surface MainActivity has now (under A.mx): its swapchain, or none */
