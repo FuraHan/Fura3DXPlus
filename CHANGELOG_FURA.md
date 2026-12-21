@@ -5,6 +5,18 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.3.6 (2026-12-21)
+
+### Sync with upstream Super3DX+ v1.3.1
+- **From upstream** (details in [`CHANGELOG.md`](CHANGELOG.md)): EXTRAS menu with a car viewer, lobby host hand-off with KICK / MAKE HOST and live ping, typed lobby passwords, arcade race wheels (`GRAPHICS > RACE WHEELS`), scrolling option pages, YACardEmu card import, faster setup, on-device Android build in Termux.
+- **Fura:** the Termux build and the ready-made Android parts use the Fura app ids, Full and Lite; card import reads the shared `output/` folders.
+- **Crossplay:** `VS_BUILD 182`, as vanilla 1.3.1. Older builds cannot join.
+- **Fixed:** the Android armv7 (OpenGL ES) build did not compile.
+- **Rebuild the data:** `phys.img` and the binary must come from the same conversion.
+- **Tested on Linux only.** Switch, Android and Termux are not hardware-tested.
+
+---
+
 ## v1.3.5 (2026-12-20)
 
 ### Fura DLC Kit, custom map minimap, sky and fog

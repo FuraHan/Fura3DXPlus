@@ -1,0 +1,8 @@
+{
+ "inputs": "4e118b102a3a7c126f1934169fe0542b23a891a406a65b9817e3dfc08d18ba3c",
+ "apps": {
+  "com.furahan.fura3dxplus": "Fura3DXPlus",
+  "com.furahan.fura3dxplus.lite": "Fura3DXPlus Lite"
+ },
+ "version": "1.3.6-fura"
+}
