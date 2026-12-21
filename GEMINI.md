@@ -29,6 +29,4 @@ Read **[`AGENTS.md`](AGENTS.md)** for full project instructions, build commands,
 
 ## Handover Note Rule (mandatory for every agent)
 
-- At the start of every session read **[`HANDOVER.md`](HANDOVER.md)**.
-- Before finishing any session that changes code, tools, data formats or docs, **update `HANDOVER.md`** (update invariants / open items here, and add a new entry at the top of `docs/fura/SESSION_LOG.md`). Never record copyrighted data or private paths.
-- If you delegate to another agent, tell it to follow this same rule.
+Follow the Handover Note Rule in [`AGENTS.md`](AGENTS.md): `HANDOVER.md` and `docs/fura/SESSION_LOG.md` are local files, not in git.

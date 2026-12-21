@@ -36,7 +36,7 @@
 
 **Editions:** one tree builds **Full** (default) and **Lite** (`-DFURA_LITE`; `build.py --lite`, or `setup.py --edition lite`: 100% vanilla Super3DX+ feature set, staged to `output/lite/`, Switch Title ID `0100F4A03D000001`). Any Fura-only feature must be compiled out of Lite (`#ifndef FURA_LITE`); `ai.c`, `dlc.c` and `collide.c` are not built for Lite (inline stubs live in their headers).
 
-**Agent entry points:** `AGENTS.md` (this file, the shared rules) and [`HANDOVER.md`](HANDOVER.md) (project state, invariants and open items; per-session entries in [`docs/fura/SESSION_LOG.md`](docs/fura/SESSION_LOG.md)). [`CLAUDE.md`](CLAUDE.md) and [`GEMINI.md`](GEMINI.md) are thin agent-specific wrappers around them.
+**Agent entry points:** `AGENTS.md` (this file, the shared rules) and `HANDOVER.md` (project state and open items; per-session entries in `docs/fura/SESSION_LOG.md`; both local, not in git). [`CLAUDE.md`](CLAUDE.md) and [`GEMINI.md`](GEMINI.md) are thin agent-specific wrappers around them.
 
 ### Task → read these docs (don't read all of `docs/`)
 
@@ -145,6 +145,21 @@ Never commit copyrighted arcade data or build artifacts:
 
 ## Handover Note Rule (mandatory for every agent)
 
-- At the start of every session read **[`HANDOVER.md`](HANDOVER.md)**.
-- Before finishing any session that changes code, tools, data formats or docs, **update `HANDOVER.md`** (update invariants / open items here, and add a new entry at the top of `docs/fura/SESSION_LOG.md`). Never record copyrighted data or private paths.
+`HANDOVER.md` and `docs/fura/SESSION_LOG.md` are **local, not in git** (both are in `.gitignore`). On a fresh clone they are missing: create them.
+
+- At the start of every session read `HANDOVER.md`, if it exists.
+- Before finishing any session that changes code, tools, data formats or docs, **update `HANDOVER.md`** (project state and open items) and add a new entry at the top of `docs/fura/SESSION_LOG.md`. A new hard invariant goes in this file, under "Hard invariants". Never record copyrighted data or private paths.
 - If you delegate to another agent, tell it to follow this same rule.
+
+---
+
+## Hard invariants (easy to break)
+- Upstream sync is a content sync (unrelated histories): last synced upstream commit `e0aa3bc` (`v1.3.1`). Next time diff from that commit. Upstream's tag names clash with ours: always `git fetch upstream --no-tags`.
+- Fura sprite ids in `menu_extra.bin` are `EX_DISC+30..33` and `EX_TITLE+60..63` (upstream uses the lower ones).
+- STUN / TURN / punch packets go only on the main host socket `H.fd`, never `H.zt_fd`.
+- `output/` is gitignored and is the single shared data/binary tree. Do not commit `output/`, third-party game assets (test maps stay private), `src/*db.h`, `src/spriteids.h`, `src/phys/phys_rc.c`, `*.nro`, `*.apk`.
+- `phys.img` and the binary must come from the same `gensrc` build (else `rc: bad address`).
+- Switch: touch comes from libnx (`main_switch.c`, `WMMT_DK`); renderer is `platform/switch/dkgl.c` (deko3d GLES2 shim). Descriptor limits: `MAX_TEX 16384`, `MAX_SAMPLERS 256` (deduplicated, `dk_tex.samp_id`).
+- `src/phys/rc_fn.h` is generated (`tools/recomp/mkrcfn.py`, game-derived addresses): never commit. A `phys_rc.o` must be rebuilt when `rc_runtime.h` or `rc_fn.h` change (the build scripts check this), or NATIVE custom-map physics silently does nothing.
+- `src/fura_discs_bin.h` is generated (`python3 tools/pack_fura_discs.py --gen-header src/fura_discs_bin.h`) from original PIL art (no arcade content) and tracked. Regenerate if disc/title art changes.
+- Menus: use `menu_in`, `draw_optlist`, touch hitboxes must exist for every custom button (see `docs/dev/UI_REFERENCE.md`).

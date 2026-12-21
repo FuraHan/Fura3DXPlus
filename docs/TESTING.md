@@ -212,7 +212,7 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 |---|---|---|---|
 | M1 | All | Free roam on the sandbox map, drive and turn | The minimap turns with the car; what is on your right in the world is right of the arrow |
 | M2 | All | DLC course `Fura Test Circuit`, drive a lap | The next gate is orange on the map and changes as you pass it |
-| M3 | All | A GTA SA pack (local), drive from Grove Street | GTA SA's radar map lines up with the roads under the car |
+| M3 | All | A large local map pack with its own radar picture, drive from a spawn | The radar map lines up with the roads under the car |
 | M4 | Switch, Android | The same with touch controls on | The window is not covered by a button and the frame rate holds on a big map |
 | F1 | All | A map pack with `fog` and `sky_day` (Kit: **+ fog**) | The fog colour and distance and the pack's sky show; `FOG: OFF` removes the fog |
 | F2 | All | Leave that map and start a city race | The city's own sky and fog are back |

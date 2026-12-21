@@ -17,11 +17,11 @@ The project rules live in the files imported below. Gemini/Antigravity, Claude a
   - `src/menu.h` `PORT_VERSION`
   - `platform/switch/Makefile` `APP_VERSION`
   - `platform/switch/build_switch.py`
-  - the Android `--version-code` / `--version-name` in `platform/android/build_apk.py`
   - the macOS plist in `build.py`
   - `tools/setup_gui/Cargo.toml` + `Cargo.lock` + `src/main.rs`
   - the README badge
   - `docs/fura/ROADMAP.md` + `CHANGELOG_FURA.md`
+  - `VERSION_CODE` / `VERSION_NAME` in `platform/android/build_apk.py`, then `build_apk.py --make-prebuilt` (the prebuilt stamp holds the version)
 - When one file mixes features, split it by hunk:
   - Feed `git diff FILE` through a filter into `git apply --cached --recount -`.
   - Keep any hunk that is only a lone `#endif` / `#else` in the same commit as its `#ifdef`, and check that the `#if` / `#endif` counts of the staged diff balance.
@@ -48,6 +48,7 @@ Use the "Task → docs" table in `AGENTS.md` to pick the 1–3 docs a task needs
 - Keep the binary and `output/data/phys.img` from the same `gensrc`, otherwise you get `rc: bad address`.
 
 ### Handover
+- `HANDOVER.md` and `docs/fura/SESSION_LOG.md` are local, not in git. Never `git add -f` them.
 - At the end of any session that changed code, tools, docs or data formats, add a dated entry at the top of `docs/fura/SESSION_LOG.md` and update `HANDOVER.md`'s invariants / open items, as `AGENTS.md` requires.
 - Durable preferences that aren't project rules go in Claude's memory, not here.
 

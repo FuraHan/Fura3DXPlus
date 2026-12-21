@@ -68,7 +68,7 @@ Audit date: 2026-12-18 (after `v1.3.1`). Numbers were measured on a 16-thread Li
 - **Proposal:**
   - Before the blit, `DkBarrier_Fragments` (the render target is finished).
   - After it, `DkBarrier_Primitives` with `DkInvalidateFlags_Image`, so later draws see the new texels.
-- **Risk:** these full barriers were added as part of the white-texture fix, which is still unverified on hardware ([`HANDOVER.md`](../../HANDOVER.md)). Narrow them only after that fix is confirmed, and compare a `DEBUG_BENCH` run (`build.py switch --debug`, `tools/compare_switch_perf.py`) before and after.
+- **Risk:** these full barriers were added as part of the white-texture fix, which is still unverified on hardware (`HANDOVER.md`, local). Narrow them only after that fix is confirmed, and compare a `DEBUG_BENCH` run (`build.py switch --debug`, `tools/compare_switch_perf.py`) before and after.
 
 ### R2 — Upload barriers (Implemented, always on)
 - **Evidence:** the texture upload path (the buffer-to-image copy used for uploads) ends with `DkBarrier_Full` plus an image, descriptor and L2 invalidate. The big test map has ~6k textures, so that is ~6k pipeline drains during loading.

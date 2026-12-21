@@ -91,3 +91,7 @@ ADMIN-KEY*
 
 # working notes, drafts and players' logs: never committed
 /work/
+
+# local agent notes (not pushed)
+/HANDOVER.md
+/docs/fura/SESSION_LOG.md
