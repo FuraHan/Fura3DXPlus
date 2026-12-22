@@ -238,3 +238,12 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 | V7 | 2 devices | In a lobby, the host opens a player's `...` menu: MAKE HOST, then KICK | The host moves and the lobby stays; the kicked player leaves; ping shows on each row |
 | V8 | PC | `./card-import.sh` with a YACardEmu card, on a copy of `output/save/` | The car appears in the chosen save slot |
 | V9 | Android phone | `bash setup-termux.sh` in Termux (and with `--lite`) | The APK builds, installs beside nothing else, and starts |
+
+### No built-in online server
+
+| # | Platform | Step | Expected output |
+|---|---|---|---|
+| NS1 | All | With a fresh save, turn ONLINE SERVICES on and open CHANGE SERVER | The list is empty; only ADD SERVER and REMOVE SERVER show |
+| NS2 | All | ADD SERVER, type a server's address, choose it; restart the game | It shows ONLINE under its own name and is still [SELECTED] |
+| NS3 | All | REMOVE SERVER on the only server | The list is empty; the menu no longer shows CONNECTED |
+

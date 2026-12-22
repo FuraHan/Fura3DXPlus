@@ -5909,20 +5909,21 @@ static void vs_ascii(char *out, int n, const char *s) {
 }
 
 /* ---- the online services: their switch and the servers to choose from (save_dir/online), each server's check (GET <url>/api/info) ----
- * The file, a line each: "on 0|1", "asked 0|1", "sel N", "server <url> <name>" (the project's own server, the list's first, is not in it), and
- * "official 0": the project's own left out of the list. The game never writes that line itself (REMOVE SERVER cannot take the official server: a
- * player who really wants it gone edits the file), only keeps it; it counts only with another server in the file. "sel" counts the official one. */
-#define ONLINE_OFFICIAL_NAME "Super3DX+ Official Server"
-#define ONLINE_OFFICIAL_URL "https://super3dx-server.super3dx-server.workers.dev" /* (server/: MT3DX_ONLINE_URL gives another for a test) */
+ * The file, a line each: "on 0|1", "asked 0|1", "sel N" (1: the first server line; 0 is an older file's built-in server, gone now) and
+ * "server <url> <name>". No server is built in: each one is added by address. */
 static void online_load(void) {
   menu_state *m = &G.menu;
   const char *ou = getenv("MT3DX_ONLINE_URL");
-  m->srv.n = 1, m->srv.sel = 0, m->srv.on = 0, m->srv.asked = 0;
+  m->srv.n = 0, m->srv.sel = 0, m->srv.on = 0, m->srv.asked = 0;
   m->srv.vs = m->srv.gb = m->srv.ta = 1;
   m->srv.off = 0, m->srv.list_s = 30, m->srv.refresh_s = 5, m->srv.lobby_s = 30, m->srv.link_s = 20; /* (until a server says otherwise) */
-  snprintf(m->srv.list[0].name, sizeof m->srv.list[0].name, "%s", ONLINE_OFFICIAL_NAME);
-  snprintf(m->srv.list[0].url, sizeof m->srv.list[0].url, "%s", ou ? ou : ONLINE_OFFICIAL_URL);
-  m->srv.list[0].state = m->srv.list[0].url[0] ? MENU_SRV_CHECK : MENU_SRV_NONE;
+  memset(m->srv.list, 0, sizeof m->srv.list);
+  if (ou && ou[0]) { /* (a test's server, first in the list) */
+    snprintf(m->srv.list[0].name, sizeof m->srv.list[0].name, "%s", ou);
+    snprintf(m->srv.list[0].url, sizeof m->srv.list[0].url, "%s", ou);
+    m->srv.list[0].state = MENU_SRV_CHECK;
+    m->srv.n = 1;
+  }
   http_set_build(VS_BUILD); /* (sent with every request: a server too new for this game says so, gate_frame) */
   m->srv.has_net = getenv("MT3DX_NO_NET") ? 0 : net_has_network();
   char path[1200], line[200];
@@ -5933,8 +5934,7 @@ static void online_load(void) {
     while (fgets(line, sizeof line, f)) {
       line[strcspn(line, "\r\n")] = 0;
       int v, vm[3];
-      if (sscanf(line, "official %d", &v) == 1) m->srv.no_official = v == 0;
-      else if (sscanf(line, "on %d", &v) == 1) m->srv.on = v != 0;
+      if (sscanf(line, "on %d", &v) == 1) m->srv.on = v != 0;
       else if (sscanf(line, "asked %d", &v) == 1) m->srv.asked = v != 0;
       else if (sscanf(line, "modes %d %d %d", &vm[0], &vm[1], &vm[2]) == 3) m->srv.vs = vm[0] != 0, m->srv.gb = vm[1] != 0, m->srv.ta = vm[2] != 0; /* (a build before it leaves the line out: all on) */
       else if (sscanf(line, "sel %d", &v) == 1) sel = v;
@@ -5946,17 +5946,11 @@ static void online_load(void) {
         snprintf(m->srv.list[i].url, sizeof m->srv.list[i].url, "%s", url);
         snprintf(m->srv.list[i].name, sizeof m->srv.list[i].name, "%s", used ? line + 7 + used : url);
         m->srv.list[i].state = MENU_SRV_CHECK;
+        if (ou && !strcmp(url, ou)) continue;
       }
     }
     fclose(f);
-    m->srv.sel = sel >= 0 && sel < m->srv.n ? sel : 0;
-    if (m->srv.no_official && m->srv.n > 1) { /* (the official one out: the others move up) */
-      memmove(&m->srv.list[0], &m->srv.list[1], sizeof m->srv.list[0] * (size_t)(m->srv.n - 1));
-      m->srv.n--;
-      m->srv.sel = m->srv.sel > 0 ? m->srv.sel - 1 : 0;
-    } else {
-      m->srv.no_official = 0;
-    }
+    m->srv.sel = sel >= 1 && sel <= m->srv.n ? sel - 1 : 0;
   }
   if (getenv("MT3DX_ONLINE")) m->srv.on = atoi(getenv("MT3DX_ONLINE")) != 0, m->srv.asked = 1; /* (a test's) */
   if (!m->srv.vs && !m->srv.gb && !m->srv.ta) m->srv.on = 0, m->srv.vs = m->srv.gb = m->srv.ta = 1; /* (none of them: the services off, as the screen makes it) */
@@ -5972,9 +5966,8 @@ static void online_save(void) {
   snprintf(tmp, sizeof tmp, "%s.tmp", path);
   FILE *f = fopen(tmp, "w");
   if (!f) return;
-  fprintf(f, "on %d\nasked %d\nsel %d\nmodes %d %d %d\n", m->srv.on, m->srv.asked, m->srv.sel + (m->srv.no_official ? 1 : 0), m->srv.vs, m->srv.gb, m->srv.ta);
-  if (m->srv.no_official) fprintf(f, "official 0\n");
-  for (int i = m->srv.no_official ? 0 : 1; i < m->srv.n; ++i) fprintf(f, "server %s %s\n", m->srv.list[i].url, m->srv.list[i].name);
+  fprintf(f, "on %d\nasked %d\nsel %d\nmodes %d %d %d\n", m->srv.on, m->srv.asked, m->srv.sel + 1, m->srv.vs, m->srv.gb, m->srv.ta);
+  for (int i = 0; i < m->srv.n; ++i) fprintf(f, "server %s %s\n", m->srv.list[i].url, m->srv.list[i].name);
   const int bad = ferror(f);
   fclose(f);
   if (bad) {
@@ -6241,7 +6234,7 @@ static void online_frame(void) {
     char game[24] = "", name[40] = "";
     if (r == 1 && st == 200 && json_str(body, "game", game, sizeof game) && !strcmp(game, "super3dx")) {
       m->srv.list[i].state = MENU_SRV_ONLINE;
-      if (i > 0 && json_str(body, "name", name, sizeof name) && name[0] && strcmp(name, m->srv.list[i].name)) { /* (an added server: its own name) */
+      if (json_str(body, "name", name, sizeof name) && name[0] && strcmp(name, m->srv.list[i].name)) { /* (the server's own name) */
         snprintf(m->srv.list[i].name, sizeof m->srv.list[i].name, "%s", name);
         m->srv.changed = 1;
       }

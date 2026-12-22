@@ -13729,16 +13729,17 @@ static void servers_step(menu_state *m, const menu_in *in) {
     m->srv.caret = m->srv.sel_a = -1, m->srv.drag = 0;
     m->srv.key = 0;
     m->srv.note[0] = 0;
-  } else { /* REMOVE SERVER: the one last on the cursor (not the project's own) */
-    const int k = m->srv.pick, first = m->srv.no_official ? 0 : 1; /* (the official server: never from here; "official 0" in the file hides it) */
-    if (k < first || k >= n || n <= 1) {
+  } else { /* REMOVE SERVER: the one last on the cursor */
+    const int k = m->srv.pick;
+    if (k < 0 || k >= n) {
       snd_menu(SND_CANCEL);
-      snprintf(m->srv.note, sizeof m->srv.note, k == 0 && !m->srv.no_official ? "THE OFFICIAL SERVER CANNOT BE REMOVED" : n <= 1 && k == 0 ? "THE LAST SERVER CANNOT BE REMOVED" : "CHOOSE A SERVER IN THE LIST FIRST");
+      snprintf(m->srv.note, sizeof m->srv.note, "CHOOSE A SERVER IN THE LIST FIRST");
       return;
     }
     snd_menu(SND_CANCEL);
     memmove(&m->srv.list[k], &m->srv.list[k + 1], sizeof m->srv.list[0] * (size_t)(n - 1 - k));
     m->srv.n--;
+    memset(&m->srv.list[m->srv.n], 0, sizeof m->srv.list[0]); /* (callers read list[sel].url: empty, not the removed one) */
     if (m->srv.sel == k) m->srv.sel = 0;
     else if (m->srv.sel > k) m->srv.sel--;
     m->srv.pick = k - 1;

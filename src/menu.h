@@ -342,8 +342,7 @@ typedef struct {
     int vs, gb, ta; /* ONLINE SERVICES SETTINGS: online versus (the lobby browser, PUBLIC games, the server's help through routers), online Ghost VS battles,
                      * online time attack records; each only while ONLINE SERVICES is on (MENU_SRV_VS/GB/TA). All three off turns the services off; turning
                      * them on turns all three on */
-    int n, sel;    /* the servers (0: the project's own, always there), the one used */
-    int no_official; /* the file's "official 0" (only by editing it: the game never removes it): the project's own left out, list[0] another */
+    int n, sel;    /* the servers (none built in; 0 until one is added), the one used */
     struct {
       char name[40], url[72];
       int state;   /* MENU_SRV_* */
