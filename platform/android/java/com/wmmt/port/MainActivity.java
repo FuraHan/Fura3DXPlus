@@ -25,6 +25,8 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.LinearLayout;
+import android.widget.Button;
 import android.widget.Toast;
 import android.widget.VideoView;
 
@@ -90,6 +92,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
     gravity = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
     if (needsInstall(data)) installData(data);
+    else if (!embedded() && !new File(data, "menu.bin").isFile()) askForData(data);
     else startGame();
   }
 
@@ -103,11 +106,15 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     try { return "apk " + getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime; } catch (Exception e) { return "apk"; }
   }
 
-  private boolean needsInstall(File data) {
+  private boolean embedded() {
     try {
       String[] top = getAssets().list("wmmt");
-      if (top == null || top.length == 0) return false; /* (an apk without the data: it is pushed) */
+      return top != null && top.length > 0;
     } catch (IOException e) { return false; }
+  }
+
+  private boolean needsInstall(File data) {
+    if (!embedded()) return false; /* (an apk without the data: it is imported from a zip, or pushed) */
     File mark = new File(data, DATA_MARK);
     try (BufferedReader r = new BufferedReader(new FileReader(mark))) {
       return !apkStamp().equals(r.readLine());
@@ -160,6 +167,96 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         runOnUiThread(() -> { root.removeView(status); startGame(); });
       } catch (final Exception e) {
         runOnUiThread(() -> status.setText("The game data could not be installed:\n" + e.getMessage() + "\n\nFree some space and start the game again."));
+      }
+    }).start();
+  }
+
+  /* ---- an apk without the data: the data zip the build wrote beside it (build.py android --no-embed), picked and unpacked
+   * into the data folder, so the data is on the device once. menu.bin takes its name last: till then the import is asked for again */
+
+  private static final int PICK_DATA = 4712;
+  private View importView;
+
+  private void askForData(final File data) {
+    root.setBackgroundColor(0xFF000000);
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setGravity(android.view.Gravity.CENTER);
+    status = new TextView(this);
+    status.setTextColor(0xFFFFFFFF);
+    status.setTextSize(18);
+    status.setGravity(android.view.Gravity.CENTER);
+    status.setText("No game data yet.\nCopy the data .zip to this device, then pick it.\nYou can delete the zip afterwards.");
+    final Button pick = new Button(this);
+    pick.setText("IMPORT GAME DATA");
+    pick.setOnClickListener(v -> {
+      android.content.Intent in = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+      in.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+      in.setType("*/*");
+      try {
+        startActivityForResult(in, PICK_DATA);
+      } catch (Exception e) {
+        status.setText("No file picker on this device.\nCopy the data folder here with adb:\n" + data.getAbsolutePath());
+      }
+    });
+    box.addView(status);
+    box.addView(pick, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    importView = box;
+    root.addView(box, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    pick.requestFocus(); /* (a TV's remote) */
+  }
+
+  private void importData(final android.net.Uri uri) {
+    final File data = new File(dataDir);
+    final LinearLayout box = (LinearLayout) importView;
+    final View pick = box.getChildAt(1);
+    pick.setVisibility(View.GONE);
+    getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    status.setText("Reading the zip...");
+    new Thread(() -> {
+      try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(uri))) {
+        final String base = data.getCanonicalPath() + File.separator;
+        final File menu = new File(data, "menu.bin"), menuPart = new File(data, "menu.bin.part");
+        byte[] buf = new byte[1 << 20];
+        long last = 0, done = 0;
+        boolean found = false;
+        for (java.util.zip.ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+          String name = e.getName();
+          if (e.isDirectory() || name.startsWith("save/")) continue;
+          File dest = new File(data, name);
+          if (!dest.getCanonicalPath().startsWith(base)) throw new IOException("bad file name in the zip: " + name);
+          dest.getParentFile().mkdirs();
+          if (new android.os.StatFs(data.getAbsolutePath()).getAvailableBytes() < Math.max(e.getSize(), 0) + (64L << 20))
+            throw new IOException("not enough free space");
+          File tmp = new File(dest.getPath() + ".part");
+          try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+            for (int n; (n = zip.read(buf)) > 0; ) {
+              out.write(buf, 0, n);
+              done += n;
+              long now = System.currentTimeMillis();
+              if (now - last > 400) {
+                last = now;
+                final String s = "Importing the game data...\n" + (done >> 20) + " MB\n" + name;
+                runOnUiThread(() -> status.setText(s));
+              }
+            }
+          }
+          if (name.equals("menu.bin")) { found = true; continue; }
+          if (dest.exists()) dest.delete();
+          if (!tmp.renameTo(dest)) throw new IOException("could not write " + name);
+        }
+        if (!found) throw new IOException("this is not a game data zip (no menu.bin in it)");
+        if (!menuPart.renameTo(menu)) throw new IOException("could not write menu.bin");
+        runOnUiThread(() -> {
+          getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+          root.removeView(box);
+          startGame();
+        });
+      } catch (final Exception e) {
+        runOnUiThread(() -> {
+          status.setText("The game data could not be imported:\n" + e.getMessage());
+          pick.setVisibility(View.VISIBLE);
+        });
       }
     }).start();
   }
@@ -613,6 +710,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
   @Override protected void onActivityResult(int req, int res, android.content.Intent data) {
     super.onActivityResult(req, res, data);
+    if (req == PICK_DATA) {
+      hideBars();
+      if (res == RESULT_OK && data != null && data.getData() != null) importData(data.getData());
+      return;
+    }
     if (req == REQ_PICK_DLC) {
       hideBars();
       if (res == RESULT_OK && data != null && data.getData() != null) {

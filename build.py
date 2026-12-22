@@ -515,8 +515,8 @@ def package(target, lite=False):
             '  <key>CFBundleIdentifier</key><string>%s</string>\n'
             '  <key>CFBundleExecutable</key><string>%s-launcher</string>\n'
             '  <key>CFBundlePackageType</key><string>APPL</string>\n'
-            '  <key>CFBundleVersion</key><string>1.3.6</string>\n'
-            '  <key>CFBundleShortVersionString</key><string>1.3.6</string>\n'
+            '  <key>CFBundleVersion</key><string>1.4.0</string>\n'
+            '  <key>CFBundleShortVersionString</key><string>1.4.0</string>\n'
             '  <key>NSHighResolutionCapable</key><true/>\n'
             '  <key>LSMinimumSystemVersion</key><string>10.13</string>\n'
             '</dict></plist>\n' % (title, title, "net.fura3dxplus.lite" if lite else "net.fura3dxplus.port", bin_base))
@@ -1479,6 +1479,22 @@ def make_debug_switch_icon(src_icon):
     return dst
 
 
+def make_lite_switch_icon(src_icon):
+    """The Lite NRO's icon: the icon in use (default or custom) with the LITE corner ribbon."""
+    dst = os.path.join(OUTPUT_DIR, "lite", "switch", "lite_icon.jpg")
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    try:
+        from PIL import Image
+    except ImportError:
+        ensure_modules()
+        from PIL import Image
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    from edition_ribbon import ribbon
+    im = ribbon(Image.open(src_icon), "LITE").convert("RGB").resize((256, 256), Image.LANCZOS)
+    im.save(dst, format="JPEG", quality=92, subsampling=0, progressive=False, optimize=False)
+    return dst
+
+
 def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
     """Build the Switch NRO (default: native deko3d; pass --mesa for legacy Mesa GLES2 fallback; --lite for vanilla Lite)."""
     for f in GENERATED:
@@ -1504,6 +1520,8 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
     if icon_arg:
         install_switch_icon(icon_arg)
     icon_path = switch_icon_path()
+    if lite:
+        icon_path = make_lite_switch_icon(icon_path)
     if debug:
         icon_path = make_debug_switch_icon(icon_path)
     say("Switch icon: %s" % icon_path)
@@ -1618,11 +1636,11 @@ def find_jdk():
     return None
 
 
-def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, lite=False, abi="arm64"):
+def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, lite=False, abi="arm64", mini=False):
     """Build the Android APK(s) into output/[lite/]android/: abi "arm64" (Vulkan or GLES, Fura3DXPlus.apk), "armv7"
     (32-bit phones and Android TV boxes, GLES 3/2, Fura3DXPlus-armv7.apk) or "all" (both, as separate APKs)."""
     if abi == "all":
-        return [android_build(embed, icon_arg, novk, pkg, label, lite, a) for a in ("arm64", "armv7")]
+        return [android_build(embed, icon_arg, novk, pkg, label, lite, a, mini) for a in ("arm64", "armv7")]
     mkrcfn.ensure(ROOT)
     sdk = find_android_sdk()
     jdk = find_jdk()
@@ -1631,11 +1649,17 @@ def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, l
             "  Set ANDROID_HOME or install Android Studio SDK into ~/Android/Sdk (see docs/ANDROID.md).")
     if not jdk:
         die("JDK (javac + keytool) not found. Set JAVA_HOME or install OpenJDK 17+.")
-    if embed and not os.path.isfile(os.path.join(DATA_DIR, "menu.bin")):
-        die("output/data/ is not built yet — run data conversion first, or pass --no-embed for a lightweight APK.")
+    # Mini is the full game, Micro (mini and lite) the Lite one, each with a smaller copy of the data (tools/mini.py) and its own app id
+    data_dir = os.path.join(OUTPUT_DIR, "mini", "data") if mini else DATA_DIR
+    if embed and not os.path.isfile(os.path.join(data_dir, "menu.bin")):
+        die("output/mini/data/ is not made yet — run .super3dx/venv/bin/python tools/mini.py first, or pass --no-embed." if mini else
+            "output/data/ is not built yet — run data conversion first, or pass --no-embed for a lightweight APK.")
+    if mini:
+        pkg = pkg or ("com.furahan.fura3dxplus.micro" if lite else "com.furahan.fura3dxplus.mini")
+        label = label or ("Fura3DXPlus Micro" if lite else "Fura3DXPlus Mini")
     out_dir = os.path.join(OUTPUT_DIR, "lite", "android") if lite else os.path.join(OUTPUT_DIR, "android")
     os.makedirs(out_dir, exist_ok=True)
-    base_apk = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
+    base_apk = ("Fura3DXPlus-Micro" if lite else "Fura3DXPlus-Mini") if mini else "Fura3DXPlusLite" if lite else "Fura3DXPlus"
     base_apk += "" if abi == "arm64" else "-" + abi
     out_apk = os.path.join(out_dir, (base_apk + ".apk") if embed else (base_apk + "-noembed.apk"))
     cmd = [
@@ -1648,7 +1672,7 @@ def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, l
         cmd.append("--lite")
     cmd += ["--abi", abi]
     if embed:
-        cmd += ["--embed", DATA_DIR]
+        cmd += ["--embed", data_dir]
     if novk:
         cmd.append("--novk")
     if icon_arg and icon_arg.strip().lower() != "default":
@@ -1657,6 +1681,8 @@ def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, l
         cmd += ["--icon", os.path.join(ROOT, "platform", "switch", "icon.jpg")]
     run(cmd)
     say("staged android build -> %s" % out_apk)
+    if not embed and os.path.isfile(os.path.join(data_dir, "menu.bin")):  # (the zip the app imports)
+        run([sys.executable, cmd[1], "--sdk", sdk, "--out", out_apk[:-len("-noembed.apk")] + "-data.zip", "--data-zip", data_dir])
     return out_apk
 
 
@@ -1682,7 +1708,11 @@ def main():
     ap.add_argument("--debug", action="store_true", help="switch: build separate debug/benchmark NRO with 180-deg flipped icon and distinct Title ID")
     ap.add_argument("--mesa", action="store_true", help="switch: use legacy Mesa GLES2 backend instead of default native deko3d")
     ap.add_argument("--lite", action="store_true", help="build Fura3DXPlus Lite (100%% vanilla Super3DX+ + platform/net fixes)")
+    ap.add_argument("--mini", action="store_true", help="android: Fura3DXPlus Mini (full game, own app, the smaller data of tools/mini.py)")
+    ap.add_argument("--micro", action="store_true", help="android: Fura3DXPlus Micro (Mini's data, Lite's code): --mini --lite")
     a = ap.parse_args()
+    if a.micro:
+        a.mini = a.lite = True
     if a.gemballa and a.cmd != "wizard":
         why = gemballa.problem(a.gemballa)
         if why:
@@ -1717,7 +1747,7 @@ def main():
         _guided(a.cmd, a.jobs, a.arcade, a.auto_yes)
         return
     if a.cmd == "android":
-        android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk, lite=a.lite, abi=a.abi)
+        android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk, lite=a.lite, abi=a.abi, mini=a.mini)
         return
     if a.cmd == "switch":
         switch_build(a.icon, debug=a.debug, deko3d=not a.mesa, lite=a.lite)

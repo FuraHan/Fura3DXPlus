@@ -247,3 +247,26 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 | NS2 | All | ADD SERVER, type a server's address, choose it; restart the game | It shows ONLINE under its own name and is still [SELECTED] |
 | NS3 | All | REMOVE SERVER on the only server | The list is empty; the menu no longer shows CONNECTED |
 
+### Fura3DXPlus Mini and icon ribbons (`v1.4.0`)
+
+Marked tested by the maintainer, 2026-12-21.
+
+| # | Platform | Step | Expected output |
+|---|---|---|---|
+| MI1 | Android | Install `Fura3DXPlus-Mini.apk` beside Full | Two apps; Mini is named `Fura3DXPlus Mini` and its icon has the `MINI` ribbon |
+| MI2 | Android | First start, then check the app's storage size | Extraction finishes; about 1.9 GB in all, against 4.3 GB for Full |
+| MI3 | Android | Race on Tokyo at night, then another city | No missing textures and no `rc: bad address`; far buildings and trees are slightly softer |
+| MI4 | Android, weak device | Walk through the car select and the story menus | Menus are sharp; note any hitch when a screen first opens |
+| MI5 | Android | Race a car with a vinyl | The vinyl shows on the body |
+| MI6 | Android | Compare the time to start a race with Full | Not noticeably longer |
+| MI7 | Android TV | Look at the launcher banner | The banner's icon has the ribbon |
+| MI8 | PC | `tools/mini.py --scenery full`, then `--check`, then run the game on `output/mini/data` | `all good`; the game looks as it does on `output/data` |
+| L-R1 | Switch | Build Lite and look at its home menu icon | The icon (default or custom) has the `LITE` ribbon |
+| MI9 | Android, PC | Data made with `--scenery none --cars half --no-movies --bgm-kbps 64`: race in each city, visit car select, wait on the title | Road and walls complete, nothing floats, no crash without the videos |
+| MI10 | Android | Install a `-noembed` APK fresh, copy its `-data.zip` over, open the app, IMPORT GAME DATA, pick the zip | Progress in MB, then the game starts; after deleting the zip and restarting it starts straight away |
+| MI11 | Android | Press back in the file picker; pick a zip that is not game data; kill the app halfway through an import and open it again | The button stays, or an error says why; the import is offered again |
+| MI12 | PC | In the Setup GUI pick MINI, then MICRO; keep the defaults, pick `Small APK + data zip`; build | Only Android is offered; the log shows `--scenery none --cars half --bgm-kbps 64 --ghosts 20 --no-movies --no-night --no-embed`; the APK and data zip appear and `Open output/` opens the edition's folder |
+| MI13 | Android | Install the Micro small APK and import `Fura3DXPlus-Mini-data.zip` | It installs beside the other editions as `Fura3DXPlus Micro` (ribbon `MICRO`), imports, and shows Lite's menus only |
+| MI14 | Android, PC | Mini data: start a night race (or a night course in Ghost Battle / Free Roam) in each city, with a clean install | It loads, the sky is the night sky, the road and walls are the day map's; no `cannot load` message |
+| MI15 | Android, PC | Mini data: open Ghost Battle, race a rival in two areas | Rivals are listed and the chosen ghost drives the whole course |
+| MI16 | Android, PC | Mini data: drive Tokyo, Osaka, Nagoya, Fukuoka and Hakone | Road, walls, fences and blob shadows draw, only softer up close; lane lines and guard rails stay sharp. If too soft, rebuild with `--roads full` |

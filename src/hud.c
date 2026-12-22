@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
+#undef near /* (the NDK's zconf.h defines these) */
+#undef far
 
 #include "anm.h"
 #include "spriteids.h" /* JID(n): the Japan build's sprite id n, as this build has it (tools/sprids.py) */
@@ -409,7 +412,7 @@ static GLuint upload(const unsigned char *px, unsigned w, unsigned h) {
 #define METER_CARS ((int)(sizeof METERDB / sizeof METERDB[0]))
 static char meter_path[1024];
 static unsigned short METER_INDEX[METER_CARS][2][METER_ZONES][METERDB_MAX_PARTS]; /* [car][0 behind, 1 the first person view's][zone][part] */
-static unsigned *meter_table; /* w, h, file offset per sprite */
+static unsigned *meter_table; /* w, h, file offset, packed size (0: raw) per sprite */
 static unsigned meter_sprites;
 static hud_sprite METER[2][METERDB_MAX_PARTS]; /* the dials of the view behind the car, and of the first person view */
 /* how far below its centre each sprite's art ends (its lowest row that is not see-through, in the sprite's px): the pictures have clear margins, and
@@ -430,10 +433,13 @@ static void meters_index(const char *data_dir) {
   char magic[4];
   unsigned n[2];
   if (!f) return;
-  if (fread(magic, 1, 4, f) == 4 && !memcmp(magic, "WMT2", 4) && fread(n, 4, 2, f) == 2 && n[0] == METER_CARS &&
-      fread(METER_INDEX, sizeof METER_INDEX, 1, f) == 1 && (meter_table = malloc(12 * (size_t)n[1])) &&
-      fread(meter_table, 12, n[1], f) == n[1])
-    meter_sprites = n[1];
+  int packed = 0; /* WMZ2 (tools/mini.py): the sprites zlib-packed, their packed size a fourth word in the table */
+  if (fread(magic, 1, 4, f) == 4 && (!memcmp(magic, "WMT2", 4) || (packed = !memcmp(magic, "WMZ2", 4))) && fread(n, 4, 2, f) == 2 &&
+      n[0] == METER_CARS && fread(METER_INDEX, sizeof METER_INDEX, 1, f) == 1 && (meter_table = calloc(n[1], 16))) {
+    unsigned i = 0;
+    while (i < n[1] && fread(meter_table + 4 * i, 4, packed ? 4 : 3, f) == (packed ? 4u : 3u)) ++i;
+    if (i == n[1]) meter_sprites = n[1];
+  }
   fclose(f);
 }
 
@@ -486,10 +492,17 @@ void hud_set_car(int pack, int night) {
     for (int i = 0; i < n; ++i) {
       unsigned id = METER_INDEX[pack][v][meter_night][i];
       if (id >= meter_sprites) continue;
-      unsigned w = meter_table[3 * id], h = meter_table[3 * id + 1];
+      const unsigned *t = meter_table + 4 * id;
+      unsigned w = t[0], h = t[1], zsize = t[3];
       size_t size = (size_t)w * h * 4;
-      unsigned char *px = malloc(size);
-      if (px && fseek(f, (long)meter_table[3 * id + 2], SEEK_SET) == 0 && fread(px, 1, size, f) == size) {
+      unsigned char *px = malloc(size), *z = zsize ? malloc(zsize) : NULL;
+      int got = px && (!zsize || z) && fseek(f, (long)t[2], SEEK_SET) == 0 && fread(zsize ? z : px, 1, zsize ? zsize : size, f) == (zsize ? zsize : size);
+      if (got && zsize) {
+        uLongf out = (uLongf)size;
+        got = uncompress(px, &out, z, zsize) == Z_OK && out == size;
+      }
+      free(z);
+      if (got) {
         METER[v][i].tex = upload(px, w, h);
         METER[v][i].w = (float)w;
         METER[v][i].h = (float)h;

@@ -127,6 +127,8 @@ SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_LOCAL_TEST=2:race MT3DX_LOCAL_
 python3 build.py android --abi armv7            # output/android/Fura3DXPlus-armv7.apk (separate from the arm64 APK)
 python3 build.py android --abi all              # both APKs in one go
 python3 build.py android --abi armv7 --lite     # output/lite/android/Fura3DXPlusLite-armv7.apk
+python3 build.py android --no-embed             # small APK + <name>-data.zip, imported in the app (docs/features/EDITIONS.md)
+python3 build.py android --mini                 # output/android/Fura3DXPlus-Mini.apk (after tools/mini.py, docs/features/EDITIONS.md)
 python3 setup.py --mode build --platforms android --abi armv7
 ```
 - **Why it works:**

@@ -1007,6 +1007,10 @@ static void track_set(int ready);
 static void city_path(char *out, size_t n, const char *kind, int city, int zone, const char *ext) {
   snprintf(out, n, "%s/%s%s%s%s.%s", G.data_dir, kind, city && *kind ? "_" : "", city || !*kind ? CITY_FILE[city] : "",
            zone ? "_night" : "", ext);
+  if (zone && access(out, F_OK) != 0) { /* (the smaller data copy leaves the night maps out: the day's, under the night sky) */
+    city_path(out, n, kind, city, 0, ext);
+    return;
+  }
   /* the OPTION screen's HD TEXTURES (Android): a map's pack AI-upscaled into ASTC
    * (upscale_tools, render.c astc_upload) where there is one, <name>.astc.wpk */
   size_t len = strlen(out);
@@ -5942,11 +5946,11 @@ static void online_load(void) {
         char url[72] = { 0 };
         int used = 0;
         if (sscanf(line + 7, "%71s %n", url, &used) < 1 || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8))) continue;
+        if (ou && !strcmp(url, ou)) continue;
         const int i = m->srv.n++;
         snprintf(m->srv.list[i].url, sizeof m->srv.list[i].url, "%s", url);
         snprintf(m->srv.list[i].name, sizeof m->srv.list[i].name, "%s", used ? line + 7 + used : url);
         m->srv.list[i].state = MENU_SRV_CHECK;
-        if (ou && !strcmp(url, ou)) continue;
       }
     }
     fclose(f);

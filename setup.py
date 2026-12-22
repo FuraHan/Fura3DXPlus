@@ -328,7 +328,7 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
     return 0
 
 
-def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None, embed=True, novk=False, lite=False, abi="arm64"):
+def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None, embed=True, novk=False, lite=False, abi="arm64", mini_args=None):
     """Compile and stage each selected platform into output/[lite/]<platform>/ without duplicating output/data/."""
     if not jobs:
         jobs = os.cpu_count() or 2
@@ -338,12 +338,22 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
         say("Run Data conversion first (Mode 1 or Mode 3) so generated headers & phys_rc.c exist.")
         return 1
 
-    ed = "Lite" if lite else "Full"
+    mini = mini_args is not None  # Mini / Micro: mini_args are tools/mini.py's options
+    ed = ("Micro" if lite else "Mini") if mini else "Lite" if lite else "Full"
+    if mini and targets != ["android"]:
+        say("\n[ERROR] %s is an Android edition: use --platforms android." % ed)
+        return 1
     say("\n--- Step: Build Platform Outputs [%s] (%s) ---" % (ed, ", ".join(targets)))
     total_steps = len(targets) + 1
     gui_step(1, total_steps, "Checking tools for %s..." % ", ".join(targets))
     if not ensure_platform_tools(targets, auto_yes=auto_yes):
         return 1
+
+    if mini:
+        say("\n>>> Making the smaller data copy (output/mini/data)")
+        rc = subprocess.call([sys.executable, os.path.join(ROOT, "tools", "mini.py")] + mini_args)
+        if rc:
+            return rc
 
     for idx, t in enumerate(targets, 1):
         gui_step(idx + 1, total_steps, "Building %s (%s)..." % (t, ed))
@@ -352,17 +362,17 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
         if t == "switch":
             B.switch_build(icon_arg, lite=lite)
         elif t == "android":
-            B.android_build(embed=embed, icon_arg=icon_arg, novk=novk, lite=lite, abi=abi)
+            B.android_build(embed=embed, icon_arg=icon_arg, novk=novk, lite=lite, abi=abi, mini=mini)
         else:
             B.build_exe(t, None, opt, jobs, lite=lite)
             B.package(t, lite=lite)
         say("<<< %s (%s) finished in %.1f s" % (t, ed, time.time() - t0))
 
     base_out = os.path.join(OUTPUT_DIR, "lite") if lite else OUTPUT_DIR
-    bin_base = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
+    bin_base = ("Fura3DXPlus-Micro" if lite else "Fura3DXPlus-Mini") if mini else "Fura3DXPlusLite" if lite else "Fura3DXPlus"
     say("\n============================================================")
     say("All requested %s platform builds are ready under: %s" % (ed, base_out))
-    say("  Shared data : %s" % DATA_DIR)
+    say("  Data        : %s" % (os.path.join(OUTPUT_DIR, "mini", "data") if mini else DATA_DIR))
     say("  Shared save : %s" % SAVE_DIR)
     for t in targets:
         if t == "switch":
@@ -541,7 +551,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("arcade", nargs="?", help="Optional path to WMMT 3DX+ arcade dump folder (with main and data/)")
     ap.add_argument("--mode", choices=["data", "build", "both", "tools"], help="Non-interactive action mode")
-    ap.add_argument("--edition", choices=["full", "lite"], default="full", help="Edition to build: full (all features) or lite (100%% vanilla Super3DX+ + platform/net fixes)")
+    ap.add_argument("--edition", choices=["full", "lite", "mini", "micro"], default="full", help="Edition to build: full (all features), lite (100%% vanilla Super3DX+ + platform/net fixes), mini / micro (Android: full / lite with smaller data)")
+    ap.add_argument("--scenery", choices=["none", "half", "full"], default="none", help="Mini / Micro: city scenery, none = no buildings (tools/mini.py)")
+    ap.add_argument("--cars", choices=["half", "full"], default="half", help="Mini / Micro: car and wheel textures")
+    ap.add_argument("--roads", choices=["half", "full"], default="half", help="Mini / Micro: road, wall and 32-bit city textures at half size")
+    ap.add_argument("--movies", action=argparse.BooleanOptionalAction, default=False, help="Mini / Micro: keep the attract and tutorial videos")
+    ap.add_argument("--night", action=argparse.BooleanOptionalAction, default=False, help="Mini / Micro: keep the night city maps")
+    ap.add_argument("--ghosts", type=int, default=20, help="Mini / Micro: Ghost Battle starters kept per area (0: all)")
+    ap.add_argument("--bgm-kbps", type=int, default=64, help="Mini / Micro: music bitrate (0: as it is)")
     ap.add_argument("--lite", action="store_true", help="Alias for --edition lite")
     ap.add_argument("--platforms", default="host", help="Comma-separated targets: host, linux, windows, macos, switch, android, all")
     ap.add_argument("--embed", action="store_true", help="Android: embed output/data/ inside standalone APK (default)")
@@ -556,7 +573,13 @@ def main():
     ap.add_argument("-y", "--yes", dest="auto_yes", action="store_true", help="Auto-confirm tool download prompts")
     ap.add_argument("--icon", metavar="IMAGE_PATH", help="Optional custom Switch icon image (PNG/JPG/WEBP -> 256x256 baseline JPEG), or 'default'")
     args = ap.parse_args()
-    is_lite = bool(args.lite or args.edition == "lite")
+    is_lite = bool(args.lite or args.edition in ("lite", "micro"))
+    mini_args = None
+    if args.edition in ("mini", "micro"):
+        mini_args = ["--scenery", args.scenery, "--cars", args.cars, "--roads", args.roads, "--bgm-kbps", str(args.bgm_kbps), "--ghosts", str(args.ghosts),
+                     "--movies" if args.movies else "--no-movies", "--night" if args.night else "--no-night"]
+        if args.platforms == "host":
+            args.platforms = "android"
 
     try:
         if not args.mode:
@@ -581,14 +604,14 @@ def main():
             sys.exit(rc)
         if args.mode == "build":
             plats = parse_platforms_arg(args.platforms)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite, abi=args.abi))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite, abi=args.abi, mini_args=mini_args))
         if args.mode == "both":
             plats = parse_platforms_arg(args.platforms)
             gui_step(1, len(plats) + 2, "Converting shared game data (output/data/)...")
             rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
             if rc != 0:
                 sys.exit(rc)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite, abi=args.abi))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite, abi=args.abi, mini_args=mini_args))
     except KeyboardInterrupt:
         sys.exit("\nStopped. Nothing is broken: run setup again whenever you like.")
 

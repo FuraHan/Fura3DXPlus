@@ -8,6 +8,10 @@
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
+#include <zlib.h>
+/* (the NDK's zconf.h defines these, the DOS memory models' words; render_hq_view names its arguments so) */
+#undef near
+#undef far
 
 #include "gl.h"
 #ifdef WMMT_EGL
@@ -711,6 +715,83 @@ static int read_at(int fd, void *dst, size_t n, off_t off) {
   return 0;
 }
 
+/* WPZ1 (tools/mini.py, the Mini edition's data): a pack cut into 64 KB blocks, each a zlib
+ * stream (stored as it is where that is no smaller), so it is still read a piece at a time.
+ * "WPZ1", u32 block size, u64 size, u32 blocks, u64 offsets[blocks + 1], the blocks. */
+#define WPZ_BLOCK 65536u
+/* shortcut: one decoded block kept per scene and no lock (a scene is read by one thread at
+ * a time); add a lock if that changes */
+struct wpk_z {
+  uint64_t size, *off;
+  int64_t held; /* the block in buf, -1 none */
+  uint32_t n;
+  uint8_t buf[WPZ_BLOCK], in[WPZ_BLOCK];
+};
+
+static void z_free(struct wpk_z *z) {
+  if (z) free(z->off);
+  free(z);
+}
+
+/* fd's block index, or NULL: a plain pack (or a damaged one, which then fails wpk_open's magic) */
+static struct wpk_z *z_open(int fd) {
+  struct __attribute__((packed)) { char magic[4]; uint32_t block; uint64_t size; uint32_t n; } h;
+  if (read_at(fd, &h, sizeof h, 0) != 0 || memcmp(h.magic, "WPZ1", 4) != 0 || h.block != WPZ_BLOCK || !h.size ||
+      h.size > 0x7fffffffu || h.n != (h.size + WPZ_BLOCK - 1) / WPZ_BLOCK)
+    return NULL;
+  struct wpk_z *z = malloc(sizeof *z);
+  if (!z) return NULL;
+  z->size = h.size;
+  z->n = h.n;
+  z->held = -1;
+  z->off = malloc(((size_t)h.n + 1) * 8);
+  if (!z->off || read_at(fd, z->off, ((size_t)h.n + 1) * 8, sizeof h) != 0) {
+    z_free(z);
+    return NULL;
+  }
+  return z;
+}
+
+/* read_at on the pack as it was before compression */
+static int z_read(int fd, struct wpk_z *z, void *dst, size_t n, off_t off) {
+  if (!z) return read_at(fd, dst, n, off);
+  if (off < 0 || (uint64_t)off > z->size || n > z->size - (uint64_t)off) return -1;
+  uint8_t *d = dst;
+  while (n) {
+    uint32_t k = (uint32_t)((uint64_t)off / WPZ_BLOCK), at = (uint32_t)((uint64_t)off % WPZ_BLOCK);
+    uint64_t left = z->size - (uint64_t)k * WPZ_BLOCK;
+    uint32_t len = left < WPZ_BLOCK ? (uint32_t)left : WPZ_BLOCK;
+    if (z->held != (int64_t)k) {
+      uint64_t in = z->off[k + 1] - z->off[k];
+      z->held = -1;
+      if (in == len) {
+        if (read_at(fd, z->buf, len, (off_t)z->off[k]) != 0) return -1;
+      } else {
+        uLongf got = len;
+        if (in > len || read_at(fd, z->in, (size_t)in, (off_t)z->off[k]) != 0 ||
+            uncompress(z->buf, &got, z->in, (uLong)in) != Z_OK || got != len)
+          return -1;
+      }
+      z->held = k;
+    }
+    size_t take = len - at < n ? len - at : n;
+    memcpy(d, z->buf + at, take);
+    d += take;
+    n -= take;
+    off += (off_t)take;
+  }
+  return 0;
+}
+
+static int pk_read(wpk_scene *s, void *dst, size_t n, off_t off) { return z_read(s->fd, s->z, dst, n, off); }
+
+/* opens a pack, plain or WPZ1, into s->fd (and s->z) */
+static int pk_open(wpk_scene *s, const char *path) {
+  s->fd = open(path, O_RDONLY);
+  if (s->fd >= 0) s->z = z_open(s->fd);
+  return s->fd;
+}
+
 /* the scene's buffer for what wpk_upload reads, n bytes at least */
 static void *scratch(wpk_scene *s, size_t n) {
   if (n > s->scratch_size) {
@@ -724,6 +805,8 @@ static void *scratch(wpk_scene *s, size_t n) {
 static void file_close(wpk_scene *s) {
   if (s->fd >= 0) close(s->fd);
   s->fd = -1;
+  z_free(s->z);
+  s->z = NULL;
   free(s->scratch);
   s->scratch = NULL;
   s->scratch_size = 0;
@@ -734,12 +817,14 @@ static void file_close(wpk_scene *s) {
 static int gloss_open(wpk_scene *s) {
   struct stat st;
   char foot[8];
-  if (fstat(s->fd, &st) != 0 || st.st_size < 8 || read_at(s->fd, foot, 8, st.st_size - 8) != 0 ||
+  if (fstat(s->fd, &st) != 0) return 0;
+  if (s->z) st.st_size = (off_t)s->z->size;
+  if (st.st_size < 8 || pk_read(s, foot, 8, st.st_size - 8) != 0 ||
       memcmp(foot + 4, "GLS1", 4) != 0)
     return 0;
   uint32_t off, n[2];
   memcpy(&off, foot, 4);
-  if (read_at(s->fd, n, sizeof n, off) != 0) return -1;
+  if (pk_read(s, n, sizeof n, off) != 0) return -1;
   s->n_cube = n[0];
   s->cubes = calloc(n[0] ? n[0] : 1, sizeof(uint32_t));
   s->cube_warm = calloc(n[0] ? n[0] : 1, 1);
@@ -747,7 +832,7 @@ static int gloss_open(wpk_scene *s) {
   s->gloss_noff = calloc(s->n_batch ? s->n_batch : 1, sizeof(uint32_t));
   uint8_t *g = malloc((n[1] ? n[1] : 1) * 12u);
   if (!s->cubes || !s->cube_warm || !s->cube_tbl || !s->gloss_noff || !g ||
-      read_at(s->fd, s->cube_tbl, n[0] * 72u, off + 8) != 0 || read_at(s->fd, g, n[1] * 12u, off + 8 + n[0] * 72u) != 0) {
+      pk_read(s, s->cube_tbl, n[0] * 72u, off + 8) != 0 || pk_read(s, g, n[1] * 12u, off + 8 + n[0] * 72u) != 0) {
     free(g);
     return -1;
   }
@@ -783,7 +868,7 @@ static size_t cube_upload(wpk_scene *s, uint32_t i) {
     memcpy(&off, r + 4, 4);
     memcpy(&bytes, r + 8, 4);
     void *px = scratch(s, bytes);
-    if (!px || fmt > 2 || bytes < (size_t)size * size * 2 || read_at(s->fd, px, bytes, off) != 0) {
+    if (!px || fmt > 2 || bytes < (size_t)size * size * 2 || pk_read(s, px, bytes, off) != 0) {
       fprintf(stderr, "%s: cube %u unreadable\n", s->path, i);
       glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
       return 0;
@@ -904,21 +989,19 @@ static int road_texture(const char *name) {
 int wpk_open(wpk_scene *s, const char *path) {
   memset(s, 0, sizeof *s);
   s->fd = -1;
-  int fd = open(path, O_RDONLY);
-  if (fd < 0) return -1;
+  if (pk_open(s, path) < 0) return -1;
   wpk_header h;
   /* WPK1 has no chunk groups (everything is ground); WPK2 adds one per chunk; WPK3 normals
    * and materials (lit) */
   int v3 = 0, v2 = 0;
-  if (read_at(fd, &h, sizeof h, 0) == 0) {
+  if (pk_read(s, &h, sizeof h, 0) == 0) {
     v3 = memcmp(h.magic, "WPK3", 4) == 0;
     v2 = v3 || memcmp(h.magic, "WPK2", 4) == 0;
   }
-  if (!v2 && (read_at(fd, &h, sizeof h, 0) != 0 || memcmp(h.magic, "WPK1", 4) != 0)) {
-    close(fd);
+  if (!v2 && (pk_read(s, &h, sizeof h, 0) != 0 || memcmp(h.magic, "WPK1", 4) != 0)) {
+    file_close(s);
     return -1;
   }
-  s->fd = fd;
   s->path = strdup(path);
   s->lit = v3;
   s->stride = v3 ? 32 : 24;
@@ -941,9 +1024,9 @@ int wpk_open(wpk_scene *s, const char *path) {
   s->batch_tbl = malloc((h.n_batch ? h.n_batch : 1) * (size_t)s->rec_size);
   size_t chunk_rec = v2 ? 36 : 32;
   char *chunk_tbl = malloc((h.n_chunk ? h.n_chunk : 1) * chunk_rec);
-  if (!s->tex_tbl || !s->batch_tbl || !chunk_tbl || read_at(fd, s->tex_tbl, h.n_tex * sizeof(wpk_tex), h.tex_off) ||
-      read_at(fd, s->batch_tbl, h.n_batch * (size_t)s->rec_size, h.batch_off) ||
-      read_at(fd, chunk_tbl, h.n_chunk * chunk_rec, h.chunk_off)) {
+  if (!s->tex_tbl || !s->batch_tbl || !chunk_tbl || pk_read(s, s->tex_tbl, h.n_tex * sizeof(wpk_tex), h.tex_off) ||
+      pk_read(s, s->batch_tbl, h.n_batch * (size_t)s->rec_size, h.batch_off) ||
+      pk_read(s, chunk_tbl, h.n_chunk * chunk_rec, h.chunk_off)) {
     free(chunk_tbl);
     wpk_free(s);
     return -1;
@@ -1089,7 +1172,7 @@ static size_t astc_upload(wpk_scene *s, uint32_t i) {
   const wpk_tex *t = (const wpk_tex *)s->tex_tbl + i;
   int pot = is_pot(t->w) && is_pot(t->h), k = (int)(t->fmt - WPK_ASTC) / 2, b = ASTC[k].b;
   unsigned char *px = scratch(s, t->size);
-  if (!px || read_at(s->fd, px, t->size, t->off) != 0) {
+  if (!px || pk_read(s, px, t->size, t->off) != 0) {
     fprintf(stderr, "%s: texture %u unreadable\n", s->path, i);
     return 0;
   }
@@ -1138,7 +1221,7 @@ static size_t rgba8_upload(wpk_scene *s, uint32_t i) {
   int pot = is_pot(t->w) && is_pot(t->h);
   size_t base = (size_t)t->w * t->h * 4;
   uint8_t *px = (uint8_t *)scratch(s, base + (pot ? base / 2 + 64 : 0));
-  if (!px || t->size < base || read_at(s->fd, px, base, t->off) != 0) {
+  if (!px || t->size < base || pk_read(s, px, base, t->off) != 0) {
     fprintf(stderr, "%s: texture %u unreadable\n", s->path, i);
     return 0;
   }
@@ -1177,7 +1260,7 @@ static size_t tex_upload(wpk_scene *s, uint32_t i) {
   int pot = is_pot(t->w) && is_pot(t->h);
   /* the levels after the base take a third of its size (all but its size, one side 1 wide) */
   uint16_t *px = scratch(s, t->size + (pot ? t->size + 16 : 0));
-  if (!px || t->fmt > 2 || t->size < (size_t)t->w * t->h * 2 || read_at(s->fd, px, t->size, t->off) != 0) {
+  if (!px || t->fmt > 2 || t->size < (size_t)t->w * t->h * 2 || pk_read(s, px, t->size, t->off) != 0) {
     fprintf(stderr, "%s: texture %u unreadable\n", s->path, i);
     return 0;
   }
@@ -1240,7 +1323,9 @@ uint32_t wpk_texture_over(wpk_scene *s, int i, const uint8_t *over, int ow, int 
   int w = t->w, h = t->h;
   uint16_t *px = malloc((size_t)w * h * 2 * 2 + 64);
   int fd = open(s->path, O_RDONLY);
-  int ok = px && fd >= 0 && read_at(fd, px, (size_t)w * h * 2, t->off) == 0;
+  struct wpk_z *z = fd >= 0 ? z_open(fd) : NULL;
+  int ok = px && fd >= 0 && z_read(fd, z, px, (size_t)w * h * 2, t->off) == 0;
+  z_free(z);
   if (fd >= 0) close(fd);
   if (!ok) {
     free(px);
@@ -1331,7 +1416,7 @@ int wpk_upload(wpk_scene *s, size_t budget) {
     b->cutout = r->tex != 0xFFFF && r->tex < s->n_tex && s->tex_alpha[r->tex];
     size_t vbytes = (size_t)r->vtx_count * stride, ibytes = (size_t)r->idx_count * 2;
     uint8_t *v = scratch(s, vbytes > ibytes ? vbytes : ibytes);
-    if (!v || read_at(s->fd, v, vbytes, r->vtx_off) != 0) {
+    if (!v || pk_read(s, v, vbytes, r->vtx_off) != 0) {
       fprintf(stderr, "%s: batch %u unreadable\n", s->path, s->next_batch);
       b->count = 0;
       done++;
@@ -1380,13 +1465,13 @@ int wpk_upload(wpk_scene *s, size_t budget) {
         glBindBuffer(GL_ARRAY_BUFFER, pl->nbo);
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)pl->nbytes, NULL, GL_STATIC_DRAW);
       }
-      if (!noff || read_at(s->fd, v, nb, noff) != 0) memset(v, 0, nb);
+      if (!noff || pk_read(s, v, nb, noff) != 0) memset(v, 0, nb);
       glBindBuffer(GL_ARRAY_BUFFER, pl->nbo);
       glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)pl->nfill, (GLsizeiptr)nb, v);
       pl->nfill += (uint32_t)nb;
       done += nb;
     }
-    if (read_at(s->fd, v, ibytes, r->idx_off) != 0) {
+    if (pk_read(s, v, ibytes, r->idx_off) != 0) {
       fprintf(stderr, "%s: batch %u unreadable\n", s->path, s->next_batch);
       b->count = 0;
       done++;
@@ -1425,7 +1510,7 @@ int wpk_upload_paints(wpk_scene *s, size_t budget) {
     uint16_t t = s->paints[i].src;
     if (s->loaded[t]) continue;
     if (done >= budget) return 0;
-    if (s->fd < 0 && (!s->path || (s->fd = open(s->path, O_RDONLY)) < 0)) return 1; /* gone: the model's own */
+    if (s->fd < 0 && (!s->path || pk_open(s, s->path) < 0)) return 1; /* gone: the model's own */
     size_t n = tex_upload(s, t);
     done += n ? n : 1;
   }

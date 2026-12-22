@@ -5,6 +5,25 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.4.0 (2026-12-21)
+
+### Fura3DXPlus Micro, Setup GUI
+- **Micro:** Lite's features with Mini's smaller data, its own app (`Fura3DXPlus Micro`, Android).
+- **Setup GUI and `setup.py`:** build Mini and Micro, and choose scenery, car textures, videos and music bitrate.
+- **Data zip:** every Android edition can be a small APK plus a data zip to import on the device.
+
+### Fura3DXPlus Mini
+- **New edition** for old Android phones and TV boxes: the full game, its own app (`Fura3DXPlus Mini`), data a sixth of the size ([`docs/features/EDITIONS.md`](docs/features/EDITIONS.md)).
+- **`tools/mini.py`:** makes it from the converted data (3.2 GB to 507 MB). Without loss: packs, menus and car dials are compressed. With loss, each switchable: no city buildings, night races on the day map, half-size road, wall and car textures, 64 kbps music, no videos, 20 Ghost Battle starters an area.
+- **Engine:** reads compressed `.wpk` packs (`WPZ1`), packed menu animation tables and car dials (`WMZ2`), and uses the day map where a night map is missing.
+- **Icons:** Lite and Mini carry a corner ribbon, also over a custom icon.
+- **Tested:** all four editions.
+
+### Fixed
+- **Android arm64 crashed at launch** (`cannot locate symbol "eglGetDisplay"`) in every build since `v1.3.2`: the OpenGL ES 2 fallback had replaced the Vulkan start-up. It now sits in the OpenGL ES build (armv7, `--novk`), where it was meant to be.
+
+---
+
 ## v1.3.6 (2026-12-21)
 
 ### Sync with upstream Super3DX+ v1.3.1
@@ -138,7 +157,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 ### Fura3DXPlus Lite & Setup GUI
 - **Fura3DXPlus Lite (`-DFURA_LITE`, `build.py --lite`, `setup.py --edition lite`):** 100% vanilla Super3DX+ `v1.2.3` build from the same tree, keeping every platform, graphics and netcode fix while compiling out Lab, Open Free Roam / custom maps, DLC & custom BGM, split-screen / AI and custom cameras (`ai.c`, `dlc.c`, `collide.c` excluded; inline stubs in `ai.h`, `dlc.h`, `collide.h`). Installs side-by-side with Full: `output/lite/`, `Fura3DXPlusLite` binaries, Switch Title ID `0100F4A03D000001` (`sdmc:/switch/Fura3DXPlusLite/`), Android `com.furahan.fura3dxplus.lite`. Reuses Full's cached `phys_rc.o`.
 - **Cross-platform Rust Setup GUI (`tools/setup_gui/`, `eframe`/`egui`):** one-click data conversion and Full/Lite platform builds with progress (`FURA_GUI` step markers in `setup.py`); `setup.sh` / `setup.bat` open it when built (`--cli` keeps the text menu).
-- Added [`docs/features/LITE_EDITION_AND_SETUP_GUI.md`](docs/features/LITE_EDITION_AND_SETUP_GUI.md).
+- Added [`docs/features/EDITIONS.md`](docs/features/EDITIONS.md).
 
 ### Touch
 - **Native Switch touch on `deko3d` (`platform/switch/main_switch.c`):** multi-finger libnx touchscreen polling with per-finger ids.

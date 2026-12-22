@@ -69,14 +69,65 @@ int anm_wide_drawn(void) { return A.edge > 0.0f && A.wide_clock == A.clock + 1; 
 
 static int read_all(FILE *f, void *p, size_t n) { return fread(p, 1, n, f) == n; }
 
+/* the animation table after a file's sprites, taken whole: the rest of the file, or (the smaller data copy's, tools/mini.py)
+ * u32 0xFFFFFFFF, its size, its packed size and it zlib-packed. The caller frees what this returns (NULL: no table) */
+typedef struct { const uint8_t *p, *end; } cursor;
+
+static int take(cursor *c, void *p, size_t n) {
+  if ((size_t)(c->end - c->p) < n) return 0;
+  memcpy(p, c->p, n);
+  c->p += n;
+  return 1;
+}
+
+static uint8_t *anim_table(FILE *f, cursor *c) {
+  uint32_t h[3] = { 0, 0, 0 };
+  long at = ftell(f), end;
+  uint8_t *p = NULL, *z = NULL;
+  c->p = c->end = NULL;
+  if (read_all(f, h, 4) && h[0] == 0xFFFFFFFFu) {
+    uLongf n;
+    if (!read_all(f, h + 1, 8) || h[1] > (1u << 28) || h[2] > (1u << 28)) return NULL;
+    n = h[1], p = malloc(h[1] ? h[1] : 1), z = malloc(h[2] ? h[2] : 1);
+    if (!p || !z || !read_all(f, z, h[2]) || uncompress(p, &n, z, h[2]) != Z_OK || n != h[1]) goto bad;
+    free(z);
+    c->p = p, c->end = p + n;
+    return p;
+  }
+  if (at < 0 || fseek(f, 0, SEEK_END) != 0 || (end = ftell(f)) <= at || fseek(f, at, SEEK_SET) != 0) return NULL;
+  p = malloc((size_t)(end - at));
+  if (!p || !read_all(f, p, (size_t)(end - at))) goto bad;
+  c->p = p, c->end = p + (end - at);
+  return p;
+bad:
+  free(z);
+  free(p);
+  return NULL;
+}
+
+/* one animation from the table, into *a (0: cut short or damaged) */
+static int anim_take(cursor *c, anm_anim *a) {
+  if (!take(c, a->name, 48) || !take(c, &a->nframes, 4) || !take(c, &a->nrecs, 4) || a->nframes > 65535 || a->nrecs > 1000000) return 0;
+  a->name[47] = 0;
+  a->frames = malloc((a->nframes ? a->nframes : 1) * sizeof *a->frames);
+  a->recs = malloc((a->nrecs ? a->nrecs : 1) * sizeof *a->recs);
+  if (!a->frames || !a->recs || !take(c, a->frames, a->nframes * sizeof *a->frames) || !take(c, a->recs, a->nrecs * sizeof *a->recs)) return 0;
+  for (uint32_t i = 0; i < a->nframes; ++i)
+    if (a->frames[i][0] + a->frames[i][1] > a->nrecs) return 0;
+  return 1;
+}
+
 /* the animations after the extras' sprites (optional: a file that ends there has none): a table of the sprite ids they use (their records
  * hold places in it), then the animations as menu.bin's */
 static void extra_anims(FILE *f) {
   uint32_t nid, na;
-  if (!read_all(f, &nid, 4) || nid > 30000) return;
+  cursor c;
+  uint8_t *table = anim_table(f, &c);
+  if (!table) return;
+  if (!take(&c, &nid, 4) || nid > 30000) { free(table); return; }
   int *idm = malloc((nid ? nid : 1) * sizeof *idm);
   uint16_t *at = malloc((nid ? nid : 1) * sizeof *at);
-  if (!idm || !at || !read_all(f, idm, nid * sizeof *idm) || !read_all(f, &na, 4) || na > 512) goto done;
+  if (!idm || !at || !take(&c, idm, nid * sizeof *idm) || !take(&c, &na, 4) || na > 512) goto done;
   for (uint32_t k = 0; k < nid; ++k) {
     at[k] = 0xFFFF;
     for (uint32_t j = A.nsprites; j-- > 0;)
@@ -88,21 +139,14 @@ static void extra_anims(FILE *f) {
   for (uint32_t k = 0; k < na; ++k) {
     anm_anim *a = &A.anims[A.nanims];
     memset(a, 0, sizeof *a);
-    if (!read_all(f, a->name, 48) || !read_all(f, &a->nframes, 4) || !read_all(f, &a->nrecs, 4) || a->nframes > 65535 || a->nrecs > 1000000) break;
-    a->name[47] = 0;
-    a->frames = malloc((a->nframes ? a->nframes : 1) * sizeof *a->frames);
-    a->recs = malloc((a->nrecs ? a->nrecs : 1) * sizeof *a->recs);
-    if (!a->frames || !a->recs || !read_all(f, a->frames, a->nframes * sizeof *a->frames) || !read_all(f, a->recs, a->nrecs * sizeof *a->recs)) break;
-    int ok = 1;
-    for (uint32_t i = 0; i < a->nframes; ++i)
-      if (a->frames[i][0] + a->frames[i][1] > a->nrecs) ok = 0;
-    if (!ok) break;
+    if (!anim_take(&c, a)) break;
     for (uint32_t i = 0; i < a->nrecs; ++i) a->recs[i].sprite = a->recs[i].sprite < nid ? at[a->recs[i].sprite] : 0xFFFF;
     A.nanims++;
   }
 done:
   free(idm);
   free(at);
+  free(table);
 }
 
 /* menu_extra.bin (the same sprite table as menu.bin, no animations): the port's own art. A sprite whose id menu.bin
@@ -200,20 +244,13 @@ int anm_load(const char *data_dir) {
     A.size[i][0] = wh[0];
     A.size[i][1] = wh[1];
   }
-  if (!read_all(f, &A.nanims, 4) || A.nanims > 4096) goto fail;
+  cursor c;
+  uint8_t *table = anim_table(f, &c);
+  if (!table || !take(&c, &A.nanims, 4) || A.nanims > 4096) { free(table); goto fail; }
   A.anims = calloc(A.nanims, sizeof *A.anims);
-  for (uint32_t i = 0; i < A.nanims; ++i) {
-    anm_anim *an = &A.anims[i];
-    if (!read_all(f, an->name, 48) || !read_all(f, &an->nframes, 4) || !read_all(f, &an->nrecs, 4)) goto fail;
-    an->name[47] = 0;
-    an->frames = malloc(an->nframes * sizeof *an->frames);
-    an->recs = malloc(an->nrecs * sizeof *an->recs);
-    if (!an->frames || !an->recs || !read_all(f, an->frames, an->nframes * sizeof *an->frames) ||
-        !read_all(f, an->recs, an->nrecs * sizeof *an->recs))
-      goto fail;
-    for (uint32_t k = 0; k < an->nframes; ++k)
-      if (an->frames[k][0] + an->frames[k][1] > an->nrecs) goto fail;
-  }
+  for (uint32_t i = 0; i < A.nanims; ++i)
+    if (!anim_take(&c, &A.anims[i])) { free(table); goto fail; }
+  free(table);
   A.file = f;
   extra_load(data_dir);
   return 0;

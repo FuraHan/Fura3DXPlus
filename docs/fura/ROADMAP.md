@@ -1,6 +1,6 @@
 # Fura3DXPlus Roadmap
 
-> **Current Release:** `v1.3.6` (engine base synced with upstream Super3DX+ `v1.3.1`; Linux / Windows / macOS / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Open Free Roam & Custom `.F3DLC` Open-World Maps, Local Split-Screen + per-player audio, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, `.F3DLC` DLC Manager, Custom/DLC Multi-Format BGM, **Experimental Lab**, the vanilla **Fura3DXPlus Lite** edition, and a cross-platform Rust **Setup GUI**).
+> **Current Release:** `v1.4.0` (engine base synced with upstream Super3DX+ `v1.3.1`; Linux / Windows / macOS / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Open Free Roam & Custom `.F3DLC` Open-World Maps, Local Split-Screen + per-player audio, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, `.F3DLC` DLC Manager, Custom/DLC Multi-Format BGM, **Experimental Lab**, the vanilla **Fura3DXPlus Lite** edition, and a cross-platform Rust **Setup GUI**).
 
 This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine architecture (`phys_rc.c` statically recompiled i386 physics, `cardb.h` / `minicourse.h` / `story*.h`, `net.h`, `render.c`, and multi-platform Switch/Android/PC targets) and sequences them into realistic milestones.
 
@@ -15,7 +15,8 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 | **Switch `deko3d` Backend (`dkgl`)** | Experimental | **Done (Default Backend)** | Hardware-verified: **7.7× faster 1P draw** (`1.7 ms`), **locked 60 FPS in 4P split-screen** (`59.8 FPS` 1% low vs. `30–42 FPS` Mesa), **-5.1 MB** NRO (see [`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md)) |
 | **Experimental Lab (Physics & Scale)** | Experimental | **Done (`v1.2.0`)** | Sandboxed Play hub mode with presets, car/traffic/camera scaling, momentum & turning modifiers, scaled hitboxes/shadows/effects/lamps (see [`EXPERIMENTAL_LAB.md`](../features/EXPERIMENTAL_LAB.md)) |
 | **Open Free Roam & Custom Open-World Maps** | Main (Open World) | **Done (`v1.3.0`)** | Unchained stock Free Roam + `.F3DLC` `WPK2`+`WCL2` open-world maps running on authentic `phys_rc.c` (`CMachine`) physics, arcade `DLC MAPS` carousel, `.obj`/`.glb` & Blender tools (see [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](../features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)) |
-| **Fura3DXPlus Lite & Setup GUI** | Core / Distribution | **Done (`v1.3.1`)** | `-DFURA_LITE` 100% vanilla Super3DX+ `v1.2.3` build with all platform/net fixes, side-by-side install identity (own Title ID / package / output dir), and Rust `eframe`/`egui` one-click Setup GUI (see [`LITE_EDITION_AND_SETUP_GUI.md`](../features/LITE_EDITION_AND_SETUP_GUI.md)) |
+| **Fura3DXPlus Lite & Setup GUI** | Core / Distribution | **Done (`v1.3.1`)** | `-DFURA_LITE` 100% vanilla Super3DX+ `v1.2.3` build with all platform/net fixes, side-by-side install identity (own Title ID / package / output dir), and Rust `eframe`/`egui` one-click Setup GUI (see [`EDITIONS.md`](../features/EDITIONS.md)) |
+| **Fura3DXPlus Mini** | Core / Distribution | **Done (`v1.4.0`)** | Smaller data copy (3.2 GB to 507 MB) for old Android devices; tested (see [`EDITIONS.md`](../features/EDITIONS.md)) |
 | **Free Cam (Drone / Orbit / Follow)** | Experimental | **Done (`v1.3.2`)** | Opened from the pause menu over a frozen scene: drone, orbit and car-parented follow modes, FOV / roll / speed, a freeze / run toggle, and AUTO drive (the arcade pilot or the CPU driver), photo / video capture, NPC Versus support, with pad, keyboard + mouse and twin-stick touch controls (see [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §5) |
 | **Fura DLC Kit (Creator Tools)** | Core / Tooling | **Done (`v1.3.5`)** | Tools rather than a full editor: a Rust CLI + `egui` GUI to pack, validate and inspect `.F3DLC` / `WPK2` / `WCL2`, with a 2D spawn / route editor over the minimap. Blender stays the modelling tool (see [`DLC_KIT.md`](../features/DLC_KIT.md)) |
 | **Custom Routes (Existing Cities)** | Main (Tier A) | **Done (`v1.3.3`)** | `phys_rc.c` already exposes all 73 `EAreaId` road areas across Tokyo/Osaka/Hakone/Nagoya/Fukuoka; `.F3DLC` route packs from the course select's `DLC COURSES` carousel, with their own times (see [`CUSTOM_COURSES.md`](../features/CUSTOM_COURSES.md)) |
@@ -64,7 +65,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
   - Custom `.F3DLC` open-world maps (`map.wpk` + `map.wcl` + `manifest.json` + optional `minimap.png`) driven by authentic `phys_rc.c` (`CMachine`) momentum projection with 4-substep `WCL2` ground/ramp/wall collision ([`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](../features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)).
   - Arcade `DLC MAPS` card carousel (`MENU_FREEROAM`), filterable `DLC MANAGER` tabs (`ALL` / `BGM` / `MAPS` / `COURSES`) + live reload, `tools/pack_custom_map.py`, and `tools/blender_export_f3map.py`.
 - [x] **`v1.3.1` — Fura3DXPlus Lite, Rust Setup GUI, Touch Parity & Switch Stability Fixes** *(Released)*
-  - **Fura3DXPlus Lite (`-DFURA_LITE` / `--edition lite`):** 100% vanilla Super3DX+ `v1.2.3` feature set with every platform, graphics and netcode fix; installs side-by-side with Full (Switch Title ID `0100F4A03D000001`, Android `com.furahan.fura3dxplus.lite`, `output/lite/`) ([`LITE_EDITION_AND_SETUP_GUI.md`](../features/LITE_EDITION_AND_SETUP_GUI.md)).
+  - **Fura3DXPlus Lite (`-DFURA_LITE` / `--edition lite`):** 100% vanilla Super3DX+ `v1.2.3` feature set with every platform, graphics and netcode fix; installs side-by-side with Full (Switch Title ID `0100F4A03D000001`, Android `com.furahan.fura3dxplus.lite`, `output/lite/`) ([`EDITIONS.md`](../features/EDITIONS.md)).
   - **Cross-platform Rust Setup GUI (`tools/setup_gui/`):** one-click data conversion & Full/Lite builds, launched by `setup.sh` / `setup.bat` (`--cli` fallback).
   - **Touch parity:** native libnx multi-touch on Switch `deko3d`, tap-to-toggle option rows, DLC Manager scroll/`DEL` pills, `DLC MAPS` carousel chevrons, and tappable bottom-bar BACK.
   - **Switch `deko3d` stability:** `MAX_TEX` 16384 (fixes white textures on large DLC maps / intermittent white UI), deduplicated samplers, deferred texture-ID retirement, `GL_CURRENT_PROGRAM` query (fixes missing HUD route indicator); phantom turn chimes muted on custom maps.
@@ -98,7 +99,16 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ---
 
-### Phase 3 (`v1.4.0`) — Custom Stories & Cutscene Editor
+### Phase 3 (`v1.4.0`) — Fura3DXPlus Mini (old Android devices and TV boxes)
+
+- [x] **Smaller data from the converted copy** (`tools/mini.py`): block-compressed `.wpk` (`WPZ1`, read by `src/render.c`), packed menus and dials, no city buildings or night maps, half-size road, wall and car textures, 64 kbps music, no videos, fewer starter ghosts (see [`EDITIONS.md`](../features/EDITIONS.md)).
+- [x] **Own app** (`build.py android --mini`) and corner ribbons on the Lite and Mini icons.
+- [x] **Micro** (Lite code, Mini data), Mini / Micro in `setup.py` and the Setup GUI, small APK + data zip for every edition.
+- [x] **Tested** (checklist in [`TESTING.md`](../TESTING.md)) and released.
+
+---
+
+### Phase 4 (`v1.5.0`) — Custom Stories & Cutscene Editor
 *Exploring and extending the original game's data-driven story and in-engine cutscene systems (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`).*
 
 - [ ] **Original Story & Cutscene System Exploration**
@@ -112,7 +122,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ---
 
-### Phase 4 (`v1.5.0`) — Custom Car Integration (DLC Cars & Manufacturers)
+### Phase 5 (`v1.6.0`) — Custom Car Integration (DLC Cars & Manufacturers)
 *Reuses the battle-tested `.glb`/`.obj` → `.wpk` pipeline from Phase 2.*
 
 - [ ] **Custom Car Asset Pipeline (`tools/pack_custom_car.py`)**
@@ -126,7 +136,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ---
 
-### Phase 5 (`v1.6.0`) — Alternative VS Modes
+### Phase 6 (`v1.7.0`) — Alternative VS Modes
 *Experimental party/arcade battle rulesets.*
 
 - [ ] **AI / CPU Driver Rework (`src/ai.c`, `src/car.c`)**
@@ -141,7 +151,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ---
 
-### Phase 6 (`v2.0.0`+) — Long-Term R&D
+### Phase 7 (`v2.0.0`+) — Long-Term R&D
 *High-complexity architecture expansions.*
 
 - [ ] **Big Lobby VS (8–10 Cars Simultaneously)**

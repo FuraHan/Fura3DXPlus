@@ -34,7 +34,7 @@
 | `docs/` | Developer & fork guides: `features/`, `platforms/`, `dev/`, `fura/` plus upstream references. Index: [`docs/README.md`](docs/README.md). |
 | `ui-reference/` | Captured 1280×720 UI screenshots (`screenshots/`) + JSON catalogs (`catalog/menu_screens.json`, `ui_design_tokens.json`, `menu_animations.json`). |
 
-**Editions:** one tree builds **Full** (default) and **Lite** (`-DFURA_LITE`; `build.py --lite`, or `setup.py --edition lite`: 100% vanilla Super3DX+ feature set, staged to `output/lite/`, Switch Title ID `0100F4A03D000001`). Any Fura-only feature must be compiled out of Lite (`#ifndef FURA_LITE`); `ai.c`, `dlc.c` and `collide.c` are not built for Lite (inline stubs live in their headers).
+**Editions:** one tree builds **Full** (default) and **Lite** (`-DFURA_LITE`; `build.py --lite`, or `setup.py --edition lite`: 100% vanilla Super3DX+ feature set, staged to `output/lite/`, Switch Title ID `0100F4A03D000001`). Any Fura-only feature must be compiled out of Lite (`#ifndef FURA_LITE`); `ai.c`, `dlc.c` and `collide.c` are not built for Lite (inline stubs live in their headers). **Mini** (`build.py android --mini`) is Full's code and **Micro** (`--micro`) is Lite's, each with its own app id and a smaller data copy made by `tools/mini.py` (both Android only; `setup.py --edition mini|micro`).
 
 **Agent entry points:** `AGENTS.md` (this file, the shared rules) and `HANDOVER.md` (project state and open items; per-session entries in `docs/fura/SESSION_LOG.md`; both local, not in git). [`CLAUDE.md`](CLAUDE.md) and [`GEMINI.md`](GEMINI.md) are thin agent-specific wrappers around them.
 
@@ -46,7 +46,7 @@
 | Switch frontend / rendering | [`docs/platforms/SWITCH.md`](docs/platforms/SWITCH.md), [`docs/platforms/DEKO3D_SWITCH.md`](docs/platforms/DEKO3D_SWITCH.md) |
 | Android | [`docs/platforms/ANDROID.md`](docs/platforms/ANDROID.md) |
 | Build / setup / output layout | [`docs/platforms/UNIFIED_SETUP.md`](docs/platforms/UNIFIED_SETUP.md), [`docs/BUILDING.md`](docs/BUILDING.md) |
-| Lite edition / Setup GUI | [`docs/features/LITE_EDITION_AND_SETUP_GUI.md`](docs/features/LITE_EDITION_AND_SETUP_GUI.md) |
+| Editions (Lite, Mini, Micro) / Setup GUI / data size / icon ribbons | [`docs/features/EDITIONS.md`](docs/features/EDITIONS.md) |
 | Versus / LAN / online | [`docs/features/CROSSPLATFORM_NET.md`](docs/features/CROSSPLATFORM_NET.md), [`docs/VERSUS.md`](docs/VERSUS.md) |
 | Binding a key / button / menu action | [`docs/dev/BUTTON_MAP.md`](docs/dev/BUTTON_MAP.md) (what is already used; add the new use there) |
 | Platform adaptation (PC vs handheld, pause, pacing) | [`docs/dev/MULTIPLATFORM_RULES.md`](docs/dev/MULTIPLATFORM_RULES.md) |

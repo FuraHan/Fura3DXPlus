@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-const APP_VERSION: &str = "v1.3.6";
+const APP_VERSION: &str = "v1.4.0";
 
 // Dark arcade color palette
 const BG_ROOT: Color32 = Color32::from_rgb(0x12, 0x15, 0x1C);
@@ -29,6 +29,8 @@ const TEXT_MUTED: Color32 = Color32::from_rgb(0x94, 0xA3, 0xB8);
 enum Edition {
     Full,
     Lite,
+    Mini,
+    Micro,
 }
 
 impl Edition {
@@ -36,12 +38,38 @@ impl Edition {
         match self {
             Edition::Full => "full",
             Edition::Lite => "lite",
+            Edition::Mini => "mini",
+            Edition::Micro => "micro",
         }
     }
     fn label(self) -> &'static str {
         match self {
             Edition::Full => "FULL",
             Edition::Lite => "LITE",
+            Edition::Mini => "MINI",
+            Edition::Micro => "MICRO",
+        }
+    }
+
+    /// Mini and Micro: Android only, built with the smaller copy of the data
+    fn small(self) -> bool {
+        matches!(self, Edition::Mini | Edition::Micro)
+    }
+
+    /// where the edition's builds are staged, under the repo root
+    fn out_dir(self) -> &'static str {
+        match self {
+            Edition::Full | Edition::Mini => "output",
+            Edition::Lite | Edition::Micro => "output/lite",
+        }
+    }
+
+    fn bin_name(self) -> &'static str {
+        match self {
+            Edition::Full => "Fura3DXPlus",
+            Edition::Lite => "Fura3DXPlusLite",
+            Edition::Mini => "Fura3DXPlus-Mini",
+            Edition::Micro => "Fura3DXPlus-Micro",
         }
     }
 }
@@ -102,6 +130,15 @@ struct SetupApp {
     switch_icon_path: String,
     android_embed: bool,
     android_vulkan: bool,
+
+    // Mini / Micro: tools/mini.py's cuts
+    mini_scenery: &'static str,
+    mini_half_cars: bool,
+    mini_no_movies: bool,
+    mini_soft_roads: bool,
+    mini_no_night: bool,
+    mini_few_ghosts: bool,
+    mini_kbps: u32,
 
     // Worker & Progress
     running: bool,
@@ -212,14 +249,8 @@ fn scan_status(root: &Path, edition: Edition) -> WorkspaceStatus {
         st.data_summary = summary;
     }
 
-    let base = match edition {
-        Edition::Full => out.clone(),
-        Edition::Lite => out.join("lite"),
-    };
-    let bin = match edition {
-        Edition::Full => "Fura3DXPlus",
-        Edition::Lite => "Fura3DXPlusLite",
-    };
+    let base = root.join(edition.out_dir());
+    let bin = edition.bin_name();
 
     st.linux_built = base.join("linux").join(bin).is_file();
     st.windows_built = base.join("windows").join(format!("{bin}.exe")).is_file();
@@ -315,6 +346,13 @@ impl SetupApp {
             switch_icon_path: String::new(),
             android_embed: true,
             android_vulkan: true,
+            mini_scenery: "none",
+            mini_half_cars: true,
+            mini_no_movies: true,
+            mini_soft_roads: true,
+            mini_no_night: true,
+            mini_few_ghosts: true,
+            mini_kbps: 64,
             running: false,
             step_cur: 0,
             step_total: 1,
@@ -338,6 +376,9 @@ impl SetupApp {
     }
 
     fn selected_platforms(&self) -> Vec<&'static str> {
+        if self.edition.small() {
+            return vec!["android"];
+        }
         let mut v = Vec::new();
         if cfg!(target_os = "linux") && self.plat_linux {
             v.push("linux");
@@ -417,7 +458,17 @@ impl SetupApp {
             args.push(p_arg);
         }
 
-        if (mode == "build" || mode == "both") && self.plat_switch {
+        if (mode == "build" || mode == "both") && self.edition.small() {
+            args.extend(["--scenery".into(), self.mini_scenery.into()]);
+            args.extend(["--cars".into(), if self.mini_half_cars { "half" } else { "full" }.into()]);
+            args.extend(["--bgm-kbps".into(), self.mini_kbps.to_string()]);
+            args.extend(["--roads".into(), if self.mini_soft_roads { "half" } else { "full" }.into()]);
+            args.extend(["--ghosts".into(), if self.mini_few_ghosts { "20" } else { "0" }.into()]);
+            args.push(if self.mini_no_movies { "--no-movies" } else { "--movies" }.into());
+            args.push(if self.mini_no_night { "--no-night" } else { "--night" }.into());
+        }
+
+        if (mode == "build" || mode == "both") && plats.contains(&"switch") {
             if !self.switch_custom_icon {
                 args.push("--icon".into());
                 args.push("default".into());
@@ -427,7 +478,7 @@ impl SetupApp {
             }
         }
 
-        if (mode == "build" || mode == "both") && self.plat_android {
+        if (mode == "build" || mode == "both") && plats.contains(&"android") {
             if self.android_embed {
                 args.push("--embed".into());
             } else {
@@ -700,7 +751,7 @@ impl eframe::App for SetupApp {
                         if ui
                             .selectable_label(
                                 full_sel,
-                                RichText::new("  FULL  (All Custom Features, Split-Screen, Lab, DLC, Maps)  ")
+                                RichText::new("  FULL  (all features)  ")
                                     .strong()
                                     .color(if full_sel { ACCENT } else { TEXT_MAIN }),
                             )
@@ -712,13 +763,23 @@ impl eframe::App for SetupApp {
                         if ui
                             .selectable_label(
                                 lite_sel,
-                                RichText::new("  LITE  (100% Vanilla Super3DX+ + Switch deko3d & Net Fixes)  ")
+                                RichText::new("  LITE  (vanilla + fixes)  ")
                                     .strong()
                                     .color(if lite_sel { CYAN } else { TEXT_MAIN }),
                             )
                             .clicked()
                         {
                             self.edition = Edition::Lite;
+                        }
+                        for (ed, text, tip) in [
+                            (Edition::Mini, "  MINI  ", "Android: Full with a smaller copy of the data, for old phones and TV boxes"),
+                            (Edition::Micro, "  MICRO  ", "Android: Lite with a smaller copy of the data"),
+                        ] {
+                            let sel = self.edition == ed;
+                            let label = RichText::new(text).strong().color(if sel { GREEN } else { TEXT_MAIN });
+                            if ui.selectable_label(sel, label).on_hover_text(tip).clicked() {
+                                self.edition = ed;
+                            }
                         }
                     });
                     if self.edition != prev {
@@ -839,10 +900,7 @@ impl eframe::App for SetupApp {
                     // ── CARD 2: TARGET PLATFORMS ───────────────────────────────────────
                     card_frame().show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            let dest_hint = match self.edition {
-                                Edition::Full => "output/",
-                                Edition::Lite => "output/lite/",
-                            };
+                            let dest_hint = format!("{}/", self.edition.out_dir());
                             ui.label(
                                 RichText::new(format!("2. TARGET PLATFORMS (Stages to {dest_hint}, reuses shared data)"))
                                     .color(TEXT_MAIN)
@@ -878,6 +936,29 @@ impl eframe::App for SetupApp {
 
                         ui.add_space(8.0);
                         ui.add_enabled_ui(!self.running, |ui| {
+                            if self.edition.small() {
+                                ui.label(RichText::new("Android only. The data copy is made from output/data (no reconversion).").color(TEXT_MUTED).size(12.0));
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("City scenery:").color(CYAN).strong());
+                                    ui.radio_value(&mut self.mini_scenery, "full", "Full size");
+                                    ui.radio_value(&mut self.mini_scenery, "half", "Half size");
+                                    ui.radio_value(&mut self.mini_scenery, "none", "No buildings");
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("Music:").color(CYAN).strong());
+                                    ui.radio_value(&mut self.mini_kbps, 0, "As it is");
+                                    ui.radio_value(&mut self.mini_kbps, 96, "96 kbps");
+                                    ui.radio_value(&mut self.mini_kbps, 64, "64 kbps");
+                                    ui.add_space(16.0);
+                                    ui.checkbox(&mut self.mini_half_cars, "Half-size car textures");
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(&mut self.mini_soft_roads, "Half-size road and wall textures");
+                                    ui.checkbox(&mut self.mini_no_movies, "No videos");
+                                    ui.checkbox(&mut self.mini_no_night, "No night cities");
+                                    ui.checkbox(&mut self.mini_few_ghosts, "Fewer Ghost Battle rivals");
+                                });
+                            } else {
                             egui::Grid::new("plat_grid")
                                 .num_columns(2)
                                 .min_col_width(380.0)
@@ -931,9 +1012,10 @@ impl eframe::App for SetupApp {
                                     });
                                     ui.end_row();
                                 });
+                            }
 
                             // Context-sensitive Switch options
-                            if self.plat_switch {
+                            if self.plat_switch && !self.edition.small() {
                                 ui.add_space(6.0);
                                 ui.separator();
                                 ui.horizontal(|ui| {
@@ -965,13 +1047,13 @@ impl eframe::App for SetupApp {
                             }
 
                             // Context-sensitive Android options
-                            if self.plat_android {
+                            if self.plat_android || self.edition.small() {
                                 ui.add_space(4.0);
                                 ui.separator();
                                 ui.horizontal(|ui| {
                                     ui.label(RichText::new("Android APK:").color(CYAN).strong());
-                                    ui.radio_value(&mut self.android_embed, true, "Standalone (--embed)");
-                                    ui.radio_value(&mut self.android_embed, false, "Lightweight (--no-embed)");
+                                    ui.radio_value(&mut self.android_embed, true, "One APK with the data");
+                                    ui.radio_value(&mut self.android_embed, false, "Small APK + data zip");
                                     ui.add_space(16.0);
                                     ui.label(RichText::new("GPU:").color(CYAN).strong());
                                     ui.radio_value(&mut self.android_vulkan, true, "Vulkan");
@@ -1033,10 +1115,7 @@ impl eframe::App for SetupApp {
                             .clicked()
                         {
                             if let Some(root) = &self.repo_root {
-                                let p = match self.edition {
-                                    Edition::Full => root.join("output"),
-                                    Edition::Lite => root.join("output/lite"),
-                                };
+                                let p = root.join(self.edition.out_dir());
                                 open_folder(&p);
                             }
                         }

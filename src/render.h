@@ -140,6 +140,7 @@ typedef struct {
    * to GL (wpk_upload_paints opens it again for the paints left out) */
   char *path;
   int fd;
+  struct wpk_z *z; /* fd's block index where the pack is compressed (WPZ1), else NULL */
   void *tex_tbl;   /* the file's texture records (all of the scene's life) */
   void *batch_tbl; /* and batch records, till the upload is done */
   uint32_t rec_size;

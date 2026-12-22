@@ -99,14 +99,19 @@ def obj_stale(src, obj):
     return False
 
 
-VERSION_CODE, VERSION_NAME = "19", "1.3.6-fura"
+VERSION_CODE, VERSION_NAME = "20", "1.4.0-fura"
 
 # The parts of the app that are the port's own and the same on every build, made once on a PC (--make-prebuilt) and kept in the code: the Java side
 # (classes.dex), the resources and manifest for the two usual apps, and the Vulkan programs as SPIR-V. With them a build on the phone needs only
 # clang and Python (no Java, d8, aapt2, apksigner, shader compiler or Android platform download). They are used while their inputs are unchanged
 # (prebuilt/stamp.json): a change to the Java, the manifest, the programs or the version without a new --make-prebuilt falls back to the tools.
 PREBUILT = os.path.join(ROOT, "platform", "android", "prebuilt")
-PREBUILT_APPS = {"com.furahan.fura3dxplus": "Fura3DXPlus", "com.furahan.fura3dxplus.lite": "Fura3DXPlus Lite"}
+PREBUILT_APPS = {"com.furahan.fura3dxplus": "Fura3DXPlus", "com.furahan.fura3dxplus.lite": "Fura3DXPlus Lite",
+                 "com.furahan.fura3dxplus.mini": "Fura3DXPlus Mini",
+                 "com.furahan.fura3dxplus.micro": "Fura3DXPlus Micro"}
+# the editions whose icon carries a corner ribbon (tools/edition_ribbon.py), over the default art or an --icon picture alike
+EDITIONS = {"com.furahan.fura3dxplus.lite": "LITE", "com.furahan.fura3dxplus.mini": "MINI",
+            "com.furahan.fura3dxplus.micro": "MICRO"}
 
 
 def prebuilt_inputs():
@@ -164,8 +169,8 @@ def make_prebuilt(sdk, jdk):
     for pkg, label in PREBUILT_APPS.items():
         res = os.path.join(work, "res")
         shutil.rmtree(res, ignore_errors=True)
-        icon_mipmaps(icon, res)
-        tv_banner(icon, label, res)
+        icon_mipmaps(icon, res, EDITIONS.get(pkg))
+        tv_banner(icon, label, res, EDITIONS.get(pkg))
         run([tool(bt, "aapt2"), "compile", "--dir", res, "-o", res_zip], env=env)
         manifest = app_manifest(pkg, label, work)
         run([tool(bt, "aapt2"), "link", "-o", os.path.join(PREBUILT, "res-%s.ap_" % pkg), "-I", android_jar, "--manifest", manifest,
@@ -227,10 +232,20 @@ def icon_picture(path):
     return im.crop((left, top, left + side, top + side))
 
 
-def icon_mipmaps(path, res):
+def edition_icon(path, edition=None):
+    """icon_picture, with the edition's ribbon"""
+    im = icon_picture(path)
+    if edition:
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        from edition_ribbon import ribbon
+        im = ribbon(im, edition)
+    return im
+
+
+def icon_mipmaps(path, res, edition=None):
     """res/mipmap-<density>/icon.png from the picture"""
     from PIL import Image
-    im = icon_picture(path)
+    im = edition_icon(path, edition)
     for density, n in ICON_DENSITIES:
         d = os.path.join(res, "mipmap-" + density)
         os.makedirs(d, exist_ok=True)
@@ -245,11 +260,11 @@ ABIS = {
 }
 
 
-def tv_banner(icon_path, label, res):
+def tv_banner(icon_path, label, res, edition=None):
     """res/drawable-xhdpi/banner.png: the 320x180 Android TV launcher banner (the icon and the app's name on black)"""
     from PIL import Image, ImageDraw, ImageFont
     im = Image.new("RGB", (320, 180), (0, 0, 0))
-    ic = icon_picture(icon_path).resize((136, 136), Image.LANCZOS)
+    ic = edition_icon(icon_path, edition).resize((136, 136), Image.LANCZOS)
     im.paste(ic, (20, 22), ic)
     d = ImageDraw.Draw(im)
     words = label.split(" ", 1)
@@ -366,7 +381,7 @@ def build_prebuilt(sdk, out_apk, pkg, embed, keystore, work, icon, lite=False, j
     mips = {}
     if icon:
         from PIL import Image
-        im = icon_picture(icon)
+        im = edition_icon(icon, EDITIONS.get(pkg))
         for density, n in ICON_DENSITIES:
             b = io.BytesIO()
             im.resize((n, n), Image.LANCZOS).save(b, "PNG", optimize=True)
@@ -425,6 +440,9 @@ def embed_files(embed):
         for d in [d for d in dn if at(d) in ARCADE_ONLY]:
             arcade += sum(len(f) for _, _, f in os.walk(os.path.join(dp, d)))
         dn[:] = sorted(d for d in dn if d not in skip_dirs and at(d) not in ARCADE_ONLY)
+        if rel == ".":  # a game run without --save leaves its save and log here: never ship them
+            dn[:] = [d for d in dn if d not in ("ghosts", "records")]
+            fn = [f for f in fn if not f.startswith("garage") and f not in ("slot", "option", "online", "timezone", "look.txt", "log.txt", "mini.json")]
         for f in sorted(fn):
             if at(f) in ARCADE_ONLY:
                 arcade += 1
@@ -438,6 +456,19 @@ def embed_files(embed):
             yield full, "assets/wmmt/" + at(f)
     if arcade:
         say("  left out %d files of the arcade game's own that are in %s (the game does not use them: they can be deleted)" % (arcade, embed))
+
+
+def data_zip(data, out):
+    """the data folder as a zip the app built without it imports (MainActivity.importData): the files an APK would carry"""
+    n = 0
+    with zipfile.ZipFile(out + ".part", "w") as z:
+        for full, arc in embed_files(data):
+            with open(full, "rb") as f:  # WPZ1 (Mini's packs), music and videos are compressed already; plain packs shrink a lot
+                packed = f.read(4) == b"WPZ1" or full.endswith((".ogg", ".mp4"))
+            z.write(full, arc[len("assets/wmmt/"):], zipfile.ZIP_STORED if packed else zipfile.ZIP_DEFLATED, compresslevel=1)
+            n += 1
+    os.replace(out + ".part", out)
+    say("data zip %s: %d files, %.0f MB" % (out, n, os.path.getsize(out) / 1e6))
 
 
 def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keystore=None, work=None, jobs=None, android_jar=None, icon=None, lite=False, abi="arm64",
@@ -527,8 +558,8 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
             os.makedirs(os.path.dirname(icon), exist_ok=True)
             run([sys.executable, os.path.join(ROOT, "tools", "dev", "placeholder_icon.py"), icon], env=env)
     shutil.rmtree(os.path.join(work, "res"), ignore_errors=True)  # (an earlier build's icons)
-    icon_mipmaps(icon, os.path.join(work, "res"))
-    tv_banner(icon, label or ("Fura3DXPlus Lite" if lite else "Fura3DXPlus"), os.path.join(work, "res"))
+    icon_mipmaps(icon, os.path.join(work, "res"), EDITIONS.get(pkg))
+    tv_banner(icon, label, os.path.join(work, "res"), EDITIONS.get(pkg))
     res_zip = os.path.join(work, "res.zip")
     run([tool(bt, "aapt2"), "compile", "--dir", os.path.join(work, "res"), "-o", res_zip], env=env)
     manifest = app_manifest(pkg, label, work)
@@ -586,6 +617,7 @@ def main():
     ap.add_argument("--pkg")
     ap.add_argument("--label")
     ap.add_argument("--embed")
+    ap.add_argument("--data-zip", metavar="DATA_DIR", help="only write DATA_DIR as the zip --out, for an app built without the data")
     ap.add_argument("--novk", action="store_true")
     ap.add_argument("--keystore")
     ap.add_argument("--icon", help="a picture for the app's icon (PNG, JPG or WebP; cropped to a square from its middle). Without it: a plain placeholder")
@@ -599,6 +631,8 @@ def main():
     a = ap.parse_args()
     if a.make_prebuilt:
         return make_prebuilt(a.sdk, a.jdk)
+    if a.data_zip:
+        return data_zip(a.data_zip, a.out)
     if a.prebuilt:
         return build(a.sdk, a.jdk, a.out, a.pkg, a.label, a.embed, not a.novk, a.keystore, icon=a.icon, lite=a.lite, abi=a.abi, prebuilt=True)
     if TERMUX and not a.jdk:
