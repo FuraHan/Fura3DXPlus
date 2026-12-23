@@ -77,7 +77,7 @@ Switching modes keeps the camera where it is. **RESET** puts it back behind the 
 | Photo | `START` | `P` | shutter button (right edge, the big white ring) |
 | Record a video (press again to stop) | `SELECT` | `R` | record button (right edge, above the shutter) |
 | Hide UI | `Y` (again to show) | `H` (again to show) | `HIDE UI` pill. Hidden is fully clean: tap the side edge once, or tap twice anywhere, and a `SHOW UI` button appears for 3 s |
-| CPU level | | | `CPU` pill (any input: cycles `EASY` … `ACE`) |
+| CPU level | `ZL` + `ZR` together | | `CPU` pill (any input: cycles `EASY` … `ACE`) |
 | Reset camera | `R3` | `Backspace` | `RESET` pill |
 | Exit (back to the pause menu) | `B` | `Tab` | `EXIT` pill, or the phone's back key |
 

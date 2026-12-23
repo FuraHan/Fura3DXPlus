@@ -1587,7 +1587,7 @@ void wpk_free(wpk_scene *s) {
     if (s->ao_tex[i]) glDeleteTextures(1, &s->ao_tex[i]);
   free(s->ao_tex);
   free(s->ao_file);
-  file_close(s);
+  if (s->path) file_close(s); /* (one never opened is all zeroes, and 0 is a file) */
   free(s->path);
   free(s->tex_tbl);
   free(s->batch_tbl);

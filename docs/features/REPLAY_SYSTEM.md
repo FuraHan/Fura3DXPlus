@@ -21,7 +21,7 @@ Changes in replay mode (`src/freecam.c`):
 
 - Two cameras more: `DRIVEN` (the recorded camera, first) and `TRACKSIDE` (a long lens put about 55 m ahead and 13 m aside, put again on the other side once the car has gone by).
 - `SCENE` is `PLAYING` / `PAUSED`, `AUTO` is the speed (`0.5X` / `1X` / `2X`), `CPU` is `FROM START`. A timeline bar (tap or drag to scrub) sits above the hints.
-- Pad: `A` play / pause, D-pad left / right scrub (8 s a second), `LB` + `RB` the speed. Keyboard: `Space`, `[` `]`, `G`, `Home`. The first camera mode after the three Free Cam ones is the replay's own.
+- Pad: `A` play / pause, D-pad left / right scrub (8 s a second), `LB` + `RB` the speed, `ZL` + `ZR` from the start. Keyboard: `Space`, `[` `]`, `G`, `Home`. The first camera mode after the three Free Cam ones is the replay's own.
 - At the end it pauses; `PLAYING` there starts again.
 
 ## Files and symbols

@@ -262,9 +262,14 @@ void freecam_button(int bp, int down) {
   case BP_LSTICK: bit = PAD_L3; break;
   }
   if (bit) {
+    if (down && (F.pad & bit)) return; /* (a held trigger's axis says so again and again) */
     if (down) F.pad |= bit;
     else F.pad &= ~bit;
     if (down && (bp == BP_LB || bp == BP_RB) && (F.pad & (PAD_LB | PAD_RB)) == (PAD_LB | PAD_RB)) cycle_auto(); /* (both zoom bumpers: they cancel, so the chord only changes AUTO) */
+    if (down && (bp == BP_LT || bp == BP_RT) && (F.pad & (PAD_LT | PAD_RT)) == (PAD_LT | PAD_RT)) { /* (down and up at once: the same, for the CPU pill) */
+      if (F.replay || F.allow_auto) act_pill(PL_CPU);
+      else say("AUTO NEEDS A STOCK ROAD");
+    }
     return;
   }
   if (!down) return;
@@ -695,10 +700,10 @@ void freecam_draw(void) {
     const char *h1, *h2, *h3 = NULL;
     if (F.replay) {
       if (F.src == 2) h1 = "TAP OR DRAG THE TIMELINE TO SCRUB. LEFT THUMB: MOVE   RIGHT THUMB: LOOK", h2 = "THE CAMERA MOVES IN DRONE, ORBIT AND FOLLOW. ROUND BUTTONS: RECORD AND PHOTO";
-      else if (F.src == 1) h1 = "A: PLAY/PAUSE  X: CAMERA  Y: HIDE UI  B: EXIT  DPAD LEFT/RIGHT: SCRUB  LB+RB: SPEED", h2 = "START: PHOTO  SELECT: RECORD  STICKS, ZL/ZR, LB/RB: MOVE THE CAMERA (DRONE, ORBIT, FOLLOW)";
+      else if (F.src == 1) h1 = "A: PLAY/PAUSE  X: CAMERA  Y: HIDE UI  B: EXIT  DPAD LEFT/RIGHT: SCRUB  LB+RB: SPEED  ZL+ZR: FROM START", h2 = "START: PHOTO  SELECT: RECORD  STICKS, ZL/ZR, LB/RB: MOVE THE CAMERA (DRONE, ORBIT, FOLLOW)";
       else h1 = "SPACE: PLAY/PAUSE  [ ]: SCRUB  G: SPEED  F: CAMERA  HOME: FROM START  H: HIDE UI  TAB: EXIT", h2 = "WASD, Q/E, ARROWS, RIGHT DRAG: MOVE THE CAMERA (DRONE, ORBIT, FOLLOW)  P: PHOTO  R: RECORD";
     } else if (F.src == 2) h1 = "LEFT THUMB: MOVE   RIGHT THUMB: LOOK", h2 = "DRAG ANYWHERE ON EACH SIDE. ROUND BUTTONS: RECORD AND PHOTO";
-    else if (F.src == 1) h1 = "A: RUN/FREEZE  X: MODE  Y: HIDE UI  B: EXIT  START: PHOTO  SELECT: RECORD  R3: RESET", h2 = "LB/RB: ZOOM  LB+RB: AUTO  ZL/ZR: DOWN/UP  DPAD: SPEED/ROLL  L3: FAST";
+    else if (F.src == 1) h1 = "A: RUN/FREEZE  X: MODE  Y: HIDE UI  B: EXIT  START: PHOTO  SELECT: RECORD  R3: RESET", h2 = "LB/RB: ZOOM  LB+RB: AUTO  ZL/ZR: DOWN/UP  ZL+ZR: CPU LEVEL  DPAD: SPEED/ROLL  L3: FAST";
     else h1 = "WASD: MOVE  Q/E: DOWN/UP  ARROWS/RIGHT DRAG: LOOK  SHIFT: FAST  Z/C: ROLL  +/-: ZOOM", h2 = "F: MODE  SPACE: RUN/FREEZE  G: AUTO  H: HIDE UI  BACKSPACE: RESET  TAB: EXIT", h3 = "P: PHOTO  R: RECORD";
     const float px = 1.7f, y = 768.0f - (h3 ? 92.0f : 70.0f);
     hud_ui_rect(24.0f, y - 8.0f, 976.0f, h3 ? 74.0f : 52.0f, 0.0f, 0.0f, 0.0f, 0.38f);

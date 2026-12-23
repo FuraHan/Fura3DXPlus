@@ -239,6 +239,20 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 | V8 | PC | `./card-import.sh` with a YACardEmu card, on a copy of `output/save/` | The car appears in the chosen save slot |
 | V9 | Android phone | `bash setup-termux.sh` in Termux (and with `--lite`) | The APK builds, installs beside nothing else, and starts |
 
+### Every button on a controller
+
+Use the pad only: no touch, mouse or keyboard.
+
+| # | Platform | Step | Expected output |
+|---|---|---|---|
+| PC1 | All (Full) | Game mode select: look at the pills, press UP, then BACK, then DOWN | Small arrows on `OPEN ROAM` (up) and `FREE DRIVE` (down); each opens its area select; BACK returns to the game mode select |
+| PC2 | All (Full) | OPEN ROAM's area select: press UP | `DLC MAPS` opens; UP / DOWN change `SPAWN`, the view button the time |
+| PC3 | All (Full) | Time attack's course select with a DLC course installed: UP, then UP again on a Tier A route | `DLC COURSES` opens; `TRAFFIC` turns ON and OFF |
+| PC4 | All (Full) | OPTIONS > DLC MANAGER: LEFT / RIGHT, then OK on a pack | The filter tab changes; the pack turns ON / OFF |
+| PC5 | Switch, Android | Free Cam from the pause menu: hold ZL, press ZR; then the same in a replay | `CPU LEVEL` changes once a press; the replay starts FROM THE START once and plays on |
+| PC6 | Android, Switch handheld (touch HUD) | TOUCH LAYOUT: OK, LEFT twice, OK, UP, a direction | `DONE` lights, then `+`; the size grows; UP goes back to moving the group |
+| PC7 | All | FREE DRIVE, BACK on the area select, then a story race | The story's own distance, not 999 km |
+
 ### No built-in online server
 
 | # | Platform | Step | Expected output |

@@ -21,7 +21,8 @@ Fura3DXPlus includes a built-in, toggleable, uninstallable DLC package loader (`
 
 ## 2. In-Game DLC Manager (`OPTIONS → DLC MANAGER` / `MENU_DLC`)
 
-- **Enable / Disable (`ON` / `OFF`):** Toggle any installed pack without deleting it; state persists in `<save_dir>/dlc_state.cfg`.
+- **Filter tabs (`ALL` / `BGM` / `MAPS` / `COURSES`):** `LEFT` / `RIGHT`, or a tap.
+- **Enable / Disable (`ON` / `OFF`):** `OK` toggles an installed pack without deleting it; state persists in `<save_dir>/dlc_state.cfg`.
 - **Rescan (`RESCAN`):** Extracts any newly dropped `.F3DLC` archives and reloads the pack registry live.
 - **Uninstall:** Press `VIEW` twice to confirm safe recursive removal of an installed pack.
 - **PC Native File Picker (`IMPORT .F3DLC FILE`):**

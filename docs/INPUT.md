@@ -147,7 +147,7 @@ The OPTION screen shows the touch screen's own settings (steering, gyro sensitiv
 (`--hud touch`, `hud_style`); with the arcade HUD it has KEY BINDINGS and the graphics. The row the controls are on has an orange bar at its
 left and a line under it (the keys are lit).
 
-TOUCH LAYOUT: drag a group of keys or a gauge to move it (a finger, or the d-pad moves the chosen one 8 px; the view key picks the next), the - and + buttons size it (keys 60-160%, gauges 50-200%). It is saved in the options file (`keys` for the groups, `hudel` for the seven gauges). On a PC, `--hud touch` shows the same screen (`MT3DX_GOTO=43`).
+TOUCH LAYOUT: drag a group of keys or a gauge to move it (a finger, or the d-pad moves the chosen one 8 px; the view key picks the next), the - and + buttons size it (with a pad: OK goes to the panel's buttons, left / right choose, OK presses, up goes back to moving) (keys 60-160%, gauges 50-200%). It is saved in the options file (`keys` for the groups, `hudel` for the seven gauges). On a PC, `--hud touch` shows the same screen (`MT3DX_GOTO=43`).
 
 Test hooks: `MT3DX_KEYS="<s>:<key name>;..."` presses and releases that keyboard key (SDL names: Return, Left, Delete, Escape, a) at
 those seconds, through the same path as a real key.

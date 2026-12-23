@@ -2621,7 +2621,7 @@ static void layout_apply(const menu_state *m) {
 
 static void layout_enter(menu_state *m) {
   go(m, MENU_LAYOUT);
-  m->lay_drag = m->lay_tap = 0;
+  m->lay_drag = m->lay_tap = m->lay_row = 0;
   m->lay_touch = 0;
   if (m->lay_sel < 0 || m->lay_sel >= LAY_ITEMS) m->lay_sel = HUD_KEYS_RIGHT;
   layout_apply(m);
@@ -2663,8 +2663,21 @@ static int layout_touch(menu_state *m, void *id, int phase, float x, float y) {
 static void bindings_enter(menu_state *m);
 static void layout_step(menu_state *m, const menu_in *in) {
   int b = m->lay_tap - 1;
+  if (b >= 0) m->lay_row = 0;
   m->lay_tap = 0;
-  if (in->back || in->ok || b == LAY_DONE) {
+  if (m->lay_row) { /* a pad on the panel's buttons: left / right along them, OK presses, up back to moving */
+    if (in->ok) b = m->lay_row - 1;
+    else if (in->dx || in->dy) {
+      snd_menu(SND_CURSOR);
+      m->lay_row = in->dy < 0 ? 0 : in->dx ? 1 + (m->lay_row - 1 + (in->dx > 0 ? 1 : LAY_BUTTONS - 1)) % LAY_BUTTONS : m->lay_row;
+      return;
+    }
+  } else if (in->ok) {
+    snd_menu(SND_CURSOR);
+    m->lay_row = 1 + LAY_DONE;
+    return;
+  }
+  if (in->back || b == LAY_DONE) {
     snd_menu(SND_CANCEL);
     m->lay_drag = 0, m->lay_touch = 0;
     bindings_enter(m);
@@ -2713,7 +2726,7 @@ static void draw_layout(const menu_state *m, int clock, float screen_w, float sc
   hud_ui_rect(p[0], p[1], p[2], p[3], 0.03f, 0.04f, 0.06f, 0.82f);
   hud_ui_rect(p[0], p[1], p[2], 3, 1.0f, 0.42f, 0.05f, 0.95f);
   layout_text_mid("TOUCH LAYOUT", p[1] + 16, 4, 1, 1, 1);
-  layout_text_mid("Drag a key group or gauge to move it.", p[1] + 62, 2, 0.8f, 0.8f, 0.8f);
+  layout_text_mid(m->lay_row ? "OK: press the button.  UP: back to moving" : "Drag a group or gauge to move it.  OK: buttons", p[1] + 62, 2, 0.8f, 0.8f, 0.8f);
   char line[48];
   int g = m->lay_sel >= 0 && m->lay_sel < LAY_ITEMS ? m->lay_sel : 0;
   layout_text_mid(lay_name(g), p[1] + 92, 2.5f, 1.0f, 0.55f, 0.15f);
@@ -2721,7 +2734,7 @@ static void draw_layout(const menu_state *m, int clock, float screen_w, float sc
   for (int b = 0; b < LAY_BUTTONS; ++b) {
     const float *r = LAY_BUTTON[b];
     float px = b < 2 ? 5.0f : 3.0f;
-    hud_ui_button(r[0], r[1], r[2], r[3], m->lay_tap == b + 1);
+    hud_ui_button(r[0], r[1], r[2], r[3], m->lay_tap == b + 1 || m->lay_row == b + 1);
     hud_ui_text(LABEL[b], r[0] + 0.5f * (r[2] - hud_ui_text_width(LABEL[b], px)), r[1] + 0.5f * (r[3] - 7.0f * px), px, 1, 1,
                 1, 1);
   }
@@ -3841,7 +3854,7 @@ static void freeroam_step(menu_state *m, const menu_in *in) {
   int nsp = (!m->fr_kind && pk && pk->n_spawns > 0) ? pk->n_spawns : 1;
   if (m->fr_spawn < 0 || m->fr_spawn >= nsp) m->fr_spawn = 0;
 
-  if (in->tab == 1 && m->fr_kind) { /* TRAFFIC pill (a Tier A route; a track has none) */
+  if ((in->tab == 1 || in->dy) && m->fr_kind) { /* TRAFFIC pill, or up / down (a Tier A route; a track has none) */
     if (pk && !pk->wcl[0]) m->fr_traffic = !m->fr_traffic;
     snd_menu(SND_CURSOR);
     return;
@@ -4179,8 +4192,8 @@ static int dlc_filtered_indices(int filt, int out[DLC_MAX_PACKS]) {
 }
 
 static void dlc_step(menu_state *m, const menu_in *in) {
-  if (in->tab >= 0) {
-    m->dlc_filter = (in->tab < 4) ? in->tab : ((m->dlc_filter + 1) % 4);
+  if (in->tab >= 0 || in->dx) {
+    m->dlc_filter = in->tab >= 0 ? in->tab & 3 : (m->dlc_filter + (in->dx > 0 ? 1 : 3)) & 3;
     m->dlc_row = 0;
     m->dlc_confirm = 0;
     snd_menu(SND_CURSOR);
@@ -4233,11 +4246,10 @@ static void dlc_step(menu_state *m, const menu_in *in) {
       snd_menu(SND_SELECT);
       return;
     }
-    if (in->ok || in->dx) {
+    if (in->ok) {
       const dlc_pack *pk = dlc_get(real_idx);
       if (pk) {
-        int want = in->dx ? (in->dx < 0 ? 1 : 0) : !pk->enabled;
-        dlc_set_enabled(real_idx, want);
+        dlc_set_enabled(real_idx, !pk->enabled);
         m->dlc_confirm = 0;
         m->dlc_status[0] = 0;
         snd_menu(SND_SELECT);
@@ -4270,7 +4282,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   hud_ui_begin(screen_w, screen_h);
   hud_ui_text("DLC MANAGER", 28.0f * k, 34.0f * k, 3.6f, 1, 1, 1, 1);
 
-  /* Filter tabs: ALL | BGM | MAPS | COURSES (cycle with TAB) */
+  /* Filter tabs: ALL | BGM | MAPS | COURSES (left / right) */
   static const char *const FILT_NAMES[4] = { "ALL", "BGM", "MAPS", "COURSES" };
   for (int fi = 0; fi < 4; ++fi) {
     float fx = (24.0f + fi * 92.0f) * k, fy = 68.0f * k, fw = 84.0f * k, fh = 20.0f * k;
@@ -4279,7 +4291,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
     float tw = hud_ui_text_width(FILT_NAMES[fi], 1.7f);
     hud_ui_text(FILT_NAMES[fi], fx + 0.5f * (fw - tw), fy + 4.5f * k, 1.7f, 1, 1, 1, active ? 1.0f : 0.78f);
   }
-  hud_ui_text("[TAB] FILTER", 412.0f * k, 72.0f * k, 1.65f, 0.72f, 0.82f, 0.95f, 1);
+  hud_ui_text("< > FILTER", 412.0f * k, 72.0f * k, 1.65f, 0.72f, 0.82f, 0.95f, 1);
 
   int fidx[DLC_MAX_PACKS];
   int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
@@ -4355,7 +4367,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   } else if (sel < cnt) {
     const dlc_pack *pk = dlc_get(fidx[sel]);
     char meta[180];
-    snprintf(meta, sizeof meta, "V%s BY %s  |  %s%sOK/LR: TOGGLE  |  VIEW: UNINSTALL",
+    snprintf(meta, sizeof meta, "V%s BY %s  |  %s%sOK: ON / OFF  |  VIEW: UNINSTALL",
              pk->version, pk->author,
              pk->cap_freeroam ? "FREE ROAM  |  " : "",
              pk->cap_course ? "COURSE  |  " : "");
@@ -6283,7 +6295,7 @@ static float disc4_cx(int sel, int i) {
 /* the selector's discs (sel_menu): at the layout's places for this frame, a ring and a disc, lit for the one on, its text in the middle */
 static void draw_selmenu(const menu_state *m, int clock, int frame, float fade, float screen_w, float screen_h) {
   static const int ICON[3] = { JID(2825), JID(2824), JID(2826) }, PIC[3] = { JID(3224), JID(3223), JID(3225) }, LINE[3] = { JID(2317), JID(2316), JID(2318) };
-  static const char *const TEXT[11][4] = { { "", "", "", "" }, { "PLAY", "SETTINGS", "EXIT", "" }, { "GAME", "CONTROLS", "SOUND", "" }, { "STOCK", "FULL TUNED", "", "" }, { "AT", "MT", "", "" },
+  static const char *const TEXT[12][4] = { { "", "", "", "" }, { "PLAY", "SETTINGS", "EXIT", "" }, { "GAME", "CONTROLS", "SOUND", "" }, { "STOCK", "FULL TUNED", "", "" }, { "AT", "MT", "", "" },
                                           { "Solo", "Versus\nbattle", "Car\nsettings", "" }, { "Transmission", "Customize", "Meter\n& BGM", "Delete\ncar" }, { "Keep", "Delete", "", "" },
                                           { "Dress-up\nparts", "Paint\ncolor", "", "" }, { "Change\ncar", "Customize\ncar", "", "" },
                                           { "Body color\n(Factory)", "Body color\n(Special)", "Roll cage\ncolor", "" }, { "Single\nPlayer", "Local\nMulti", "Experimental\nLab", "" } };
@@ -8768,23 +8780,26 @@ static const float *openroam_key(void) { return hud_style() == HUD_STYLE_TOUCH ?
 static const float DLCCOURSE_ARCADE[4] = { 486, 366.0f, 130, 34 };
 static const float *dlccourse_key(void) { return hud_style() == HUD_STYLE_TOUCH ? OPENROAM_TOUCH : DLCCOURSE_ARCADE; }
 /* ---- the game mode select's FREE DRIVE & OPEN ROAM keys (non-overlapping):
- * FREE DRIVE = VIEW / DOWN / tap; OPEN ROAM = TAB / UP / tap ---- */
+ * FREE DRIVE = VIEW / DOWN / tap; OPEN ROAM = UP / tap ---- */
 static int free_key_on(const menu_state *m) { return m->screen == MENU_GAME; }
-static void draw_free_key(float screen_w, float screen_h) {
-  const float k = 1.6f, *r = traffic_key();
-  const char *t = "FREE DRIVE";
-  float px = 3.0f;
-  hud_ui_begin(screen_w, screen_h);
-  while (px > 1.6f && hud_ui_text_width(t, px) > (r[2] - 10.0f) * k) px -= 0.2f;
+/* a pill r (640 x 480) with its text, dy the direction that presses it (-1 up, 1 down: an arrow at its left end; the touch bar has none) */
+static void draw_dir_key(const float *r, const char *t, float px, int dy, float cr, float cg, float cb) {
+  const float k = 1.6f;
+#ifdef FURA_LITE
+  dy = 0;
+#endif
+  if (hud_style() == HUD_STYLE_TOUCH) dy = 0;
+  const float in = dy ? 15.0f : 0.0f, y = (r[1] + 0.5f * r[3]) * k, x = (r[0] + 12.0f) * k;
+  while (px > 1.5f && hud_ui_text_width(t, px) > (r[2] - in - 10.0f) * k) px -= 0.1f;
   hud_ui_button(r[0] * k, r[1] * k, r[2] * k, r[3] * k, 0);
-  hud_ui_text(t, (r[0] + 0.5f * r[2]) * k - 0.5f * hud_ui_text_width(t, px), (r[1] + 0.5f * r[3]) * k - 3.5f * px, px, 1, 1, 1, 1);
+  hud_ui_text(t, (r[0] + in + 0.5f * (r[2] - in)) * k - 0.5f * hud_ui_text_width(t, px), y - 3.5f * px, px, cr, cg, cb, 1);
+  if (dy) hud_ui_tri(x, y + 7.0f * dy, x - 8.0f, y - 6.0f * dy, x + 8.0f, y - 6.0f * dy, 1.0f, 0.55f, 0.15f, 1);
+}
+static void draw_free_key(float screen_w, float screen_h) {
+  hud_ui_begin(screen_w, screen_h);
+  draw_dir_key(traffic_key(), "FREE DRIVE", 3.0f, 1, 1, 1, 1);
 #ifndef FURA_LITE
-  const float *o = openroam_key();
-  const char *ot = "OPEN ROAM";
-  float opx = 3.0f;
-  while (opx > 1.6f && hud_ui_text_width(ot, opx) > (o[2] - 10.0f) * k) opx -= 0.2f;
-  hud_ui_button(o[0] * k, o[1] * k, o[2] * k, o[3] * k, 0);
-  hud_ui_text(ot, (o[0] + 0.5f * o[2]) * k - 0.5f * hud_ui_text_width(ot, opx), (o[1] + 0.5f * o[3]) * k - 3.5f * opx, opx, 0.72f, 0.95f, 1.0f, 1);
+  draw_dir_key(openroam_key(), "OPEN ROAM", 3.0f, -1, 0.72f, 0.95f, 1.0f);
 #endif
   hud_ui_end();
 }
@@ -8792,33 +8807,25 @@ static void draw_dlc_maps_key(float screen_w, float screen_h) {
 #ifdef FURA_LITE
   (void)screen_w; (void)screen_h;
 #else
-  const float k = 1.6f, *o = openroam_key();
   char ot[32];
   int nm = dlc_freeroam_map_count();
   snprintf(ot, sizeof ot, nm > 0 ? "DLC MAPS (%d)" : "DLC MAPS", nm);
-  float opx = 2.6f;
   hud_ui_begin(screen_w, screen_h);
-  while (opx > 1.5f && hud_ui_text_width(ot, opx) > (o[2] - 10.0f) * k) opx -= 0.2f;
-  hud_ui_button(o[0] * k, o[1] * k, o[2] * k, o[3] * k, 0);
-  hud_ui_text(ot, (o[0] + 0.5f * o[2]) * k - 0.5f * hud_ui_text_width(ot, opx), (o[1] + 0.5f * o[3]) * k - 3.5f * opx, opx, 0.72f, 0.95f, 1.0f, 1);
+  draw_dir_key(openroam_key(), ot, 2.6f, -1, 0.72f, 0.95f, 1.0f);
   hud_ui_end();
 #endif
 }
-/* the time attack's course select: DLC COURSES (Tier A routes, Tier B tracks) in the OPEN ROAM key's place (UP / TAB / a tap) */
+/* the time attack's course select: DLC COURSES (Tier A routes, Tier B tracks) in the OPEN ROAM key's place (UP / a tap) */
 static void draw_dlc_courses_key(float screen_w, float screen_h) {
 #ifdef FURA_LITE
   (void)screen_w; (void)screen_h;
 #else
   int nc = dlc_course_count();
   if (nc <= 0) return;
-  const float k = 1.6f, *o = dlccourse_key();
   char ot[32];
   snprintf(ot, sizeof ot, "DLC COURSES (%d)", nc);
-  float opx = 2.6f;
   hud_ui_begin(screen_w, screen_h);
-  while (opx > 1.5f && hud_ui_text_width(ot, opx) > (o[2] - 10.0f) * k) opx -= 0.2f;
-  hud_ui_button(o[0] * k, o[1] * k, o[2] * k, o[3] * k, 0);
-  hud_ui_text(ot, (o[0] + 0.5f * o[2]) * k - 0.5f * hud_ui_text_width(ot, opx), (o[1] + 0.5f * o[3]) * k - 3.5f * opx, opx, 0.72f, 0.95f, 1.0f, 1);
+  draw_dir_key(dlccourse_key(), ot, 2.6f, -1, 0.72f, 0.95f, 1.0f);
   hud_ui_end();
 #endif
 }
@@ -13871,7 +13878,8 @@ static void vs_step(menu_state *m, const menu_in *in) {
     m->vs.connect = -1;
     m->vs.focus = 0;
     m->vs.pw_ask = 0, m->vs.pw[0] = 0;
-    go(m, MENU_VS_SEL);
+    if (m->vs.free) free_drive_leave(m, 0); /* (its game could not be hosted: left on, its 999 km was the next race's goal) */
+    else go(m, MENU_VS_SEL);
     return;
   }
   if (in->view && m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF && m->vs_kbd_row) {
@@ -14923,7 +14931,7 @@ static void vs_area_step(menu_state *m, const menu_in *in) {
     return;
   }
 #ifndef FURA_LITE
-  if (m->vs.free && !m->vs.voted && m->vs.area_final < 0 && in->tab >= 0) {
+  if (m->vs.free && !m->vs.voted && m->vs.area_final < 0 && (in->tab >= 0 || in->dy < 0)) { /* the DLC MAPS key, or up */
     snd_menu(SND_SELECT);
     freeroam_enter(m, MENU_VS_AREA, 0);
     return;

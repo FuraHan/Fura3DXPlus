@@ -24,7 +24,9 @@ already has one):
 |---|---|---|
 | `MENU_COURSE` (time attack course select) | TRAFFIC on / off | UP, or a tap on the pill: `DLC COURSES` (Full) |
 | `MENU_GAME` | FREE DRIVE (also DOWN) | UP, or a tap on the key: OPEN ROAM (Full) |
-| `MENU_FREEROAM` (DLC maps / courses) | `TIME: DAY / NIGHT` | tab 1: SPAWN (maps) / TRAFFIC (Tier A); tab 2: DAY / NIGHT |
+| `MENU_VS_AREA` in FREE DRIVE / OPEN ROAM | Open Roam: TRAFFIC on / off | UP, or a tap on the pill: `DLC MAPS` (Full) |
+| `MENU_FREEROAM` (DLC maps / courses) | `TIME: DAY / NIGHT` | UP / DOWN, or tab 1: SPAWN (maps) / TRAFFIC (Tier A); tab 2: DAY / NIGHT |
+| `MENU_DLC` (DLC manager) | uninstall (twice) | LEFT / RIGHT: the filter tabs; OK: ON / OFF |
 | Time zone and music | the next music | |
 | Card check | METER / BGM | UP: dress-up |
 | Car setting | STOCK / FULL TUNE | |
@@ -34,7 +36,7 @@ already has one):
 | Story level | UNLOCK ALL CHAPTERS | LEFT / RIGHT: chapters page |
 | Garage | the bin (twice) | |
 | Dress-up wheel, vinyl | next colour | |
-| Key layout (touch) | next group | |
+| Key layout (touch) | next group | OK: to the panel's buttons (LEFT / RIGHT choose, OK presses, UP back to moving) |
 | Key bindings | switches the menu / race list | |
 
 The full per-screen table is in [`../INPUT.md`](../INPUT.md). The pause menu reads the menu actions (LEFT / RIGHT YES / NO, OK, BACK
@@ -73,7 +75,7 @@ Keyboard (`fc_key_of` in `platform/sdl2/main_sdl.c`): W A S D fly, E / Q up / do
 F mode, Space scene (freeze / run), G AUTO, H hide the pills, Backspace reset, **Tab** exit, `[` `]` scrub the replay, Home start,
 P photo, R record. While the Free Cam is up, these also reach the bindings (Space and Backspace are menu keys, Tab / C the camera).
 
-Pad (`freecam_button`): L / R zoom (both: AUTO), ZL / ZR (held), d-pad left / right (held), d-pad up / down speed, A scene, X mode,
+Pad (`freecam_button`): L / R zoom (both: AUTO), ZL / ZR down / up (held; both: CPU level, in a replay FROM START), d-pad left / right (held), d-pad up / down speed, A scene, X mode,
 Y hide, B exit, `+` photo, `-` record, L stick (held), R stick reset.
 
 ## 5. Touch and mouse

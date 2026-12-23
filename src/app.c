@@ -4714,7 +4714,8 @@ static void load_wants_now(const menu_scene *shown, load_wants *w) {
   if (on_show == CARDB_HIDDEN) {
     /* (a page that goes round: from the car in front, or the one it opens on, outwards; the near ones before the course) */
     const int n = CARDB_NCARS[CARDB_HIDDEN], at = screen == MENU_MAKER ? (G.menu.maker == CARDB_HIDDEN ? G.menu.car : CARDB_DEVILZ) : screen == MENU_CAR ? sel : G.menu.car;
-    for (int all = 0; all < (G.phone ? 1 : 2); ++all)
+    /* (after a memory warning the near ones' first paints, and none once the car is chosen) */
+    for (int all = 0; all < (G.low_memory ? screen <= MENU_COLOR : G.phone ? 1 : 2); ++all)
       for (int d = 0; d <= (G.low_memory || G.phone ? 6 : n / 2); ++d) {
         for (int sign = 1; sign >= -1; sign -= 2) {
           const cardb_car *c = &CARDB_CARS[CARDB_HIDDEN][((at + sign * d) % n + n) % n];
@@ -4867,13 +4868,11 @@ static int scene_ready(const menu_scene *s) {
 }
 
 /* Free car models: all but the chosen car's (the race), or after a memory warning all
- * but the makers load_wants_now still wants and the cars it wants first (w: the cars on
- * show and the save's cars in GARAGE, of any maker; freed, they loaded again and again and
- * the garage stayed on NOW LOADING) */
+ * but what load_wants_now still wants (w) */
 static void car_packs_trim(int keep_near, const load_wants *w) {
   unsigned char want[NPACKS] = { 0 };
   want[chosen_color()->pack] = 1;
-  for (int i = 0; w && i < w->first && i < w->n; ++i) want[w->order[i]] = 1;
+  for (int i = 0; w && i < w->n; ++i) want[w->order[i]] = 1; /* (all it asks for: a model wanted and freed is read again and again) */
   int rows[RACE_ROWS], n_rival = rival_rows(G.rival, rows);
   if (G.menu.ending == 2 && G.rival >= 0) rows[0] = rows[1] = G.rival, n_rival = 2;
   for (int i = 0; i < n_rival; ++i) {
@@ -4881,17 +4880,11 @@ static void car_packs_trim(int keep_near, const load_wants *w) {
     if (rival >= 0) want[rival] = 1;
   }
   for (int i = 0; G.dressed && i < G.n_rival; ++i) want[G.rival_pack[i]] = 1;
-  for (int d = G.phone ? 0 : -1; keep_near && d <= (G.phone ? 0 : 1); ++d) {
-    int maker = ((G.menu.maker + d) % CARDB_MAKERS + CARDB_MAKERS) % CARDB_MAKERS;
-    if (G.menu.maker == CARDB_HIDDEN) {
-      if (d || G.low_memory || G.phone) continue; /* (the near ones are in w's) */
-      maker = CARDB_HIDDEN;
-    }
-    for (int i = 0; i < CARDB_NCARS[maker]; ++i) {
-      const cardb_car *c = &CARDB_CARS[maker][i];
+  if (keep_near && G.phone && G.menu.maker != CARDB_HIDDEN) /* (w asks for the phone's first paints alone) */
+    for (int i = 0; i < CARDB_NCARS[G.menu.maker]; ++i) {
+      const cardb_car *c = &CARDB_CARS[G.menu.maker][i];
       for (int j = 0; j < c->ncolors; ++j) want[c->colors[j].pack] = 1;
     }
-  }
   /* (a look at the thread's state first, so that nothing pauses it when nothing goes) */
   int any = 0;
   for (int k = 0; k < NPACKS; ++k) any |= G.pack_state[k] > 0 && !want[k];

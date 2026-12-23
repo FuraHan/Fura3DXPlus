@@ -397,7 +397,7 @@ typedef struct {
   int key_k[5], key_dx[5], key_dy[5]; /* (HUD_KEY_GROUPS) */
   /* and the consoles' (hud.h HUD_EL_*, 7 of them): size percent (50..200) and move; lay_sel counts the key groups first (0..2), then these (3..9) */
   int el_k[7], el_dx[7], el_dy[7];
-  int lay_sel, lay_drag, lay_tap;
+  int lay_sel, lay_drag, lay_tap, lay_row; /* (lay_row: the panel's button a pad is on, 1 + LAY_*; 0 moving the group) */
   void *lay_touch;
   float lay_x, lay_y;
   /* The dress-up menu the game mode select's wheel key opens (MENU_TG_SELECT, the arcade's

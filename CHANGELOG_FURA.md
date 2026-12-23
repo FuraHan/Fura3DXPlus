@@ -21,6 +21,10 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Fixed
 - **Android arm64 crashed at launch** (`cannot locate symbol "eglGetDisplay"`) in every build since `v1.3.2`: the OpenGL ES 2 fallback had replaced the Vulkan start-up. It now sits in the OpenGL ES build (armv7, `--novk`), where it was meant to be.
+- **Story race set to 999 km:** leaving `FREE DRIVE` after hosting failed kept its endless goal for the next story race.
+- **Buttons only touch or mouse could reach** now work on a controller: `DLC MAPS` and `TRAFFIC` (UP / DOWN), the DLC Manager's filters (LEFT / RIGHT), the touch layout's `-` `+` `RESET ALL`, the Free Cam's `CPU` and the replay's `FROM START` (ZL + ZR).
+- **Special Vehicles on low-memory devices:** neighbour car models were loaded and freed over and over.
+- **Packages** no longer contain `build-info.json` (the builder's own folder paths); `tools/leftovers.py` stops a package that holds a save, log or home path.
 
 ---
 
