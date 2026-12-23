@@ -354,7 +354,7 @@ def data_files(src, movies=True, night=True):
         at = lambda name: name if rel == "." else rel + "/" + name
         dn[:] = sorted(d for d in dn if d not in ("save", "save-run") and at(d) not in ARCADE_ONLY)
         for f in sorted(fn):
-            if at(f) in ARCADE_ONLY or f.endswith((".log", ".part")) or (f.endswith(".m4a") and f[:-4] + ".ogg" in fn) \
+            if at(f) in ARCADE_ONLY or at(f) == "build-info.json" or f.endswith((".log", ".part")) or (f.endswith(".m4a") and f[:-4] + ".ogg" in fn) \
                     or (not movies and f.endswith((".mp4", ".wmv"))) \
                     or (not night and rel == "." and f.endswith("_night.wpk") and CITY.fullmatch(f)):
                 continue

@@ -25,6 +25,9 @@ import subprocess
 import sys
 import zipfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools"))
+import leftovers  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 API = 28
 WIN = os.name == "nt"
@@ -442,7 +445,7 @@ def embed_files(embed):
         dn[:] = sorted(d for d in dn if d not in skip_dirs and at(d) not in ARCADE_ONLY)
         if rel == ".":  # a game run without --save leaves its save and log here: never ship them
             dn[:] = [d for d in dn if d not in ("ghosts", "records")]
-            fn = [f for f in fn if not f.startswith("garage") and f not in ("slot", "option", "online", "timezone", "look.txt", "log.txt", "mini.json")]
+            fn = [f for f in fn if not f.startswith("garage") and f not in ("slot", "option", "online", "timezone", "look.txt", "log.txt", "mini.json", "build-info.json")]  # (build-info: this computer's folders)
         for f in sorted(fn):
             if at(f) in ARCADE_ONLY:
                 arcade += 1
@@ -453,6 +456,8 @@ def embed_files(embed):
             if f.endswith(".m4a") and os.path.isfile(os.path.join(dp, f[:-4] + ".ogg")):
                 continue
             full = os.path.join(dp, f)
+            for name, why in leftovers.of_files([(full, at(f))]):
+                raise SystemExit("not packed: %s in %s (%s)" % (name, embed, why))
             yield full, "assets/wmmt/" + at(f)
     if arcade:
         say("  left out %d files of the arcade game's own that are in %s (the game does not use them: they can be deleted)" % (arcade, embed))
