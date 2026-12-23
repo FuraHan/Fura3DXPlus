@@ -95,3 +95,6 @@ ADMIN-KEY*
 # local agent notes (not pushed)
 /HANDOVER.md
 /docs/fura/SESSION_LOG.md
+
+# experimental ports and probes: local only, never committed
+/experimental/

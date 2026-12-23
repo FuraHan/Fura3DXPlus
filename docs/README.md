@@ -39,6 +39,7 @@ Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **
 |---|---|
 | [`UI_REFERENCE.md`](dev/UI_REFERENCE.md) | Menu state machine, `hud_ui_*` primitives, `anm` sprites, `pack_fura_discs.py` custom baked arcade discs/headlines, screenshot catalogs |
 | [`MULTIPLATFORM_RULES.md`](dev/MULTIPLATFORM_RULES.md) | PC vs handheld/console adaptation: capability flags, always-available pause, split-screen pacing |
+| [`AGENT_REFERENCE.md`](dev/AGENT_REFERENCE.md) | Details behind `AGENTS.md`: repo map, output layout, setup commands, UI / Switch rules, area invariants |
 | [`OPTIMIZATION.md`](dev/OPTIMIZATION.md) | Optimization audit: implemented build speedups, planned Switch runtime work (deko3d barriers, background loader), and measured non-wins |
 
 ---
