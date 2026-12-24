@@ -29,7 +29,7 @@ Read only the section your task needs. The rules every task needs are in [`AGENT
 | `test/` | Desktop C test programs (physics sweep, story/rival/versus tests, `hudshot`/`menushot` stub-GL screenshots); see [`docs/TESTING.md`](../TESTING.md). |
 | `docs/` | Developer & fork guides: `features/`, `platforms/`, `dev/`, `fura/` plus upstream references. Index: [`docs/README.md`](../README.md). |
 | `ui-reference/` | Captured 1280×720 UI screenshots (`screenshots/`) + JSON catalogs (`catalog/menu_screens.json`, `ui_design_tokens.json`, `menu_animations.json`). |
-| `experimental/` | Local-only (gitignored) experiments and ports to other systems (PSP, PS3 probes). All throwaway or exploratory work goes here, never in tracked dirs. |
+| `experimental/` | The PS3 and PSP ports ([`PS3_PSP.md`](../platforms/PS3_PSP.md)): only their own sources are in git, each named in `.gitignore`. Everything else here is local, and all throwaway or exploratory work goes here. |
 
 **Editions:** one tree builds **Full** (default) and **Lite** (`-DFURA_LITE`; `build.py --lite`, or `setup.py --edition lite`: 100% vanilla Super3DX+ feature set, staged to `output/lite/`, Switch Title ID `0100F4A03D000001`). Any Fura-only feature must be compiled out of Lite (`#ifndef FURA_LITE`); `ai.c`, `dlc.c` and `collide.c` are not built for Lite (inline stubs live in their headers). **Mini** (`build.py android --mini`) is Full's code and **Micro** (`--micro`) is Lite's, each with its own app id and a smaller data copy made by `tools/mini.py` (both Android only; `setup.py --edition mini|micro`).
 

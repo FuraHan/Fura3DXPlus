@@ -10,7 +10,7 @@ This file holds the rules most tasks need. Read the matching section of `docs/de
 
 ## Layout
 
-`src/` is the shared C engine (`src/phys/`: recompiled arcade physics). Frontends are in `platform/switch/`, `platform/android/` and `platform/sdl2/`. `output/` (gitignored) is the single shared data and binary tree; never duplicate `output/data/` per platform. Throwaway or exploratory work goes in `experimental/` (gitignored), never in tracked dirs.
+`src/` is the shared C engine (`src/phys/`: recompiled arcade physics). Frontends are in `platform/switch/`, `platform/android/` and `platform/sdl2/`. `output/` (gitignored) is the single shared data and binary tree; never duplicate `output/data/` per platform. Throwaway or exploratory work goes in `experimental/` (gitignored but for the PS3 / PSP ports' sources), never in tracked dirs.
 
 **Editions:** one tree builds Full, Lite, Mini and Micro. Any Fura-only feature must be compiled out of Lite (`#ifndef FURA_LITE`).
 
@@ -23,6 +23,7 @@ This file holds the rules most tasks need. Read the matching section of `docs/de
 | Menus / UI / touch | `docs/dev/UI_REFERENCE.md`, `ui-reference/README.md` |
 | Switch frontend / rendering | `docs/platforms/SWITCH.md`, `docs/platforms/DEKO3D_SWITCH.md` |
 | Android | `docs/platforms/ANDROID.md` |
+| PS3 / PSP ports | `docs/platforms/PS3_PSP.md`, `experimental/README.md` |
 | Build / setup / output layout | `docs/platforms/UNIFIED_SETUP.md`, `docs/BUILDING.md` |
 | Editions / Setup GUI / data size / icon ribbons | `docs/features/EDITIONS.md` |
 | Versus / LAN / online | `docs/features/CROSSPLATFORM_NET.md`, `docs/VERSUS.md` |

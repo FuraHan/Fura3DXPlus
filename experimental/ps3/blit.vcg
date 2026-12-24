@@ -1,0 +1,1 @@
+void main(float4 a : ATTR0, out float4 p : POSITION, out float2 uv : TEXCOORD0) { p = float4(a.xy, 0, 1); uv = a.zw; }

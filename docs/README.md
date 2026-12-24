@@ -30,6 +30,7 @@ Documentation is organized into **Fura3DXPlus feature guides** (`features/`), **
 | [`SWITCH.md`](platforms/SWITCH.md) | Nintendo Switch 1 (`deko3d` default / `--mesa` fallback) build, SD card install, controls, custom `--icon` pipeline, and Horizon OS runtime hardening (`clkrst`, `nxport.h`, `--wrap`) |
 | [`DEKO3D_SWITCH.md`](platforms/DEKO3D_SWITCH.md) | Native Switch `deko3d` (`dkgl`) backend, `uam` `.dksh` shader pipeline (51/51 shaders), VRAM allocator, real Switch benchmarks (locked 60 FPS in 4P split-screen) |
 | [`ANDROID.md`](platforms/ANDROID.md) | Android `arm64-v8a` Vulkan/GLES3 APK pipeline (`--embed` & `--no-embed`), Tabletop Face-to-Face split-screen, resizable touch controls + `TOUCH GAS: AUTO`, 4-gamepad routing |
+| [`PS3_PSP.md`](platforms/PS3_PSP.md) | PlayStation 3 and PSP ports (`v1.4.1`, experimental): what works, build, install |
 
 ---
 

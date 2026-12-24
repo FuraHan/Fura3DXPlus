@@ -1,0 +1,1302 @@
+diff -ruN -x phys_rc.c a/anm.c b/anm.c
+--- a/anm.c	2026-12-21 23:16:40.403127924 +0800
++++ b/anm.c	2026-12-23 19:30:04.696328013 +0800
+@@ -25,6 +25,11 @@
+ typedef struct {
+   char name[48];
+   uint32_t nframes, nrecs;
++#ifdef FURA_PSP
++  uint32_t place, nspr; /* in menu.anm (experimental/common/consoledata.py): read a frame at a time, the whole table is 40 MB */
++  int at;               /* the frame in recs, -1 none */
++  uint32_t used;
++#endif
+   uint32_t (*frames)[2]; /* start, count */
+   anm_rec *recs;
+ } anm_anim;
+@@ -69,6 +74,12 @@
+ 
+ static int read_all(FILE *f, void *p, size_t n) { return fread(p, 1, n, f) == n; }
+ 
++#ifdef FURA_PSP
++#define MENU_MAGIC "WMP3" /* (all the headers first, then the pictures: consoledata.py psp_menu) */
++#else
++#define MENU_MAGIC "WMN3"
++#endif
++
+ /* the animation table after a file's sprites, taken whole: the rest of the file, or (the smaller data copy's, tools/mini.py)
+  * u32 0xFFFFFFFF, its size, its packed size and it zlib-packed. The caller frees what this returns (NULL: no table) */
+ typedef struct { const uint8_t *p, *end; } cursor;
+@@ -149,6 +160,45 @@
+   free(table);
+ }
+ 
++#ifdef FURA_PSP
++static FILE *ANM;
++static int anims_open(const char *data_dir) {
++  char path[1024];
++  snprintf(path, sizeof path, "%s/menu.anm", data_dir);
++  ANM = fopen(path, "rb");
++  if (!ANM || !read_all(ANM, &A.nanims, 4) || A.nanims > 4096 || !(A.anims = calloc(A.nanims, sizeof *A.anims))) return -1;
++  for (uint32_t i = 0; i < A.nanims; ++i) {
++    if (!read_all(ANM, A.anims[i].name, 48) || !read_all(ANM, &A.anims[i].nframes, 16)) return -1;
++    A.anims[i].name[47] = 0, A.anims[i].at = -1;
++  }
++  return 0;
++}
++/* the animation with its frames' table in, NULL if it cannot be */
++static anm_anim *anim_at(int i) {
++  anm_anim *a = &A.anims[i];
++  a->used = A.clock;
++  if (a->frames) return a;
++  uint32_t most = 1, (*f)[2] = malloc((a->nframes ? a->nframes : 1) * sizeof *f);
++  if (!f || !a->nframes || fseek(ANM, (long)a->place, SEEK_SET) || !read_all(ANM, f, a->nframes * sizeof *f)) { free(f); return NULL; }
++  for (uint32_t k = 0; k < a->nframes; ++k) {
++    if (f[k][0] + f[k][1] > a->nrecs) { free(f); return NULL; }
++    if (f[k][1] > most) most = f[k][1];
++  }
++  a->recs = malloc(most * sizeof *a->recs), a->at = -1;
++  if (!a->recs) { free(f); return NULL; }
++  a->frames = f;
++  return a;
++}
++/* a frame's records; those already read stay for the next call */
++static const anm_rec *recs_at(anm_anim *a, int frame) {
++  if (a->at >= 0 && (a->at == frame || (a->frames[a->at][0] == a->frames[frame][0] && a->frames[a->at][1] >= a->frames[frame][1]))) return a->recs;
++  a->at = frame;
++  if (fseek(ANM, (long)(a->place + a->nframes * 8 + a->frames[frame][0] * sizeof *a->recs), SEEK_SET) || !read_all(ANM, a->recs, a->frames[frame][1] * sizeof *a->recs))
++    memset(a->recs, 0, a->frames[frame][1] * sizeof *a->recs), a->at = -1;
++  return a->recs;
++}
++#endif
++
+ /* menu_extra.bin (the same sprite table as menu.bin, no animations): the port's own art. A sprite whose id menu.bin
+  * already has takes its place; the others are added. Missing or damaged, it is ignored. */
+ static void extra_load(const char *data_dir) {
+@@ -157,7 +207,7 @@
+   FILE *f = fopen(path, "rb");
+   uint32_t n, total = A.nsprites;
+   if (!f) return;
+-  if (!read_all(f, magic, 4) || memcmp(magic, "WMN3", 4) || !read_all(f, &n, 4) || n > 4096 || A.nsprites + n + EMB_N > 65535) goto bad;
++  if (!read_all(f, magic, 4) || memcmp(magic, MENU_MAGIC, 4) || !read_all(f, &n, 4) || n > 4096 || A.nsprites + n + EMB_N > 65535) goto bad;
+   A.ext = calloc(A.nsprites + n + EMB_N, 1);
+   A.emb = calloc(A.nsprites + n + EMB_N, sizeof *A.emb);
+   A.tex = realloc(A.tex, (A.nsprites + n + EMB_N) * sizeof *A.tex);
+@@ -168,13 +218,21 @@
+   A.ids = realloc(A.ids, (A.nsprites + n + EMB_N) * sizeof *A.ids);
+   A.cols = realloc(A.cols, (A.nsprites + n + EMB_N) * sizeof *A.cols);
+   if (!A.ext || !A.emb || !A.tex || !A.offset || !A.zsize || !A.used || !A.size || !A.ids || !A.cols) goto bad;
++#ifdef FURA_PSP
++  long place = 8 + 12 * (long)n;
++#endif
+   for (uint32_t k = 0; k < n; ++k) {
+     int id;
+     uint16_t wh[2];
+     uint32_t z;
+     if (!read_all(f, &id, 4) || !read_all(f, wh, 4) || wh[0] > 2048 || wh[1] > 2048 || !read_all(f, &z, 4)) break;
++#ifdef FURA_PSP
++    long off = place;
++    place += (long)z;
++#else
+     long off = ftell(f);
+     if (fseek(f, z ? (long)z : (long)wh[0] * wh[1] * 4, SEEK_CUR) != 0) break;
++#endif
+     uint32_t i = total;
+     for (uint32_t j = 0; j < A.nsprites; ++j)
+       if (A.ids[j] == id) { i = j; break; }
+@@ -198,7 +256,9 @@
+ #endif
+   A.nsprites = total;
+   A.xfile = f;
++#ifndef FURA_PSP
+   extra_anims(f);
++#endif
+   return;
+ bad:
+   fclose(f);
+@@ -227,7 +287,7 @@
+   FILE *f = fopen(path, "rb");
+   if (!f) return -1;
+   char magic[4];
+-  if (!read_all(f, magic, 4) || memcmp(magic, "WMN3", 4) || !read_all(f, &A.nsprites, 4) || A.nsprites > 65535) goto fail;
++  if (!read_all(f, magic, 4) || memcmp(magic, MENU_MAGIC, 4) || !read_all(f, &A.nsprites, 4) || A.nsprites > 65535) goto fail;
+   A.tex = calloc(A.nsprites, sizeof *A.tex);
+   A.offset = calloc(A.nsprites, sizeof *A.offset);
+   A.zsize = calloc(A.nsprites, sizeof *A.zsize);
+@@ -235,15 +295,25 @@
+   A.size = calloc(A.nsprites, sizeof *A.size);
+   A.ids = calloc(A.nsprites, sizeof *A.ids);
+   A.cols = calloc(A.nsprites, sizeof *A.cols);
++#ifdef FURA_PSP
++  long place = 8 + 12 * (long)A.nsprites;
++#endif
+   for (uint32_t i = 0; i < A.nsprites; ++i) {
+     uint16_t wh[2];
+     if (!read_all(f, &A.ids[i], 4) || !read_all(f, wh, 4) || wh[0] > 2048 || wh[1] > 2048) goto fail;
+     if (!read_all(f, &A.zsize[i], 4)) goto fail;
++#ifdef FURA_PSP
++    A.offset[i] = place, place += (long)A.zsize[i];
++#else
+     A.offset[i] = ftell(f);
+     if (fseek(f, A.zsize[i] ? (long)A.zsize[i] : (long)wh[0] * wh[1] * 4, SEEK_CUR) != 0) goto fail;
++#endif
+     A.size[i][0] = wh[0];
+     A.size[i][1] = wh[1];
+   }
++#ifdef FURA_PSP
++  if (anims_open(data_dir)) goto fail;
++#else
+   cursor c;
+   uint8_t *table = anim_table(f, &c);
+   if (!table || !take(&c, &A.nanims, 4) || A.nanims > 4096) { free(table); goto fail; }
+@@ -251,6 +321,7 @@
+   for (uint32_t i = 0; i < A.nanims; ++i)
+     if (!anim_take(&c, &A.anims[i])) { free(table); goto fail; }
+   free(table);
++#endif
+   A.file = f;
+   extra_load(data_dir);
+   return 0;
+@@ -265,7 +336,12 @@
+ static GLuint texture(int i) {
+   A.used[i] = A.clock;
+   if (A.tex[i]) return A.tex[i];
++#ifdef FURA_PSP
++  int pw = ((int)A.size[i][0] + 1) / 2, ph = ((int)A.size[i][1] + 1) / 2;
++  size_t n = (size_t)pw * (size_t)ph * 2;
++#else
+   size_t n = (size_t)A.size[i][0] * (size_t)A.size[i][1] * 4;
++#endif
+   unsigned char *px = malloc(n), *z = A.zsize[i] ? malloc(A.zsize[i]) : NULL;
+   uLongf got = (uLongf)n;
+   FILE *src = A.ext && A.ext[i] ? A.xfile : A.file;
+@@ -274,6 +350,9 @@
+   else ok = px && fseek(src, A.offset[i], SEEK_SET) == 0 &&
+            (A.zsize[i] ? z && read_all(src, z, A.zsize[i]) && uncompress(px, &got, z, A.zsize[i]) == Z_OK && got == n
+                        : read_all(src, px, n));
++#ifdef FURA_PSP
++  const int full = ok && z && z[1] == 0xda; /* (consoledata.py psp_menu: an opaque picture) */
++#endif
+   free(z);
+   if (!ok) {
+     free(px);
+@@ -281,6 +360,15 @@
+   }
+   if (A.edge > 0.0f && !A.cols[i][1]) {
+     int w = (int)A.size[i][0], h = (int)A.size[i][1], c0 = w, c1 = 0;
++#ifdef FURA_PSP
++    for (int y = 0; y < ph; ++y)
++      for (int x = 0; x < pw; ++x)
++        if (full || ((const uint16_t *)px)[y * pw + x] & 15) {
++          if (x * 2 < c0) c0 = x * 2;
++          if (x * 2 + 2 > c1) c1 = x * 2 + 2 < w ? x * 2 + 2 : w;
++        }
++    h = 0;
++#endif
+     for (int y = 0; y < h; ++y)
+       for (int x = 0; x < w; ++x)
+         if (px[((size_t)y * w + x) * 4 + 3] > 8) {
+@@ -295,8 +383,14 @@
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++#ifdef FURA_PSP
++  glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
++  glTexImage2D(GL_TEXTURE_2D, 0, full ? GL_RGB : GL_RGBA, pw, ph, 0, full ? GL_RGB : GL_RGBA, full ? GL_UNSIGNED_SHORT_5_6_5 : GL_UNSIGNED_SHORT_4_4_4_4, px);
++  glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++#else
+   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, (GLsizei)A.size[i][0], (GLsizei)A.size[i][1], 0, GL_RGBA,
+                GL_UNSIGNED_BYTE, px);
++#endif
+   free(px);
+   return A.tex[i];
+ }
+@@ -309,6 +403,10 @@
+ void anm_trim(void) {
+   A.clock++;
+   if (A.clock % 60) return;
++#ifdef FURA_PSP
++  for (uint32_t i = 0; i < A.nanims; ++i)
++    if (A.anims[i].frames && A.clock - A.anims[i].used > 180) free(A.anims[i].frames), free(A.anims[i].recs), A.anims[i].frames = NULL, A.anims[i].recs = NULL;
++#endif
+   for (uint32_t i = 0; i < A.nsprites; ++i)
+     if (A.tex[i] && A.clock - A.used[i] > 180) {
+       glDeleteTextures(1, &A.tex[i]);
+@@ -323,6 +421,9 @@
+ }
+ 
+ void anm_preload(int anim) {
++#ifdef FURA_PSP
++  return; /* (its pictures as they come) */
++#endif
+   if (anim < 0 || (uint32_t)anim >= A.nanims) return;
+   const anm_anim *an = &A.anims[anim];
+   for (uint32_t i = 0; i < an->nrecs; ++i)
+@@ -361,6 +462,12 @@
+   if (anim < 0 || (uint32_t)anim >= A.nanims) return 0;
+   const anm_anim *an = &A.anims[anim];
+   int n = 0;
++#ifdef FURA_PSP
++  uint16_t u;
++  if (fseek(ANM, (long)(an->place + an->nframes * 8 + an->nrecs * sizeof *an->recs), SEEK_SET) == 0)
++    for (uint32_t i = 0; i < an->nspr && n < max && read_all(ANM, &u, 2); ++i) if (u < A.nsprites) out[n++] = u;
++  return n;
++#endif
+   for (uint32_t i = 0; i < an->nrecs; ++i) {
+     int s = an->recs[i].sprite, seen = s >= (int)A.nsprites;
+     for (int k = 0; k < n && !seen; ++k) seen = out[k] == s;
+@@ -369,6 +476,11 @@
+   return n;
+ }
+ 
++#ifdef FURA_PSP
++#define RECS_AT(an, f) recs_at(an, f)
++#else
++#define RECS_AT(an, f) ((an)->recs + (an)->frames[f][0])
++#endif
+ int anm_sprite_id(int sprite) { return sprite >= 0 && (uint32_t)sprite < A.nsprites ? A.ids[sprite] : -1; }
+ 
+ int anm_find(const char *name) {
+@@ -386,9 +498,15 @@
+ }
+ 
+ int anm_sprite(int arcade_id) {
+-  for (uint32_t i = 0; i < A.nsprites; ++i)
+-    if (A.ids[i] == arcade_id) return (int)i;
+-  return -1;
++  /* (the last answers: the search through all of them took the HUD 10 to 16 ms a frame) */
++  static struct { int id, i; uint32_t n; } seen[512];
++  const unsigned h = ((unsigned)arcade_id ^ (unsigned)arcade_id >> 9) & 511;
++  if (seen[h].n && seen[h].n == A.nsprites && seen[h].id == arcade_id) return seen[h].i;
++  int at = -1;
++  for (uint32_t i = 0; i < A.nsprites && at < 0; ++i)
++    if (A.ids[i] == arcade_id) at = (int)i;
++  seen[h].id = arcade_id, seen[h].i = at, seen[h].n = A.nsprites;
++  return at;
+ }
+ 
+ void anm_draw(int anim, int frame, float alpha) { anm_draw_ex(anim, frame, alpha, 0, 0, 0, 0); }
+@@ -515,10 +633,15 @@
+ 
+ int anm_frame_marks(int anim, int frame, int sprite, int *at, int max) {
+   if (anim < 0 || (uint32_t)anim >= A.nanims || sprite < 0) return 0;
++#ifdef FURA_PSP
++  anm_anim *an = anim_at(anim);
++  if (!an) return 0;
++#else
+   const anm_anim *an = &A.anims[anim];
++#endif
+   if (frame < 0) frame = 0;
+   if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
+-  const anm_rec *r = an->recs + an->frames[frame][0];
++  const anm_rec *r = RECS_AT(an, frame);
+   int n = 0;
+   for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++r)
+     if (same_sprite(r->sprite, sprite) && n < max) at[n++] = (int)k;
+@@ -527,7 +650,12 @@
+ 
+ int anm_frame_records(int anim, int frame) {
+   if (anim < 0 || (uint32_t)anim >= A.nanims) return 0;
++#ifdef FURA_PSP
++  anm_anim *an = anim_at(anim);
++  if (!an) return 0;
++#else
+   const anm_anim *an = &A.anims[anim];
++#endif
+   if (frame < 0) frame = 0;
+   if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
+   return (int)an->frames[frame][1];
+@@ -536,7 +664,12 @@
+ void anm_draw_xy(int anim, int frame, float alpha, float dx, float dy, float sx, float sy, const anm_swap *swap,
+                  int nswap) {
+   if (anim < 0 || (uint32_t)anim >= A.nanims) return;
++#ifdef FURA_PSP
++  anm_anim *an = anim_at(anim);
++  if (!an) return;
++#else
+   const anm_anim *an = &A.anims[anim];
++#endif
+   if (frame < 0) frame = 0;
+   if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
+   use_prog();
+@@ -551,7 +684,7 @@
+   glEnableVertexAttribArray(0);
+   glEnableVertexAttribArray(1);
+   glDisableVertexAttribArray(2);
+-  const anm_rec *r = an->recs + an->frames[frame][0];
++  const anm_rec *r = RECS_AT(an, frame);
+   int blend = 0, plain = dx == 0.0f && dy == 0.0f && sx == 1.0f && sy == 1.0f;
+   for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++r) {
+     if (WIN.to >= 0 && ((int)k < WIN.from || (int)k >= WIN.to)) continue;
+@@ -611,10 +744,15 @@
+ 
+ int anm_sprite_rect_at(int anim, int frame, int sprite, int nth, float r[4], float *alpha) {
+   if (anim < 0 || (uint32_t)anim >= A.nanims || sprite < 0 || (uint32_t)sprite >= A.nsprites) return 0;
++#ifdef FURA_PSP
++  anm_anim *an = anim_at(anim);
++  if (!an) return 0;
++#else
+   const anm_anim *an = &A.anims[anim];
++#endif
+   if (frame < 0) frame = 0;
+   if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
+-  const anm_rec *rec = an->recs + an->frames[frame][0];
++  const anm_rec *rec = RECS_AT(an, frame);
+   for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++rec) {
+     if (!same_sprite(rec->sprite, sprite) || nth-- > 0) continue;
+     *alpha = rec->mul[3] / 256.0f;
+@@ -633,10 +771,15 @@
+ 
+ int anm_sprite_xf(int anim, int frame, int sprite, float xf[6], float mul[4], float add[4]) {
+   if (anim < 0 || (uint32_t)anim >= A.nanims || sprite < 0) return 0;
++#ifdef FURA_PSP
++  anm_anim *an = anim_at(anim);
++  if (!an) return 0;
++#else
+   const anm_anim *an = &A.anims[anim];
++#endif
+   if (frame < 0) frame = 0;
+   if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
+-  const anm_rec *rec = an->recs + an->frames[frame][0];
++  const anm_rec *rec = RECS_AT(an, frame);
+   for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++rec) {
+     if (!same_sprite(rec->sprite, sprite)) continue;
+     const float v[6] = { rec->x, rec->y, rec->a, rec->b, rec->c, rec->d };
+@@ -649,10 +792,15 @@
+ 
+ float anm_sprite_alpha(int anim, int frame, int sprite) {
+   if (anim < 0 || (uint32_t)anim >= A.nanims || sprite < 0) return 0.0f;
++#ifdef FURA_PSP
++  anm_anim *an = anim_at(anim);
++  if (!an) return 0.0f;
++#else
+   const anm_anim *an = &A.anims[anim];
++#endif
+   if (frame < 0) frame = 0;
+   if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
+-  const anm_rec *rec = an->recs + an->frames[frame][0];
++  const anm_rec *rec = RECS_AT(an, frame);
+   for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++rec)
+     if (same_sprite(rec->sprite, sprite)) return rec->mul[3] / 256.0f;
+   return 0.0f;
+diff -ruN -x phys_rc.c a/app.c b/app.c
+--- a/app.c	2026-12-23 14:28:40.650221740 +0800
++++ b/app.c	2026-12-23 19:28:32.918851946 +0800
+@@ -3014,20 +3014,20 @@
+   int zone = tz ? fgetc(tz) == '1' : 0;
+   if (tz) fclose(tz);
+   G.extras_city = -1;
+-  city_path(path, sizeof path, "", CAR_TOKYO, 1, "wpk");
++  city_path(path, sizeof path, "", CAR_OSAKA, 1, "wpk");
+   int zones = access(path, R_OK) == 0 ? 2 : 1;
+   if (zone >= zones) zone = 0;
+   /* the street lights' sprites (their points come by city, extras_open) */
+   if (lights_load(data_dir) != 0) fprintf(stderr, "no lights.wpk/lights.bin, no street lights\n");
+   /* the course goes up to GL a little each frame while the maker logos play (app_frame) */
+   G.hd_maps = G.hq_on && options_peek(7, 1); /* (the HD TEXTURES: hq_apply after the menus' options) */
+-  if (track_open(CAR_TOKYO, zone) != 0) {
++  if (track_open(CAR_OSAKA, zone) != 0) {
+     /* the error names the pack that failed (it named the night one whatever the zone); the
+      * other time zone's map, when there is one, stands in */
+     city_path(path, sizeof path, "", CAR_TOKYO, zone, "wpk");
+     load_error(path);
+     fprintf(stderr, "%s\n", G.error);
+-    if (zones < 2 || track_open(CAR_TOKYO, !zone) != 0) return -1;
++    if (zones < 2 || track_open(CAR_OSAKA, !zone) != 0) return -1;
+     zone = !zone;
+     G.error[0] = 0;
+   }
+@@ -3062,6 +3062,7 @@
+   if (car_init(data_dir, G.error, sizeof G.error) != 0) return -1;
+   hud_init(&G.hud, screen_w, screen_h);
+   if (hud_load(data_dir) != 0) fprintf(stderr, "hud.bin missing, gauges off\n");
++  hud_set_city(G.track_city);
+   if (snd_init(data_dir) != 0) fprintf(stderr, "some sound files are missing\n");
+   /* GroundRange, ShortBuildRange, LongBuildRange from c1_daytime.lua (ground a little
+    * further than the arcade's 4000 so the road ahead never pops in) */
+@@ -3088,6 +3089,9 @@
+     G.rp.range[WPK_SHORT] = 12000.0f;
+     G.rp.range[WPK_LONG] = 18000.0f;
+   }
++#ifdef FURA_PSP
++  G.rp.range[WPK_GROUND] = 2500.0f, G.rp.range[WPK_SHORT] = 3000.0f, G.rp.range[WPK_LONG] = 5000.0f;
++#endif
+   memcpy(G.range_base, G.rp.range, sizeof G.range_base); /* (DRAW DISTANCE scales these at a race's start) */
+   G.view_far = 20000.0f;
+   if (anm_load(data_dir) != 0) {
+@@ -4609,6 +4613,15 @@
+ 
+ /* The rivals of the race whose first rival is RIVALDB row `first`: it and the rows after it
+  * of the same select and race (clEffStoryType: up to 3 in a race). */
++/* (PSP: of the ten rivals' cars only the round's and the next are kept, loaded as the round changes: all of them left no memory) */
++static int ten_at;
++static int ten_far(int i) {
++#ifdef FURA_PSP
++  const int at = G.in_menu ? 0 : ten_at;
++  return G.rival == TEN_FIRST && (i < at || i > at + 1);
++#endif
++  return 0;
++}
+ static int rival_rows(int first, int rows[RACE_ROWS]) {
+   int n = 0;
+   if (first == TEN_FIRST) { /* the 10-in-a-row level's (CharacterSet10) */
+@@ -4703,9 +4716,16 @@
+   int rows[RACE_ROWS], n_rival = chosen >= 0 ? rival_rows(G.rival, rows) : 0;
+   int rival_paint[RACE_ROWS], rival[RACE_ROWS];
+   for (int i = 0; i < n_rival; ++i) {
+-    rival[i] = rival_look(rows[i], &rival_paint[i]);
++    rival[i] = ten_far(i) ? -1 : rival_look(rows[i], &rival_paint[i]);
+     WANT(rival[i]);
+   }
++#ifdef FURA_PSP /* (a ghost battle's: the title page waits for it, and there is no list of all cars below) */
++  if (screen == MENU_PRE && G.menu.game == MENU_GAME_GHOST) {
++    int gpack, gpaint;
++    menu_ghost_look(&G.menu.gb.who, &gpack, &gpaint);
++    WANT(gpack);
++  }
++#endif
+   int race_cars = w->n - before;
+   /* the phone: only the maker on show, each car in its first paint */
+   int reach = G.phone ? 0 : G.low_memory ? 1 : CARDB_MAKERS / 2, first = 0;
+@@ -4725,6 +4745,14 @@
+       }
+     reach = -1;
+   }
++#ifdef FURA_PSP /* (a car is 2 MB: the one on show, and in the car select its neighbours) */
++  if (on_show < CARDB_MAKERS && screen >= MENU_MAKER && screen <= MENU_COLOR) {
++    const int n = CARDB_NCARS[on_show], at = screen == MENU_CAR ? sel : on_show == G.menu.maker ? G.menu.car : 0;
++    for (int d = 0; d <= (screen == MENU_CAR); ++d)
++      for (int sign = 1; sign >= -1; sign -= 2) WANT(CARDB_CARS[on_show][((at + sign * d) % n + n) % n].colors[0].pack);
++  }
++  first = w->n, reach = -1;
++#endif
+   for (int d = 0; d <= reach; ++d) {
+     for (int sign = 1; sign >= -1; sign -= 2) {
+       int maker = ((on_show + sign * d) % CARDB_MAKERS + CARDB_MAKERS) % CARDB_MAKERS;
+@@ -4877,7 +4905,7 @@
+   if (G.menu.ending == 2 && G.rival >= 0) rows[0] = rows[1] = G.rival, n_rival = 2;
+   for (int i = 0; i < n_rival; ++i) {
+     int paint, rival = rival_look(rows[i], &paint);
+-    if (rival >= 0) want[rival] = 1;
++    if (rival >= 0 && !ten_far(i)) want[rival] = 1;
+   }
+   for (int i = 0; G.dressed && i < G.n_rival; ++i) want[G.rival_pack[i]] = 1;
+   if (keep_near && G.phone && G.menu.maker != CARDB_HIDDEN) /* (w asks for the phone's first paints alone) */
+@@ -4908,7 +4936,7 @@
+   int rows[RACE_ROWS], n_rival = rival_rows(G.rival, rows);
+   for (int i = 0; i < n_rival; ++i) {
+     int paint, rival = rival_look(rows[i], &paint);
+-    if (rival >= 0) keep[rival] = 1;
++    if (rival >= 0 && !ten_far(i)) keep[rival] = 1;
+   }
+   for (int i = 0; G.dressed && i < G.n_rival; ++i) keep[G.rival_pack[i]] = 1;
+   for (int i = 0; w && i < w->n_paints; ++i) keep[w->paints[i]] = 1;
+@@ -7917,7 +7945,7 @@
+     fprintf(stderr, "no map of city %d zone %d, back to Tokyo's morning\n", city, G.menu.zone);
+     G.menu.zone = 0;
+     G.menu.zones = 1;
+-    track_open(CAR_TOKYO, 0);
++    track_open(CAR_OSAKA, 0);
+   }
+   if (G.track_old.n_batch || G.track_old.n_tex) wpk_free_step(&G.track_old, TRACK_FREE_STEP);
+   /* the race waits on its title page till all it draws is in GL and first-drawn (a cold part
+@@ -7948,6 +7976,7 @@
+   int all_in = start_in && hud_in && car_pack(chosen->pack) && paint_ready(chosen->pack, chosen->paint);
+   int rows[RACE_ROWS], n_rival = rival_rows(G.rival, rows);
+   for (int i = 0; i < n_rival; ++i) {
++    if (ten_far(i)) continue;
+     int paint, rival = rival_look(rows[i], &paint);
+     all_in = all_in && (rival < 0 || (car_pack(rival) && paint_ready(rival, paint)));
+   }
+@@ -8301,10 +8330,11 @@
+       /* the 10-in-a-row: all the level's rivals' models now (one on the road, a new one each
+        * round: CSeq::Exec), their tyres for its CRivalSetting::GetSettingPt */
+       car_rival tv[CAR_TEN_RIVALS];
++      ten_at = 0;
+       for (int i = 0; i < n_rival && i < CAR_TEN_RIVALS; ++i) {
+         memset(&tv[i], 0, sizeof tv[i]);
+         G.ten_pack[i] = rival_look(rows[i], &G.ten_paint[i]);
+-        if (G.ten_pack[i] >= 0) pack_load_now(G.ten_pack[i], G.ten_paint[i] != 0);
++        if (G.ten_pack[i] >= 0 && !ten_far(i)) pack_load_now(G.ten_pack[i], G.ten_paint[i] != 0);
+         int base_paint, base = rival_base(rows[i], &base_paint);
+         tv[i].type = (unsigned)rival_type(rows[i]);
+         tv[i].character = rows[i] - TEN_ROW(0);
+@@ -9350,7 +9380,7 @@
+   if (city != G.track_city || G.local_zone != G.track_zone) {
+     if (track_open(city, G.local_zone) != 0) {
+       G.local_zone = 0;
+-      track_open(CAR_TOKYO, 0);
++      track_open(CAR_OSAKA, 0);
+     }
+   }
+   while (G.track_old.n_batch || G.track_old.n_tex) wpk_free_step(&G.track_old, 1u << 30);
+@@ -9602,7 +9632,7 @@
+       G.local_zone = tmode == 2 ? (rand() & 1) : tmode;
+       if (track_open(car_course_city(G.local_course), G.local_zone) != 0) {
+         G.local_zone = 0;
+-        if (track_open(car_course_city(G.local_course), 0) != 0) track_open(CAR_TOKYO, 0);
++        if (track_open(car_course_city(G.local_course), 0) != 0) track_open(CAR_OSAKA, 0);
+       }
+       local_enter_tune();
+     }
+@@ -11300,6 +11330,15 @@
+   car_race *race = &G.car.race;
+   /* the 10-in-a-row's rival of the round */
+   if (G.n_ten && race->ten_rival >= 0 && race->ten_rival < G.n_ten && G.ten_pack[race->ten_rival] >= 0) {
++    if (ten_at != race->ten_rival) {
++      ten_at = race->ten_rival;
++#ifdef FURA_PSP
++      G.rival_pack[0] = -1; /* (set below) */
++      car_packs_trim(0, NULL);
++      for (int i = ten_at; i < G.n_ten && i <= ten_at + 1; ++i)
++        if (G.ten_pack[i] >= 0) pack_load_now(G.ten_pack[i], G.ten_paint[i] != 0);
++#endif
++    }
+     G.rival_model[0] = car_pack(G.ten_pack[race->ten_rival]);
+     G.rival_paint[0] = G.ten_paint[race->ten_rival];
+     if (G.rival_pack[0] != G.ten_pack[race->ten_rival]) { /* (its pack too: the headlights' flares, the tail lamps' trails and the backfire's exhausts are
+diff -ruN -x phys_rc.c a/gl.h b/gl.h
+--- a/gl.h	2026-12-18 14:42:22.598008337 +0800
++++ b/gl.h	2026-12-22 14:28:01.842864690 +0800
+@@ -13,6 +13,8 @@
+ #include <GLES2/gl2ext.h>
+ #include <EGL/egl.h>
+ #include "vkgl.h"
++#elif defined(WMMT_GLC)
++#include "glcore.h"
+ #elif defined(WMMT_DK)
+ #include <GLES2/gl2.h>
+ #include <GLES2/gl2ext.h>
+diff -ruN -x phys_rc.c a/hud.c b/hud.c
+--- a/hud.c	2026-12-21 23:16:40.404378420 +0800
++++ b/hud.c	2026-12-22 15:46:09.936462239 +0800
+@@ -1272,7 +1272,7 @@
+   static const char *const FILE_NAME[CAR_CITIES] = { "navi.bin", "navi_oosaka.bin", "navi_hakone.bin", "navi_nagoya.bin",
+                                                      "navi_fukuoka.bin" };
+   static int now; /* hud_load's Tokyo */
+-  if (city < 0 || city >= CAR_CITIES || city == now) return;
++  if (city < 0 || city >= CAR_CITIES || city == now || !navi_dir[0]) return; /* (app_init's first map: before hud_load) */
+   now = city;
+   if (NAVI.vbo) glDeleteBuffers(1, &NAVI.vbo);
+   if (NAVI.ibo) glDeleteBuffers(1, &NAVI.ibo);
+diff -ruN -x phys_rc.c a/menu.h b/menu.h
+--- a/menu.h	2026-12-23 14:33:24.115160137 +0800
++++ b/menu.h	2026-12-23 14:38:57.091269733 +0800
+@@ -861,7 +861,11 @@
+ /* BUMPER CAMERA FOV: the arcade's, or this many degrees from the top of the view to the bottom */
+ #define MENU_ROOF_FOVS 9
+ static const float MENU_ROOF_FOV[MENU_ROOF_FOVS] = { 0.0f, 50.0f, 55.0f, 60.0f, 65.0f, 70.0f, 75.0f, 80.0f, 90.0f };
++#ifdef FURA_PSP
++static const float MENU_FAR_K[MENU_FAR_STEPS] = { 1.0f, 1.0f, 1.0f };
++#else
+ static const float MENU_FAR_K[MENU_FAR_STEPS] = { 1.0f, 1.6f, 2.5f };
++#endif
+ 
+ /* The cars the car select shows in 3D this frame (the carousel, or the colour turntable),
+  * with the arcade's menu camera. Units and axes are the race's (0.1 m, +y up). */
+diff -ruN -x phys_rc.c a/phys/rc_runtime.h b/phys/rc_runtime.h
+--- a/phys/rc_runtime.h	2026-12-20 16:19:31.318622300 +0800
++++ b/phys/rc_runtime.h	2026-12-22 19:57:48.338461892 +0800
+@@ -44,6 +44,14 @@
+  * its heap at 0x30000000 and its stack below 0x7ff00000; nothing depends on where) */
+ #include "rc_addr.h" /* this build's layout (RC_IMG_*, RC_HEAP_*, RC_STACK_*), RCA() and f_ names:
+                       * generated by tools/recomp/mkrcaddr.py */
++#ifdef FURA_PSP /* (its heap and stack no larger than they get, "physics heap" in the log: 1.1 MB as a ghost battle ends, 1.3 on the longest course) */
++#undef RC_HEAP_SIZE
++#undef RC_STACK_SIZE
++#undef RC_STACK_TOP
++#define RC_HEAP_SIZE 0x180000u
++#define RC_STACK_SIZE 0x40000u
++#define RC_STACK_TOP (RC_HEAP_BASE + RC_HEAP_SIZE + RC_STACK_SIZE)
++#endif
+ #define RC_MEM_SIZE (RC_STACK_TOP - RC_MEM_BASE)
+ 
+ extern uint8_t *rc_mem;
+diff -ruN -x phys_rc.c a/render.c b/render.c
+--- a/render.c	2026-12-23 14:28:40.652544433 +0800
++++ b/render.c	2026-12-23 18:36:26.548018172 +0800
+@@ -511,6 +511,8 @@
+ #endif
+ #ifdef WMMT_VK
+   return vkgl_program(vs, fs, attribs, n_attribs); /* (made ahead as SPIR-V: tools/vkglsl.py) */
++#elif defined(WMMT_GLC)
++  return glc_program(vs, fs, attribs, n_attribs);
+ #elif defined(WMMT_DK)
+   return dkgl_program(vs, fs, attribs, n_attribs); /* (made ahead as Maxwell .dksh: tools/vkglsl.py dksh) */
+ #else
+@@ -973,7 +975,11 @@
+  * under its bridges, 0.1 to 0.3 below them, flickered as the depth buffer lost the difference). A matrix, not glPolygonOffset: the Vulkan
+  * layer has none, and a depth offset's world size grows with the square of the distance. */
+ #define TEX_DECAL 2
++#ifdef FURA_PSP
++#define DECAL_PULL 0.01f /* (a 16 bit depth: the lines and signs painted on a road lie 0.1 above it too, and sank into it from 40 m on) */
++#else
+ #define DECAL_PULL 0.001f
++#endif
+ 
+ static int road_texture(const char *name) {
+   static const char *const words[] = { "asph", "line", "roadtile" };
+@@ -1004,7 +1010,11 @@
+   }
+   s->path = strdup(path);
+   s->lit = v3;
++#ifdef FURA_PSP
++  s->stride = v3 ? 16 : 12; /* (packed as they load: wpk_pack) */
++#else
+   s->stride = v3 ? 32 : 24;
++#endif
+   s->rec_size = v3 ? 28 : 20;
+   s->n_tex = h.n_tex;
+   s->n_chunk = h.n_chunk;
+@@ -1053,9 +1063,16 @@
+   }
+   uint32_t verts = 0;
+   int pool_gloss = 0;
++#ifdef FURA_PSP
++  for (uint32_t i = 0; !v3 && i < h.n_batch; ++i) verts += ((const wpk_batch_rec *)((const char *)s->batch_tbl + (size_t)i * s->rec_size))->vtx_count;
++  s->stream = verts > 200000, verts = 0; /* (a city: its chunks come and go, chunk_in) */
++#endif
+   for (uint32_t i = 0; i < h.n_batch; ++i) {
+     const wpk_batch_rec *r = (const wpk_batch_rec *)((const char *)s->batch_tbl + (size_t)i * s->rec_size);
+     int gloss = s->gloss_noff && s->gloss_noff[i];
++#ifdef FURA_PSP
++    for (uint32_t c = 0; s->stream && c < s->n_chunk; ++c) if (s->chunks[c].first == i) pool_gloss = -1; /* (a streamed map's chunks have buffers of their own) */
++#endif
+     if (!s->n_pools || verts + r->vtx_count > POOL_VERTS || gloss != pool_gloss) {
+       s->n_pools++;
+       verts = 0;
+@@ -1073,7 +1090,11 @@
+   const wpk_tex *tex = s->tex_tbl;
+   s->driver_tex = s->lit ? wpk_find_texture(s, "body04") : -1;
+   for (uint32_t i = 0; s->tex_wet && !v3 && i < h.n_tex; ++i)
+-    s->tex_wet[i] = (unsigned char)(road_texture(tex[i].name) | (strstr(tex[i].name, "shadow") ? TEX_DECAL : 0));
++    s->tex_wet[i] = (unsigned char)(road_texture(tex[i].name) | (strstr(tex[i].name, "shadow")
++#ifdef FURA_PSP
++        || strstr(tex[i].name, "line") || strstr(tex[i].name, "roadsign") || strstr(tex[i].name, "road_parts")
++#endif
++        ? TEX_DECAL : 0));
+   for (uint32_t i = 0; i < h.n_tex; ++i) {
+     const char *n = tex[i].name;
+     if (n[0] != 'p' || n[1] < '0' || n[1] > '9') continue;
+@@ -1100,6 +1121,42 @@
+ }
+ 
+ 
++#ifdef FURA_PSP
++/* A batch's vertices as small as the GE takes them, in its order: u16 u, v; 5650 colour (4444 when some are see-through); a car's s8 normal;
++ * s16 place. pack: what they are of (place scale and middle, uv scale and least). */
++static size_t wpk_pack(uint8_t *v, uint32_t n, uint32_t from, uint32_t to, wpk_batch *b) {
++  float *q = b->pack, uv[4] = { 1e30f, 1e30f, -1e30f, -1e30f };
++  int see = 0;
++  for (uint32_t i = 0; i < n; ++i) {
++    float t[2];
++    memcpy(t, v + i * from + 12, 8);
++    for (int a = 0; a < 2; ++a) uv[a] = fminf(uv[a], t[a]), uv[2 + a] = fmaxf(uv[2 + a], t[a]);
++    see |= v[i * from + 23] != 255;
++  }
++  for (int a = 0; a < 3; ++a) q[a] = fmaxf((b->hi[a] - b->lo[a]) * 0.5f, 1e-4f), q[3 + a] = (b->hi[a] + b->lo[a]) * 0.5f;
++  for (int a = 0; a < 2; ++a) q[6 + a] = fmaxf(uv[2 + a] - uv[a], 1e-4f), q[8 + a] = uv[a];
++  q[10] = (float)see;
++  for (uint32_t i = 0; i < n; ++i) {
++    float f[5];
++    uint8_t c[4];
++    int16_t o[8], nm[3] = { 0, 0, 0 };
++    memcpy(f, v + i * from, 20), memcpy(c, v + i * from + 20, 4);
++    if (from == 32) memcpy(nm, v + i * from + 24, 6);
++    for (int a = 0; a < 2; ++a) o[a] = (int16_t)((f[3 + a] - q[8 + a]) / q[6 + a] * 32767.0f + 0.5f);
++    o[2] = (int16_t)(see ? c[0] >> 4 | (c[1] & 0xf0) | (c[2] & 0xf0) << 4 | (c[3] & 0xf0) << 8 : c[0] >> 3 | (c[1] & 0xfc) << 3 | (c[2] & 0xf8) << 8);
++    if (to == 16) { /* (the GE turns a normal by the matrix that scales the place: undone here) */
++      float w[3], most = 0;
++      for (int a = 0; a < 3; ++a) w[a] = (float)nm[a] / q[a], most = fmaxf(most, fabsf(w[a]));
++      for (int a = 0; a < 3; ++a) nm[a] = (int16_t)((int)(most > 0 ? w[a] / most * 127.0f : 0) * 256);
++    }
++    if (to == 16) o[3] = (int16_t)((nm[0] >> 8 & 255) | (nm[1] & 0xff00)), o[4] = (int16_t)(nm[2] >> 8 & 255);
++    for (int a = 0; a < 3; ++a) o[(to == 16 ? 5 : 3) + a] = (int16_t)lrintf((f[a] - q[3 + a]) / q[a] * 32767.0f);
++    memcpy(v + i * to, o, to);
++  }
++  return (size_t)n * to;
++}
++#endif
++
+ /* The 16-bit formats' channels (pack.py encode16): bits from the top, red first. */
+ static const uint8_t TEX_BITS[3][4] = { { 5, 6, 5, 0 }, { 4, 4, 4, 4 }, { 5, 5, 5, 1 } };
+ 
+@@ -1167,7 +1224,8 @@
+ /* ASTC textures (a pack made for Android, tools/stage: wpk fmt WPK_ASTC + 2 * block + alpha,
+  * block 0 4x4, 1 6x6, 2 8x8): each level's blocks of 16 bytes, from the base down to 1 x 1
+  * (the base alone for a texture not a power of two), handed to GL as they are */
+-static const struct { GLenum gl; int b; } ASTC[3] = { { 0x93B0, 4 }, { 0x93B4, 6 }, { 0x93B7, 8 } };
++/* (the consoles, experimental/common/consoledata.py: blocks 3 and 4 are DXT1, 8 bytes, and DXT5) */
++static const struct { GLenum gl; int b, n; } ASTC[5] = { { 0x93B0, 4, 16 }, { 0x93B4, 6, 16 }, { 0x93B7, 8, 16 }, { 0x83F0, 4, 8 }, { 0x83F3, 4, 16 } };
+ static size_t astc_upload(wpk_scene *s, uint32_t i) {
+   const wpk_tex *t = (const wpk_tex *)s->tex_tbl + i;
+   int pot = is_pot(t->w) && is_pot(t->h), k = (int)(t->fmt - WPK_ASTC) / 2, b = ASTC[k].b;
+@@ -1180,7 +1238,7 @@
+   glBindTexture(GL_TEXTURE_2D, s->loaded[i]);
+   size_t at = 0;
+   for (int w = t->w, h = t->h, level = 0;; ++level) {
+-    size_t n = (size_t)((w + b - 1) / b) * (size_t)((h + b - 1) / b) * 16;
++    size_t n = (size_t)((w + b - 1) / b) * (size_t)((h + b - 1) / b) * (size_t)ASTC[k].n;
+     if (at + n > t->size) {
+       fprintf(stderr, "%s: texture %u: ASTC levels short\n", s->path, i);
+       break;
+@@ -1251,11 +1309,14 @@
+   return t->size;
+ }
+ 
+-static size_t tex_upload(wpk_scene *s, uint32_t i) {
++#ifdef FURA_PSP
++int glc_spare; /* what is loaded now may come at half size when memory is short: cars and maps, not the menus' and dials' pictures */
++#endif
++static size_t tex_upload_(wpk_scene *s, uint32_t i) {
+   static const GLenum types[3] = { GL_UNSIGNED_SHORT_5_6_5, GL_UNSIGNED_SHORT_4_4_4_4,
+                                    GL_UNSIGNED_SHORT_5_5_5_1 };
+   const wpk_tex *t = (const wpk_tex *)s->tex_tbl + i;
+-  if (t->fmt >= WPK_ASTC && t->fmt < WPK_ASTC + 6) return astc_upload(s, i);
++  if (t->fmt >= WPK_ASTC && t->fmt < WPK_ASTC + 10) return astc_upload(s, i);
+   if (t->fmt == WPK_RGBA8) return rgba8_upload(s, i);
+   int pot = is_pot(t->w) && is_pot(t->h);
+   /* the levels after the base take a third of its size (all but its size, one side 1 wide) */
+@@ -1297,6 +1358,15 @@
+   s->tex_warm[i] = 0;
+   return t->size;
+ }
++static size_t tex_upload(wpk_scene *s, uint32_t i) {
++#ifdef FURA_PSP
++  glc_spare = 1;
++  size_t n = tex_upload_(s, i);
++  return glc_spare = 0, n;
++#else
++  return tex_upload_(s, i);
++#endif
++}
+ 
+ int wpk_find_texture(const wpk_scene *s, const char *name) {
+   const wpk_tex *t = s->tex_tbl;
+@@ -1316,6 +1386,99 @@
+   return i >= 0 && (uint32_t)i < s->n_tex && s->tex_tbl && ((const wpk_tex *)s->tex_tbl)[i].size > 0;
+ }
+ 
++/* the batches from next_batch to end into their pools' buffers, till `budget` bytes are done */
++static size_t batches_up(wpk_scene *s, uint32_t end, size_t done, size_t budget) {
++#ifdef FURA_PSP
++  const uint32_t stride = s->lit ? 32 : 24, rec_size = s->rec_size;
++#else
++  uint32_t stride = s->stride, rec_size = s->rec_size;
++#endif
++  for (; s->next_batch < end && done < budget; ++s->next_batch) {
++    const char *rec = (const char *)s->batch_tbl + (size_t)s->next_batch * rec_size;
++    const wpk_batch_rec *r = (const wpk_batch_rec *)rec;
++    wpk_batch *b = &s->batches[s->next_batch];
++    b->tex = r->tex;
++    b->flags = r->flags;
++    b->count = r->idx_count;
++    b->cutout = r->tex != 0xFFFF && r->tex < s->n_tex && s->tex_alpha[r->tex];
++    size_t vbytes = (size_t)r->vtx_count * stride, ibytes = (size_t)r->idx_count * 2;
++    uint8_t *v = scratch(s, vbytes > ibytes ? vbytes : ibytes);
++    if (!v || pk_read(s, v, vbytes, r->vtx_off) != 0) {
++      fprintf(stderr, "%s: batch %u unreadable\n", s->path, s->next_batch);
++      b->count = 0;
++      done++;
++      continue;
++    }
++    for (uint32_t k = 0; k < r->vtx_count && !b->cutout; ++k) b->cutout = v[stride * k + 23] < 128;
++    /* its box (render_overhead culls a map's batches one by one) */
++    for (int a = 0; a < 3; ++a) b->lo[a] = 1e30f, b->hi[a] = -1e30f;
++    for (uint32_t k = 0; k < r->vtx_count; ++k) {
++      float q[3];
++      memcpy(q, v + (size_t)stride * k, sizeof q);
++      for (int a = 0; a < 3; ++a) {
++        if (q[a] < b->lo[a]) b->lo[a] = q[a];
++        if (q[a] > b->hi[a]) b->hi[a] = q[a];
++      }
++    }
++    if (s->lit) {
++      /* u8 program, u8 pad, u16 env, u16 specular map, u16 env power * 10000 */
++      uint16_t m[3];
++      memcpy(m, rec + 22, sizeof m);
++      b->prog = (uint8_t)rec[20] < WPK_LIT_PROGS ? (uint8_t)rec[20] : WPK_LIT_FF;
++      b->env = m[0] < s->n_tex ? m[0] : 0xFFFF;
++      b->spec = m[1] < s->n_tex ? m[1] : 0xFFFF;
++      b->power = (float)m[2] / 10000.0f;
++      if (b->prog == WPK_LIT_CAR) b->cutout = 0; /* car.cg writes alpha 1 */
++    }
++    wpk_pool *pl = &s->pools[b->pool];
++    if (!pl->vbo) {
++      glGenBuffers(1, &pl->vbo);
++      glBindBuffer(GL_ARRAY_BUFFER, pl->vbo);
++      glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)pl->vbytes, NULL, GL_STATIC_DRAW);
++      glGenBuffers(1, &pl->ibo);
++      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, pl->ibo);
++      glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)pl->ibytes, NULL, GL_STATIC_DRAW);
++    }
++#ifdef FURA_PSP
++    vbytes = wpk_pack(v, r->vtx_count, stride, s->stride, b);
++#endif
++    uint32_t base = pl->vfill / s->stride;
++    glBindBuffer(GL_ARRAY_BUFFER, pl->vbo);
++    glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)pl->vfill, (GLsizeiptr)vbytes, v);
++    pl->vfill += (uint32_t)vbytes;
++    if (pl->nbytes) {
++      /* a gloss batch: its normals into the pool's other buffer, lined up with the vertices */
++      size_t nb = (size_t)r->vtx_count * 8;
++      uint32_t noff = s->gloss_noff ? s->gloss_noff[s->next_batch] : 0;
++      if (!pl->nbo) {
++        glGenBuffers(1, &pl->nbo);
++        glBindBuffer(GL_ARRAY_BUFFER, pl->nbo);
++        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)pl->nbytes, NULL, GL_STATIC_DRAW);
++      }
++      if (!noff || pk_read(s, v, nb, noff) != 0) memset(v, 0, nb);
++      glBindBuffer(GL_ARRAY_BUFFER, pl->nbo);
++      glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)pl->nfill, (GLsizeiptr)nb, v);
++      pl->nfill += (uint32_t)nb;
++      done += nb;
++    }
++    if (pk_read(s, v, ibytes, r->idx_off) != 0) {
++      fprintf(stderr, "%s: batch %u unreadable\n", s->path, s->next_batch);
++      b->count = 0;
++      done++;
++      continue;
++    }
++    /* the batch's indices made the pool's */
++    uint16_t *idx = (uint16_t *)v;
++    for (uint32_t k = 0; k < r->idx_count; ++k) idx[k] = (uint16_t)(idx[k] + base);
++    b->ioff = pl->ifill;
++    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, pl->ibo);
++    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, (GLintptr)pl->ifill, (GLsizeiptr)ibytes, v);
++    pl->ifill += (uint32_t)ibytes;
++    done += vbytes + ibytes;
++  }
++  return done;
++}
++
+ uint32_t wpk_texture_over(wpk_scene *s, int i, const uint8_t *over, int ow, int oh, const uint8_t *rgb) {
+   if (i < 0 || (uint32_t)i >= s->n_tex || !s->path) return 0;
+   const wpk_tex *t = (const wpk_tex *)s->tex_tbl + i;
+@@ -1405,87 +1568,14 @@
+     done += n ? n : 1;
+   }
+   if (s->ao_file && s->next_tex >= s->n_tex && done < budget) done += ao_upload(s);
+-  uint32_t stride = s->stride, rec_size = s->rec_size;
+-  for (; s->next_batch < s->n_batch && done < budget; ++s->next_batch) {
+-    const char *rec = (const char *)s->batch_tbl + (size_t)s->next_batch * rec_size;
+-    const wpk_batch_rec *r = (const wpk_batch_rec *)rec;
+-    wpk_batch *b = &s->batches[s->next_batch];
+-    b->tex = r->tex;
+-    b->flags = r->flags;
+-    b->count = r->idx_count;
+-    b->cutout = r->tex != 0xFFFF && r->tex < s->n_tex && s->tex_alpha[r->tex];
+-    size_t vbytes = (size_t)r->vtx_count * stride, ibytes = (size_t)r->idx_count * 2;
+-    uint8_t *v = scratch(s, vbytes > ibytes ? vbytes : ibytes);
+-    if (!v || pk_read(s, v, vbytes, r->vtx_off) != 0) {
+-      fprintf(stderr, "%s: batch %u unreadable\n", s->path, s->next_batch);
+-      b->count = 0;
+-      done++;
+-      continue;
+-    }
+-    for (uint32_t k = 0; k < r->vtx_count && !b->cutout; ++k) b->cutout = v[stride * k + 23] < 128;
+-    /* its box (render_overhead culls a map's batches one by one) */
+-    for (int a = 0; a < 3; ++a) b->lo[a] = 1e30f, b->hi[a] = -1e30f;
+-    for (uint32_t k = 0; k < r->vtx_count; ++k) {
+-      float q[3];
+-      memcpy(q, v + (size_t)stride * k, sizeof q);
+-      for (int a = 0; a < 3; ++a) {
+-        if (q[a] < b->lo[a]) b->lo[a] = q[a];
+-        if (q[a] > b->hi[a]) b->hi[a] = q[a];
+-      }
+-    }
+-    if (s->lit) {
+-      /* u8 program, u8 pad, u16 env, u16 specular map, u16 env power * 10000 */
+-      uint16_t m[3];
+-      memcpy(m, rec + 22, sizeof m);
+-      b->prog = (uint8_t)rec[20] < WPK_LIT_PROGS ? (uint8_t)rec[20] : WPK_LIT_FF;
+-      b->env = m[0] < s->n_tex ? m[0] : 0xFFFF;
+-      b->spec = m[1] < s->n_tex ? m[1] : 0xFFFF;
+-      b->power = (float)m[2] / 10000.0f;
+-      if (b->prog == WPK_LIT_CAR) b->cutout = 0; /* car.cg writes alpha 1 */
+-    }
+-    wpk_pool *pl = &s->pools[b->pool];
+-    if (!pl->vbo) {
+-      glGenBuffers(1, &pl->vbo);
+-      glBindBuffer(GL_ARRAY_BUFFER, pl->vbo);
+-      glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)pl->vbytes, NULL, GL_STATIC_DRAW);
+-      glGenBuffers(1, &pl->ibo);
+-      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, pl->ibo);
+-      glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)pl->ibytes, NULL, GL_STATIC_DRAW);
+-    }
+-    uint32_t base = pl->vfill / stride;
+-    glBindBuffer(GL_ARRAY_BUFFER, pl->vbo);
+-    glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)pl->vfill, (GLsizeiptr)vbytes, v);
+-    pl->vfill += (uint32_t)vbytes;
+-    if (pl->nbytes) {
+-      /* a gloss batch: its normals into the pool's other buffer, lined up with the vertices */
+-      size_t nb = (size_t)r->vtx_count * 8;
+-      uint32_t noff = s->gloss_noff ? s->gloss_noff[s->next_batch] : 0;
+-      if (!pl->nbo) {
+-        glGenBuffers(1, &pl->nbo);
+-        glBindBuffer(GL_ARRAY_BUFFER, pl->nbo);
+-        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)pl->nbytes, NULL, GL_STATIC_DRAW);
+-      }
+-      if (!noff || pk_read(s, v, nb, noff) != 0) memset(v, 0, nb);
+-      glBindBuffer(GL_ARRAY_BUFFER, pl->nbo);
+-      glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)pl->nfill, (GLsizeiptr)nb, v);
+-      pl->nfill += (uint32_t)nb;
+-      done += nb;
+-    }
+-    if (pk_read(s, v, ibytes, r->idx_off) != 0) {
+-      fprintf(stderr, "%s: batch %u unreadable\n", s->path, s->next_batch);
+-      b->count = 0;
+-      done++;
+-      continue;
+-    }
+-    /* the batch's indices made the pool's */
+-    uint16_t *idx = (uint16_t *)v;
+-    for (uint32_t k = 0; k < r->idx_count; ++k) idx[k] = (uint16_t)(idx[k] + base);
+-    b->ioff = pl->ifill;
+-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, pl->ibo);
+-    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, (GLintptr)pl->ifill, (GLsizeiptr)ibytes, v);
+-    pl->ifill += (uint32_t)ibytes;
+-    done += vbytes + ibytes;
++#ifdef FURA_PSP
++  if (s->stream) {
++    if (s->next_tex < s->n_tex) return 0;
++    s->next_batch = s->n_batch; /* (the file stays open) */
++    return 1;
+   }
++#endif
++  done = batches_up(s, s->n_batch, done, budget);
+   if (s->next_cube < s->n_cube || s->next_tex < s->n_tex || s->next_batch < s->n_batch) return 0;
+   /* everything (but the paints left for later) now lives in GL */
+   free(s->batch_tbl);
+@@ -2265,6 +2355,9 @@
+ }
+ 
+ int render_blur_begin(float amount, int w, int h) {
++#ifdef FURA_PSP
++  return 0; /* (no drawn pictures there, gugl.c: from 250 km/h on the whole scene went into one and the screen stayed empty) */
++#endif
+   if (amount <= 0.0f && blur.sharp <= 0.0f && !hq.on) return 0;
+   blur.out_w = w, blur.out_h = h;
+   if (hq.on && hq.scale < 1.0f) { /* (even sizes: the half size ones exact) */
+@@ -2871,6 +2964,50 @@
+   p->draws = q.draws, p->triangles = q.triangles, p->new_chunks = q.new_chunks;
+ }
+ 
++#ifdef FURA_PSP
++static size_t chunk_bytes(const wpk_scene *s, uint32_t c) {
++  const wpk_chunk *ch = &s->chunks[c];
++  size_t n = 0;
++  for (uint32_t k = s->batches[ch->first].pool; ch->n && k <= s->batches[ch->first + ch->n - 1].pool; ++k) n += s->pools[k].vbytes + s->pools[k].ibytes;
++  return n;
++}
++/* room for chunk c of a streamed map within STREAM_MAX and with STREAM_LEFT still free after it (Tokyo filled all there is in half a course): the furthest that are out of reach of `eye` go. 0: they were not enough */
++#define STREAM_MAX (8u << 20)
++#define STREAM_LEFT (1536u << 10)
++uint32_t plat_mem_free(void);
++#define STREAM_NEAR 1000.0f /* how far before it can be seen a chunk is read */
++static float stream_reach[WPK_GROUPS];
++static int chunk_room(wpk_scene *s, uint32_t c, const float *eye) {
++  while (s->held + chunk_bytes(s, c) > STREAM_MAX || plat_mem_free() < chunk_bytes(s, c) + STREAM_LEFT) {
++    int far = -1;
++    float most = 0;
++    for (uint32_t k = 0; k < s->n_chunk; ++k) {
++      const wpk_chunk *o = &s->chunks[k];
++      float d = s->warm[k] ? box_distance(o->lo, o->hi, eye) - stream_reach[o->group < WPK_GROUPS ? o->group : WPK_SHORT] - STREAM_NEAR : 0;
++      if (d > most) most = d, far = (int)k;
++    }
++    if (far < 0) return 0;
++    const wpk_chunk *o = &s->chunks[far];
++    s->held -= chunk_bytes(s, (uint32_t)far), s->warm[far] = 0;
++    for (uint32_t i = o->first; i < o->first + o->n; ++i) {
++      wpk_pool *pl = &s->pools[s->batches[i].pool];
++      if (pl->vbo) pool_free(pl), pl->vfill = pl->ifill = 0;
++      s->batches[i].count = 0;
++    }
++  }
++  return 1;
++}
++/* shortcut: read while the game waits, some ms a chunk; a thread of its own if a real memory stick is too slow */
++static void chunk_in(wpk_scene *s, uint32_t c) {
++  const wpk_chunk *ch = &s->chunks[c];
++  glBindVertexArrayOES(0); /* (else the bound one takes the new index buffers) */
++  s->warm[c] = 1, s->held += chunk_bytes(s, c);
++  s->next_batch = ch->first;
++  batches_up(s, ch->first + ch->n, 0, (size_t)-1);
++  s->next_batch = s->n_batch;
++}
++#endif
++
+ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, const float *eye_local,
+               int pass, render_params *p) {
+   const scene_prog *pr = &progs[pass == WPK_CUTOUT];
+@@ -3040,6 +3177,9 @@
+       }
+     }
+     if (!s->warm[c]) {
++#ifdef FURA_PSP
++      if (s->stream) chunk_room((wpk_scene *)s, c, eye_local), chunk_in((wpk_scene *)s, c), bound = 0;
++#endif
+       s->warm[c] = 1;
+       p->new_chunks++;
+     }
+@@ -3164,10 +3304,16 @@
+         glDepthMask(GL_TRUE);
+       } else if (glass2) {
+         glUniform1f(glass_lp->side, 1.0f);
++#ifdef FURA_PSP
++        glc_pack = b->pack;
++#endif
+         glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
+         glUniform1f(glass_lp->side, -1.0f);
+         p->draws++;
+       }
++#ifdef FURA_PSP
++      glc_pack = b->pack, glc_soft = decal && !core;
++#endif
+       glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
+       if (one_glass) glDepthMask(GL_FALSE);
+       if (decal) glUniformMatrix4fv(cur->mvp, 1, GL_FALSE, cur_mvp);
+@@ -3368,6 +3514,9 @@
+       const wpk_batch *b = &s->batches[i];
+       if (!b->count) continue;
+       bind_batch(s, b, &bound);
++#ifdef FURA_PSP
++      glc_pack = b->pack;
++#endif
+       glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
+     }
+   }
+@@ -3464,10 +3613,16 @@
+   glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (const void *)0);
+   glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (const void *)12);
+   glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, (const void *)20);
++#ifdef FURA_PSP
++  glc_pack = b->pack;
++#endif
+   glDrawElements(GL_TRIANGLES, b->count < 3 ? (GLsizei)b->count : 3, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
+   if (b->gloss != 0xFFFF && !s->tex_warm[b->gloss]) {
+     /* a gloss batch: its gloss texture as well, and its cube with a program that samples one */
+     glBindTexture(GL_TEXTURE_2D, s->textures[b->gloss]);
++#ifdef FURA_PSP
++    glc_pack = b->pack;
++#endif
+     glDrawElements(GL_TRIANGLES, b->count < 3 ? (GLsizei)b->count : 3, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
+     s->tex_warm[b->gloss] = 1;
+   }
+@@ -3504,6 +3659,13 @@
+  * each, into the pixel the scissor leaves */
+ static int warm_batches(wpk_scene *s, const float *eye_local, float margin, int budget, const render_params *p) {
+   int warmed = 0;
++#ifdef FURA_PSP
++  if (s->stream) {
++    if (!eye_local || !p) return 0;
++    margin = STREAM_NEAR;
++    memcpy(stream_reach, p->range, sizeof stream_reach);
++  }
++#endif
+   if (!s->warm || !s->n_chunk || s->next_batch < s->n_batch) return 0; /* not loaded (or still streaming in: its batches' buffers not all made) */
+   glEnable(GL_SCISSOR_TEST);
+   glScissor(0, 0, 1, 1);
+@@ -3525,6 +3687,13 @@
+     }
+     if (s->warm_chunk < 0) break;
+     const wpk_chunk *ch = &s->chunks[s->warm_chunk];
++#ifdef FURA_PSP
++    if (s->stream) {
++      if (!chunk_room(s, (uint32_t)s->warm_chunk, eye_local)) break;
++      chunk_in(s, (uint32_t)s->warm_chunk), warmed += (int)ch->n, s->warm_chunk = -1;
++      continue;
++    }
++#endif
+     if (s->warm_batch < ch->first + ch->n) {
+       const wpk_batch *b = &s->batches[s->warm_batch++];
+       warm_draw(s, b, b->tex == 0xFFFF ? white_tex : s->textures[b->tex], b->tex);
+@@ -3553,6 +3722,9 @@
+ }
+ 
+ int wpk_cold_near(const wpk_scene *s, const float *eye, float margin, const render_params *p) {
++#ifdef FURA_PSP
++  if (s->stream) margin = STREAM_NEAR;
++#endif
+   int cold = 0;
+   for (uint32_t c = 0; s->warm && c < s->n_chunk; ++c)
+     cold += !s->warm[c] && (!p || chunk_in_reach(&s->chunks[c], eye, margin, p));
+diff -ruN -x phys_rc.c a/render.h b/render.h
+--- a/render.h	2026-12-21 21:44:44.255343926 +0800
++++ b/render.h	2026-12-22 15:59:48.441516285 +0800
+@@ -20,6 +20,9 @@
+    * (0xFFFF none) */
+   uint16_t gloss, cube;
+   float lo[3], hi[3]; /* its vertices' box */
++#ifdef FURA_PSP
++  float pack[11]; /* (wpk_pack) */
++#endif
+ } wpk_batch;
+ 
+ /* the lit scenes' programs (the cars): the arcade's fixed-function lighting for the parts
+@@ -165,6 +168,10 @@
+   unsigned char *ao_file;
+   size_t ao_size;
+   uint32_t *ao_tex, n_ao;
++#ifdef FURA_PSP
++  int stream;  /* a map whose chunks are read in as they come in reach (warm: in), and what they take */
++  size_t held;
++#endif
+ } wpk_scene;
+ 
+ typedef struct {
+diff -ruN -x phys_rc.c a/sound.c b/sound.c
+--- a/sound.c	2026-12-20 16:19:31.319329242 +0800
++++ b/sound.c	2026-12-22 15:33:40.145445305 +0800
+@@ -27,8 +27,17 @@
+ 
+ /* ---- samples and voices ---- */
+ 
++#ifdef FURA_PSP
++typedef signed char pcm; /* (8 bits, as nearly all of the files are; one or two cars' engines at a time: engine_need) */
++#define PCM(v) ((pcm)((v) >> 8))
++#define PCM_ONE 256.0f
++#else
++typedef short pcm;
++#define PCM(v) (v)
++#define PCM_ONE 1.0f
++#endif
+ typedef struct {
+-  short *data;
++  pcm *data;
+   int n, rate;
+ } sample;
+ 
+@@ -129,9 +138,10 @@
+         unsigned char *raw = malloc(size);
+         if (!raw || fread(raw, 1, size, f) != size) { free(raw); break; }
+         s->n = (int)(size / (bits / 8));
+-        s->data = malloc(sizeof(short) * (size_t)s->n);
++        s->data = malloc(sizeof(pcm) * (size_t)s->n);
++        if (!s->data) { free(raw), s->n = 0; break; }
+         for (int i = 0; i < s->n; ++i)
+-          s->data[i] = bits == 8 ? (short)((raw[i] - 128) << 8) : (short)(raw[2 * i] | raw[2 * i + 1] << 8);
++          s->data[i] = PCM(bits == 8 ? (short)((raw[i] - 128) << 8) : (short)(raw[2 * i] | raw[2 * i + 1] << 8));
+         free(raw);
+         ok = 0;
+         break;
+@@ -144,6 +154,29 @@
+   return ok;
+ }
+ 
++static char engine_dir[256];
++#ifdef FURA_PSP
++/* set k read in; the one from before the last goes (the last one's voices may still be in a mix) */
++static void engine_need(int k) {
++  static int last = -1, before = -1;
++  if (k == last) return;
++  if (k != before) {
++    for (int i = 0; i < 8 && before >= 0; ++i) {
++      sample *o = &ENGINE_SAMPLES[before][i];
++      o->n = 0, free(o->data), o->data = NULL;
++    }
++    for (int i = 0; i < 8; ++i) {
++      char path[300];
++      snprintf(path, sizeof path, "%s/%s.wav", engine_dir, i < 4 ? SOUNDDB_SETS[k].engine[i] : SOUNDDB_SETS[k].muffler[i - 4]);
++      load_wav(&ENGINE_SAMPLES[k][i], path);
++    }
++  }
++  before = last, last = k;
++}
++#else
++#define engine_need(k) (void)0
++#endif
++
+ int snd_init(const char *data_dir) {
+   char path[1024];
+   int missing = 0;
+@@ -159,7 +192,10 @@
+       if (!SAMPLES[MISS[k][0]].n) SAMPLES[MISS[k][0]] = SAMPLES[MISS[k][1]], none++;
+     if (none || !SAMPLES[S_BRAKE].n) fprintf(stderr, "sound: %d of the hits' samples and %s brake squeal missing (data converted before 1.1.2: run the setup again)\n", none, SAMPLES[S_BRAKE].n ? "not the" : "the");
+   }
+-  for (int k = 0; k < SOUNDDB_NSETS; ++k)
++#ifdef FURA_PSP
++  snprintf(engine_dir, sizeof engine_dir, "%s/sound/engine", data_dir);
++#endif
++  for (int k = 0; k < SOUNDDB_NSETS && !engine_dir[0]; ++k)
+     for (int i = 0; i < 8; ++i) {
+       const char *name = i < 4 ? SOUNDDB_SETS[k].engine[i] : SOUNDDB_SETS[k].muffler[i - 4];
+       snprintf(path, sizeof path, "%s/sound/engine/%s.wav", data_dir, name);
+@@ -189,6 +225,7 @@
+   LOOPS[S_TURBIN].s = &SAMPLES[p <= 3 ? S_TURBIN : p <= 6 ? S_TURBIN2 : S_TURBIN3];
+   const unsigned char *by_type = power >= 8 ? SOUNDDB_BY_TYPE : SOUNDDB_BY_TYPE_STOCK;
+   int k = type < SOUNDDB_NTYPES ? by_type[type] : 0;
++  engine_need(k);
+   /* the audio thread reads each voice's sample pointer once per mix */
+   for (int i = 0; i < 8; ++i) LOOPS[S_ENG0 + i].s = &ENGINE_SAMPLES[k][i];
+   engine_set = &SOUNDDB_SETS[k];
+@@ -208,6 +245,7 @@
+   sb->loops[9].s = &SAMPLES[S_REV];
+   const unsigned char *by_type = power >= 8 ? SOUNDDB_BY_TYPE : SOUNDDB_BY_TYPE_STOCK;
+   int k = type < SOUNDDB_NTYPES ? by_type[type] : 0;
++  engine_need(k);
+   for (int i = 0; i < 8; ++i) sb->loops[i].s = &ENGINE_SAMPLES[k][i];
+   sb->engine_set = &SOUNDDB_SETS[k];
+   sb->rpm = 0.0f;
+@@ -637,6 +675,24 @@
+   double pos = v->pos;
+   /* (a voice to one side: equal power, the middle as loud as before on each side) */
+   const float pan = v->pan, gl = pan == 0.0f ? 1.0f : 1.41421356f * cosf((pan + 1.0f) * 0.78539816f), gr = pan == 0.0f ? 1.0f : 1.41421356f * sinf((pan + 1.0f) * 0.78539816f);
++#ifdef FURA_PSP /* (no doubles in its FPU: whole samples and 16 bits of the way to the next) */
++  int at = (int)pos, one = (int)step, last = s->n - 1;
++  uint32_t part = (uint32_t)((float)(pos - at) * 65536.0f), more = (uint32_t)((float)(step - one) * 65536.0f);
++  const pcm *d = s->data;
++  gain *= PCM_ONE;
++  for (int i = 0; i < frames; ++i) {
++    if (at >= last) {
++      if (!loop) { v->s = NULL; break; }
++      at %= last;
++    }
++    const float x = gain * g * ((float)d[at] + (float)((d[at + 1] - d[at]) * (int)part) * (1 / 65536.0f));
++    acc[i] += gl * x;
++    acc_r[i] += gr * x;
++    g += dg;
++    part += more, at += one + (int)(part >> 16), part &= 0xffff;
++  }
++  pos = (double)((float)part * (1 / 65536.0f)) + at;
++#else
+   for (int i = 0; i < frames; ++i) {
+     int p = (int)pos;
+     if (p >= s->n - 1) {
+@@ -645,16 +701,21 @@
+       p = (int)pos;
+     }
+     float t = (float)(pos - p);
+-    const float x = gain * g * (s->data[p] + (s->data[p + 1] - s->data[p]) * t);
++    const float x = PCM_ONE * gain * g * (s->data[p] + (s->data[p + 1] - s->data[p]) * t);
+     acc[i] += gl * x;
+     acc_r[i] += gr * x;
+     g += dg;
+     pos += step;
+   }
++#endif
+   v->pos = pos;
+   v->cur_vol = target;
+ }
+ 
++#ifdef FURA_PSP
++static float tanh_near(float x) { return x >= 3 ? 1 : x <= -3 ? -1 : x * (27 + x * x) / (27 + 9 * x * x); }
++#define tanhf tanh_near
++#endif
+ void snd_mix(short *out, int frames) {
+   static float acc[4096], acc_r[4096];
+   while (frames > 0) {
+diff -ruN -x phys_rc.c a/sound.h b/sound.h
+--- a/sound.h	2026-12-14 22:10:06.034886497 +0800
++++ b/sound.h	2026-12-22 15:33:40.145673965 +0800
+@@ -6,7 +6,11 @@
+ 
+ #include "car.h"
+ 
++#ifdef FURA_PSP
++#define SND_RATE 22050 /* (the samples' own; main.c doubles it) */
++#else
+ #define SND_RATE 44100
++#endif
+ 
+ /* Loads the WAVs in data_dir/sound (every car's engine sounds in sound/engine). Returns 0
+  * on success; missing files are silent. */

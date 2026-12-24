@@ -284,3 +284,14 @@ Marked tested by the maintainer, 2026-12-21.
 | MI14 | Android, PC | Mini data: start a night race (or a night course in Ghost Battle / Free Roam) in each city, with a clean install | It loads, the sky is the night sky, the road and walls are the day map's; no `cannot load` message |
 | MI15 | Android, PC | Mini data: open Ghost Battle, race a rival in two areas | Rivals are listed and the chosen ghost drives the whole course |
 | MI16 | Android, PC | Mini data: drive Tokyo, Osaka, Nagoya, Fukuoka and Hakone | Road, walls, fences and blob shadows draw, only softer up close; lane lines and guard rails stay sharp. If too soft, rebuild with `--roads full` |
+
+### PlayStation 3 and PSP (`v1.4.1`)
+
+| # | Platform | Step | Expected output |
+|---|---|---|---|
+| CO1 | PS3 (custom firmware / HEN), RPCS3 | Start the ISO, note the time to the title | It starts; the title shows, the pad works |
+| CO2 | PSP-2000 or later, PPSSPP | Start the ISO | Blue for a few seconds (3 s in PPSSPP), then the title |
+| CO3 | Both | Race once, leave the game, start it again | The save and the time are kept |
+| CO4 | Both | Drive a whole course in each city | No shaking, no road edge sinking, no black areas; sound all the way |
+| CO5 | PS3 Mini | Local Multi with two to four real pads | Every pad drives its own car, START pauses |
+| CO6 | Both | OPTIONS, INFORMATION | `1.4.1` |
