@@ -84,6 +84,22 @@ PSP notes:
 - The GE drops a triangle with a corner outside its 4096 pixels: `guard()` in `gugl.c` cuts those at the edge on the CPU.
 - No render targets: blur, mirror, wet road and real reflections are off. Stage effects, the course miniatures and the aura are left out of the data.
 
+**As on a console, `REAL=1` before `common/run.sh` or `modes.sh` (2026-12-24):** run it before every release.
+- PS3 (`ps3/rpcs3.sh`): disc and disk at the console's speed, its order of commands, strict drawing and maths; `SD=1` too: 720 x 480, 4:3. The memory was always the console's (213 MB).
+- PSP: a Go's 51 MB, a disc's speed for the ISO; `CLOCK=222` for a slower processor, `SOFT=1` for PPSSPP's exact drawing (menus only: a race takes too long to load).
+- Not to be had: the PS3 processor's speed, and a GPU that works on while the game does. **The `v1.4.1` PS3 program, whose textures were wrong on a console, draws right with `REAL=1` as well.**
+
+| `REAL=1` | race frame ms (five-second averages) | least memory free |
+|---|---|---|
+| PS3 Micro ISO, Time Attack | 16.7 to 23.4 | 31.5 MB |
+| PS3 Micro, Story to the result; Time Attack with `SD=1` | 16.6 to 51.6; 16.7 to 32.6 | 31.5 MB |
+| PS3 Mini ISO, NPC Versus / Local Multi 4 | 16.7 to 17.6 / 16.7 to 20.5, after one stop of 25 / 20 s to load | 19.3 / 37.4 MB |
+| PS3 Mini ISO, Open Roam | 16.8 to 50.0 | 28.7 MB |
+| PSP, Ghost Battle / Tokyo flat out | 30.9 to 34.4 / 16.9 to 34.2 | 1.4 / 4.0 MB |
+| the same, `CLOCK=222` | 33.3 to 52.1 / 33.7 to 49.1 | 1.5 / 3.9 MB |
+
+Start from the disc: PS3 5.9 to 9.9 s, PSP ISO 10.4 s (2.1 s before).
+
 Real hardware (the emulators draw in step, so neither bug can show there; testers' videos go in `hwtests/`, local only):
 - **PS3, v1.4.1, 2026-12-24:** road and walls wore another draw's texture, other ones every frame; HUD, cars and places right. A real RSX lets a new texture overtake the draws before it. In a race about 265 draws a frame change only the texture, all by `rsxDrawIndexArray`, which sends the pipeline one invalidate; the HUD's go by `rsxDrawVertexArray`, which sends three. `rsxgl.c` now sends the rest before every indexed draw, and flushes the texture cache with each new texture (Mesa's nv30 driver does both). **Not yet seen fixed on a console.** If a tester says it is slower but right, try without the texture flush first.
 - **PS3 on an old 4:3 television (the same video):** the television hides the picture's edges, and the HUD at the left and right is cut. Nothing in the game keeps clear of them yet.

@@ -12,6 +12,10 @@ else
   H=$E/psp/home$JOB; D=$H/config/ppsspp/PSP/GAME/Fura3DXPlus; B=$E/psp/build; OUT=$B/out$JOB; mkdir -p $D $H/config/ppsspp/PSP/SYSTEM # (not the user's own PPSSPP: their save is there)
   [ -f $H/config/ppsspp/PSP/SYSTEM/ppsspp.ini ] || cp ~/.config/ppsspp/PSP/SYSTEM/ppsspp.ini $H/config/ppsspp/PSP/SYSTEM/
   cp "${BIN:-$B/EBOOT.PBP}" $D/EBOOT.PBP
+  # REAL=1: a PSP Go's memory (51 MB, PPSSPP has 56; the screenshots' own 0.5 MB aside), a disc's speed (the ISO only). SOFT=1: PPSSPP's own drawing, nearer to the GE's, far slower. CLOCK=222: slower than any
+  # (PPSSPP's processor never waits for memory, so its frame times are too good)
+  [ "$REAL" ] && set -- "$@" HOLD_KB=4608
+  sed -i -e "s/^IOTimingMethod = .*/IOTimingMethod = $([ "$REAL" ] && echo 2 || echo 0)/" -e "s/^SoftwareRenderer = .*/SoftwareRenderer = $([ "$SOFT" ] && echo True || echo False)/" -e "s/^CPUSpeed = .*/CPUSpeed = ${CLOCK:-0}/" $H/config/ppsspp/PSP/SYSTEM/ppsspp.ini
   export XDG_CONFIG_HOME=$H/config
   [ "$HEAR" ] && { NS=$(pactl load-module module-null-sink sink_name=fura_test$JOB); trap 'pactl unload-module $NS' EXIT; export PULSE_SINK=fura_test$JOB SDL_AUDIODRIVER=pulseaudio; } # (HEAR=1: what the emulator plays, into a silent output of its own, as heard.raw: s16, 44.1 kHz stereo)
   [ -d $E/psp/ppsspp ] || (mkdir $E/psp/ppsspp && cd $E/psp/ppsspp && ~/Applications/ppsspp.appimage --appimage-extract > /dev/null)

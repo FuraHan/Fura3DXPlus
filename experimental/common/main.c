@@ -195,6 +195,9 @@ int main(int argc, char **argv) {
   fprintf(stderr, "Fura3DXPlus " EDITION ", data %s, saves in %s, main free %u KB\n", data, ROOT, (unsigned)(plat_mem_free() >> 10));
   setenv("WMMT_NO_HQ", "1", 0), setenv("WMMT_ANISO", "1", 0), setenv("WMMT_LODBIAS", "0", 0), setenv("WMMT_NO_OVERHEAD", "1", 0), setenv("WMMT_NO_SHARPEN", "1", 0);
   read_env();
+#ifdef FURA_PSP
+  if (getenv("HOLD_KB")) for (int i = atoi(getenv("HOLD_KB")) / 256; i > 0; --i) malloc(256 << 10); /* (a test: a real PSP has less than PPSSPP) */
+#endif
   if (glc_create(PLAT_W, PLAT_H_)) { fprintf(stderr, "no video\n"); plat_exit(); return 1; }
 #ifdef FURA_PSP
   rc_mem = calloc(1, RC_MEM_SIZE); /* (in one piece while there is one) */
