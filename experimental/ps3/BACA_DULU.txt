@@ -1,0 +1,85 @@
+FURA3DXPLUS UNTUK PS3
+=====================
+
+Versi ini masih percobaan. Di emulator RPCS3 sudah jalan. Di PS3 asli, versi
+sebelumnya bisa dibuka dan dipakai balapan, tetapi tekstur jalan dan tembok
+berkedip dan tertukar. Versi ini berisi perbaikannya, tetapi belum
+dipastikan di PS3 asli. Hasil tes kamu sangat membantu.
+
+
+DUA EDISI (cukup pilih satu, atau pasang keduanya)
+- Micro : fitur dasar.
+- Mini  : fitur lengkap, termasuk Local Multi (2 sampai 4 pemain),
+          NPC Versus, dan Free Roam.
+Data simpanan kedua edisi terpisah.
+
+
+YANG DIBUTUHKAN
+- PS3 dengan custom firmware (CFW) atau HEN.
+- webMAN MOD atau multiMAN untuk menjalankan ISO.
+- Ruang kosong sekitar 2,5 GB untuk setiap edisi.
+
+
+CARA PASANG
+1. Ekstrak zip ini di komputer. Isinya satu file .iso.
+2. Salin file .iso itu ke folder PS3ISO, lewat FTP atau USB:
+      Hard disk PS3 : /dev_hdd0/PS3ISO/
+      USB           : folder PS3ISO di bagian paling luar USB
+   Kalau foldernya belum ada, buat dulu. Jangan ekstrak isi file .iso.
+3. Muat ulang daftar game di webMAN MOD atau multiMAN.
+4. Pilih (mount) Fura3DXPlus, lalu jalankan dari menu Game di XMB.
+
+Saat pertama kali dibuka, game membuat folder data simpanan di hard disk PS3.
+Kalau PS3 meminta izin, setujui.
+
+
+TOMBOL
+Menu
+  D-pad / analog kiri         pilih
+  X atau START                OK
+  O atau L2                   kembali
+  Segitiga atau SELECT        ganti tampilan
+
+Balapan
+  Analog kiri / D-pad kiri-kanan   setir
+  R2 atau X                        gas
+  L2 atau O                        rem
+  R1 atau D-pad atas               naik gigi (transmisi manual)
+  L1 atau D-pad bawah              turun gigi (transmisi manual)
+  Segitiga atau SELECT             ganti kamera
+  Kotak                            lampu dim
+  START                            pause
+
+
+DATA SIMPANAN
+Data tersimpan di hard disk PS3, bukan di dalam ISO:
+   Micro : /dev_hdd0/game/FURA3DX00SAVE/USRDIR/save/
+   Mini  : /dev_hdd0/game/FURA3DX01SAVE/USRDIR/save/
+Salin folder save itu untuk cadangan.
+
+
+YANG PERLU DITES
+- Balapan di Tokyo, mode Story dan Time Attack, masing-masing sekitar satu
+  menit. Rekam layarnya.
+- Apakah tekstur jalan, tembok, dan pohon sudah benar, tidak berkedip dan
+  tidak tertukar?
+- Apakah game terasa lancar?
+- Tutup game lalu buka lagi: apakah data simpanan masih ada?
+- Mini: Local Multi dengan 2 sampai 4 controller.
+
+
+KALAU ADA MASALAH
+Kirim file log ini:
+   Micro : /dev_hdd0/game/FURA3DX00SAVE/USRDIR/log.txt
+   Mini  : /dev_hdd0/game/FURA3DX01SAVE/USRDIR/log.txt
+beserta tipe PS3, nama dan versi CFW atau HEN, edisi yang dipakai, dan video
+kalau ada. Ambil log.txt sebelum membuka game lagi, karena isinya ditimpa
+setiap kali game dibuka.
+
+
+YANG TIDAK ADA DI VERSI PS3
+LAN dan online, map DLC, video, efek blur, dan kaca spion.
+
+
+PENTING
+Zip ini berisi data game arcade. Jangan dibagikan atau diunggah.

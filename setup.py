@@ -404,6 +404,8 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
                 say("  android     : %s" % os.path.join(base_out, "android", (nm + ".apk") if embed else (nm + "-noembed.apk")))
         elif t in ("ps3", "psp"):
             say("  %-11s : %s  (holds the game's data: do not share it)" % (t, os.path.join(base_out, t, bin_base + ".iso")))
+            if t == "psp":
+                say("                for a real PSP: %s.zip, not the ISO" % bin_base)
         else:
             say("  %-11s : %s" % (t, os.path.join(base_out, t)))
     say("============================================================")

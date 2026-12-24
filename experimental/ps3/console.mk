@@ -56,9 +56,12 @@ iso: stage
 	python3 ps3/sfb.py $(APPID) $(I)/PS3_DISC.SFB
 	python3 ../tools/leftovers.py $(I)
 	rm -f "$(B)/$(NAME).iso" && makeps3iso -p0 $(I) "$(B)/$(NAME).iso" < /dev/null
+# make C=ps3 [ED=mini] zip: the ISO and its readme in Indonesian, for testers
+zip: iso
+	rm -f "$(B)/$(NAME).zip" && python3 -m zipfile -c "$(B)/$(NAME).zip" ps3/BACA_DULU.txt "$(B)/$(NAME).iso"
 # make C=ps3 install: into the user's own RPCS3, the data as a link; its save stays (a copy of output/save the first time)
 G = $(HOME)/.config/rpcs3/dev_hdd0/game/$(APPID)
 install: stage
 	mkdir -p $(G)/USRDIR && cp $(B)/EBOOT.BIN $(G)/USRDIR/ && cp $(B)/pkg/ICON0.PNG $(B)/pkg/PARAM.SFO $(G)/ && ln -sfn $(CURDIR)/ps3/data $(G)/USRDIR/data
 	rm -f $(G)/USRDIR/env.txt; [ -d $(G)/USRDIR/save ] || cp -r ../output/save $(G)/USRDIR/save
-.PHONY: pkg stage iso install
+.PHONY: pkg stage iso zip install

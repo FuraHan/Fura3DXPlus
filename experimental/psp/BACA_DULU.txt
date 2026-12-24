@@ -1,0 +1,79 @@
+FURA3DXPLUS MICRO UNTUK PSP
+===========================
+
+Versi ini masih percobaan. Di emulator PPSSPP sudah jalan, tetapi versi
+folder ini belum pernah dicoba di PSP asli. Kalau ada masalah, lihat bagian
+"Kalau ada masalah" di bawah.
+
+
+YANG DIBUTUHKAN
+- PSP-2000, PSP-3000, PSP Go, atau PSP Street (E1000).
+  PSP-1000 TIDAK BISA: memorinya tidak cukup.
+- Custom firmware (CFW), misalnya ARK-4 atau PRO.
+- Ruang kosong sekitar 1 GB di memory stick (PSP Go: boleh di memori internal).
+
+
+CARA PASANG
+1. Sambungkan PSP ke komputer lewat USB.
+2. Ekstrak zip ini langsung ke bagian paling luar memory stick
+   (PSP Go: atau memori internal). Kalau diminta menggabungkan folder PSP,
+   pilih Ya.
+3. Pastikan susunannya seperti ini:
+      PSP/GAME/Fura3DXPlus/EBOOT.PBP
+      PSP/GAME/Fura3DXPlus/data/
+   Jangan ganti nama folder data.
+4. Lepaskan USB, lalu buka Game > Memory Stick (PSP Go: atau System Storage)
+   dan jalankan Fura3DXPlus Micro.
+
+Setelah dibuka, layar biru muncul beberapa detik. Itu normal, tunggu saja.
+
+
+JANGAN PAKAI VERSI ISO DI PSP ASLI
+CFW memberi memori tambahan secara otomatis hanya ke versi folder ini, tidak
+ke ISO. Tanpa memori itu, gambar di menu jadi kotak putih dan game crash saat
+balapan dimuat.
+
+
+TOMBOL
+Menu
+  D-pad / analog     pilih
+  X atau START       OK
+  O atau L           kembali
+  Segitiga           ganti tampilan
+
+Balapan
+  Analog / D-pad kiri-kanan   setir
+  R atau X                    gas
+  L atau O                    rem
+  D-pad atas / bawah          naik / turun gigi (transmisi manual)
+  Segitiga                    ganti kamera
+  Kotak                       lampu dim
+  START                       pause
+
+
+DATA SIMPANAN
+Data tersimpan di PSP/GAME/Fura3DXPlus/save. Salin folder itu untuk cadangan.
+Pernah main versi ISO? Salin folder save dari folder Fura3DXPlus di bagian
+paling luar memory stick ke PSP/GAME/Fura3DXPlus.
+
+
+KALAU ADA MASALAH
+- Muncul "Not enough memory": game kekurangan memori. Pastikan yang dibuka
+  versi folder, bukan ISO. Kalau tetap muncul, nyalakan memori tambahan di
+  pengaturan CFW (ARK-4: Use Extra Memory, PRO: Force High Memory).
+  Tekan X untuk tetap mencoba, O untuk keluar.
+- Game langsung tertutup dan log.txt berisi "menu.bin is damaged": EBOOT.PBP
+  dan folder data berasal dari versi yang berbeda. Hapus EBOOT.PBP dan folder data, lalu ekstrak zip ini lagi.
+  Jangan hapus folder save.
+- Kotak putih, crash, atau masalah lain: kirim file
+      PSP/GAME/Fura3DXPlus/log.txt
+  beserta tipe PSP, nama dan versi CFW, dan video kalau ada. Ambil log.txt
+  sebelum membuka game lagi, karena isinya ditimpa setiap kali game dibuka.
+
+
+YANG TIDAK ADA DI VERSI PSP
+LAN dan online, map DLC, video, gedung-gedung kota, dan efek jalan basah.
+
+
+PENTING
+Zip ini berisi data game arcade. Jangan dibagikan atau diunggah.

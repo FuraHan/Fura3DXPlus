@@ -110,6 +110,7 @@ ADMIN-KEY*
 !/experimental/common/loopinc/
 !/experimental/ps3/
 /experimental/ps3/*
+!/experimental/ps3/BACA_DULU.txt
 !/experimental/ps3/console.mk
 !/experimental/ps3/rsxgl.c
 !/experimental/ps3/plat_ps3.c
@@ -126,6 +127,7 @@ ADMIN-KEY*
 !/experimental/ps3/shaders/shaders.bin
 !/experimental/psp/
 /experimental/psp/*
+!/experimental/psp/BACA_DULU.txt
 !/experimental/psp/console.mk
 !/experimental/psp/gugl.c
 !/experimental/psp/plat_psp.c

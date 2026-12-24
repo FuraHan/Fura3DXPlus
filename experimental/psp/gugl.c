@@ -82,7 +82,7 @@ void be_tex_alloc(glc_tex *t) {
   if (t->rt || t->cube || (t->w == SW && t->h == SH)) { t->be.mem = NOTHING; return; }
   int drop = 0, pot = !(t->w & (t->w - 1)) && !(t->h & (t->h - 1));
   while ((t->w > t->h ? t->w : t->h) >> drop > TEX_MAX && (!dxt(t) || pot)) ++drop;
-  if (glc_spare && pot && (t->w > t->h ? t->w : t->h) >> drop > 128 && plat_mem_free() < 4 << 20) ++drop; /* (a ghost battle's second car: what comes last is taken at half size) */
+  if (glc_spare && pot && (t->w > t->h ? t->w : t->h) >> drop > 128 && plat_mem_free() < 8 << 20) ++drop; /* (a ghost battle: what comes last is taken at half size. 4 was too late on a real PSP Go, 5 MB less than PPSSPP has) */
   int lw = lg2((t->w + (1 << drop) - 1) >> drop), lh = lg2((t->h + (1 << drop) - 1) >> drop);
   t->be.pitch = (uint32_t)drop, t->be.aux = (uint32_t)(psm(t) | lw << 8 | lh << 12);
   uint32_t n = pot ? level_at(t, (lw > lh ? lw : lh) + 1) : level_bytes(t, 0);

@@ -1,6 +1,6 @@
 # PlayStation 3 and PSP ports
 
-**Status:** experimental (`v1.4.1`). Every mode was run by script in the RPCS3 and PPSSPP emulators. On a real PS3 `v1.4.1` starts and races, but the road and walls flicker between wrong textures; a fix is in the source, not yet confirmed on a console. Nobody has run the PSP one on a real console yet.
+**Status:** experimental (`v1.4.1`). Every mode was run by script in the RPCS3 and PPSSPP emulators. On a real PS3 `v1.4.1` starts and races, but the road and walls flicker between wrong textures; a fix is in the source, not yet confirmed on a console. On a real PSP Go the `v1.4.1` ISO starts, but got too little memory from the firmware: white boxes in the menus and a crash at the race. Use the folder version (Install), not yet confirmed on a console.
 
 | | PS3 | PSP |
 |---|---|---|
@@ -31,7 +31,7 @@ make -s -j8 C=ps3 && make C=ps3 iso                 # Micro
 make -s -j8 C=ps3 ED=mini && make C=ps3 ED=mini iso
 
 common/sync.sh psp && python3 common/consoledata.py psp
-make -s -j8 C=psp && make C=psp iso
+make -s -j8 C=psp && make C=psp zip iso             # the folder for a real PSP, the ISO for PPSSPP
 ```
 The program and its data must come from the same version, or the game says `menu.bin is damaged`.
 
@@ -39,7 +39,8 @@ The program and its data must come from the same version, or the game says `menu
 
 ## Install
 - **PS3:** the ISO into the `PS3ISO` folder of webMAN MOD or multiMAN. The save goes to `dev_hdd0/game/FURA3DX00SAVE` (Mini: `FURA3DX01SAVE`).
-- **PSP:** the ISO into the memory stick's `ISO` folder. The save goes to `ms0:/Fura3DXPlus`.
+- **PSP:** unpack `Fura3DXPlus-Micro.zip` at the top of the memory stick (PSP Go: or of its own storage), so that `PSP/GAME/Fura3DXPlus/EBOOT.PBP` is there, and start it from Game. The save is in that folder.
+- **PSP, the ISO:** custom firmware gives an ISO only 24 MB unless told otherwise, and the game needs 48. Turn on its extra memory (ARK-4: `Use Extra Memory`; PRO: `Force High Memory`) and turn off its ISO cache. The save goes to `ms0:/Fura3DXPlus` (`ef0:` on a PSP Go without a card). With too little memory the game says so at the start.
 - **RPCS3 / PPSSPP:** open the ISO.
 
 ## How it works

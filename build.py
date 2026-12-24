@@ -1701,24 +1701,26 @@ def console_missing(console):
 
 
 def console_build(console, lite=False, jobs=2):
-    """Build the PS3 or PSP port (experimental/, Linux only) as an ISO into output/[lite/]<console>/. Needs output/mini/data."""
+    """Build the PS3 or PSP port (experimental/, Linux only) as an ISO into output/[lite/]<console>/, the PSP's also as a zip of
+    its folder (a real PSP gives an ISO too little memory). Needs output/mini/data."""
     ex = os.path.join(ROOT, "experimental")
     ed = "Micro" if lite else "Mini"
     run(["bash", "common/sync.sh", console], cwd=ex)
     if console == "ps3":
         run([sys.executable, "ps3/mkpatched.py"], cwd=ex)
     run([sys.executable, "common/consoledata.py", console], cwd=ex)
-    run(["make", "-s", "-j%d" % jobs, "C=" + console, "ED=" + ed.lower(), "PYTHON=" + sys.executable, "iso"], cwd=ex)
-    built = os.path.join(ex, console, "build" if lite else "build-mini", "Fura3DXPlus %s.iso" % ed)
-    out = os.path.join(OUTPUT_DIR, "lite" if lite else "", console, "Fura3DXPlus-%s.iso" % ed)
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    if os.path.exists(out):
-        os.remove(out)
-    try:
-        os.link(built, out)  # (2.5 GB: not twice)
-    except OSError:
-        shutil.copy2(built, out)
-    say("staged %s build -> %s" % (console, out))
+    run(["make", "-s", "-j%d" % jobs, "C=" + console, "ED=" + ed.lower(), "PYTHON=" + sys.executable, "iso"] + ["zip"] * (console == "psp"), cwd=ex)
+    for ext in ("zip", "iso") if console == "psp" else ("iso",):
+        built = os.path.join(ex, console, "build" if lite else "build-mini", "Fura3DXPlus %s.%s" % (ed, ext))
+        out = os.path.join(OUTPUT_DIR, "lite" if lite else "", console, "Fura3DXPlus-%s.%s" % (ed, ext))
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        if os.path.exists(out):
+            os.remove(out)
+        try:
+            os.link(built, out)  # (2.5 GB: not twice)
+        except OSError:
+            shutil.copy2(built, out)
+        say("staged %s build -> %s" % (console, out))
     return out
 
 

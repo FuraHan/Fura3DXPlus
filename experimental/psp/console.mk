@@ -28,11 +28,18 @@ $(B)/PARAM.SFO: psp/console.mk
 $(B)/ICON0.PNG: common/icon.py
 	$(PYTHON) $< 144 80 $@ MICRO
 $(B)/EBOOT.PBP: $(O) $(B)/PARAM.SFO $(B)/ICON0.PNG
-	$(CC) -o $(B)/game.elf $(WRAP) $(O) -Wl,--wrap=rename -Wl,--gc-sections -Wl,-Map,$(B)/game.map -specs=$(K)/lib/prxspecs -Wl,-q,-T$(K)/lib/linkfile.prx -Wl,-zmax-page-size=128 -L$(PSPDEV)/psp/lib -L$(K)/lib $(K)/lib/prxexports.o -lpspgu -lpspge -lpspdisplay -lpspctrl -lpspaudio -lpsppower -lpspfpu -lpspdmac -lpsprtc -lm
+	$(CC) -o $(B)/game.elf $(WRAP) $(O) -Wl,--wrap=rename -Wl,--gc-sections -Wl,-Map,$(B)/game.map -specs=$(K)/lib/prxspecs -Wl,-q,-T$(K)/lib/linkfile.prx -Wl,-zmax-page-size=128 -L$(PSPDEV)/psp/lib -L$(K)/lib $(K)/lib/prxexports.o -lpspdebug -lpspgu -lpspge -lpspdisplay -lpspctrl -lpspaudio -lpsppower -lpspfpu -lpspdmac -lpsprtc -lm
 	psp-fixup-imports $(B)/game.elf
 	psp-prxgen $(B)/game.elf $(B)/game.prx
 	pack-pbp $@ $(B)/PARAM.SFO $(B)/ICON0.PNG NULL NULL NULL NULL $(B)/game.prx NULL
-# make C=psp iso: the game as a disc, for a PSP with custom firmware (the memory stick's ISO folder) or PPSSPP. Its saves: ms0:/Fura3DXPlus.
+# make C=psp zip: the game as a folder, for a real PSP: unpack it at the top of the memory stick (a Go's own storage). Its saves: the same folder. BACA_DULU.txt: the readme, in Indonesian.
+# (custom firmware gives a folder's program the extra memory MEMSIZE asks for, an ISO not by itself. Arcade data: not to be shared)
+F = $(B)/folder/PSP/GAME/Fura3DXPlus
+zip: $(B)/EBOOT.PBP
+	mkdir -p $(F) && ln -sfn $(CURDIR)/psp/data $(F)/data && cp $(B)/EBOOT.PBP $(F)/ && cp psp/BACA_DULU.txt $(B)/folder/
+	python3 ../tools/leftovers.py $(B)/folder
+	rm -f "$(B)/Fura3DXPlus Micro.zip" && python3 -m zipfile -c "$(B)/Fura3DXPlus Micro.zip" $(B)/folder/BACA_DULU.txt $(B)/folder/PSP
+# make C=psp iso: the game as a disc, for PPSSPP (on a real PSP only with the custom firmware's extra memory turned on). Its saves: ms0:/Fura3DXPlus.
 # (needs xorriso; arcade data: not to be shared)
 I = $(B)/iso
 iso: $(B)/EBOOT.PBP
@@ -43,4 +50,4 @@ iso: $(B)/EBOOT.PBP
 	python3 ../tools/leftovers.py $(I)
 	xorriso -as mkisofs -quiet -f --norock -iso-level 3 -full-iso9660-filenames -allow-lowercase -relaxed-filenames -allow-multidot -omit-version-number -sysid 'PSP GAME' -A 'PSP GAME' -V FURA3DXPLUS -o "$(B)/Fura3DXPlus Micro.iso.part" $(I)
 	mv "$(B)/Fura3DXPlus Micro.iso.part" "$(B)/Fura3DXPlus Micro.iso"
-.PHONY: all iso
+.PHONY: all iso zip

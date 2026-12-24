@@ -291,6 +291,8 @@ Marked tested by the maintainer, 2026-12-21.
 |---|---|---|---|
 | CO1 | PS3 (custom firmware / HEN), RPCS3 | Start the ISO, note the time to the title | It starts; the title shows, the pad works |
 | CO2 | PSP-2000 or later, PPSSPP | Start the ISO | Blue for a few seconds (3 s in PPSSPP), then the title |
+| CO9 | Real PSP-2000 or later, best a PSP Go | Unpack `Fura3DXPlus-Micro.zip` on the stick or the Go's own storage, start it from Game, go through the menus, race in Tokyo and one Ghost Battle | No memory message; every picture in the menus, no white boxes; both races run. `log.txt` beside `EBOOT.PBP` has `main free` 30720 KB or more in its first line |
+| CO10 | Real PSP, extra memory off in the firmware | Start the ISO | `Not enough memory` with the free MB; X goes on, O quits |
 | CO3 | Both | Race once, leave the game, start it again | The save and the time are kept |
 | CO4 | Both | Drive a whole course in each city | No shaking, no road edge sinking, no black areas; sound all the way |
 | CO5 | PS3 Mini | Local Multi with two to four real pads | Every pad drives its own car, START pauses |

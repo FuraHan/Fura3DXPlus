@@ -10,7 +10,9 @@
 #include <pspkernel.h>
 #include <pspaudio.h>
 #include <pspctrl.h>
+#include <pspdebug.h>
 #include <pspfpu.h>
+#include <pspdisplay.h>
 #include <psppower.h>
 #include <psprtc.h>
 
@@ -27,16 +29,47 @@ static int callbacks(SceSize n, void *a) {
   sceKernelRegisterExitCallback(sceKernelCreateCallback("exit", exit_cb, NULL));
   return sceKernelSleepThreadCB();
 }
+static void other(char *p) { memcpy(p, *p == 'm' ? "ef0" : "ms0", 3); } /* the memory stick, or a PSP Go's own storage */
+/* Custom firmware gives a folder's EBOOT.PBP the memory MEMSIZE asks for, an ISO only what its settings say: a real PSP Go had some 36 MB, white boxes
+ * for the pictures and a crash at the race. 48 MB (30 free here) run every mode, 44 lack some pictures */
+#define NEED_MB 30
+static void check_memory(void) {
+  unsigned mb = plat_mem_free() >> 20;
+  if (mb >= NEED_MB) return;
+  pspDebugScreenInit();
+  pspDebugScreenPrintf("\n Not enough memory: %u MB free, the game needs %d.\n\n"
+                       " Pictures will be white and races will crash.\n\n"
+                       " - Best: the folder version, PSP/GAME/Fura3DXPlus, not the ISO.\n"
+                       "   Custom firmware gives it the extra memory by itself.\n\n"
+                       " - With the ISO: turn on extra (high) memory in the custom\n"
+                       "   firmware's settings, and turn off its ISO cache.\n\n"
+                       " - A PSP-1000 does not have enough memory.\n\n\n"
+                       " X: try all the same     O: quit\n", mb, NEED_MB);
+  for (SceCtrlData d;; sceDisplayWaitVblankStart()) {
+    sceCtrlPeekBufferPositive(&d, 1);
+    if (d.Buttons & PSP_CTRL_CROSS) return;
+    if (QUIT || d.Buttons & PSP_CTRL_CIRCLE) sceKernelExitGame();
+  }
+}
 int plat_init(const char *self, char *root, char *data, int cap) {
-  if (self && !strncmp(self, "disc0:", 6)) /* (the ISO, read-only: the saves go to a folder of their own) */
-    snprintf(root, (size_t)cap, "ms0:/Fura3DXPlus"), snprintf(data, (size_t)cap, "disc0:/PSP_GAME/USRDIR/data"), mkdir(root, 0777);
-  else snprintf(root, (size_t)cap, "ms0:/PSP/GAME/Fura3DXPlus"), snprintf(data, (size_t)cap, "%s/data", root);
+  if (self && !strncmp(self, "disc0:", 6)) { /* (the ISO, read-only: the saves go to a folder of their own) */
+    snprintf(root, (size_t)cap, "ms0:/Fura3DXPlus"), mkdir(root, 0777);
+    if (access(root, F_OK)) other(root), mkdir(root, 0777);
+    snprintf(data, (size_t)cap, "disc0:/PSP_GAME/USRDIR/data");
+  } else {
+    const char *end = self ? strrchr(self, '/') : NULL;
+    if (end) snprintf(root, (size_t)cap, "%.*s", (int)(end - self), self);
+    else snprintf(root, (size_t)cap, "ms0:/PSP/GAME/Fura3DXPlus");
+    snprintf(data, (size_t)cap, "%s/data", root);
+    if (access(data, F_OK)) other(root), other(data);
+  }
   SceUID t = sceKernelCreateThread("callbacks", callbacks, 0x11, 0x1000, 0, NULL);
   if (t >= 0) sceKernelStartThread(t, 0, NULL);
   scePowerSetClockFrequency(333, 333, 166);
   pspFpuSetEnable(0); /* no traps: the arcade code divides by zero and counts on the result */
   pspFpuSetFS(1);
   sceCtrlSetSamplingCycle(0), sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
+  check_memory();
   return 0;
 }
 int plat_running(void) { return !QUIT; }
