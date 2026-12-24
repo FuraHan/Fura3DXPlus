@@ -1,6 +1,6 @@
 [package]
 name = "fura3dxplus-setup"
-version = "1.4.1"
+version = "1.4.2"
 edition = "2021"
 description = "Cross-platform one-click setup & builder GUI for Fura3DXPlus (Full & Lite)"
 

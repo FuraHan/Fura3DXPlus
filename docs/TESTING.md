@@ -285,6 +285,22 @@ Marked tested by the maintainer, 2026-12-21.
 | MI15 | Android, PC | Mini data: open Ghost Battle, race a rival in two areas | Rivals are listed and the chosen ghost drives the whole course |
 | MI16 | Android, PC | Mini data: drive Tokyo, Osaka, Nagoya, Fukuoka and Hakone | Road, walls, fences and blob shadows draw, only softer up close; lane lines and guard rails stay sharp. If too soft, rebuild with `--roads full` |
 
+### Upstream 1.3.2 sync (`v1.4.2`)
+
+After updating the data (`setup.py --mode data`: the cars and the extras).
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| W1 | All | Story race, 10 outrun, NPC Versus | A pink arrow on the minimap for a rival near enough; none on an empty road |
+| W2 | All, Local Multi | Race with 3 or 4 seats | Each seat's minimap shows the others, their arrows pointing the way they drive |
+| W3 | All | Ghost Versus Battle | The ghost's arrow is green |
+| W4 | All | GAMEPLAY > STORY DIALOGUE: INTROS ONLY, then OFF; a story race each; start the game again | INTROS ONLY: lines before the race, none in it. OFF: none. The setting is kept |
+| W5 | **HW** Switch, Android, PC | KEY BINDINGS > RACE: bind SHIFT UP / DOWN to the right stick's up / down, race in MT | The cell says `R STICK UP` / `R STICK DOWN`; one push is one gear |
+| W6 | The same, after W5 | Free Cam from the pause menu, EXTRAS > CAR VIEWER | The right stick looks / zooms, no gear changes |
+| W7 | All, Gemballa data | Gemballa: the gull wing part (dress-up level 46) | The doors swing open on the change screen, shut once fitted |
+| W8 | **HW** Switch, Android | Go through the car select quickly | Cars look right (lighting too), no longer stops than in `v1.4.1` |
+| W9 | All | DIRECT CONNECT: the keyboard | A dash key beside back space |
+
 ### PlayStation 3 and PSP (`v1.4.1`)
 
 | # | Platform | Step | Expected output |
@@ -296,7 +312,7 @@ Marked tested by the maintainer, 2026-12-21.
 | CO3 | Both | Race once, leave the game, start it again | The save and the time are kept |
 | CO4 | Both | Drive a whole course in each city | No shaking, no road edge sinking, no black areas; sound all the way |
 | CO5 | PS3 Mini | Local Multi with two to four real pads | Every pad drives its own car, START pauses |
-| CO6 | Both | OPTIONS, INFORMATION | `1.4.1` |
+| CO6 | Both | OPTIONS, INFORMATION | the release's version |
 | CO7 | Real PS3 and PSP (the emulators cannot show it) | Story race and a Time Attack in Tokyo, a minute each; film the screen | Road, walls and trees keep their own textures, nothing flickers; the speed is as smooth as before |
 | CO8 | Linux with `~/ps3dev` and `~/pspdev` | Setup GUI: MICRO, tick PlayStation 3 and PSP, press build; then MINI with PlayStation 3 | City scenery is locked to none while PSP is ticked; the ISOs are in `output/lite/ps3`, `output/lite/psp` and `output/ps3`, each with a `Built` badge, and start |
 | WEB1 | Browser on PC (`experimental/web/README.md`; `python3 serve.py`) | Open `http://localhost:23872/`, press Pick the data zip (then again in another browser with Pick the data folder) | A bar runs to the end, then Play; the next visit goes straight to Play |

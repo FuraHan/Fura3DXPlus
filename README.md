@@ -1,7 +1,7 @@
 # Fura3DXPlus
 
 ![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Switch%201%20%7C%20Android-2F80ED?style=flat-square)
-![Release](https://img.shields.io/badge/Release-v1.4.1-brightgreen?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v1.4.2-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
 **FuraHan's multi-platform experimental feature fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus)** — an unofficial port of *Wangan Midnight Maximum Tune 3DX+* for **Linux, Windows, macOS, Nintendo Switch 1 (`deko3d`), and Android (`arm64-v8a` Vulkan)**, built on top of Super3DX+ (`v1.3.1`) and [Re3DX+](NOTICE.md).
@@ -25,7 +25,7 @@
 
 ## Features
 
-- **Synced with Super3DX+ v1.3.1:** EXTRAS menu with a car viewer, lobby host hand-off with KICK / MAKE HOST and live ping, arcade race wheels, scrolling option pages, YACardEmu card import (`card-import.sh` / `.bat`), faster setup, on-device Android build in Termux ([`docs/ANDROID_ON_DEVICE.md`](docs/ANDROID_ON_DEVICE.md)), and `VS_BUILD 182`.
+- **Synced with Super3DX+ v1.3.2:** rival arrows on the minimap, Gemballa gull wing doors, STORY DIALOGUE option, bindable right stick, EXTRAS menu with a car viewer, lobby host hand-off with KICK / MAKE HOST and live ping, arcade race wheels, scrolling option pages, YACardEmu card import (`card-import.sh` / `.bat`), faster setup, on-device Android build in Termux ([`docs/ANDROID_ON_DEVICE.md`](docs/ANDROID_ON_DEVICE.md)), and `VS_BUILD 182`.
 
 ### Exclusive Features in Fura3DXPlus
 

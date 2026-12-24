@@ -1,6 +1,6 @@
 # Fura3DXPlus Roadmap
 
-> **Current Release:** `v1.4.1` (engine base synced with upstream Super3DX+ `v1.3.1`; Linux / Windows / macOS / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Open Free Roam & Custom `.F3DLC` Open-World Maps, Local Split-Screen + per-player audio, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, `.F3DLC` DLC Manager, Custom/DLC Multi-Format BGM, **Experimental Lab**, the vanilla **Fura3DXPlus Lite** edition, and a cross-platform Rust **Setup GUI**).
+> **Current Release:** `v1.4.2` (engine base synced with upstream Super3DX+ `v1.3.2`; Linux / Windows / macOS / Nintendo Switch `deko3d` / Android `arm64-v8a` builds with Open Free Roam & Custom `.F3DLC` Open-World Maps, Local Split-Screen + per-player audio, Tactical AI, Cross-Platform LAN/ZeroTier Versus, 8 Camera Modes + Stationary Cinematic Cam, `.F3DLC` DLC Manager, Custom/DLC Multi-Format BGM, **Experimental Lab**, the vanilla **Fura3DXPlus Lite** edition, and a cross-platform Rust **Setup GUI**).
 
 This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine architecture (`phys_rc.c` statically recompiled i386 physics, `cardb.h` / `minicourse.h` / `story*.h`, `net.h`, `render.c`, and multi-platform Switch/Android/PC targets) and sequences them into realistic milestones.
 
@@ -110,6 +110,11 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 - [x] Micro and Mini on PS3, Micro on PSP, as ISO; every mode run in the emulators ([`PS3_PSP.md`](../platforms/PS3_PSP.md)).
 - [ ] Run on real consoles.
+
+### `v1.4.2` — upstream Super3DX+ 1.3.2
+
+- [x] Content sync; PS3 / PSP fixes from the first runs on real consoles.
+- [ ] Checklist W1-W9 in [`TESTING.md`](../TESTING.md) on Switch and Android.
 
 ---
 

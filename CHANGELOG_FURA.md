@@ -5,11 +5,24 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
-## Unreleased
+## v1.4.2 (2026-12-24)
 
-- **PS3:** the wrong, flickering textures seen on a real console should be gone (the graphics chip kept old textures and vertices in its cache). Not yet confirmed on a console.
-- **PSP:** the game waits for the graphics chip before it reuses memory, against the same kind of fault.
-- **Setup GUI and `setup.py`:** build the PS3 (Mini, Micro) and PSP (Micro) ISOs, on Linux.
+### Synced with upstream Super3DX+ v1.3.2
+Everything in [`CHANGELOG.md`](CHANGELOG.md) under 1.3.2, in Full and Lite. Versus stays on protocol 182: it races `v1.3.6` to `v1.4.1`.
+- **Rivals on the minimap** as pink arrows, also in NPC Versus and Local Multi, where every seat has its own.
+- **Gemballa gull wing doors**, rims that fit their tyres, and smoother car select screens.
+- **STORY DIALOGUE** (GAMEPLAY): ON, INTROS ONLY or OFF.
+- **The right stick can be bound** (KEY BINDINGS), on Switch too. Free Cam and the car viewer still use the stick itself.
+- **Update your data:** the setup redoes the cars and the extras (a few minutes), not everything. Old data still runs, without the doors and the new rims.
+
+### Desktop
+- **A window taller than 4:3** (half the screen, a tiled window) keeps its size, with the picture in the middle.
+
+### PlayStation 3 and PSP (experimental)
+- **PS3:** the wrong, flickering textures seen on a real console should be gone. Not yet confirmed on a console.
+- **PSP:** a zip of the game's folder for real consoles, which the firmware gives enough memory, and a message at the start when memory is short.
+- **PSP:** the game waits for the graphics chip before it reuses memory.
+- **Setup GUI and `setup.py`:** build the PS3 (Mini, Micro) and PSP (Micro) versions, on Linux.
 
 ---
 
