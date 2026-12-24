@@ -96,7 +96,7 @@ control glyphs on the bottom bar come once the flow is settled.
 The game's layout is 4:3 (1024 x 768). The SDL player draws into a framebuffer the size of the window and uses the app's own
 wide-screen support (`app_resize` -> `app_wide`, the same as Android's): a window wider than 4:3 shows the layout in its middle with
 the sides filled, the race's keys on the real edges. The window can be resized while playing (the player tells the app between
-frames); one narrower than 4:3 is made 4:3 (windowed), and in fullscreen on a tall display the 4:3 picture sits at the bottom.
+frames); in one taller than 4:3 (half the screen, a tall display) the 4:3 picture sits in the middle.
 
 A right click is BACK in the menus, the pause menu and the results (as the BACK binding; nothing in a race, nor while BINDINGS waits for an input).
 

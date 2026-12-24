@@ -311,3 +311,4 @@ Marked tested by the maintainer, 2026-12-21.
 | WEB10 | The same | Play: Time Attack with the touch controls for a few minutes | Fullscreen, landscape, the screen stays on; note the fps (DEBUG OPTIONS), heat, sound |
 | WEB11 | Phone and PC on the same host | One: LAN, HOST A GAME. The other: LAN, tap the game; race to the results; swap who hosts | Both see each other's car move smoothly and get the same places |
 | WEB12 | The same | In a race, switch the phone's Wi-Fi off for 2 s and on again; then switch to another app for 10 s | The first: the race goes on. The second: the phone's car leaves the race |
+| WIN1 | Linux / Windows, browser | Put the game window on half the screen (taller than 4:3), click a few menu buttons, drive, then make it wide again | The 4:3 picture sits in the middle with black above and below, clicks hit what is under the mouse; wide again it fills the window. The game no longer changes the size itself |

@@ -882,7 +882,7 @@ static int game(void *arg) {
     last = now;
     int level = CRT.on ? 0 : app_black_level();
     if (getenv("MT3DX_BLACK")) level = atoi(getenv("MT3DX_BLACK")); /* test: this black level */
-    const int off = level > 0 || (boxed() && !CRT.on); /* (the frame drawn off the window first: the black level's pass, or the aspect ratio's place in the middle) */
+    const int off = level > 0 || (boxed() && !CRT.on); /* (the frame drawn off the window first: the black level's pass, or a picture that does not fill the window, put in its middle) */
     if (off) lv_ensure(fb_w, fb_h);
     glBindFramebuffer(GL_FRAMEBUFFER, CRT.on ? CRT.fbo : off ? LV.fbo : 0);
     if (getenv("MT3DX_TAP")) tap_check(now - run0);
@@ -1408,8 +1408,8 @@ static void pad_axis(SDL_JoystickID id, int axis, int v) {
 }
 
 /* The part of the window the game draws in. The game's layout is 4:3 (1024x768): a wider window shows more at the sides
- * (app_wide, the app's own handling of an iPhone's or a phone's wide screen); a taller one keeps a 4:3 at its bottom (the game's
- * viewport starts at the window's lower left), which the window's resizing keeps from happening in a window. */
+ * (app_wide, the app's own handling of an iPhone's or a phone's wide screen); a taller one keeps a 4:3 in its
+ * middle (fit_offset). */
 static void fit_window(int ww, int wh, int *fw, int *fh) {
   *fw = ww > 1 ? ww : 1;
   *fh = wh > 1 ? wh : 1;
@@ -1423,8 +1423,8 @@ static void fit_window(int ww, int wh, int *fw, int *fh) {
   }
   if ((long)*fw * 3 < (long)*fh * 4) *fh = *fw * 3 / 4 > 0 ? *fw * 3 / 4 : 1;
 }
-/* where the game's part sits in the window, from its lower left: FREE at the corner (a taller window keeps it at the bottom), 4:3 and 16:9 in the middle */
-static int boxed(void) { return P.aspect == 1 || P.aspect == 2; }
+/* where the game's part sits in the window, from its lower left: in the middle, when it does not fill it (4:3, 16:9, or a window taller than 4:3) */
+static int boxed(void) { return P.aspect == 1 || P.aspect == 2 || P.win_w * 3 < P.win_h * 4; }
 static void fit_offset(int ww, int wh, int fw, int fh, int *ox, int *oy) {
   *ox = boxed() ? (ww - fw) / 2 : 0;
   *oy = boxed() ? (wh - fh) / 2 : 0;
@@ -2000,11 +2000,7 @@ int main(int argc, char **argv) {
       if (e.window.event == SDL_WINDOWEVENT_CLOSE && e.window.windowID == SDL_GetWindowID(P.win)) P.quit = 1;
       if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
         SDL_GetWindowSize(P.win, &P.win_w, &P.win_h);
-        /* a window narrower than 4:3 is made 4:3 (the layout has nothing to show above it) */
-        if (!(SDL_GetWindowFlags(P.win) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) && P.win_w * 3 < P.win_h * 4)
-          SDL_SetWindowSize(P.win, P.win_w, P.win_w * 3 / 4);
-        else
-          P.resized = 1;
+        P.resized = 1; /* (taller than 4:3 too: a window put on half the screen keeps the size the desktop gave it) */
       }
       break;
     case SDL_MOUSEBUTTONDOWN:
