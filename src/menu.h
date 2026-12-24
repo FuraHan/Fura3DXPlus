@@ -317,6 +317,7 @@ typedef struct {
   /* FOG (GRAPHICS: MENU_FOG_*, issue 82), SPEED BLUR (GRAPHICS: the arcade's radial blur at speed in tenths 0..10, issue 86) and BUMPER CAMERA FOV
    * (GAMEPLAY: 0 the arcade's, else MENU_ROOF_FOV[] degrees up and down, issue 83); all saved */
   int fog_lv, blur_pct, roof_fov, chase_fov; /* (chase_fov: the same steps for the view from behind) */
+  int story_lines; /* GAMEPLAY > STORY DIALOGUE (MENU_STORY_LINES_*) */
   int hd_wheels; /* GRAPHICS > RACE WHEELS: 1 DETAILED (the menus' wheel models in the race too), 0 ARCADE (the race's own lighter ones, issue 145) */
   int glow_on; /* GRAPHICS > NEON GLOW: the night maps' fake bloom (render_flare), the arcade's, on */
   int menu_music, menu_music_have; /* VOLUME > MUSIC > MENU MUSIC (issue 94): the entry and select music of 3DX+ (0), 3DX (1) or Maxi 3 (2), saved; and whether the data has the other two's */
@@ -558,6 +559,9 @@ typedef struct {
     int opt[8], n, newest, move, move_t, decided;
     float z[8];
     int slots, rest_t;
+    /* the gem cars' gull wing doors (kind 7): the screen's door clock (1e-4 s) and its speed a frame (clSeqTgChangePartsGullThread +0x34,
+     * +0x38; clSeqTgPartsGetAeroThread +0x1c, +0x20; clSeqTgWearPartsAeroThread +0x74, +0x78) */
+    int door_t, door_v;
     /* the part worn (clSeqTgWearPartsAeroThread, after the change): the value worn before
      * and the one chosen (the part's number), the same one kept (wk_s +0x42: no banner),
      * the yield's state (0 the old part, 1 white, 2 the new one, 3..5 the banner) and its
@@ -856,6 +860,8 @@ static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };
 #define MENU_VW_FOV_DEFAULT 3 /* (50: less of the near corner looming than the menus' 73) */
 /* FOG: the map's own (the arcade's FogParam), twice as far off, none */
 enum { MENU_FOG_ARCADE, MENU_FOG_LIGHT, MENU_FOG_OFF, MENU_FOGS };
+/* GAMEPLAY > STORY DIALOGUE: the story's character lines (the movies' before a race and the race's own): all, only the movies', none */
+enum { MENU_STORY_LINES_ON, MENU_STORY_LINES_INTROS, MENU_STORY_LINES_OFF, MENU_STORY_LINES };
 /* the back mirror's reach: the port's own short one (STANDARD), three times as far, or as far as the view ahead (DRAW DISTANCE's) */
 enum { MENU_BM_STANDARD, MENU_BM_FAR, MENU_BM_FULL, MENU_BMS };
 /* BUMPER CAMERA FOV: the arcade's, or this many degrees from the top of the view to the bottom */
@@ -895,6 +901,9 @@ typedef struct {
   int driver;
   /* its black name plate (render_params.plate): the screens whose car constructBody builds with mode 2, the port's car and colour selects */
   int plate;
+  /* the gem cars' gull wing doors (the menus' body, gullanm_body.igb, src/gulldb.h): its time in seconds, 0 shut (the arcade's every menu car but
+   * on the screens that open them: clMenuCar::setAnime) */
+  float door;
 } menu_car;
 typedef struct {
   int n;

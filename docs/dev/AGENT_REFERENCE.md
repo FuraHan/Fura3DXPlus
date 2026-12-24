@@ -76,7 +76,7 @@ Whenever a new feature or subsystem **works** — or when a feature is researche
 
 ## Area invariants
 
-- Upstream sync is a content sync (unrelated histories): last synced upstream commit `e0aa3bc` (`v1.3.1`). Next time diff from that commit. Upstream's tag names clash with ours: always `git fetch upstream --no-tags`.
+- Upstream sync is a content sync (unrelated histories): last synced upstream commit `67271f7` (`v1.3.2` and the Termux fix after it). Next time diff from that commit. Upstream's tag names clash with ours: the `upstream` remote is set to `--no-tags`, and the old upstream tags are kept as `upstream/v1.x.y`.
 - Fura sprite ids in `menu_extra.bin` are `EX_DISC+30..33` and `EX_TITLE+60..63` (upstream uses the lower ones).
 - STUN / TURN / punch packets go only on the main host socket `H.fd`, never `H.zt_fd`.
 - `src/phys/rc_fn.h` is generated (`tools/recomp/mkrcfn.py`, game-derived addresses): never commit. A `phys_rc.o` must be rebuilt when `rc_runtime.h` or `rc_fn.h` change (the build scripts check this), or NATIVE custom-map physics silently does nothing.

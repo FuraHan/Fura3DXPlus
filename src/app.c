@@ -37,6 +37,7 @@
 #include "replay.h"
 #include "cardb.h"
 #include "carwheel.h"
+#include "gulldb.h"
 #include "partdb.h"
 #include "rivaldb.h"
 #include "tendb.h"
@@ -224,6 +225,9 @@ static struct {
   int aero_pack, aero_set; /* what aero holds (aero_set 0: nothing) */
   /* the dress-up screens' cars in their aero sets A..C (menu_aero): a car pack and set each
  * (the versus' cars flying in may be of several) */
+  /* the gem cars' menu bodies (cars/<pack>[_aeroA]_gull.wpk), by GULLDB's row: 1 in, -1 none, 0 not tried */
+  wpk_scene gull[GULLDB_N > 0 ? GULLDB_N : 1];
+  signed char gull_in[GULLDB_N > 0 ? GULLDB_N : 1];
   wpk_scene menu_aero[MENU_AERO_SLOTS];
   int menu_aero_pack[MENU_AERO_SLOTS], menu_aero_set[MENU_AERO_SLOTS], menu_aero_in[MENU_AERO_SLOTS];
   /* a versus' other cars dressed up as their profiles say (vs_dress; their aero sets in
@@ -2076,6 +2080,8 @@ static int options_load(void) {
   int vw[6]; /* (the car viewer's settings, after it: viewer_open checks each) */
   if (n >= 3 && fscanf(f, " carviewer %d %d %d %d %d %d", &vw[0], &vw[1], &vw[2], &vw[3], &vw[4], &vw[5]) == 6)
     G.menu.vw.set = 1, G.menu.vw.mode = vw[0], G.menu.vw.spin = vw[1], G.menu.vw.bg = vw[2], G.menu.vw.fov = vw[3], G.menu.vw.light = vw[4], G.menu.vw.info = vw[5];
+  int sl = 0; /* (STORY DIALOGUE, after it: ON unless the file says otherwise; after the car viewer's line, which a file may not have) */
+  if (n >= 3 && fscanf(f, " storylines %d", &sl) == 1) G.menu.story_lines = sl >= 0 && sl < MENU_STORY_LINES ? sl : 0;
 #ifdef FURA_LITE
   G.menu.default_cam = 0;
   G.menu.chase_feel = 1;
@@ -2105,8 +2111,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[136] = { -1 };
-  int now[136] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[137] = { -1 };
+  int now[137] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -2155,6 +2161,7 @@ static void options_save(void) {
   now[128] = G.menu.hd_wheels;
   now[129] = G.menu.vw.set, now[130] = G.menu.vw.mode, now[131] = G.menu.vw.stopped ? G.menu.vw.spin_keep : G.menu.vw.spin, now[132] = G.menu.vw.bg, now[133] = G.menu.vw.fov, now[134] = G.menu.vw.light,
   now[135] = G.menu.vw.info;
+  now[136] = G.menu.story_lines;
   static int host_was[3] = { -1, -1, -1 }; /* (HOST PORT and SCREEN RESOLUTION: not in now[], full) */
   const int host_now = host_was[0] != G.menu.host_fixed || host_was[1] != G.menu.host_room || host_was[2] != G.menu.out_scale;
   host_was[0] = G.menu.host_fixed, host_was[1] = G.menu.host_room, host_was[2] = G.menu.out_scale;
@@ -2235,6 +2242,7 @@ static void options_save(void) {
   fprintf(f, "outscale %d\n", G.menu.out_scale);
   fprintf(f, "hdwheels %d\n", now[128]);
   if (now[129]) fprintf(f, "carviewer %d %d %d %d %d %d\n", now[130], now[131], now[132], now[133], now[134], now[135]); /* (EXTRAS' CAR VIEWER, once it has been opened) */
+  fprintf(f, "storylines %d\n", now[136]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -4040,10 +4048,13 @@ void app_movie_done(void) {
 
 /* the race's song stops with the last 10-in-a-row rival (clAudio::stopStream); result2 still
  * plays the result's (0x6d) */
-/* the overall level, 0..1: silent in a test run (a menu script, shots or an auto quit) unless MT3DX_AUDIO is set; the saved level is untouched */
+/* the overall level, 0..1: silent in a test run (a menu script, shots or an auto quit) unless MT3DX_AUDIO is set (not 0), and with MT3DX_AUDIO=0; the saved level is untouched */
 static float master_level(void) {
   static int quiet = -1;
-  if (quiet < 0) quiet = !getenv("MT3DX_AUDIO") && (getenv("MT3DX_SCRIPT") || getenv("MT3DX_SHOT") || getenv("MT3DX_AUTOQUIT"));
+  if (quiet < 0) { /* (MT3DX_AUDIO=0 silent always, another value heard; it was any value heard, 0 too) */
+    const char *a = getenv("MT3DX_AUDIO");
+    quiet = a ? atoi(a) == 0 : getenv("MT3DX_SCRIPT") || getenv("MT3DX_SHOT") || getenv("MT3DX_AUTOQUIT");
+  }
   return quiet ? 0.0f : (float)G.menu.vol[0] * 0.1f;
 }
 
@@ -4417,6 +4428,86 @@ static void menu_aero_sync(const menu_scene *s) {
 static wpk_scene *menu_aero(int pack, int set) {
   int k = menu_aero_find(pack, set);
   return k >= 0 && G.menu_aero_in[k] == 1 ? &G.menu_aero[k] : NULL;
+}
+
+/* The gem cars' menu body (car.lua's BodyMenuIGB, gullanm_body.igb: clCarModelData::constructBody gives it to every menu car, the race's
+ * BodyIGB): its row of GULLDB, or -1 (another car, or the aero sets B and C it has not) */
+static int gull_row(int pack, int aero) {
+  for (int k = 0; k < GULLDB_N; ++k)
+    if (GULLDB[k].pack == pack && GULLDB[k].body == aero) return k;
+  return -1;
+}
+
+/* its scene, on the stock pack's textures, asked for the first time it is shown and kept (six at most, a MB each, aero A's 9): NULL none, or not in
+ * yet (the stock body meanwhile). The loading's steps bring it in (gull_step): loaded in the menu's draw it held that frame, 7 ms here (issue 153). */
+static wpk_scene *gull_model(int pack, int aero) {
+  const int k = gull_row(pack, aero);
+  wpk_scene *base = k >= 0 ? car_pack(pack) : NULL;
+  if (!base) return NULL;
+  if (!G.gull_in[k]) G.gull_in[k] = 2;
+  return G.gull_in[k] == 1 ? &G.gull[k] : NULL;
+}
+
+/* One step of a gull wing body asked for (gull_in 2 open, 3 its batches, 4 their first draws, 1 in): 0 if none is waiting */
+static int gull_step(int ctx) {
+  for (int k = 0; k < GULLDB_N; ++k) {
+    const int st = G.gull_in[k], pack = GULLDB[k].pack;
+    if (st < 2 || pack < 0 || pack >= NPACKS || G.pack_state[pack] != 1) continue;
+    wpk_scene *g = &G.gull[k];
+    if (st == 2) {
+      char path[1200];
+      snprintf(path, sizeof path, "%s/%s%s_gull.wpk", G.data_dir, pack_name(pack), GULLDB[k].body ? "_aeroA" : "");
+      if (wpk_open(g, path) == 0) {
+        g->two_sided = 1;
+        wpk_share(g, &G.packs[pack]);
+        G.gull_in[k] = 3;
+      } else {
+        G.gull_in[k] = -1;
+        fprintf(stderr, "no %s: the stock body in the menus\n", path);
+      }
+    } else if (st == 3) {
+      if (wpk_upload(g, 1)) wpk_share_sync(g), G.gull_in[k] = 4;
+    } else {
+      glBindFramebuffer(GL_FRAMEBUFFER, load_fb(ctx));
+      render_warm_begin();
+      if (!wpk_warm(g, WARM_STEP)) {
+        glFinish();
+        G.gull_in[k] = 1;
+      }
+    }
+    return 1;
+  }
+  return 0;
+}
+
+/* the doors at time t (s): each one's turn about its pivot (the keys' slerp, one every 1/60 s, held at the last: igTransformSequence1_5, the
+ * arcade's times run past it), as GL matrices in the car's frame */
+static void gull_doors_at(int pack, int aero, float t, float out[2][16]) {
+  const int k = gull_row(pack, aero);
+  for (int d = 0; d < 2; ++d) {
+    float *m = out[d];
+    memset(m, 0, 16 * sizeof *m);
+    m[0] = m[5] = m[10] = m[15] = 1;
+    if (k < 0) continue;
+    float f = t * 60.0f;
+    if (f < 0) f = 0;
+    if (f > GULL_KEYS - 1) f = GULL_KEYS - 1;
+    int i = (int)f;
+    if (i > GULL_KEYS - 2) i = GULL_KEYS - 2;
+    const float u = f - (float)i, *a = GULLDB[k].key[d][i], *b = GULLDB[k].key[d][i + 1];
+    const float dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], sgn = dot < 0 ? -1.0f : 1.0f;
+    float q[4], n = 0;
+    for (int c = 0; c < 4; ++c) q[c] = a[c] * (1 - u) + sgn * b[c] * u, n += q[c] * q[c];
+    n = 1.0f / sqrtf(n);
+    const float x = q[0] * n, y = q[1] * n, z = q[2] * n, w = q[3] * n;
+    /* columns: the rotation (Alchemy's quaternion makes a row-vector matrix: the transpose of the usual one here), then the pivot p back
+     * where it was (p - R p) */
+    m[0] = 1 - 2 * (y * y + z * z), m[4] = 2 * (x * y + z * w), m[8] = 2 * (x * z - y * w);
+    m[1] = 2 * (x * y - z * w), m[5] = 1 - 2 * (x * x + z * z), m[9] = 2 * (y * z + x * w);
+    m[2] = 2 * (x * z + y * w), m[6] = 2 * (y * z - x * w), m[10] = 1 - 2 * (x * x + y * y);
+    const float *p = GULLDB[k].pivot[d];
+    for (int r = 0; r < 3; ++r) m[12 + r] = p[r] - (m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2]);
+  }
 }
 
 /* Dress-up wheels (menu_state.wheel's value; wheels/<name>_<set>.wpk, tools/stage/
@@ -4801,21 +4892,36 @@ static int want_next(const load_wants *w, int from, int to) {
   return -1;
 }
 
+/* A menu frame's parts (menu_frame), logged when it is slow (issue 153): its loading steps', the slowest's kind. MT3DX_MENUPROF=1: each frame past 12 ms,
+ * 2: and every step. */
+static struct { int on; double load_ms, unit_max; int units; const char *kind, *slow_kind; int pack; } MPROF = { -1, 0, 0, 0, "", "", -1 };
+static int mprof_on(void) {
+  if (MPROF.on < 0) MPROF.on = getenv("MT3DX_MENUPROF") ? atoi(getenv("MT3DX_MENUPROF")) : 0;
+  return MPROF.on;
+}
+
 /* One step of the loading, in GL context ctx: the cars w wants first, then the course (the
  * race needs it), then the other cars before or after warming the course (load_wants_now).
  * 0 when there is nothing left to do. */
 static int load_unit(const load_wants *w, int ctx) {
   int k = want_next(w, 0, w->first);
+  MPROF.kind = "?", MPROF.pack = k;
   if (k >= 0) {
+    MPROF.kind = "pack first";
     pack_step(k, ctx);
     return 1;
   }
+  MPROF.kind = "gull wing body";
+  if (gull_step(ctx)) return 1;
   k = paint_next(w);
+  MPROF.pack = k;
   if (k >= 0 && w->paints_first) {
+    MPROF.kind = G.paint_state[k] == 3 ? "paint warm" : "paint upload";
     paint_step(k, ctx);
     return 1;
   }
   if (!G.track_ready && !w->hold_track) {
+    MPROF.kind = "track";
     if (wpk_upload(&G.track, TRACK_STEP_BYTES)) {
       track_set(1);
       fprintf(stderr, "course ready\n");
@@ -4823,20 +4929,26 @@ static int load_unit(const load_wants *w, int ctx) {
     return 1;
   }
   k = want_next(w, 0, w->n);
+  MPROF.pack = k;
   if (k >= 0 && w->cars_before_warm) {
+    MPROF.kind = "pack";
     pack_step(k, ctx);
     return 1;
   }
   if (G.track_ready) {
+    MPROF.kind = "course warm";
     if (warm_step(w, ctx)) return 1;
     if (G.track_ready == 1) track_set(2); /* the race's title page waits for this */
   }
   if (k >= 0) {
+    MPROF.kind = "pack";
     pack_step(k, ctx);
     return 1;
   }
   k = paint_next(w);
+  MPROF.pack = k;
   if (k >= 0) {
+    MPROF.kind = G.paint_state[k] == 3 ? "paint warm" : "paint upload";
     paint_step(k, ctx);
     return 1;
   }
@@ -4946,18 +5058,38 @@ void app_memory_warning(void) {
  * upload's work later (a texture's on its first use, the rest when the frame goes to the
  * GPU), so each step waits for it (glFinish) to count it: the steps then stop in time and
  * the menus keep their 60 fps. */
+static float load_hz(void);
 static void load_step(double frame_start) {
-  double budget = G.load_hurry ? LOAD_PRE_MS : LOAD_MS;
+  /* (issue 153: LOAD_MS is a 60 Hz frame's share; a faster screen's frames are shorter, and at 120 Hz 12 ms of loading dropped every frame it ran in) */
+  double budget = G.load_hurry ? LOAD_PRE_MS : LOAD_MS * 60.0 / load_hz();
+  const double l0 = now_ms();
+  MPROF.units = 0, MPROF.unit_max = 0, MPROF.slow_kind = "";
   GLint screen_fb = 0;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &screen_fb);
   glBindFramebuffer(GL_FRAMEBUFFER, load_fb(0));
   glFinish(); /* the menu's own frame */
   double t0 = now_ms();
-  for (double t = t0; t - frame_start < budget || t - t0 < LOAD_MIN_MS; t = now_ms()) {
+  /* LOAD_MIN_MS, so loading always moves on: in a frame with time left, or one already late (a slow GPU's menu frame, which glFinish waited for) once a
+   * quarter second, not in every one, while nothing waits for it. And a step is not begun when the slowest of the last few would not fit in what is left:
+   * on a laptop's Intel graphics over Direct3D 11 one took 30 to 50 ms, and two or three in a frame made the 100 ms ones (issue 153). */
+  static double forced_at, step_ms;
+  double least = LOAD_MIN_MS;
+  if (!G.load_hurry && t0 - frame_start >= budget) {
+    if (t0 - forced_at < 250.0) least = 0;
+    else forced_at = t0;
+  }
+  for (double t = t0; t - frame_start + (t > t0 ? step_ms : 0) < budget || t - t0 < least; t = now_ms()) {
+    if (t > t0 && t - frame_start + step_ms >= budget) break; /* (LOAD_MIN_MS's: one step, not one more after a slow one) */
     if (!load_unit(&G.wants, 0)) break;
     glFinish();
+    const double u = now_ms() - t;
+    step_ms = u > step_ms * 0.9 ? u : step_ms * 0.9;
+    MPROF.units++;
+    if (u > MPROF.unit_max) MPROF.unit_max = u, MPROF.slow_kind = MPROF.kind;
+    if (mprof_on() > 1) fprintf(stderr, "menuprof step: %.2f ms %s (car model %d)\n", u, MPROF.kind, MPROF.pack);
   }
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)screen_fb);
+  MPROF.load_ms = now_ms() - l0;
 }
 
 /* The thread loads between frames: from the end of a menu frame (app_frame_done, after its
@@ -5198,7 +5330,19 @@ static void menu_draw3d(void *ctx) {
     }
     for (int i = 0; i < s->n; ++i) {
       if (!scene[i]) continue;
-      if (!s->cars[i].aero) {
+      wpk_scene *gull = gull_model(s->cars[i].pack, s->cars[i].aero);
+      float doors[2][16];
+      rp.doors = NULL;
+      if (gull) { /* (the gem car's menu body: on the stock pack's textures, painted with it) */
+        wpk_scene *base = car_pack(s->cars[i].pack);
+        if (base) wpk_paint(base, s->cars[i].paint);
+        wpk_paint(gull, s->cars[i].paint), wpk_share_sync(gull);
+        scene[i] = gull;
+        static float test = -2; /* (test: MT3DX_GULLTEST=<s> every gem car's doors at that time) */
+        if (test < -1) test = getenv("MT3DX_GULLTEST") ? (float)atof(getenv("MT3DX_GULLTEST")) : -1;
+        const float t = test >= 0 ? test : s->cars[i].door;
+        if (t > 0) gull_doors_at(s->cars[i].pack, s->cars[i].aero, t, doors), rp.doors = (const float (*)[16])doors;
+      } else if (!s->cars[i].aero) {
         wpk_paint(scene[i], s->cars[i].paint);
       } else { /* (an aero kit is one scene for every car of its pack: two cars with the same kit, the versus' two 3.8RS flying in, each painted at its own draw,
                 * not both in the last one's colour) */
@@ -5253,6 +5397,7 @@ static void menu_draw3d(void *ctx) {
     }
     rp.wheels = NULL;
     rp.wheels_hub = 0;
+    rp.doors = NULL;
     if (s->get_wheel && s->get_wheel == G.get_wheel_id && G.get_wheel_ok) {
       mat4 model;
       memcpy(model.m, s->wheel_model, sizeof model.m);
@@ -5534,6 +5679,7 @@ static void movie_open(int select, int race, const int *rows, int n_rows) {
   G.sign = 0;
   G.sign_t = 0;
   car_movie_update(&G.car, 0);
+  hud_story_lines(G.menu.story_lines); /* (STORY DIALOGUE: the movie's lines too) */
   hud_demo_start(mv->demo);
 }
 
@@ -5554,6 +5700,7 @@ static void story_cut_start(void) {
     car_cutin_stop();
   }
   hud_story_cut_file(file);
+  hud_story_lines(G.menu.story_lines);
   if (file) fprintf(stderr, "story lines: %s\n", file);
 }
 
@@ -7969,7 +8116,9 @@ static void menu_frame(float dt, double frame_start) {
   if (G.pre_wait == (G.hd_maps ? PRE_WAIT_HD : PRE_WAIT_MAX))
     fprintf(stderr, "race title: loading still not done (track %d), starting\n", G.seen.track);
   G.menu.ready = all_in || G.pre_wait >= (G.hd_maps ? PRE_WAIT_HD : PRE_WAIT_MAX);
+  const double mp0 = now_ms();
   int go = G.restart ? 1 : menu_update(&G.menu, menu_dt(dt)); /* (the pause menu's RESTART: the race starts again at once, the menus as they were) */
+  const double mp1 = now_ms();
   restart_now = G.restart;
   G.restart = 0;
   if (G.menu.local_start_req) {
@@ -8621,6 +8770,7 @@ static void menu_frame(float dt, double frame_start) {
       return;
     }
   }
+  const double mp2 = now_ms();
   menu_scene scene;
   int has3d = menu_scene3d(&G.menu, &scene);
   menu_aero_sync(has3d ? &scene : NULL);
@@ -8632,7 +8782,9 @@ static void menu_frame(float dt, double frame_start) {
   load_wants_now(has3d ? &scene : NULL, &want);
   if (G.low_memory) car_packs_trim(1, &want);
   car_paints_trim(&want, 0);
+  const double mp3 = now_ms();
   load_sync(&want);
+  const double mp4 = now_ms();
   /* NOW LOADING: the car select's cars on show, or the race title's course */
   int waiting = (has3d && !scene_ready(&scene)) || (G.menu.screen == MENU_PRE && !G.menu.ready);
   G.menu.loading = waiting ? G.menu.loading + 1 : 0;
@@ -8641,7 +8793,14 @@ static void menu_frame(float dt, double frame_start) {
   if (G.menu.screen != MENU_COURSE && G.menu.screen != MENU_TEN_COURSE && G.menu.screen != MENU_VS_AREA) G.mini_shown = NULL;
   menu_draw(&G.menu, G.hud.screen_w, G.hud.screen_h, has3d ? menu_draw3d : NULL, &scene, mini_draw);
   if (G.edge > 0 && !menu_photo_bg() && !anm_wide_drawn()) wide_sides();
+  const double mp5 = now_ms();
+  MPROF.load_ms = 0, MPROF.units = 0, MPROF.unit_max = 0, MPROF.slow_kind = "";
   if (!G.loader) load_step(frame_start);
+  const double took = now_ms() - frame_start;
+  if (took > (mprof_on() ? 12.0 : G.load_hurry ? 40.0 : 25.0)) /* (a hurried frame, the boot logos' or the race title's, loads for LOAD_PRE_MS on purpose) */
+    fprintf(stderr, "slow menu frame: screen %d %.1f ms: before %.1f update %.1f between %.1f scene %.1f load_sync %.1f draw %.1f loading %.1f (%d steps, slowest %.1f%s%s)\n",
+            G.menu.screen, took, mp0 - frame_start, mp1 - mp0, mp2 - mp1, mp3 - mp2, mp4 - mp3, mp5 - mp4, MPROF.load_ms, MPROF.units, MPROF.unit_max,
+            *MPROF.slow_kind ? " " : "", MPROF.slow_kind);
 }
 
 /* clCarDispManager::setupCar gives every car its shadow (clRenderShadow::createShadow) at
@@ -9051,6 +9210,8 @@ static car_pose pose_prev, pose_real; /* the state before the last step; the rea
 static int pose_prev_ok, pose_swapped;
 
 static float display_hz; /* the screen's refresh as the platform knows it (0: not told, the frames' own rate is taken) */
+/* the frames' rate the menus' loading has its share of (load_step): the screen's with vsync, else 60 */
+static float load_hz(void) { return !G.menu.no_vsync && display_hz > 61.0f && display_hz <= 360.0f ? display_hz : 60.0f; }
 static int force_smooth;
 void app_display_hz(float hz) { display_hz = hz; }
 void app_force_smooth(int on) { force_smooth = on; }

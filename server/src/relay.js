@@ -23,7 +23,8 @@ const DEFAULTS = {
   relay_ttl: "10800", // a credential's life (s): a session; revoked at the cap
   poll_s: "2", // how often a host asks for joiners (raise it under load)
   panic: "0", // the panic switch: every /api/ call answered "disabled" (the game shows the server as online but disabled), nothing else done
-  req_warn: "70000,90000", // warnings at these Worker requests in a day (UTC; the free plan stops answering at 100,000)
+  req_warn: "70000,90000", // warnings at these Worker requests in a day (UTC)
+  day_limit: "100000", // the Workers plan's requests a day (UTC): the free plan stops answering at 100,000; 0 on Workers Paid, which has no daily limit
   min_build: "180", // the oldest game (its versus protocol, src/app.c VS_BUILD, sent as X-S3DX-Build) let in; older ones are told to update
   // each service's own switch (the admin page): off, its calls answer 503 {"error":"off","service":...} before anything is read or written, and the
   // game shows that service as switched off (the others keep working). versus: the lobby browser, listing, punching and the relay
@@ -43,7 +44,6 @@ const HOST_FRESH = 45; // (a host refreshes its registration every 30 s, and its
 const SEEN_EVERY = 20;
 const JOIN_KEEP = 60;
 const USAGE_STALE = 3600;
-const DAY_LIMIT = 100000; // (the free plan's Worker requests a day, UTC)
 const CODE = /^[A-Za-z0-9]{8,15}$/;
 const TURN_API = "https://rtc.live.cloudflare.com/v1/turn/keys/";
 
@@ -382,13 +382,15 @@ async function watchRequests(env, s) {
   const today = new Date().toISOString().slice(0, 10);
   // a new day (UTC): the daily limit has reset; how the day before ended, read whole now that it is over
   const before = (s.req_day || "").split(" ")[0];
+  const limit = Number(s.day_limit) || 0;
+  const f = (x) => x.toLocaleString("en-US");
   if (before && before !== today && s.req_reset_told !== today) {
     await setSetting(env, "req_reset_told", today);
     const last = await dayRequests(env, before);
     const n = last ? last.requests : Number((s.req_day || "").split(" ")[1]) || 0;
-    const f = (x) => x.toLocaleString("en-US");
-    await alert(env, n >= DAY_LIMIT ? `Daily limit reset. ${before} hit the ${f(DAY_LIMIT)} limit.`
-      : `Daily limit reset. ${before}: ${f(n)} requests, ${f(DAY_LIMIT - n)} under the ${f(DAY_LIMIT)} limit (${((100 * n) / DAY_LIMIT).toFixed(1)}%).`);
+    await alert(env, !limit ? `${before}: ${f(n)} requests.`
+      : n >= limit ? `Daily limit reset. ${before} hit the ${f(limit)} limit.`
+      : `Daily limit reset. ${before}: ${f(n)} requests, ${f(limit - n)} under the ${f(limit)} limit (${((100 * n) / limit).toFixed(1)}%).`);
   }
   const day = await dayRequests(env);
   if (!day) return;
@@ -398,7 +400,7 @@ async function watchRequests(env, s) {
   for (const w of (s.req_warn || "").split(",").map(Number).filter((x) => x > 0))
     if (day.requests >= w && !warned.has(String(w))) {
       warned.add(String(w));
-      await alert(env, `Requests today: ${day.requests.toLocaleString("en-US")} (warning at ${w.toLocaleString("en-US")}, daily limit ${DAY_LIMIT.toLocaleString("en-US")}).`);
+      await alert(env, `Requests today: ${f(day.requests)} (warning at ${f(w)}${limit ? `, daily limit ${f(limit)}` : ""}).`);
     }
   if (day.requests >= 500 && day.errors / day.requests > 0.05 && !warned.has("errors")) {
     warned.add("errors");
@@ -484,6 +486,7 @@ export async function relayStatus(env) {
     email_key: !!env.RESEND_KEY,
     req_day: s.req_day || "",
     req_warn: s.req_warn,
+    day_limit: num(s, "day_limit"),
     usage_bytes: num(s, "usage_bytes"),
     usage_at: num(s, "usage_at"),
     usage_month: s.usage_month || "",
@@ -517,6 +520,7 @@ const LIMITS = {
   relay_ttl: [600, 172800],
   poll_s: [1, 120],
   min_build: [0, 100000],
+  day_limit: [0, 100000000],
   list_s: [0, 600],
   refresh_s: [2, 120],
   lobby_s: [20, 80],
@@ -571,7 +575,7 @@ export async function relaySet(env, b, log) {
     const w = String(b.req_warn)
       .split(",")
       .map((x) => Math.round(Number(x.trim())))
-      .filter((x) => Number.isFinite(x) && x > 0 && x <= 10000000)
+      .filter((x) => Number.isFinite(x) && x > 0 && x <= 100000000)
       .slice(0, 8);
     await setSetting(env, "req_warn", w.join(","));
     await log(`req_warn = ${w.join(",")}`);

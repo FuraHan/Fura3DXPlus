@@ -436,6 +436,7 @@ EXTRA_ANIMS = [
 EXTRA_WHOLE = [0x1DB2 + k for k in range(7)] + [1385, 2005, 2006, 3346, 3347, 3348, 3350, 950]  # (+ the route console walls: divergence_frame, _arrow01, _arrow02; the ranking plates' class letters A, B, C, S)  # (the arcade's JP ids: sprids.J gives the build's)
 # sprites the card pages draw themselves, by picture name (taken whole): the page 5 graph and other single pictures
 EXTRA_NAMED = ["menu_p_setting_step", "menu_g_topbar_step", "menu_p_topbar_mes_st_tuning_r35", "menu_p_st_tune_complete_step30",
+               "menu_p_t_tuning_gall_0", "menu_p_t_tuning_gall_1", "menu_p_topbar_mes_t_tuning_gall",  # (the gem cars' gull wing change: its places, top bar)
                *("st_tuning_step_%d" % k for k in range(10)),  # (the R35's: STEP in the car setting, the tuning screens' top bars and numbers)
                "menu_p_or_medal_black", "menu_p_or_medal_copper", "menu_p_or_medal_silver", "menu_p_or_medal_gold",  # (the STAGE CLEAR's medals)
                "menu_p_card_8_sound_1_1", "menu_p_card_8_sound_2_1", "menu_p_card_8_sound_3_2",  # (the Meter & BGM's sound logos lit: the selected one)
@@ -556,6 +557,7 @@ PAUSE_TITLE = "Paused"
 STEP_TEXT_BASE = 123020  # (src/menu.c STEP_TEXT: an R35's tune on its card, nsMenuCheck::getStepHandleStr's words, in font 2)
 STEP_WORDS = ("ＳＴＥＰ", "Ｐ：", " ／ Ｈ：")
 TUNE_GLYPH_BASE = 123030  # (src/menu.c TUNE_GLYPH: a car's tune in the result screens' title row, "760HP/B" and "P:18/H:16", in font 3 at full width)
+GULL_TEXT_BASE = 123050  # (src/menu.c WEAR_GULL + k: the gull wing doors' wear banner, normal put back and the gull, tools/gull_texts.txt from weartexts.py)
 TUNE_GLYPHS = "０１２３４５６７８９ＨＰＤＢＧ／："
 # the story rivals' cars (tools/cars.json "rivals"): their drivers' names where a colour's name is, in the car and colour selects and on the card
 # (menupack.py TEXT_BASE + 2 and CARD_COLOR_BASE, from cars.json's rival_text on), and the name plates menu.bin has not (the Devil Z's, the Blackbird's)
@@ -725,6 +727,10 @@ def main():
     sprites += registration_labels(elf, names, root)
     sprites += [(STEP_TEXT_BASE + k, mp.render_text(elf, names, root, 2, w)) for k, w in enumerate(STEP_WORDS)]
     sprites += [(TUNE_GLYPH_BASE + k, mp.render_text(elf, names, root, 3, c)) for k, c in enumerate(TUNE_GLYPHS)]
+    gull = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gull_texts.txt")
+    if os.path.isfile(gull):
+        rows = [l.rstrip("\r\n").split("\t") for l in open(gull, encoding="utf-8") if "\t" in l]
+        sprites += [(GULL_TEXT_BASE + k, mp.render_any(elf, names, root, int(f), t)) for k, (f, t) in enumerate(rows)]
     sprites.append((QMARK_ID, qmark()))
     sprites += [(PAUSE_TEXT_BASE + k, pause_word(w, font)) for k, w in enumerate(PAUSE_WORDS)]
     import pack_fura_discs

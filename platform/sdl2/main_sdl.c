@@ -1402,6 +1402,14 @@ static void pad_axis(SDL_JoystickID id, int axis, int v) {
     pad_axis_input(slot, BP_STICK_UP, -v, 14000, 8000);
     pad_axis_input(slot, BP_STICK_DOWN, v, 14000, 8000);
     return;
+  case SDL_CONTROLLER_AXIS_RIGHTX: /* (bindable: shifting on the right stick, issue 161) */
+    pad_axis_input(slot, BP_RSTICK_LEFT, -v, 14000, 8000);
+    pad_axis_input(slot, BP_RSTICK_RIGHT, v, 14000, 8000);
+    return;
+  case SDL_CONTROLLER_AXIS_RIGHTY:
+    pad_axis_input(slot, BP_RSTICK_UP, -v, 14000, 8000);
+    pad_axis_input(slot, BP_RSTICK_DOWN, v, 14000, 8000);
+    return;
   case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: pad_axis_input(slot, BP_RT, v, 16000, 8000); return;
   case SDL_CONTROLLER_AXIS_TRIGGERLEFT: pad_axis_input(slot, BP_LT, v, 16000, 8000); return;
   }

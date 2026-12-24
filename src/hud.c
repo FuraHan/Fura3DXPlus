@@ -1346,21 +1346,24 @@ static void draw_navi(const hud_state *h, const car_race *r) {
     glVertexAttrib4f(2, 1, 1, 1, 1);
 
   }
-  /* the arrows over the roads, each tip (+z) along its heading: a ghost battle's ghost the green one (car_icon's lower row, middle), under the
-   * player's red */
+  /* the arrows over the roads, each tip (+z) along its heading: the rivals' (car_icon's middle column: a ghost battle's ghost the green, the others
+   * the pink, issue 152) under the player's red */
   glBindTexture(GL_TEXTURE_2D, NAVI.tex[1]);
   glDisable(GL_DEPTH_TEST);
-  for (int who = r->ghost_map ? 0 : 1; who < 2; ++who) {
-    const float ax = who ? r->map_x : r->ghost_map_x, az = who ? r->map_z : r->ghost_map_z;
-    const float gx = who ? fx : -sinf(r->ghost_map_angle), gz = who ? fz : -cosf(r->ghost_map_angle);
+  for (int who = 0; who <= CAR_RIVALS; ++who) {
+    const int me = who == CAR_RIVALS, k = who;
+    if (!me && !r->rival_map[k]) continue;
+    const float ax = me ? r->map_x : r->rival_map_x[k], az = me ? r->map_z : r->rival_map_z[k];
+    const float gx = me ? fx : -sinf(r->rival_map_angle[k]), gz = me ? fz : -cosf(r->rival_map_angle[k]);
+    const float du = me ? 0.0f : 0.333f, dv = me || !(k == 0 && r->ghost_map) ? 0.0f : 0.5f;
     float v[4][5];
     for (int i = 0; i < 4; ++i) {
       float lx = i & 1 ? -NAVI_ICON : NAVI_ICON, lz = i & 2 ? NAVI_ICON : -NAVI_ICON;
       v[i][0] = ax + lx * gz + lz * gx;
-      v[i][1] = who ? 1900 : 1890;
+      v[i][1] = me ? 1900 : 1890;
       v[i][2] = az - lx * gx + lz * gz;
-      v[i][3] = NAVI_ICON_UV[i][0] + (who ? 0.0f : 0.333f);
-      v[i][4] = NAVI_ICON_UV[i][1] - (who ? 0.0f : 0.5f);
+      v[i][3] = NAVI_ICON_UV[i][0] + du;
+      v[i][4] = NAVI_ICON_UV[i][1] - dv;
     }
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 20, v[0]);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 20, &v[0][3]);
@@ -2435,6 +2438,9 @@ void hud_demo_end(void) { hud_demo_start(-1); }
 /* whether the show holds the movie with no event left to let it go */
 int hud_demo_held_last(void) { return demo.table >= 0 && demo.held && demo.next >= STORYDEMO_TABLE[demo.table].n; }
 
+static int story_lines; /* (menu.h MENU_STORY_LINES_*: 0 all, 1 only the movies' before a race, 2 none) */
+void hud_story_lines(int mode) { story_lines = mode; }
+
 static void demo_speak(int row) {
   const storydemo_cutin *c = &STORYDEMO_CUTIN[row];
   int pos = c->pos < 6 ? c->pos : 0;
@@ -2487,7 +2493,12 @@ int hud_demo_step(void) {
         demo.cl[c >= 0 && c < 3 ? c : 0].anim = -1;
       }
       break;
-    case 10: if (e->arg < STORYDEMO_CUTINS) demo_speak(e->arg); break;
+    case 10: /* (STORY DIALOGUE OFF: none) */
+      if (e->arg < STORYDEMO_CUTINS) {
+        fprintf(stderr, "story movie line %d%s\n", e->arg, story_lines == 2 ? ": hidden (STORY DIALOGUE)" : "");
+        if (story_lines != 2) demo_speak(e->arg);
+      }
+      break;
     case 11: if (e->arg < STORYDEMO_CUTINS) demo_end_speech(e->arg); break;
     case 15: if (e->arg < STORYDEMO_SES) snd_effect(STORYDEMO_SE[e->arg].wav, STORYDEMO_SE[e->arg].vol); break;
     case 20: case 21: demo.held = e->type == 20; break;
@@ -2577,6 +2588,9 @@ void hud_story_cut_file(const char *name) {
 
 void hud_story_cut_speak(int pos, int row, int anim, int flash_anim, int flash, int x) {
   if (!scut.n || row < 0 || row >= scut.n) return;
+  const int hide = story_lines != 0; /* (STORY DIALOGUE: INTROS ONLY and OFF, none in the race) */
+  fprintf(stderr, "story line %d%s\n", row, hide ? ": hidden (STORY DIALOGUE)" : "");
+  if (hide) return;
   pos = pos >= 0 && pos < 6 ? pos : 0;
   demo_place *k = &scut.cut[DEMO_PLACE[pos]];
   if (flash) {

@@ -56,6 +56,9 @@ resumes).
 | Quit (twice within 2 s) | F10 | none |
 | Headlight flash | L | X |
 
+The right stick's four directions (`BP_RSTICK_LEFT` .. `_DOWN`) can be bound in both lists and are bound to nothing by default. The Free Cam
+and the CAR VIEWER read the stick itself.
+
 ## 3. Fixed keys (not bindable, fire in every context)
 
 | Key | Does | Note |
@@ -86,6 +89,6 @@ hit box (`ch_hit`) and the same action as a key (see `AGENTS.md`). The mouse: le
 ## Free-ish keys (nothing uses them)
 
 Keyboard letters used by nobody in menus or race: **J, K, M, N, O, U, Y** and the number row; F1, F2, F6, F7, F8, F10 (check the
-platform: F1 and F10 are claimed by some desktops). On the pad nothing is free: every button is bound in the menus or the race, so a
-new pad action must be a chord (hold a bumper) or live in a menu screen only. Before using one, grep for it:
+platform: F1 and F10 are claimed by some desktops). On the pad only the right stick's directions are free, and a player may have
+bound them: every button is bound in the menus or the race, so a new pad action must be a chord (hold a bumper) or live in a menu screen only. Before using one, grep for it:
 `grep -n "SDLK_<key>" platform/sdl2/main_sdl.c src/*.c`.

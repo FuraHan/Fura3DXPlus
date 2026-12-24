@@ -852,7 +852,7 @@ static int tg_wheel_value(const menu_state *m, int i, int c) {
 static const float TG_PART_ROT[3][3] = { { 21.6f, 150.3f, 11.5f }, { -8.0f, 27.0f, -4.0f }, { 24.5f, 146.6f, 16.5f } };
 static const float TG_PART_POS[3][3] = { { -3.3f, 4.4f, -935.5f }, { 0.5f, 0.5f, 11.5f }, { 2.0f, 0.5f, -3.5f } };
 static const float TG_PART_EYE[3][3] = { { 0, 0, -1000.0f }, { 0, 3.0f, -50.0f }, { 0, -6.0f, -50.0f } };
-static int tg_part(const menu_state *m) { return m->tg.kind == 2 ? 0 : m->tg.kind == 3 ? 1 : 2; }
+static int tg_part(const menu_state *m) { return m->tg.kind == 2 ? 0 : m->tg.kind == 3 || m->tg.kind == 7 ? 1 : 2; }
 
 /* the part worn (clSeqTgWearPartsAeroThread::yield's DB_XYZ 0x97ff560, by the kind: table
  * 0x9409f24): the car's turn about X, Y, Z (degrees) and place; the aero set's turns on 0.3
@@ -867,7 +867,26 @@ static const float TG_WEAR_POSE[6][6] = {
   { 0, -56.0f, 0, 0, -7.5f, -3.0f }, /* the sticker's and neons' (wk_s 5, 6, 8) */
 };
 /* TG_WEAR_POSE's row of a kind: the aero set's for the rest (the gem cars' gull wing) */
-static int tg_wear_k(int kind) { return kind >= 1 && kind <= 4 ? kind : kind == 5 || kind == 6 || kind == 8 ? 5 : 1; }
+static int tg_wear_k(int kind) { return kind >= 1 && kind <= 4 ? kind : kind >= 5 && kind <= 8 ? 5 : 1; }
+
+/* ---- the gem cars' gull wing doors (car+7, the WING byte: 1 on; won at the gem ladder's level 46, kind 7): every menu car of a gem car is
+ * its gullanm_body.igb with the doors shut (time 0), but on the screens that run a door clock (t in 1e-4 s, its speed a frame from 100):
+ * the change screen's (clSeqTgChangePartsGullThread::yield 0x887bf24), the GET's (clSeqTgPartsGetAeroThread::yield 0x886aca4) and the
+ * wear's (clSeqTgWearPartsAeroThread::yield 0x887df81). The doors take 0.983 s to open (src/gulldb.h); the clocks run past it, held. ---- */
+static void gull_open_step(menu_state *m, int get) {
+  int *t = &m->tg.door_t, *v = &m->tg.door_v;
+  if (!get && *t > 11999) return; /* (held open) */
+  if (*t >= 1 && *t <= 2999) *v = *v + 2 > 300 ? 300 : *v + 2;
+  if (*t >= 7001 && *t <= 10999 && (*v -= 6) <= 39) *v = 40;
+  if (get && *t >= 20001 && *t <= 23000) *v = *v + 2 > 300 ? 300 : *v + 2;
+  *t += *v;
+}
+
+/* the GET's doors (s): open to 1.2 s, held, then shut again from 2 s (32000 - t); the value last set held between */
+static float gull_get_door(const menu_state *m) {
+  int t = m->tg.door_t;
+  return t <= 11999 ? t * 1e-4f : t >= 20001 && t <= 32000 ? (32000 - t) * 1e-4f : t < 20001 ? 1.1999f : 0;
+}
 
 /* igMatrix44f::makeRotationRadians(x, y, z) (degrees here) then the translation: turned about
  * the world's X, then Y, then Z; its rows (row vectors) are the model's axes */
@@ -1158,6 +1177,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
       s->cars[0] = (typeof(s->cars[0])){ c->pack, c->paint, m->tg.kind == 1 ? m->tg.num : worn, 0, 0, 0, { 0 } };
       for (int e = 0; e < 16; ++e) s->cars[0].model[e] = mm.m[e];
       tg_wear(m, &s->cars[0]);
+      if (m->tg.kind == 7) s->cars[0].wing = m->tg.num, s->cars[0].door = gull_get_door(m); /* (setWing(the part's value)) */
       s->n = 1;
       return 1;
     }
@@ -1212,6 +1232,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
     if (k == 0) s->cars[0].bonnet = o;
     else if (k == 1) s->cars[0].wing = o;
     else s->cars[0].mirror = o;
+    if (m->tg.kind == 7 && o == 1) s->cars[0].door = m->tg.door_t * 1e-4f;
     s->n = 1;
     return 1;
   }
@@ -1301,7 +1322,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
     s->env = k == 4 ? 16 : 11; /* clSeqTgWearPartsAeroThread's: 16 for a mirror (wk_s 4), else 11 */
     s->eye[0] = 0, s->eye[1] = 10.0f, s->eye[2] = k == 4 ? -50.0f : 50.0f;
     s->at[0] = s->at[1] = s->at[2] = 0;
-    mat4 mm = tg_rotation(p + 3, p[0], k == 1 ? m->tg.ry : p[1], p[2]);
+    mat4 mm = tg_rotation(p + 3, p[0], k == 1 || m->tg.kind == 7 ? m->tg.ry : p[1], p[2]);
     s->cars[0] = (typeof(s->cars[0])){ c->pack, c->paint, m->aero[m->maker][menu_slot(m)], 0, 0, 0, { 0 } };
     for (int e = 0; e < 16; ++e) s->cars[0].model[e] = mm.m[e];
     tg_wear(m, &s->cars[0]);
@@ -1311,6 +1332,11 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
       else if (k == 4) s->cars[0].mirror = m->tg.old;
       else if (m->tg.kind == 6 || m->tg.kind == 8) s->cars[0].neon = m->tg.old;
       else if (m->tg.kind == 5) s->cars[0].vinyl = m->tg.old;
+    }
+    /* the gull put on: its doors from 1.2 s (open) shut by (26000 - t) */
+    if (m->tg.kind == 7 && m->tg.chosen == 1) {
+      int t = 26000 - m->tg.door_t;
+      s->cars[0].door = t > 0 ? t * 1e-4f : 0;
     }
     s->n = 1;
     return 1;
@@ -2846,7 +2872,7 @@ static const char *const CMAPPHYS_NAME[2] = { "CLASSIC", "NATIVE" };
 #endif
 
 /* a page of the game options (MENU_GRAPHICS, m->opt_page): GAMEPLAY how the game plays, DISPLAY how the picture reaches the screen, GRAPHICS what costs the GPU */
-static int page_rows(menu_state *m, int page, orow r[16]) {
+static int page_rows(menu_state *m, int page, orow r[16]) { /* (GAMEPLAY in Full has all 16: one row more needs every orow r[16] larger) */
   int n = 0;
   if (page == MENU_PAGE_GAMEPLAY) {
     r[n++] = (orow){ "TIME LIMIT", "Toggle the original game's session time limit. VS lobby has its own setting.", OK_SWITCH, &m->timer_on };
@@ -2864,6 +2890,8 @@ static int page_rows(menu_state *m, int page, orow r[16]) {
 #endif
     r[n++] = (orow){ "BUMPER CAMERA FOV", "The bumper camera's vertical field of view.", OK_STEP, &m->roof_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
     r[n++] = (orow){ "CHASE CAMERA FOV", "The chase camera's vertical field of view.", OK_STEP, &m->chase_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
+    static const char *const STORY_LINES_NAME[MENU_STORY_LINES] = { "ON", "INTROS ONLY", "OFF" };
+    r[n++] = (orow){ "STORY DIALOGUE", "Character portraits and lines in Story mode.\nINTROS ONLY: Only the scenes before a race, none during it.", OK_STEP, &m->story_lines, MENU_STORY_LINES - 1, STORY_LINES_NAME };
     r[n++] = (orow){ "REV LIMIT BUZZER", "Toggle the rev limit sound that Mazda rotary cars make.", OK_SWITCH, &m->rev_tone_on };
     r[n++] = (orow){ "SPEED CAMERA FLASH", "The red flash that happens in Time Attack.", OK_SWITCH, &m->orvis_on };
 #ifndef FURA_LITE
@@ -4835,7 +4863,7 @@ void menu_bind_capture(menu_state *m, int kind, int code) {
       m->bind_wait = 0;
       m->garage_changed = 1;
       snd_menu(SND_CANCEL);
-    } else if (m->bind_wait && !(kind == BIND_PAD && (code == BP_RT || code == BP_LT || (code >= BP_STICK_LEFT && code < BP_W0)))) {
+    } else if (m->bind_wait && !(kind == BIND_PAD && (code == BP_RT || code == BP_LT || (code >= BP_STICK_LEFT && code < BP_W0) || code >= BP_RSTICK_LEFT))) {
       bind_wait_off(m, "This cell only takes a stick, trigger, or wheel axis."); /* (a button or a key: the wait ends; a trigger or the stick come as the axis) */
     }
     return;
@@ -7841,7 +7869,10 @@ static int ten_phase_update(void) {
       for (int i = 0; i < n; ++i) {
         int k = TEN.step[i], at = ten_step_at(i, k);
         if (k <= ten_step_max(i) && at >= 0 && at == t) {
-          ta_set(&TEN.face[i], 4, 10 + 20 * k, 6);
+          /* (the 13th step, frames 250..255, puts it back at its start, x 682: off a 4:3 screen, but on a wide one, where it stood beside the
+           * row crossed out, issue 157. Gone off the left by then, it is hidden instead) */
+          if (k >= 12) ta_set(&TEN.face[i], 2, 0, 0);
+          else ta_set(&TEN.face[i], 4, 10 + 20 * k, 6);
           TEN.step[i]++;
         }
       }
@@ -10651,6 +10682,7 @@ void menu_dress_win(menu_state *m, int wins) {
   int mk = m->maker, c = m->car, sl = menu_slot(m), gem = tg_gem(m);
   for (int k = 0; k < wins && m->dress_lv[mk][sl] < 63; ++k) {
     int lv = ++m->dress_lv[mk][sl];
+    while (gem && lv < 63 && DRESS_LADDER[gem][lv][0] == 9) lv = ++m->dress_lv[mk][sl]; /* (a full meter is a part: past the gem cars' empty levels to it) */
     /* every part but the gem cars' empty levels (kind 9) comes up on its GET screen (the R35's body parts do not exist: none) */
     if (DRESS_LADDER[gem][lv][0] != 9 && !(tg_no_bodyparts(m) && tg_bodypart_kind(DRESS_LADDER[gem][lv][0])) && m->n_dress_due < MENU_DRESS_DUE)
       m->dress_due[m->n_dress_due++] = lv;
@@ -10757,6 +10789,10 @@ static void tg_step(menu_state *m, const menu_in *in) {
     int type = tg_get_type(m);
     /* the wheel turns 0.3 degrees a frame till -120 (then only fading out), the car 0.66 */
     if (type != TG_GET_WHEEL) m->tg.angle -= 0.66f;
+    if (m->tg.kind == 7) {
+      if (m->card_t == 1) m->tg.door_t = 0, m->tg.door_v = 100;
+      gull_open_step(m, 1);
+    }
     else if (m->tg.angle >= TG_WHEEL_END || m->deciding) m->tg.angle -= 0.3f;
     if (m->card_t == TG_FADE) snd_menu(SND_CUTIN2);
     /* the port's: a tap once the screen is in goes on (a 10-in-a-row run brings a part a
@@ -10854,7 +10890,7 @@ static const tg_layout_def TG_PART_LAYOUTS[5] = {
 static int tg_neon_kind(int kind) { return kind == 6 || kind == 8; }
 
 static int tg_part_layout(const menu_state *m) {
-  return tg_neon_kind(m->tg.kind) ? 4 : m->tg.kind == 2 ? 0 : m->tg.kind == 4 ? 3 : m->tg.slots == 6 ? 1 : 2;
+  return tg_neon_kind(m->tg.kind) ? 4 : m->tg.kind == 2 ? 0 : m->tg.kind == 4 || m->tg.kind == 7 ? 3 : m->tg.slots == 6 ? 1 : 2;
 }
 
 static int tg_part_anim(const menu_state *m, int arrow) {
@@ -10907,6 +10943,10 @@ static void tg_part_open(menu_state *m) {
     m->tg.slots = 8;
     m->tg.opt[m->tg.n++] = 0;
     m->tg.opt[m->tg.n++] = m->neon[mk][sl];
+  } else if (kind == 7) {
+    /* get_parts_id_table_from_dressup_gull: normal, then the ladder's (gull, level 46) */
+    m->tg.slots = 2;
+    m->tg.opt[m->tg.n++] = 0;
   } else {
     m->tg.slots = 2;
     m->tg.opt[m->tg.n++] = 0;
@@ -10919,7 +10959,10 @@ static void tg_part_open(menu_state *m) {
   m->sel = m->tg.newest;
   /* the neons' from the dress-up menu (the arcade's past level 63) open on Refuse to change */
   if (tg_neon_kind(kind) && m->dress_free) m->sel = 1;
+  /* the gull's from the dress-up menu open on the one worn (clSeqTgChangePartsGullThread::run) */
+  if (kind == 7 && m->dress_free) m->sel = m->wing[mk][sl] == 1 && m->tg.n > 1 ? 1 : 0;
   m->from = m->sel;
+  m->tg.door_t = 0, m->tg.door_v = 100;
   m->tg.move = m->tg.move_t = m->tg.decided = m->tg.rest_t = 0;
   m->card_t = 0;
   m->bars = 1;
@@ -10946,6 +10989,10 @@ static int tg_part_hit(const menu_state *m) {
 
 static void tg_part_step(menu_state *m, const menu_in *in) {
   m->card_t++;
+  if (m->tg.kind == 7) { /* the gull's door clock: from shut each time the cursor leaves normal */
+    if (m->tg.opt[m->sel] == 0) m->tg.door_t = 0, m->tg.door_v = 100;
+    else gull_open_step(m, 0);
+  }
   if (m->tg.move) {
     if (++m->tg.move_t >= TG_SLIDE) m->tg.move = 0, m->tg.rest_t = m->card_t;
     return;
@@ -10972,7 +11019,7 @@ static void tg_part_step(menu_state *m, const menu_in *in) {
 static signed char *tg_part_value(menu_state *m) {
   int mk = m->maker, c = m->car, sl = menu_slot(m);
   if (tg_neon_kind(m->tg.kind)) return &m->neon[mk][sl];
-  return m->tg.kind == 2 ? &m->bonnet[mk][sl] : m->tg.kind == 3 ? &m->wing[mk][sl] : &m->mirror[mk][sl];
+  return m->tg.kind == 2 ? &m->bonnet[mk][sl] : m->tg.kind == 3 || m->tg.kind == 7 ? &m->wing[mk][sl] : &m->mirror[mk][sl];
 }
 
 /* the decided choice worn */
@@ -11487,7 +11534,7 @@ static const short TG_SEL_ICON[2][9] = { { JID(0x16fe), JID(0x18a0), JID(0x19da)
                                          { JID(0x16fe), JID(0x18a0), JID(0x19da), JID(0x19d9), JID(0x18a1) } };
 enum { T_SEL_DODAI = JID(0x104a), S_SEL_MES = JID(0x1e5a), S_MAKER_MES = JID(0x1ccf) };
 
-static int tg_sel_ported(int kind) { return kind <= 5 || kind == 9 || tg_neon_kind(kind); }
+static int tg_sel_ported(int kind) { return kind <= 5 || kind == 7 || kind == 9 || tg_neon_kind(kind); }
 static void tg_maker_open(menu_state *m);
 
 /* the port's (the arcade's menu comes once every part is won): an aero set, wheel, bonnet,
@@ -11712,12 +11759,15 @@ static int tg_maker_newest(const menu_state *m, int maker) {
 /* tools/wear_texts.txt's rows of the wheel's banner: 装着完了！ (font 4 datrums 11, at the
  * banner's font template), 純正ホイールに交換完了！ (datrums 4, centred on (330, 118)) */
 enum { WEAR_WHEEL = 16, WEAR_WHEEL_STOCK = 17, WEAR_NEON = 18, WEAR_STICKER = 31 };
+/* the gull wing doors' banner (menu_extra.bin: tools/extrapack.py GULL_TEXT_BASE + the choice), as WEAR_TEXT's rows */
+#define WEAR_GULL (123050 - WEAR_TEXT)
 enum { T_WEAR_WHEEL = JID(0x1ed4), T_WEAR_FONT = JID(0x49), S_WEAR_WAKU = JID(0x1f61), S_WHITE = JID(0x1c6) };
 
 /* tools/wear_texts.txt's row of the part (weartexts.py) */
 static int wear_text(int gem, int kind, int num) {
   static const signed char FIRST[5] = { -1, 0, 5, 9, 14 }, N[5] = { 0, 4, 4, 5, 2 };
   /* the neons': 18 none (取り外し完了！), 19.. the straight neons 1..6, the spot neons 7..12 */
+  if (kind == 7) return num == 0 || num == 1 ? WEAR_GULL + num : -1;
   if (kind == 6 || kind == 8) return num >= 0 && num <= 12 ? WEAR_NEON + num : -1;
   /* the stickers': none's 18 (取り外し完了！), 31.. by pattern (get_parts_data(5, n)'s names) */
   if (kind == 5) {
@@ -11739,7 +11789,7 @@ static void tg_wear_open(menu_state *m, int old, int chosen) {
   m->tg.old = old;
   m->tg.chosen = chosen;
   m->tg.same = old == chosen;
-  m->tg.state = m->tg.kind == 1 ? 2 : 0;
+  m->tg.state = m->tg.kind == 1 || m->tg.kind == 7 ? 2 : 0;
   m->tg.timer = 60;
   m->tg.left = WEAR_HOLD;
   m->tg.ry = TG_WEAR_POSE[tg_wear_k(m->tg.kind)][1];
@@ -11756,10 +11806,11 @@ static void tg_wear_open(menu_state *m, int old, int chosen) {
     m->tg.amp = 0.5f;
     m->tg.complete_t = 0;
   }
-  if (m->tg.kind == 1) {
+  if (m->tg.kind == 1 || m->tg.kind == 7) {
     snd_effect("parts_equip", 1);
     snd_effect("tuning", 1);
   }
+  m->tg.door_t = 14000, m->tg.door_v = 100;
 }
 
 /* clSeqTgWearPartsWheelThread::yield's states (0x9409f5c): -5, 30 frames then the jack up
@@ -11852,7 +11903,12 @@ static void tg_wear_step(menu_state *m, const menu_in *in) {
     return;
   }
   /* yield */
-  if (m->tg.kind == 1 && m->tg.state > 0) m->tg.ry -= 0.3f;
+  if ((m->tg.kind == 1 || m->tg.kind == 7) && m->tg.state > 0) m->tg.ry -= 0.3f;
+  if (m->tg.kind == 7 && m->tg.chosen == 1 && m->card_t > 1) { /* the gull's doors shutting (the first frame shows them at 1.2 s) */
+    int *t = &m->tg.door_t, *v = &m->tg.door_v;
+    if (*t >= 14000 && *t <= 16999) *v = *v + 2 > 300 ? 300 : *v + 2;
+    if (*t > 13999 && *t <= 25999) *t += *v;
+  }
   switch (m->tg.state) {
   case 0:
     if (--m->tg.timer < 0) {
@@ -12865,11 +12921,14 @@ static void draw_tg_part(const menu_state *m, int clock, float fade, int bars, v
    * 60)) on the black stripe (setImageReplace(0x5af, 0x111f)) */
   static const float STAND[5][4] = { { 20, -36, 1, 1 }, { 20, 130, 1, 0.5f }, { 20, 130, 1, 0.5f }, { 20, 130, 1, 0.6f },
                                      { 16, 60, 0.95f, 0.75f } };
-  int l = tg_part_layout(m), spot = m->tg.kind == 8;
+  int l = tg_part_layout(m), spot = m->tg.kind == 8, gull = m->tg.kind == 7;
   const tg_layout_def *d = &TG_PART_LAYOUTS[l];
   anm_swap black = { anm_sprite(T_TG_BG), anm_sprite(S_TG_BG_BLACK) };
   anm_draw_ex(ID.tg_bg1, 0, fade, 0, 0, &black, l == 4);
-  anm_draw_xy(ID.tg_bg3, 0, fade, STAND[l][0], STAND[l][1], STAND[l][2], STAND[l][3], 0, 0);
+  /* the gull's (clSeqTgChangePartsGullThread::run): the mirror's bar with the doors' pictures (menu_p_t_tuning_gall_0, _1), its stand
+   * at (20, 140) half high, its top bar's message (menu_p_topbar_mes_t_tuning_gall) */
+  if (gull) anm_draw_xy(ID.tg_bg3, 0, fade, 20, 140, 1, 0.5f, 0, 0);
+  else anm_draw_xy(ID.tg_bg3, 0, fade, STAND[l][0], STAND[l][1], STAND[l][2], STAND[l][3], 0, 0);
   if (draw3d) draw3d(ctx);
   anm_swap sw[32];
   int n = 0;
@@ -12881,10 +12940,14 @@ static void draw_tg_part(const menu_state *m, int clock, float fade, int bars, v
   }
   /* the neons' bar white (setImageReplace(0xb82, 0x19dc)) */
   if (l == 4) sw[n++] = (anm_swap){ anm_sprite(JID(0xb82)), anm_sprite(JID(0x19dc)) };
+  if (gull) {
+    sw[n++] = (anm_swap){ anm_sprite(JID(0x18a9)), anm_sprite(JID(0x1348)) };
+    sw[n++] = (anm_swap){ anm_sprite(JID(0x18aa)), anm_sprite(JID(0x1349)) };
+  }
   anm_draw_ex(tg_part_anim(m, 0), tg_part_frame(m), fade, 0, 0, sw, n);
   anm_draw(tg_part_anim(m, 1), tg_part_arrow_frame(m), fade);
   (void)clock;
-  anm_swap mes = { anm_sprite(T_TOPBAR_MES), anm_sprite(l == 4 && spot ? TG_SPOT_TOPBAR : d->topbar) };
+  anm_swap mes = { anm_sprite(T_TOPBAR_MES), anm_sprite(gull ? JID(0x1ed0) : l == 4 && spot ? TG_SPOT_TOPBAR : d->topbar) };
   draw_topbar(bars, fade, &mes);
   draw_bottom(bars, fade);
 }
@@ -12992,15 +13055,20 @@ enum { VS_KEYS = 12, VS_CONNECT = VS_KEYS, VS_RAMP_L, VS_RAMP_R, VS_KM_L, VS_KM_
        VS_R_OUT /* (its page's rows) */, VS_R_TIMER, VS_R_TRAFFIC, VS_R_DENSITY, VS_R_KM /* (the online lobby's DISTANCE) */, VS_R_PASS /* (and its PASSWORD) */, VS_R_BACK,
        VS_SHOWIP /* (the online lobby's IP ADDRESS: SHOW) */, VS_PRACTICE /* (and its PRACTICE) */, VS_COPY /* (and its ROOM CODE's COPY) */,
        VS_PUBLIC /* (the host's SERVER BROWSER: PRIVATE / PUBLIC) */, VS_PGUP, VS_PGDN /* (the server browser's pages) */, VS_AI /* Fura: the lobby's AI DRIVER toggle */, VS_KICK /* (the host's KICK on each player's row: MENU_VS_PLAYERS of them) */,
-       VS_JK = VS_KICK + MENU_VS_PLAYERS /* the online join screen's keyboard: VS_JK_N keys (vs_jk) */, 
-       VS_PM = VS_JK + 39 /* the player menu's MAKE HOST, KICK, CANCEL */, VS_BUTTONS = VS_PM + 3 };
-#define VS_JK_N 39
-/* the online join screen's keys, on the name entry's rows in groups of five (closer than its grid's): the digits, the period, the colon and back space;
- * a to m; n to z (the letters shown small: a capital O is the zero in font 8) */
-static const char *const VS_JK_ROW[3] = { "1234567890.:", "ABCDEFGHIJKLM", "NOPQRSTUVWXYZ" };
+       VS_JK = VS_KICK + MENU_VS_PLAYERS /* the online join screen's keyboard: VS_JK_N keys (vs_jk) */,
+       VS_PM = VS_JK + 40 /* the player menu's MAKE HOST, KICK, CANCEL */, VS_BUTTONS = VS_PM + 3 };
+#define VS_JK_GRID 39 /* (the three rows' 13 keys; then back space at the end of the first row) */
+#define VS_JK_N 40
+/* the online join screen's keys, on the name entry's rows in groups of five (closer than its grid's): the digits, the period, the colon, the dash (a
+ * room code's, issue 159: the code reads the same without it) and back space; a to m; n to z (the letters shown small: a capital O is the zero in font 8) */
+static const char *const VS_JK_ROW[3] = { "1234567890.:-", "ABCDEFGHIJKLM", "NOPQRSTUVWXYZ" };
 static void vs_jk(int k, int *row, int *col, char *c) {
+  if (k >= VS_JK_GRID) {
+    *row = 0, *col = 13, *c = 0; /* (0: back space) */
+    return;
+  }
   *row = k / 13, *col = k % 13;
-  *c = *row == 0 && *col == 12 ? 0 : VS_JK_ROW[*row][*col]; /* (0: back space) */
+  *c = VS_JK_ROW[*row][*col];
 }
 /* a key's glyph's left edge (640 x 480) */
 static float vs_jk_x(int col) { return 166.0f + (float)(col / 5) * 118.0f + (float)(col % 5) * 22.0f; }
@@ -13494,8 +13562,8 @@ static int fld_touch(menu_state *m, int phase, float x, float y) {
 }
 
 /* ---- the online services' screens: the first start's question (MENU_ONLINE_ASK) and the server list (MENU_SERVERS, NETWORK OPTIONS' CHANGE SERVER)
- * with its ADD SERVER page (the join screen's field and keyboard, with - and /) ---- */
-#define SRV_KEYS 41 /* (the join screen's 39, then - and / at the ends of the letters' rows) */
+ * with its ADD SERVER page (the join screen's field and keyboard, with /) ---- */
+#define SRV_KEYS 41 /* (the join screen's 40, then / at the end of the last row) */
 #define SRV_ADD_OK SRV_KEYS
 #define SRV_ADD_CANCEL (SRV_KEYS + 1)
 static void srv_key(int k, int *row, int *col, char *c) {
@@ -13503,7 +13571,7 @@ static void srv_key(int k, int *row, int *col, char *c) {
     vs_jk(k, row, col, c);
     return;
   }
-  *row = k == VS_JK_N ? 1 : 2, *col = 13, *c = k == VS_JK_N ? '-' : '/';
+  *row = 2, *col = 13, *c = '/';
 }
 static int srv_field_on(const menu_state *m) { return m->screen == MENU_SERVERS && m->srv.adding; }
 static void srv_key_rect(int k, float r[4]) {
@@ -13631,13 +13699,13 @@ static void servers_add_step(menu_state *m, const menu_in *in) {
       int row, col;
       char c;
       srv_key(k, &row, &col, &c);
-      const int len = row == 0 ? 13 : 14;
+      const int len = row == 1 ? 13 : 14;
       if (in->dx) col = (col + in->dx + len) % len;
       else if (in->dy < 0 && row == 0) nk = col < 7 ? SRV_ADD_OK : SRV_ADD_CANCEL;
       else row = (row + in->dy + 3) % 3;
       if (nk == k) {
-        if (row == 0 && col > 12) col = 12;
-        nk = col == 13 ? (row == 1 ? VS_JK_N : VS_JK_N + 1) : row * 13 + col;
+        if (row == 1 && col > 12) col = 12;
+        nk = col == 13 ? (row == 0 ? VS_JK_GRID : VS_JK_N) : row * 13 + col;
       }
     }
     if (nk != k) snd_menu(SND_CURSOR), m->srv.key = nk;
@@ -13776,7 +13844,7 @@ static void draw_servers(const menu_state *m, int clock, int bars, float screen_
     }
     if (m->srv.note[0]) hud_ui_text(m->srv.note, VS_LEFT, 362, fminf(2.4f, 904.0f / hud_ui_text_width(m->srv.note, 1.0f)), 1, 0.85f, 0.4f, 1);
     hud_ui_end();
-    /* the keyboard: the join screen's, with - and / */
+    /* the keyboard: the join screen's, with / */
     anm_draw(ID.name_select, 0, 1);
     for (int k = 0; k < SRV_KEYS; ++k) {
       int row, col;
@@ -14193,7 +14261,7 @@ static void draw_vs_keys(const menu_state *m, int clock, float screen_w, float s
     char c;
     vs_jk(k, &row, &col, &c);
     float x = vs_jk_x(col), y = NAME_ROW_Y(row);
-    int g = !c ? NAMEDB_N : c >= 'A' && c <= 'Z' ? 177 + (c - 'A') /* (small letters) */ : c >= '1' && c <= '9' ? 144 + (c - '1') : c == '0' ? 153 : c == ':' ? 162 : -1; /* (namedb.h's) */
+    int g = !c ? NAMEDB_N : c >= 'A' && c <= 'Z' ? 177 + (c - 'A') /* (small letters) */ : c >= '1' && c <= '9' ? 144 + (c - '1') : c == '0' ? 153 : c == ':' ? 162 : c == '-' ? 157 : -1; /* (namedb.h's) */
     if (k == held) {
       float ring = anm_sprite_width(anm_sprite(S_NAME_RING));
       name_glyph(anm_sprite(S_NAME_RING), x + NAME_RING_DX - ring * 0.5f, y + NAME_RING_DY - ring * 0.5f, ring, 1.0f, 0.8f);
@@ -16271,6 +16339,7 @@ static void draw_viewer(const menu_state *m, int clock, void (*draw3d)(void *), 
     hud_ui_begin(screen_w, screen_h);
     hud_ui_rect(-1024.0f, -64.0f, 3072.0f, 896.0f, VW_BG_RGB[bg][0], VW_BG_RGB[bg][1], VW_BG_RGB[bg][2], 1.0f);
     hud_ui_end();
+    photo_bg = 1; /* (it fills a wide screen's sides itself: no 4:3 edge columns drawn out over them, which smeared the car there) */
   }
   if (draw3d) draw3d(ctx);
   if (m->vw.hide) return;
@@ -17403,7 +17472,7 @@ int menu_update(menu_state *m, float dt) {
          * make), else the next one due */
         if (m->tg.kind == 0) tg_wheel_open(m);
         else if (m->tg.kind == 1) tg_aero_open(m);
-        else if ((m->tg.kind >= 2 && m->tg.kind <= 4) || tg_neon_kind(m->tg.kind)) tg_part_open(m);
+        else if ((m->tg.kind >= 2 && m->tg.kind <= 4) || m->tg.kind == 7 || tg_neon_kind(m->tg.kind)) tg_part_open(m);
         else if (m->tg.kind == 5) tg_vinyl_open(m);
         else if (!tg_due(m)) tg_leave(m);
       } else if (m->screen == MENU_TG_AERO) {

@@ -20,6 +20,7 @@
 #include "cardkey.h"
 #include "http.h"
 #include "namedb.h"
+#include "dressdb.h"
 
 /* ---- the arcade's rules ---- */
 
@@ -43,8 +44,17 @@ int ghost_level_hp(int level) {
 }
 
 /* level_to_point, the level taken down to the last of its steps */
+/* the gem cars' levels to their next part: the arcade's ladder has one only every few levels (1, 5, 10, 15, ... 46, 50, 63), the others empty (kind 9) */
+int ghost_gem_gap(int dress) {
+  int n = 1;
+  while (dress + n < 63 && DRESS_LADDER[1][dress + n][0] == 9) ++n;
+  return n;
+}
+
+/* the gem cars' points are the arcade's split over the levels to the next part (the base only changes at a part's level): the port's full meter is
+ * always a part (menu_dress_win goes on to it), at the arcade's pace, where the arcade's filled it again and again with nothing to show */
 int ghost_points_base(int dress, int gem) {
-  if (gem) return dress < 10 ? 1000 : dress < 20 ? 500 : dress < 30 ? 340 : dress < 40 ? 250 : 200;
+  if (gem) return (dress < 10 ? 1000 : dress < 20 ? 500 : dress < 30 ? 340 : dress < 40 ? 250 : 200) / ghost_gem_gap(dress);
   static const struct { signed char from; short points; } step[] = { { 50, 50 }, { 46, 50 }, { 40, 25 }, { 35, 34 }, { 30, 50 }, { 25, 100 }, { 20, 100 },
                                                                      { 15, 100 }, { 10, 200 }, { 5, 200 }, { 1, 500 }, { 0, 1000 } };
   for (size_t i = 0; i < sizeof step / sizeof step[0]; ++i)

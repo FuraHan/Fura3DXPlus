@@ -677,6 +677,14 @@ static void pad_events(const pad_ev *e, int n) {
       pad_axis_input_p(p, BP_STICK_UP, -v, 0.43f, 0.24f);
       pad_axis_input_p(p, BP_STICK_DOWN, v, 0.43f, 0.24f);
       break;
+    case AXIS_RIGHTX: /* (bindable: shifting on the right stick, issue 161) */
+      pad_axis_input_p(p, BP_RSTICK_LEFT, -v, 0.43f, 0.24f);
+      pad_axis_input_p(p, BP_RSTICK_RIGHT, v, 0.43f, 0.24f);
+      break;
+    case AXIS_RIGHTY:
+      pad_axis_input_p(p, BP_RSTICK_UP, -v, 0.43f, 0.24f);
+      pad_axis_input_p(p, BP_RSTICK_DOWN, v, 0.43f, 0.24f);
+      break;
     case AXIS_TRIGR: pad_axis_input_p(p, BP_RT, v, 0.5f, 0.25f); break;
     case AXIS_TRIGL: pad_axis_input_p(p, BP_LT, v, 0.5f, 0.25f); break;
     }

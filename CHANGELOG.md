@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+- **Android setup in Termux (issue 165): Unicorn loads, and the app's Vulkan part compiles.** Newer Termux builds of Python could not find
+  the Unicorn library the setup compiled, and the setup then blamed the game's version; it now links the library and says what really failed.
+  It also installs the Vulkan headers the app needs.
+
+## 1.3.2
+
+**Versus: still protocol 182**: it races 1.3.1. Updating redoes the setup's car and extras steps (the Gemballa doors), which takes a minute or two.
+
+- **Rims fit their tyres (issue 156).** On cars whose tyres are made for a bigger or smaller rim, the rim sat inside the tyre with a
+  black ring round it, or stood out over the sidewall; stock wheels and dress-up wheels both. They are now sized to the tyre as in the arcade.
+- **Online Ghost Versus Battle: the server's name no longer covers the top bar on the Re-match? screen.**
+- **Gemballa gull wing doors.** Level 46 of the Gemballa cars' dress-up now gives the gull wing doors, as in the arcade: they swing open when
+  you win them and on their change screen, and close again once fitted. In the other menus the Gemballa cars use their arcade menu model.
+- Wheels shown on the parts GET screen, and two dress-up wheels in the menus, now have their chrome reflections.
+- **STORY DIALOGUE** (Settings > Gameplay): hide Story mode's character pop-ups. ON shows them all, INTROS ONLY keeps the scenes
+  before a race but none during it, OFF hides them all.
+- **Rivals on the mini map (issue 152).** The story's and the 10 out run's rivals and the other players in versus show on the mini map as the
+  arcade's pink arrows, as the ghost in a ghost battle already did (green).
+- **Shifting on the right stick (issue 161).** The right stick's four directions can be bound in the key bindings, to shift up and down or anything else.
+- **A dash key on the online join keyboard (issue 159),** beside back space. A room code works with or without its dash.
+- **10 out run's result on a wide screen (issue 157):** a beaten rival's face no longer turns up again at the right of the row as it scrolls off.
+- **Car viewer:** the black, white, green and blue backgrounds no longer smear the car out across a wide screen's sides.
+- **Smoother menus (issue 153).** Fewer frame drops in the car select and dress-up screens, mostly on the D3D11 graphics API and laptop
+  graphics: cars appear without a stall the first time they're shown, and loading in the background no longer costs frames on
+  120 Hz and faster screens. log.txt now notes any slow menu frame and what took the time.
+- **Gemballa cars: every full dress-up meter in Ghost Versus Battle now gives a part.** The arcade gives them a part only every few levels, so
+  most full meters gave nothing. The meter now fills once per part instead, at the same overall pace.
+
 ## 1.3.1
 
 **Versus: protocol 182** (smaller race packets, the race data check, host hand-off): it does not race 1.3.0.

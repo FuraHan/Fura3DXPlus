@@ -94,8 +94,10 @@ typedef struct {
   int place;
   float place_at;
   float map_x, map_z, map_angle; /* where the minimap looks (display units) and its heading */
-  int ghost_map;                 /* a ghost battle's ghost on the minimap (its car near enough to be drawn): ghost_map_x, _z, _angle as map_x's */
-  float ghost_map_x, ghost_map_z, ghost_map_angle;
+  /* the rivals' cars on the minimap (each near enough to be drawn), rival_map_x, _z, _angle as map_x's: the story's and the 10-in-a-row's rivals, the
+   * versus machines (issue 152) and a ghost battle's ghost (rival 0, ghost_map: its own green arrow) */
+  int rival_map[3], ghost_map;
+  float rival_map_x[3], rival_map_z[3], rival_map_angle[3];
   int map_text;      /* the road's name on the map (EMapText, S2DInfoMap +0x14; 0 none) */
   int sign;          /* E2DSign over the car (SAreaData::GetSign): 0 none, 1..14 (hud.c) */
   /* clGoalLine's rows of lights across the road: bit k of lines set while row k is there (0 the

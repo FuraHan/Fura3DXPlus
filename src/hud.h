@@ -189,6 +189,8 @@ int hud_demo_held_last(void);
 /* The story's in-race lines (Cut::clCutIn: car_cutin_start's file, NULL none; its speak and end
  * calls; one step a race frame) */
 void hud_story_cut_file(const char *name);
+/* GAMEPLAY > STORY DIALOGUE (menu.h MENU_STORY_LINES_*): which of the story's lines are shown, the movies' and the races' */
+void hud_story_lines(int mode);
 void hud_story_cut_speak(int pos, int row, int anim, int flash_anim, int flash, int x);
 void hud_story_cut_end(int pos);
 void hud_story_cut_step(void);

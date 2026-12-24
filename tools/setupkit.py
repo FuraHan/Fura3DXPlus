@@ -235,6 +235,9 @@ DIAGNOSES = [
      "The game folder you chose is not what the setup expects: it must contain a file called `main` and a folder called `data`."),
     (r"phys_rc\.c",
      "The physics source was not generated. Run setup again from the start (it makes it in the first minutes)."),
+    (r"Failed to load the Unicorn dynamic library|No module named '(unicorn|capstone)",
+     "Unicorn or capstone (the tools that read your game's `main`) did not load. This is the setup's tools, not your game.\n"
+     "  On a phone, run the setup command again: it repairs them. On a PC, run   python -m pip install --force-reinstall unicorn capstone   then setup again."),
     (r"GENERATION STOPPED",
      "The tools could not read your game's `main` file. The usual causes are a version of the game this project does not support\n"
      "  (docs/BUILDS.md lists the ones that work) or an incomplete or damaged copy of the game. Check that you copied all of it, and that `main` is the\n"

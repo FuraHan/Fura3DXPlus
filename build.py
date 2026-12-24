@@ -717,6 +717,7 @@ SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "too
              "tools/vs_server.py",  # (the stand-alone versus server)
              "tools/cardimport.py",  # (the YACardEmu card import: writes saves, no data)
              "tools/perf_summary.py",  # (reads players' perf logs)
+             "tools/mini.py", "tools/leftovers.py", "tools/edition_ribbon.py",  # (Mini's smaller copy of the data, the packages' check, the icon: none of the conversion's)
              "tools/fonts/", "tools/par.py")  # (the fonts used only where the system has none, Termux's; the process pool, which changes no output)
 
 
@@ -804,8 +805,11 @@ CORE_SAME = (
 )
 # The same for a core newer than CORE_NOW (CORE_NOW's entries above stay as they are: changing it would bring back the old builds' upgrades):
 # a build-info.json whose core is one of CORE_SAME_TODAY's keeps its data while the tools' core is CORE_TODAY.
-CORE_TODAY = "e24541e0e355f322026f886fce85fda3f8b3bc822a89a861ca9c0344bf9c7f96"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
-CORE_SAME_TODAY = ()  # (Fura: upstream's hashes do not apply, its tools differ)
+CORE_TODAY = "26cf0921706271354d0cc03e5ca1724a94502173d4236133da466cd08b861129"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
+CORE_SAME_TODAY = (  # (Fura's own: upstream's hashes do not apply, its tools differ)
+    "e24541e0e355f322026f886fce85fda3f8b3bc822a89a861ca9c0344bf9c7f96",  # v1.3.6: since then upstream 1.3.2's gull wing doors (scene.py, pack.py, jpids.json, weartexts.py: what the cars and extras steps read; upstream compared every other data file byte for byte), so only those steps are redone
+    "0ef714ebfc245a8f8ca0fa6e6c46e47cdabbed7682657b0596a0b4fa151e2bf4",  # v1.4.0, v1.4.1: the same tools and mini.py, leftovers.py, edition_ribbon.py, which make no data
+)
 # Step fingerprints whose output is the same as today's step's (compared byte for byte): a build made with them does not redo the step
 STEP_SAME = {}  # (1.3.0's car packs differ from today's: today's have the black name plates)
 STEP_SAME.update({"vinyl": ("822675e040a8d1c2900eb692f154a71159f3f9609c91e4bd928c6157aaebde34",)})  # 1.3.0's pack_vinyl.py (likewise)
