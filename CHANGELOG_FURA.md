@@ -24,6 +24,10 @@ Everything in [`CHANGELOG.md`](CHANGELOG.md) under 1.3.2, in Full and Lite. Vers
 - **PSP:** the game waits for the graphics chip before it reuses memory.
 - **Setup GUI and `setup.py`:** build the PS3 (Mini, Micro) and PSP (Micro) versions, on Linux.
 
+### Web version (experimental, sources only, added after the `v1.4.2` tag)
+- **The Full edition in a browser**, on a PC or a phone: every offline mode, from your own data, kept on the device.
+- **Versus** for 2 to 4 players of the same web host. How to build, host and connect: [`experimental/web/README.md`](experimental/web/README.md).
+
 ---
 
 ## v1.4.1 (2026-12-24)

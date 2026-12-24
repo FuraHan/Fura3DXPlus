@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Fura3DXPlus Web</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #05070c; color: #dfe6f2; font: 16px/1.5 system-ui, sans-serif; overflow: hidden; }
+  #canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
+  #front { position: fixed; inset: 0; display: grid; place-items: center; overflow: auto; background: radial-gradient(circle at 50% 30%, #16233f, #05070c 70%); }
+  main { width: min(34rem, 100% - 2rem); padding: 1.5rem 0; }
+  h1 { margin: 0 0 .5rem; font-size: 1.8rem; font-style: italic; letter-spacing: .02em; }
+  p { margin: .6rem 0; }
+  button { font: inherit; font-weight: 600; padding: .65rem 1.3rem; margin: .4rem .4rem .4rem 0; border: 1px solid #ff9a3c; border-radius: 4px; background: #ff9a3c; color: #14100a; cursor: pointer; }
+  button.second { background: none; color: #ffb879; }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  progress { width: 100%; height: 1rem; accent-color: #ff9a3c; }
+  #error { color: #ff8f8f; white-space: pre-wrap; }
+  small { color: #93a0b8; }
+  [hidden] { display: none !important; }
+</style>
+<canvas id="canvas" tabindex="0" aria-label="Fura3DXPlus"></canvas>
+<div id="front">
+  <main>
+    <h1>Fura3DXPlus Web</h1>
+    <p id="error" role="alert" hidden></p>
+    <section id="need" hidden>
+      <div id="offer" hidden>
+        <p>This host hands out the game data. It is downloaded once and kept in this browser on this device; nothing more is downloaded while you play.</p>
+        <button id="download">Download the game data</button>
+        <p>Or use your own:</p>
+      </div>
+      <p>Pick your game data once. It is copied into this browser on this device; nothing is uploaded, and no data is downloaded while you play.</p>
+      <button id="zip">Pick the data zip</button><button id="folder" class="second">Pick the data folder</button>
+      <p><small>The data is the <b>data</b> folder the Fura3DXPlus Setup makes from your own copy of the game, or a zip of it.</small></p>
+    </section>
+    <section id="busy" hidden>
+      <p id="what" aria-live="polite">Copying the game data…</p>
+      <progress id="bar" max="1" value="0"></progress>
+      <p><small id="detail"></small></p>
+    </section>
+    <section id="ready" hidden>
+      <button id="play">Play</button><button id="remove" class="second">Remove the game data</button>
+      <p><small id="kept"></small></p>
+      <p><small>Arrows steer, accelerate and brake. X and Z shift, C changes the camera, P pauses, Enter and Backspace work the menus. A controller works too.</small></p>
+    </section>
+  </main>
+</div>
+<input id="zipfile" type="file" accept=".zip,application/zip" hidden>
+<input id="folderfiles" type="file" webkitdirectory multiple hidden>
+<input id="savefile" type="file" hidden>
+<script src="page.js"></script>
+</html>

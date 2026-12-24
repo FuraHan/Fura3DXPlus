@@ -114,6 +114,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 ### `v1.4.2` — upstream Super3DX+ 1.3.2
 
 - [x] Content sync; PS3 / PSP fixes from the first runs on real consoles.
+- [x] Web version (experimental): offline modes, versus on one host ([`experimental/web/`](../../experimental/web/README.md)).
 - [ ] Checklist W1-W9 in [`TESTING.md`](../TESTING.md) on Switch and Android.
 
 ---

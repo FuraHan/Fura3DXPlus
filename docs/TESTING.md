@@ -295,7 +295,7 @@ After updating the data (`setup.py --mode data`: the cars and the extras).
 | W2 | All, Local Multi | Race with 3 or 4 seats | Each seat's minimap shows the others, their arrows pointing the way they drive |
 | W3 | All | Ghost Versus Battle | The ghost's arrow is green |
 | W4 | All | GAMEPLAY > STORY DIALOGUE: INTROS ONLY, then OFF; a story race each; start the game again | INTROS ONLY: lines before the race, none in it. OFF: none. The setting is kept |
-| W5 | **HW** Switch, Android, PC | KEY BINDINGS > RACE: bind SHIFT UP / DOWN to the right stick's up / down, race in MT | The cell says `R STICK UP` / `R STICK DOWN`; one push is one gear |
+| W5 | **HW** Switch, Android, PC, web | KEY BINDINGS > RACE: bind SHIFT UP / DOWN to the right stick's up / down, race in MT | The cell says `R STICK UP` / `R STICK DOWN`; one push is one gear |
 | W6 | The same, after W5 | Free Cam from the pause menu, EXTRAS > CAR VIEWER | The right stick looks / zooms, no gear changes |
 | W7 | All, Gemballa data | Gemballa: the gull wing part (dress-up level 46) | The doors swing open on the change screen, shut once fitted |
 | W8 | **HW** Switch, Android | Go through the car select quickly | Cars look right (lighting too), no longer stops than in `v1.4.1` |
