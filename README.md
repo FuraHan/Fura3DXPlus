@@ -1,7 +1,7 @@
 # Fura3DXPlus
 
 ![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Switch%201%20%7C%20Android-2F80ED?style=flat-square)
-![Release](https://img.shields.io/badge/Release-v1.4.0-brightgreen?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v1.4.1-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
 **FuraHan's multi-platform experimental feature fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus)** — an unofficial port of *Wangan Midnight Maximum Tune 3DX+* for **Linux, Windows, macOS, Nintendo Switch 1 (`deko3d`), and Android (`arm64-v8a` Vulkan)**, built on top of Super3DX+ (`v1.3.1`) and [Re3DX+](NOTICE.md).
@@ -19,6 +19,7 @@
 | **Linux / Windows / macOS** | OpenGL / GLES2 (`SDL2`) | Full keyboard + multi-gamepad + wheel/FFB, 2P–4P split-screen, native `.F3DLC` file picker, `ffmpeg` extended BGM formats |
 | **Nintendo Switch 1** | Native **`deko3d`** (`dkgl`, default) + `--mesa` fallback | Locked **60 FPS** in 1P & 4P split-screen (`5.9 ms` draw), native `hidLaShowControllerSupport` pairing, per-player HD Rumble, `clkrst` DVFS boost, `zerotier-nx` dual-socket hosting |
 | **Android (`arm64-v8a`)** | **Vulkan** (`vkgl.c`, default) + GLES3 fallback + **AAudio** | Standalone `--embed` APK (no `adb` needed), **Tabletop Face-to-Face** 2P–4P split-screen, 16-finger touch + `TOUCH GAS: AUTO`, 4 Bluetooth/USB gamepads |
+| **PlayStation 3 / PSP** (experimental) | RSX / GU | Micro and Mini on PS3, Micro on PSP, from your own data. Tested in emulators only: [`PS3_PSP.md`](docs/platforms/PS3_PSP.md) |
 
 ---
 
@@ -113,6 +114,7 @@ Full index: [`docs/README.md`](docs/README.md). Each custom **Fura3DXPlus** subs
 | [`docs/platforms/SWITCH.md`](docs/platforms/SWITCH.md) | Nintendo Switch 1 build/install, controls, custom `--icon` pipeline, and Horizon OS runtime hardening (`clkrst`, `nxport.h`, `--wrap`) |
 | [`docs/platforms/DEKO3D_SWITCH.md`](docs/platforms/DEKO3D_SWITCH.md) | Native Switch `deko3d` (`dkgl`) backend, `uam` `.dksh` shaders (51/51), locked 60 FPS 4P split-screen benchmarks |
 | [`docs/platforms/ANDROID.md`](docs/platforms/ANDROID.md) | Android `arm64-v8a` Vulkan/GLES3 APK pipeline, **Tabletop Face-to-Face** split-screen, resizable touch controls + `TOUCH GAS: AUTO`, 4-gamepad routing |
+| [`docs/platforms/PS3_PSP.md`](docs/platforms/PS3_PSP.md) | PlayStation 3 and PSP ports (`v1.4.1`, experimental): what works, build, install |
 | [`docs/dev/MULTIPLATFORM_RULES.md`](docs/dev/MULTIPLATFORM_RULES.md) | PC vs handheld/console adaptation rules |
 | [`docs/dev/UI_REFERENCE.md`](docs/dev/UI_REFERENCE.md) & [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Menu/UI developer reference (`pack_fura_discs.py` baked discs), engine architecture, and [upstream docs](docs/README.md) |
 | [`docs/dev/OPTIMIZATION.md`](docs/dev/OPTIMIZATION.md) | Build-time & runtime optimization audit: implemented build speedups (parallel Switch `make`, `-MMD` header tracking, incremental Android objects), planned Switch `deko3d`/loader work, and proven non-wins |

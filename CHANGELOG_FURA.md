@@ -5,6 +5,15 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.4.1 (2026-12-24)
+
+### PlayStation 3 and PSP ports (experimental)
+- **PS3:** Micro and Mini. **PSP:** Micro (64 MB models). As an ISO or a program, built from your own data: [`docs/platforms/PS3_PSP.md`](docs/platforms/PS3_PSP.md).
+- **Tested in RPCS3 and PPSSPP only**, not on a real console. No LAN or online.
+- Other platforms: the same game as `v1.4.0`.
+
+---
+
 ## v1.4.0 (2026-12-21)
 
 ### Fura3DXPlus Micro, Setup GUI
