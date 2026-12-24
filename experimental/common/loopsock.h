@@ -1,6 +1,6 @@
 /* loopsock.h: the UDP calls net.c, vs_host.c and stun.c use, inside this machine: the consoles have no network, but FREE DRIVE and OPEN ROAM are a versus
  * game of one, hosted here and joined on 127.0.0.1. Force-included in place of src/netsock.h (NETSOCK_H is set by the Makefile). Nothing leaves the machine:
- * no network found (net_ifs), a packet to any other address is lost. */
+ * no network found (net_ifs), a packet to any other address is lost. With -DLOOP_FAR (the web build) far_* carry those packets (web/roomsock.c). */
 #ifndef LOOPSOCK_H
 #define LOOPSOCK_H
 #include <errno.h>
@@ -39,7 +39,13 @@ typedef int net_ssize;
 static inline int net_sock_init(void) { return 0; }
 static inline void net_fd_nonblock(net_fd fd) { (void)fd; }
 static inline void net_fd_exclusive(net_fd fd) { (void)fd; }
+#ifdef LOOP_FAR
+int net_ifs(uint32_t *ip, uint32_t *mask, int max);
+void far_send(uint32_t to, uint16_t port, uint16_t from_port, const void *b, int n); /* (addresses and ports in the machine's own byte order) */
+int far_recv(uint32_t *from, uint16_t *from_port, uint16_t *port, void *b, int cap); /* the next packet that came, its length; 0: none */
+#else
 static inline int net_ifs(uint32_t *ip, uint32_t *mask, int max) { return (void)ip, (void)mask, (void)max, 0; }
+#endif
 
 int loop_open(void);
 void net_fd_close(net_fd fd);

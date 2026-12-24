@@ -299,3 +299,15 @@ Marked tested by the maintainer, 2026-12-21.
 | CO6 | Both | OPTIONS, INFORMATION | `1.4.1` |
 | CO7 | Real PS3 and PSP (the emulators cannot show it) | Story race and a Time Attack in Tokyo, a minute each; film the screen | Road, walls and trees keep their own textures, nothing flickers; the speed is as smooth as before |
 | CO8 | Linux with `~/ps3dev` and `~/pspdev` | Setup GUI: MICRO, tick PlayStation 3 and PSP, press build; then MINI with PlayStation 3 | City scenery is locked to none while PSP is ticked; the ISOs are in `output/lite/ps3`, `output/lite/psp` and `output/ps3`, each with a `Built` badge, and start |
+| WEB1 | Browser on PC (`experimental/web/README.md`; `python3 serve.py`) | Open `http://localhost:23872/`, press Pick the data zip (then again in another browser with Pick the data folder) | A bar runs to the end, then Play; the next visit goes straight to Play |
+| WEB2 | The same | Pick a zip that is not game data; close the tab in the middle of an import, open it, pick the data again | A clear message; the import goes on where it stopped |
+| WEB3 | The same | A Time Attack to the results, with a pad, then the keyboard | Smooth, no crackling sound, the pad rumbles; P pauses |
+| WEB4 | The same | OPTIONS, WINDOW MODE to fullscreen; reload the page, press Play, press any key | Fullscreen both times; Esc leaves it |
+| WEB5 | The same | SAVE DATA: export; clear the site's data in the browser (or use another browser), import the game data, then the save file | The file lands in the downloads; cars and times are back after the restart |
+| WEB6 | The same | Free Cam: take a photo | The photo is downloaded |
+| WEB7 | Firefox / Zen | WEB1 and WEB3 | The same; note anything slower than in Chromium |
+| WEB8 | Browser on PC | Drive for 20 minutes through different cities | No crash, no growing stutter |
+| WEB9 | Android phone on the same Wi-Fi, Chrome (`README.md`, From a phone) | `serve.py --lan --data build/packed.zip`; scan the QR code, pass the warning, Download the game data, lock the phone halfway once | The page opens, the download goes on where it stopped (press Download again if it asks), then Play |
+| WEB10 | The same | Play: Time Attack with the touch controls for a few minutes | Fullscreen, landscape, the screen stays on; note the fps (DEBUG OPTIONS), heat, sound |
+| WEB11 | Phone and PC on the same host | One: LAN, HOST A GAME. The other: LAN, tap the game; race to the results; swap who hosts | Both see each other's car move smoothly and get the same places |
+| WEB12 | The same | In a race, switch the phone's Wi-Fi off for 2 s and on again; then switch to another app for 10 s | The first: the race goes on. The second: the phone's car leaves the race |

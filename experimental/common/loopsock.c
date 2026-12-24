@@ -6,7 +6,15 @@
 
 #define SOCKS 6
 #define QUEUED 64 /* packets waiting at a port: more are lost, as a real one's are */
-typedef struct packet { struct packet *next; int n; uint16_t from; unsigned char b[]; } packet;
+typedef struct packet {
+  struct packet *next;
+  int n;
+  uint16_t from;
+#ifdef LOOP_FAR
+  uint32_t ip;
+#endif
+  unsigned char b[];
+} packet;
 static struct { int open, n; uint16_t port; packet *first, *last; } L[SOCKS];
 
 int loop_open(void) {
@@ -43,18 +51,45 @@ static void name_of(uint16_t port, struct sockaddr *a) {
 }
 int loop_name(int fd, struct sockaddr *a) { return name_of(L[fd].port, a), 0; }
 
+#ifdef LOOP_FAR
+static void far_in(void) { /* what came from the others, to the ports it is for */
+  unsigned char b[1500];
+  uint32_t ip;
+  uint16_t from, port;
+  for (int n; (n = far_recv(&ip, &from, &port, b, sizeof b)) > 0;)
+    for (int i = 0; i < SOCKS; ++i)
+      if (L[i].open && L[i].port == port && L[i].n < QUEUED) {
+        packet *p = malloc(sizeof *p + (size_t)n);
+        if (!p) return;
+        p->next = NULL, p->n = n, p->from = from, p->ip = ip;
+        memcpy(p->b, b, (size_t)n);
+        if (L[i].last) L[i].last->next = p;
+        else L[i].first = p;
+        L[i].last = p, L[i].n++;
+      }
+}
+#endif
+
 int loop_send(int fd, const void *b, size_t n, const struct sockaddr *to) {
   const struct sockaddr_in *in = (const struct sockaddr_in *)to;
   if (!L[fd].port) { /* (its first packet gives it a port, as a real one's does) */
     struct sockaddr_in any = { AF_INET };
     loop_bind(fd, (struct sockaddr *)&any);
   }
-  if (ntohl(in->sin_addr.s_addr) >> 24 != 127) return (int)n;
+  if (ntohl(in->sin_addr.s_addr) >> 24 != 127) {
+#ifdef LOOP_FAR
+    far_send(ntohl(in->sin_addr.s_addr), ntohs(in->sin_port), L[fd].port, b, (int)n);
+#endif
+    return (int)n;
+  }
   for (int i = 0; i < SOCKS; ++i)
     if (L[i].open && L[i].port == ntohs(in->sin_port) && L[i].n < QUEUED) {
       packet *p = malloc(sizeof *p + n);
       if (!p) break;
       p->next = NULL, p->n = (int)n, p->from = L[fd].port;
+#ifdef LOOP_FAR
+      p->ip = INADDR_LOOPBACK;
+#endif
       memcpy(p->b, b, n);
       if (L[i].last) L[i].last->next = p;
       else L[i].first = p;
@@ -64,6 +99,9 @@ int loop_send(int fd, const void *b, size_t n, const struct sockaddr *to) {
 }
 
 int loop_recv(int fd, void *b, size_t cap, struct sockaddr *from) {
+#ifdef LOOP_FAR
+  far_in();
+#endif
   packet *p = fd >= 0 && fd < SOCKS ? L[fd].first : NULL;
   if (!p) return errno = EAGAIN, -1;
   if (!(L[fd].first = p->next)) L[fd].last = NULL;
@@ -71,6 +109,9 @@ int loop_recv(int fd, void *b, size_t cap, struct sockaddr *from) {
   int n = p->n < (int)cap ? p->n : (int)cap;
   memcpy(b, p->b, (size_t)n);
   if (from) name_of(p->from, from);
+#ifdef LOOP_FAR
+  if (from) ((struct sockaddr_in *)from)->sin_addr.s_addr = htonl(p->ip);
+#endif
   free(p);
   return n;
 }
@@ -89,8 +130,17 @@ const char *loop_ntop(const struct in_addr *a, char *out, size_t n) {
   return out;
 }
 
-#ifdef LOOPSOCK_TEST /* gcc -DLOOPSOCK_TEST -Icommon common/loopsock.c -o /tmp/t && /tmp/t */
+#ifdef LOOPSOCK_TEST /* gcc -DLOOPSOCK_TEST [-DLOOP_FAR] -Icommon common/loopsock.c -o /tmp/t && /tmp/t */
 #include <assert.h>
+#ifdef LOOP_FAR /* (every packet sent out comes back once, from 10.73.1.2, its ports swapped) */
+static struct { int n; uint16_t port, from; unsigned char b[8]; } echo;
+void far_send(uint32_t to, uint16_t port, uint16_t from_port, const void *b, int n) { assert(to == 0x0a490102), echo.n = n, echo.port = from_port, echo.from = port, memcpy(echo.b, b, (size_t)n); }
+int far_recv(uint32_t *from, uint16_t *from_port, uint16_t *port, void *b, int cap) {
+  int n = echo.n;
+  if (n) *from = 0x0a490102, *from_port = echo.from, *port = echo.port, memcpy(b, echo.b, (size_t)n), echo.n = 0;
+  return (void)cap, n;
+}
+#endif
 int main(void) {
   struct sockaddr_in a = { AF_INET, htons(5000) }, from, b = { AF_INET, htons(5000) };
   int h = loop_open(), c = loop_open();
@@ -106,6 +156,15 @@ int main(void) {
   int n = 0;
   while (loop_recv(h, buf, 8, NULL) > 0) ++n;
   assert(n == QUEUED);
+#ifdef LOOP_FAR
+  struct sockaddr_in far_ = { AF_INET, htons(27015) };
+  loop_pton("10.73.1.2", &far_.sin_addr);
+  loop_send(c, "far", 3, (struct sockaddr *)&far_);
+  assert(loop_recv(h, buf, 8, NULL) == -1 && loop_recv(c, buf, 8, (struct sockaddr *)&from) == 3 && !memcmp(buf, "far", 3));
+  assert(!strcmp(loop_ntop(&from.sin_addr, ip, 16), "10.73.1.2") && ntohs(from.sin_port) == 27015);
+  loop_send(c, "near", 4, (struct sockaddr *)&b);
+  assert(loop_recv(h, buf, 8, (struct sockaddr *)&from) == 4 && !strcmp(loop_ntop(&from.sin_addr, ip, 16), "127.0.0.1"));
+#endif
   net_fd_close(h), assert(loop_open() == h && loop_recv(h, buf, 8, NULL) == -1);
   puts("ok");
 }
