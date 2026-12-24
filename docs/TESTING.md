@@ -295,3 +295,5 @@ Marked tested by the maintainer, 2026-12-21.
 | CO4 | Both | Drive a whole course in each city | No shaking, no road edge sinking, no black areas; sound all the way |
 | CO5 | PS3 Mini | Local Multi with two to four real pads | Every pad drives its own car, START pauses |
 | CO6 | Both | OPTIONS, INFORMATION | `1.4.1` |
+| CO7 | Real PS3 and PSP (the emulators cannot show it) | Story race and a Time Attack in Tokyo, a minute each; film the screen | Road, walls and trees keep their own textures, nothing flickers; the speed is as smooth as before |
+| CO8 | Linux with `~/ps3dev` and `~/pspdev` | Setup GUI: MICRO, tick PlayStation 3 and PSP, press build; then MINI with PlayStation 3 | City scenery is locked to none while PSP is ticked; the ISOs are in `output/lite/ps3`, `output/lite/psp` and `output/ps3`, each with a `Built` badge, and start |

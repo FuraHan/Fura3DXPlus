@@ -5,7 +5,12 @@ import os, re, sys
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 G = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen")
 os.makedirs(G, exist_ok=True)
-for f in ("rc_runtime.c", "rc_addr.h", "rc_fn.h"):
+def put(name, text):
+    """Write gen/name only if it changes: a new time on rc_runtime.h recompiles phys_rc.c, about 5 minutes."""
+    d = os.path.join(G, name)
+    if os.path.islink(d): os.remove(d)
+    if not os.path.exists(d) or open(d).read() != text: open(d, "w").write(text)
+for f in ("rc_addr.h", "rc_fn.h"):
     d = os.path.join(G, f)
     if os.path.lexists(d): os.remove(d)
     os.symlink(os.path.join(R, "src", "phys", f), d)
@@ -15,9 +20,7 @@ n1 = len(re.findall(r"memcpy\(s_, VA\(([^;]*)\), 16\);", pc))
 pc = re.sub(r"memcpy\(s_, VA\(([^;]*)\), 16\);", r"memcpy(s_, VA(\1), 16); for (int k_ = 0; k_ < 4; k_++) s_[k_] = __builtin_bswap32(s_[k_]);", pc)
 n2 = len(re.findall(r"memcpy\(VA\((\w+)\), &v_, 4\);", pc))
 pc = re.sub(r"memcpy\(VA\((\w+)\), &v_, 4\);", r"W32(\1, v_);", pc)
-dst = os.path.join(G, "phys_rc.c")
-if os.path.lexists(dst) and os.path.islink(dst): os.remove(dst)
-if not os.path.exists(dst) or open(dst).read() != pc: open(dst, "w").write(pc)
+put("phys_rc.c", pc)
 print("phys_rc.c: %d SSE operands, %d rep stosd swapped" % (n1, n2))
 h = open(os.path.join(R, "src/phys/rc_runtime.h")).read()
 rep = {
@@ -48,19 +51,17 @@ static inline void le_memcpy2(void *d, const void *s, size_t n) {
   for (size_t i = 0; i + 2 <= n; i += 2) { uint8_t a = ((const uint8_t *)s)[i], b = ((const uint8_t *)s)[i + 1]; ((uint8_t *)d)[i] = b, ((uint8_t *)d)[i + 1] = a; }
 }
 """
-open(os.path.join(G, "rc_runtime.h"), "w").write(h)
+put("rc_runtime.h", h)
 # where a physics block comes from: rsxgl.c has the graphics pool for split-screen's
-p = os.path.join(G, "rc_runtime.c")
-rc = open(p).read()
+rc = open(os.path.join(R, "src/phys/rc_runtime.c")).read()
 for old, new in (("calloc(1, RC_MEM_SIZE)", "rc_block(RC_MEM_SIZE)"), ("free(ctx->mem)", "rc_block_free(ctx->mem)")):
     assert rc.count(old) == 1, old
     rc = rc.replace(old, new)
 rc = rc.replace('int rc_load_image(', '__attribute__((weak)) void *rc_block(size_t n) { return calloc(1, n); }\n__attribute__((weak)) void rc_block_free(void *p) { free(p); }\n\nint rc_load_image(', 1)
-if os.path.islink(p): os.remove(p)
-open(p, "w").write(rc)
+put("rc_runtime.c", rc)
 cm = open(os.path.join(R, "src/cmapphys.c")).read()
 assert "VA(" not in cm # (no raw copies to turn round)
-open(os.path.join(G, "cmapphys.c"), "w").write(cm.replace('#include "phys/rc_runtime.h"', '#include "rc_runtime.h"'))
+put("cmapphys.c", cm.replace('#include "phys/rc_runtime.h"', '#include "rc_runtime.h"'))
 skip = ("title_log", "data", "CAR_LINK_PACKET")  # (blocks passed on in the guest's own bytes)
 raw = re.compile(r"memcpy\(([^;]*?), ((?:packet|run|areas) \+ |run, |s \+ (?:OFF|0x))")  # (link packets and recorded runs: the guest's bytes in host memory)
 half = ("0x210", "&type")  # (16-bit fields)
@@ -77,5 +78,5 @@ for ln in open(os.path.join(R, "src/car.c")).read().split("\n"):
     ln = ln.replace("const float *b = (const float *)VA(P.cam);", "float b[16]; le_memcpy(b, VA(P.cam), sizeof b);")
     out.append(ln)
 c = "\n".join(out).replace('#include "phys/rc_runtime.h"', '#include "rc_runtime.h"')
-open(os.path.join(G, "car.c"), "w").write(c)
+put("car.c", c)
 print("gen/ ready; car.c memcpy sites swapped:", c.count("le_memcpy("))

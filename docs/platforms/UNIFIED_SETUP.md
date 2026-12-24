@@ -36,6 +36,7 @@ output/                           (gitignored)
 | Interactive menu (Linux / macOS / Windows) | `./setup.sh`, `setup.bat`, or `python3 setup.py` |
 | Convert / update shared `output/data/` only | `python3 setup.py --mode data <arcade_dump> [--gemballa <jp_dump>]` |
 | Rebuild platform binaries reusing `output/data/` | `python3 setup.py --mode build --platforms linux,switch,android` |
+| Mini / Micro, also as PS3 / PSP ISOs (Linux; [`PS3_PSP.md`](PS3_PSP.md)) | `python3 setup.py --mode build --edition micro --platforms android,ps3,psp` |
 | Do both data + build | `python3 setup.py --mode both <arcade_dump> --platforms linux,switch` |
 | Download / verify portable toolchains only | `python3 setup.py --mode tools [--platforms windows,switch,android]` |
 | Set or reset custom Switch icon | `python3 setup.py --icon <image.png\|jpg\|webp\|default>` |

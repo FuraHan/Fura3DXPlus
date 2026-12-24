@@ -26,7 +26,7 @@ $(S)/phys/phys_rc.c: ../src/phys/phys_rc.c
 $(B)/PARAM.SFO: psp/console.mk
 	mksfoex -d MEMSIZE=1 'Fura3DXPlus Micro' $@
 $(B)/ICON0.PNG: common/icon.py
-	../.super3dx/venv/bin/python $< 144 80 $@ MICRO
+	$(PYTHON) $< 144 80 $@ MICRO
 $(B)/EBOOT.PBP: $(O) $(B)/PARAM.SFO $(B)/ICON0.PNG
 	$(CC) -o $(B)/game.elf $(WRAP) $(O) -Wl,--wrap=rename -Wl,--gc-sections -Wl,-Map,$(B)/game.map -specs=$(K)/lib/prxspecs -Wl,-q,-T$(K)/lib/linkfile.prx -Wl,-zmax-page-size=128 -L$(PSPDEV)/psp/lib -L$(K)/lib $(K)/lib/prxexports.o -lpspgu -lpspge -lpspdisplay -lpspctrl -lpspaudio -lpsppower -lpspfpu -lpspdmac -lpsprtc -lm
 	psp-fixup-imports $(B)/game.elf

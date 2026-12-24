@@ -2,6 +2,7 @@
 C ?= ps3
 # the edition: micro (Lite's code) or mini (Full's: local multi, NPC versus, free roam; PS3 only)
 ED ?= micro
+PYTHON ?= ../.super3dx/venv/bin/python
 # the arcade x87 maths: double is bit-exact; float (PSP: no doubles in its FPU) gave the same 900 frames in linux/probe_f
 FPT ?= $(if $(filter psp,$(C)),float,double)
 SRC = anm app bind car cardkey ffb ghost haptic hud lights lobby menu net stun vs_host pose render savedata sound spark stagefx tarank title trail

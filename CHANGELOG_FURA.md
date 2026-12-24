@@ -5,6 +5,14 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## Unreleased
+
+- **PS3:** the wrong, flickering textures seen on a real console should be gone (the graphics chip kept old textures and vertices in its cache). Not yet confirmed on a console.
+- **PSP:** the game waits for the graphics chip before it reuses memory, against the same kind of fault.
+- **Setup GUI and `setup.py`:** build the PS3 (Mini, Micro) and PSP (Micro) ISOs, on Linux.
+
+---
+
 ## v1.4.1 (2026-12-24)
 
 ### PlayStation 3 and PSP ports (experimental)

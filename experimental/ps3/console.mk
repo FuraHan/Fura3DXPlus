@@ -27,9 +27,11 @@ $(B)/rc_runtime.o: ps3/gen/rc_runtime.c
 	$(CC) $(CFLAGS) -c $< -o $@
 $(B)/car.o $(B)/cmapphys.o: $(B)/%.o: ps3/gen/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
-$(B)/blit.%po: ps3/blit.%cg
+# (in ps3/build for both editions: shaders.S names them there)
+ps3/build/blit.%po: ps3/blit.%cg
+	mkdir -p ps3/build
 	rsx-cgc -quiet -profile rsx_$*p -bin -o $@ $< </dev/null
-$(B)/shaders.o: ps3/shaders.S ps3/shaders/shaders.bin $(B)/blit.vpo $(B)/blit.fpo
+$(B)/shaders.o: ps3/shaders.S ps3/shaders/shaders.bin ps3/build/blit.vpo ps3/build/blit.fpo
 	$(CC) -c $< -o $@
 $(B)/EBOOT.BIN: $(O)
 	$(CC) -o $(B)/game.elf $(O) -Wl,--wrap=rename -Wl,--gc-sections -Wl,-Map,$(B)/game.map -L$(PS3DEV)/ppu/lib -lrsx -lgcm_sys -lsysgame -lsysutil -lio -laudio -lsysmodule -lm -lrt -lsysbase -llv2
@@ -39,7 +41,7 @@ CID = UP0001-$(APPID)_00-0000000000000000
 stage: $(B)/EBOOT.BIN
 	mkdir -p $(B)/pkg/USRDIR && ln -sfn $(CURDIR)/ps3/data $(B)/pkg/USRDIR/data
 	make_self_npdrm $(B)/game.s.elf $(B)/pkg/USRDIR/EBOOT.BIN $(CID) > /dev/null
-	../.super3dx/venv/bin/python common/icon.py 320 176 $(B)/pkg/ICON0.PNG $(lastword $(shell echo $(ED) | tr a-z A-Z)) 2>/dev/null
+	$(PYTHON) common/icon.py 320 176 $(B)/pkg/ICON0.PNG $(lastword $(shell echo $(ED) | tr a-z A-Z)) 2>/dev/null
 	sfo --title "$(NAME)" --appid $(APPID) -f $(PS3DEV)/bin/sfo.xml $(B)/pkg/PARAM.SFO
 pkg: stage
 	python3 ../tools/leftovers.py $(B)/pkg

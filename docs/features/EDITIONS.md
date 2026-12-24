@@ -126,7 +126,7 @@ cp target/release/Fura3DXPlus-Setup output/Fura3DXPlus-Setup
 
 Once present in `./`, `output/`, or `target/release/`, running `./setup.sh` (Linux/macOS) or double-clicking `setup.bat` (Windows) launches the GUI automatically; pass `--cli` or any `--mode` arguments to run in terminal mode.
 
-With **MINI** or **MICRO** selected only Android is offered, with scenery, music, car texture, video, night city and Ghost Battle choices passed to `setup.py`.
+With **MINI** or **MICRO** selected the platforms are Android, **PlayStation 3** and (Micro only) **PSP**, with scenery, music, car texture, video, night city and Ghost Battle choices passed to `setup.py`. PS3 and PSP come out as an ISO, build on Linux only, and need their toolchains installed by hand ([`PS3_PSP.md`](../platforms/PS3_PSP.md)); `Check Tools` lists what is missing. The PSP has no memory for city buildings, so ticking it sets the scenery to none.
 
 ## 5. Packed formats
 

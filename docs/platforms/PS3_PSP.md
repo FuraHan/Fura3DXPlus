@@ -1,6 +1,6 @@
 # PlayStation 3 and PSP ports
 
-**Status:** experimental (`v1.4.1`). Every mode was run by script in the RPCS3 and PPSSPP emulators. **Nobody has run either on a real console yet.**
+**Status:** experimental (`v1.4.1`). Every mode was run by script in the RPCS3 and PPSSPP emulators. On a real PS3 `v1.4.1` starts and races, but the road and walls flicker between wrong textures; a fix is in the source, not yet confirmed on a console. Nobody has run the PSP one on a real console yet.
 
 | | PS3 | PSP |
 |---|---|---|
@@ -15,11 +15,19 @@ Linux only. You need your own converted data (`output/data/` and Mini's copy fro
 - **PS3:** [ps3toolchain](https://github.com/ps3dev/ps3toolchain) with PSL1GHT in `~/ps3dev` (PPU compiler, `rsx-cgc`, `fself`, `sfo`, `pkg`), and `makeps3iso` from [ps3iso-utils](https://github.com/bucanero/ps3iso-utils) in `~/ps3dev/bin`.
 - **PSP:** [pspdev](https://github.com/pspdev/pspdev) in `~/pspdev`, and `xorriso`.
 
+**Setup GUI:** pick MINI or MICRO, tick PlayStation 3 or PSP, press build. The same from a terminal:
+```bash
+python3 setup.py --mode build --edition micro --platforms ps3,psp   # output/lite/ps3/, output/lite/psp/
+python3 setup.py --mode build --edition mini --platforms ps3        # output/ps3/
+```
+The first PS3 build of each edition takes over 5 minutes (the physics code is one big file).
+
+By hand:
 ```bash
 cd experimental
 common/sync.sh ps3 && python3 ps3/mkpatched.py      # src/ with the port's patch; the physics code for a big-endian processor
 python3 common/consoledata.py ps3                   # the data
-make -s -j8 C=ps3 && make C=ps3 iso                 # Micro (Mini needs it built first)
+make -s -j8 C=ps3 && make C=ps3 iso                 # Micro
 make -s -j8 C=ps3 ED=mini && make C=ps3 ED=mini iso
 
 common/sync.sh psp && python3 common/consoledata.py psp
