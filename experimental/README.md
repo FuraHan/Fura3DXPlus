@@ -84,4 +84,8 @@ PSP notes:
 - The GE drops a triangle with a corner outside its 4096 pixels: `guard()` in `gugl.c` cuts those at the edge on the CPU.
 - No render targets: blur, mirror, wet road and real reflections are off. Stage effects, the course miniatures and the aura are left out of the data.
 
-Not tested: real hardware (the PS3 drawing code was read for what RPCS3 forgives, nothing found; it uses no tiled memory or Z-cull, so its speed there is unknown), a pad by hand, RPCS3's own `.pkg` installer (the package was unpacked with the SDK tool, compared file by file and booted), Local Multi with real pads, LAN and online, PS3 blur and mirror.
+Real hardware (the emulators draw in step, so neither bug can show there; testers' videos go in `hwtests/`, local only):
+- **PS3, v1.4.1, 2026-12-24:** road and walls wore another draw's texture, other ones every frame; HUD, cars and places right. A real RSX lets a new texture overtake the draws before it. In a race about 265 draws a frame change only the texture, all by `rsxDrawIndexArray`, which sends the pipeline one invalidate; the HUD's go by `rsxDrawVertexArray`, which sends three. `rsxgl.c` now sends the rest before every indexed draw, and flushes the texture cache with each new texture (Mesa's nv30 driver does both). **Not yet seen fixed on a console.** If a tester says it is slower but right, try without the texture flush first.
+- **PSP, found by reading:** textures and buffers were freed and written while the GE could still read them, 3 to 11 times in 300 frames of a race. `settle()` in `gugl.c` waits first. PSPSDK flushes the texture cache with every `sceGuTexImage`, so the PS3's bug is not there.
+
+Not tested: real hardware beyond the above (the PS3 code uses no tiled memory or Z-cull, so its speed there is unknown), a pad by hand, RPCS3's own `.pkg` installer (the package was unpacked with the SDK tool, compared file by file and booted), Local Multi with real pads, LAN and online, PS3 blur and mirror.

@@ -293,6 +293,7 @@ static void texture(int unit, const glc_tex *t) {
   if (!t || !t->be.mem) t = &NONE;
   if (UNIT[unit].id == t->id && UNIT[unit].rev == t->rev && UNIT[unit].off == t->be.off) return; /* (the offset: an id is used again) */
   UNIT[unit].id = t->id, UNIT[unit].rev = t->rev, UNIT[unit].off = t->be.off;
+  rsxInvalidateTextureCache(C, GCM_INVALIDATE_TEXTURE); /* (with every new texture, as Mesa's driver for this chip) */
   int lin = linear(t), mip = !lin && t->levels > 1 && t->min != GL_LINEAR && t->min != GL_NEAREST;
   int l2 = 32 - __builtin_clz((unsigned)(t->w > t->h ? t->w : t->h));
   gcmTexture g;
@@ -401,6 +402,9 @@ void be_draw(GLenum mode, int first, int count, const uint16_t *idx, glc_buf *eb
     arrays(0, hi + 1);
   } else if (GLC.dirty & D_ATTR) arrays(0, 0);
   GLC.dirty = cl ? D_ATTR : 0;
+  /* A real RSX lets a new texture overtake the draws before it: the city wore its neighbours' textures (RPCS3 draws in step and never shows it).
+   * rsxDrawVertexArray sends the pipeline three invalidates, rsxDrawIndexArray one: the rest are sent here */
+  rsxInvalidateVertexCache(C);
   if (idx) {
     uint32_t off;
     uint8_t *m = ring((uint32_t)count * 2, 16, &off);

@@ -89,8 +89,12 @@ void be_tex_alloc(glc_tex *t) {
   t->be.mem = memalign(16, n), t->be.size = t->be.mem ? n : 0;
   if (t->be.mem) memset(t->be.mem, 0, n);
 }
-/* shortcut: freed at once; the GE may still be drawing with it on a real PSP (PPSSPP draws in step) */
-void be_tex_free(glc_tex *t) { if (t->be.mem != NOTHING) free(t->be.mem); t->be.mem = NULL; }
+/* A real GE draws while the CPU goes on (PPSSPP draws in step): what this frame has drawn is waited for before memory it may read is freed or written */
+static int BUSY; /* something was drawn since the GE was last waited for */
+static void start(void) { BUSY = 0, sceGuStart(GU_DIRECT, LIST); }
+static void kick(void) { sceGuFinish(), sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE), start(); }
+static void settle(void) { if (BUSY) kick(); }
+void be_tex_free(glc_tex *t) { if (t->be.mem && t->be.mem != NOTHING) settle(); if (t->be.mem != NOTHING) free(t->be.mem); t->be.mem = NULL; }
 
 /* a pixel of GL's as the GE has it (red in the low bits) */
 static uint32_t pixel(const uint8_t *s, int x, GLenum fmt, GLenum type) {
@@ -143,6 +147,7 @@ void be_tex_level(glc_tex *t, int face, int level, int w, int h, GLenum fmt, GLe
   int drop = (int)t->be.pitch, l = level - drop;
   (void)face;
   if (t->be.mem == NOTHING) return;
+  settle();
   if (dxt(t)) { /* the blocks' halves the other way round */
     if (l < 0) return;
     uint32_t *o = (uint32_t *)((uint8_t *)t->be.mem + level_at(t, l));
@@ -162,6 +167,7 @@ void be_tex_level(glc_tex *t, int face, int level, int w, int h, GLenum fmt, GLe
 }
 void be_tex_sub(glc_tex *t, int x, int y, int w, int h, GLenum fmt, GLenum type, const void *px) {
   if (dxt(t) || t->be.mem == NOTHING) return;
+  settle();
   put(t, 0, (int)t->be.pitch, x, y, w, h, fmt, type, px);
   sceKernelDcacheWritebackRange(t->be.mem, t->be.size);
 }
@@ -170,8 +176,9 @@ void be_depth_alloc(glc_tex *t) { (void)t; }
 
 /* ---- buffers ---- */
 void be_buf_alloc(glc_buf *b) { b->mem = memalign(16, b->size + 16), b->off = 0; }
-void be_buf_free(glc_buf *b) { free(b->mem); b->mem = NULL; }
+void be_buf_free(glc_buf *b) { if (b->mem) settle(); free(b->mem); b->mem = NULL; }
 void be_buf_write(glc_buf *b, uint32_t off, uint32_t n, const void *p) {
+  settle();
   memcpy((uint8_t *)b->mem + off, p, n);
   sceKernelDcacheWritebackRange((uint8_t *)b->mem + off, n);
 }
@@ -180,8 +187,6 @@ const float *glc_pack;
 int glc_soft;
 
 /* ---- the command list ---- */
-static void start(void) { sceGuStart(GU_DIRECT, LIST); }
-static void kick(void) { sceGuFinish(), sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE), start(); }
 static void *room(uint32_t n) { /* memory in the list, for this draw */
   if ((uint32_t)sceGuCheckList() + n + 4096 > LIST_BYTES) {
     if (n + 8192 > LIST_BYTES) return NULL;
@@ -487,6 +492,7 @@ void be_draw(GLenum mode, int first, int count, const uint16_t *idx, glc_buf *eb
   const prog *b = GLC.prog->be;
   if (b->kind == SKIP || GLC.fb) return;
   room(0);
+  BUSY = 1;
   if (GLC.dirty & (D_ALL & ~(D_PROG | D_TEX | D_ATTR))) flush_state();
   if (GLC.dirty & (D_PROG | D_TEX) || GLC.prog->vdirty || GLC.prog->fdirty) recipe(b), GLC.prog->vdirty = GLC.prog->fdirty = 0;
   GLC.dirty = 0;
@@ -572,6 +578,7 @@ int glc_create(int w, int h) {
   if (getenv("MT3DX_SHOT")) SHOT = malloc(SW * SH * 4);
   LIST = memalign(16, LIST_BYTES);
   if (!LIST) return -1;
+  sceKernelDcacheWritebackInvalidateRange(LIST, LIST_BYTES); /* (written past the cache from here on: no old line may land on it) */
   sceGuInit();
   start();
   sceGuDrawBuffer(GU_PSM_8888, (void *)0, 512), sceGuDispBuffer(SW, SH, (void *)FB_BYTES, 512), sceGuDepthBuffer((void *)(FB_BYTES * 2), 512);
