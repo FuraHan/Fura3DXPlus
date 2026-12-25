@@ -433,7 +433,7 @@ static void script_check(double t) {
     if (st[i].act >= 0) {
       fprintf(stderr, "script step %d: action %d on screen %d at %.1f s\n", i, st[i].act, s, t);
       if (st[i].act == 7) app_key(APP_KEY_PAUSE, 1), app_key(APP_KEY_PAUSE, 0);
-      else if (st[i].act == 8) app_input(BIND_KEY, st[i].key, 1, 0), app_input(BIND_KEY, st[i].key, 0, 0);
+      else if (st[i].act == 8) app_input_p(0, BIND_KEY, st[i].key, 1, 0), app_input_p(0, BIND_KEY, st[i].key, 0, 0); /* (as 1P: the local modes' menus too) */
       else app_menu_action(st[i].act);
       last = t;
       if (st[i].repeat) phase = 2;
@@ -1928,24 +1928,34 @@ int main(int argc, char **argv) {
         SDL_PushEvent(&ev);
         break;
       }
-      /* MT3DX_DRAG="<s>:<x>,<y>,<x2>,<y2>;...": a left-button drag (a swipe) from one place to the other at those seconds, window pixels */
-      static int di;
+      /* MT3DX_DRAG="<s>:<x>,<y>,<x2>,<y2>[,<ms>];...": a left-button drag (a swipe) from one place to the other at those seconds, window pixels; it takes
+       * that many ms (a flick, a slow drag), or all of it in one frame. One after the other */
+      static int di, down;
+      static double moved;
       s = getenv("MT3DX_DRAG");
       for (int k = 0; s && *s; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL, ++k) {
         double at;
-        int x0, y0, x1, y1;
-        if (k < di || sscanf(s, "%lf:%d,%d,%d,%d", &at, &x0, &y0, &x1, &y1) < 5 || t < at) continue;
-        di = k + 1;
+        int x0, y0, x1, y1, ms = 0;
+        if (k < di || sscanf(s, "%lf:%d,%d,%d,%d,%d", &at, &x0, &y0, &x1, &y1, &ms) < 5 || t < at) continue;
+        const double part = ms > 0 && t < at + 0.001 * ms ? (t - at) / (0.001 * ms) : 1.0;
         SDL_Event ev = { 0 };
-        ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = SDL_BUTTON_LEFT, ev.button.x = x0, ev.button.y = y0;
-        SDL_PushEvent(&ev);
-        for (int j = 1; j <= 10; ++j) {
+        if (!down) {
+          ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = SDL_BUTTON_LEFT, ev.button.x = x0, ev.button.y = y0;
+          SDL_PushEvent(&ev);
+          down = 1;
+        }
+        if (part < 1.0 && t < moved + 0.008) break; /* (a move each 8 ms: the queue is short) */
+        moved = t;
+        for (int j = ms > 0 ? 10 : 1; j <= 10; ++j) {
           SDL_Event mv = { 0 };
-          mv.type = SDL_MOUSEMOTION, mv.motion.x = x0 + (x1 - x0) * j / 10, mv.motion.y = y0 + (y1 - y0) * j / 10;
+          const double f = ms > 0 ? part : j / 10.0;
+          mv.type = SDL_MOUSEMOTION, mv.motion.x = x0 + (int)((x1 - x0) * f), mv.motion.y = y0 + (int)((y1 - y0) * f);
           SDL_PushEvent(&mv);
         }
-        ev.type = SDL_MOUSEBUTTONUP, ev.button.x = x1, ev.button.y = y1;
+        if (part < 1.0) break;
+        ev.type = SDL_MOUSEBUTTONUP, ev.button.button = SDL_BUTTON_LEFT, ev.button.x = x1, ev.button.y = y1;
         SDL_PushEvent(&ev);
+        down = 0, di = k + 1;
         break;
       }
       /* MT3DX_KEYS="<s>:<key name>;..." presses and lets go of that keyboard key (SDL_GetKeyFromName: Return, Left, Delete, Escape, A ...)

@@ -2792,32 +2792,123 @@ static const char *const MIP_NAME[4] = { "SOFT", "NORMAL", "SHARP", "SHARPER" };
 static const float MIP_BIAS[4] = { 0.0f, -1.0f, -2.0f, -3.0f };
 float menu_mip_bias(const menu_state *m) { return MIP_BIAS[m->mip >= 0 && m->mip < 4 ? m->mip : 2]; }
 
-#define OPTL_Y0 118.0f /* (640 x 480) the first row's middle */
+#define OPTL_TOP 104.0f /* (640 x 480) the first row's top edge */
 #define OPTL_X_ON 330.0f
 #define OPTL_GAP 10.0f
-#define OPTL_DY 28.0f /* the options' rows (25 with more than 9 of them, so the last still clears the note); the debug options' are further apart */
-static float optl_dy(int n) { (void)n; return OPTL_DY; } /* (the rows stay full size: a longer list scrolls, optl_window) */
-/* A list at OPTL_DY with more rows than fit above the note shows OPTL_SHOWN of them, from the first the window has: the window moves only when the
- * chosen row would leave it (the rows a tap or click finds are the ones shown), and a bar at the right shows where it is. */
-#define OPTL_SHOWN 8 /* (room above and below for the arrows that say there is more) */
-static int optl_first;
-/* a swipe moved the window (optl_swipe): it stays there, the selection out of it, until the selection or the list changes or another screen opens */
-static int optl_hold, optl_hold_sel, optl_hold_n;
-static int optl_window(int n, int sel, float dy, int follow) {
-  if (dy != OPTL_DY || n <= OPTL_SHOWN) return optl_first = 0;
-  if (optl_hold && follow) {
-    if (optl_hold == 1) optl_hold = 2, optl_hold_sel = sel, optl_hold_n = n; /* (the first frame after the swipe: what it was over) */
-    else if (sel != optl_hold_sel || n != optl_hold_n) optl_hold = 0;
-  }
-  if (follow && !optl_hold && sel >= 0 && sel < n) {
-    if (sel < optl_first) optl_first = sel;
-    if (sel >= optl_first + OPTL_SHOWN) optl_first = sel - OPTL_SHOWN + 1;
-  }
-  if (optl_first > n - OPTL_SHOWN) optl_first = n - OPTL_SHOWN;
-  if (optl_first < 0) optl_first = 0;
-  return optl_first;
-}
+#define OPTL_DY 28.0f /* the options' rows; the debug options' are further apart */
 #define OPTL_DY_DEBUG 36.0f
+#define OPTL_DY_TOUCH 40.0f /* every list's with the touch HUD: a finger's height on a phone */
+#define OPTL_MAX 18
+/* The list on screen (optl_list_of). One longer than the room above the note scrolls in a window: it follows the finger and glides on (optl_tick),
+ * with the pad or the keys it eases to the chosen row, and a bar at the right shows where it is. */
+enum { FG_LIST = 1, FG_PILL, FG_CARDS }; /* (menu_state.fg.kind: what the finger came down on) */
+typedef struct {
+  orow r[OPTL_MAX];
+  int n, *sel;
+  int start;             /* the last row is the START pill in the bottom bar, not a row of the list */
+  float dy, foot;        /* a row's height, and that of what the screen draws under the rows (it scrolls with them) */
+  float room;            /* the height it may take (0: down to the note) */
+  float top, h, max;     /* the window, and how far the list scrolls */
+} optl_list;
+static int optl_list_of(menu_state *m, optl_list *l);
+static int optl_big(void) { return hud_style() == HUD_STYLE_TOUCH; }
+static float optl_off, optl_vel, optl_seen; /* the list's top edge over the window's, its glide (a step), and where it was the step before */
+static int optl_snap;                       /* a screen just opened: straight to the chosen row */
+/* a swipe moved the list: it stays there, the selection out of it, until the selection or the list changes or another screen opens */
+static int optl_hold, optl_hold_sel, optl_hold_n;
+static int optl_rows(const optl_list *l) { return l->n - l->start; }
+/* the window for its rows: a list that fits shows whole */
+static void optl_fit(optl_list *l) {
+  const int big = optl_big();
+  if (big) l->dy = OPTL_DY_TOUCH;
+  if (l->top <= 0.0f) l->top = OPTL_TOP;
+  const float all = l->dy * (float)optl_rows(l) + l->foot;
+  const float room = l->room > 0.0f ? l->room : big ? 250.0f : 264.0f;
+  l->h = all <= room ? all : big ? 240.0f : 224.0f;
+  l->max = all - l->h;
+}
+static float optl_clamp(const optl_list *l, float off) { return off < 0.0f ? 0.0f : off > l->max ? l->max : off; }
+/* where the list has to be for the chosen row to show */
+static float optl_target(const optl_list *l, float off) {
+  const int sel = *l->sel, rows = optl_rows(l);
+  if (sel >= 0 && sel < rows) {
+    const float y = l->dy * (float)sel;
+    if (y + l->dy > off + l->h) off = y + l->dy - l->h;
+    if (sel == rows - 1) off = fmaxf(off, l->max); /* (the last row: what is under the list too) */
+    if (y < off) off = y;
+  }
+  return optl_clamp(l, off);
+}
+/* one step (1/60 s) of the list's scroll */
+static void optl_tick(menu_state *m) {
+  optl_list l;
+  if (!optl_list_of(m, &l)) return;
+  if (m->fg.on && m->fg.kind == FG_LIST) {
+    optl_vel = m->fg.moved ? 0.4f * optl_vel + 0.6f * (optl_off - optl_seen) : 0.0f;
+  } else if (optl_vel != 0.0f) {
+    optl_off += optl_vel;
+    optl_vel *= 0.95f;
+    if (fabsf(optl_vel) < 0.1f) optl_vel = 0.0f;
+  }
+  if (optl_hold && (*l.sel != optl_hold_sel || l.n != optl_hold_n)) optl_hold = 0, optl_vel = 0.0f;
+  if (!optl_hold) {
+    const float to = optl_target(&l, optl_off);
+    optl_off = optl_snap || fabsf(to - optl_off) < 0.5f ? to : optl_off + 0.3f * (to - optl_off);
+  }
+  const float at = optl_clamp(&l, optl_off);
+  if (at != optl_off) optl_off = at, optl_vel = 0.0f;
+  optl_seen = optl_off;
+  optl_snap = 0;
+}
+/* the row at y (640 x 480) in the window, or -1 */
+static int optl_at(const optl_list *l, float y) {
+  if (y < l->top || y >= l->top + l->h) return -1;
+  const int row = (int)floorf((y - l->top + optl_off) / l->dy);
+  return row >= 0 && row < optl_rows(l) ? row : -1;
+}
+
+/* ---- the bottom bar's pills: buttons a screen has beside its cards or list. Up, down and VIEW highlight one, A presses it; a tap presses it at once ---- */
+enum { PILL_FREE = 1, PILL_ROAM, PILL_TA_TRAFFIC, PILL_COURSES, PILL_ROAM_TRAFFIC, PILL_MAPS, PILL_SPAWN, PILL_FR_TRAFFIC, PILL_TIME, PILL_STOCK, PILL_START };
+typedef struct {
+  int id, dir;    /* dir: the arrow on it, the way that reaches it from the cards (-1 up, 1 down, 0 none) */
+  int lit, view;  /* lit: its setting is on; view: the VIEW button highlights it */
+  const float *r; /* x, y, w, h (640 x 480) */
+  char name[48];
+} pill;
+#define PILLS_MAX 4
+static int pills(const menu_state *m, pill p[PILLS_MAX]);
+static int pill_at(const menu_state *m, float x, float y, pill *out);
+/* a text's size: px, or what makes it w wide */
+static float fit_px(const char *s, float px, float w) {
+  const float one = hud_ui_text_width(s, 1.0f);
+  return one * px > w ? w / one : px;
+}
+static void draw_pill(const menu_state *m, const pill *p, int on) {
+  const float k = 1.6f, x = p->r[0] * k, y = p->r[1] * k, w = p->r[2] * k, h = p->r[3] * k, mid = y + 0.5f * h;
+  const int dir = optl_big() ? 0 : p->dir;
+  pill at;
+  const int held = m->fg.on && m->fg.kind == FG_PILL && !m->fg.moved && pill_at(m, m->fg.x0, m->fg.y0, &at) && at.id == p->id;
+  hud_ui_button(x, y, w, h, held);
+  if (on && !held) { /* highlighted: the lists' brown chip with the orange bar and underline */
+    hud_ui_rect(x, y, w, h, 0.35f, 0.15f, 0.0f, 0.9f);
+    hud_ui_rect(x, y, 5.0f, h, 1.0f, 0.42f, 0.05f, 1.0f);
+    hud_ui_rect(x, y + h - 3.0f, w, 3.0f, 1.0f, 0.42f, 0.05f, 1.0f);
+  }
+  const float in = dir ? 24.0f : 0.0f, px = fit_px(p->name, 3.0f, w - in - 16.0f);
+  hud_ui_text(p->name, x + in + 0.5f * (w - in) - 0.5f * hud_ui_text_width(p->name, px), mid - 3.5f * px, px, 1, p->lit ? 0.8f : 1, p->lit ? 0.3f : 1, 1);
+  if (dir) {
+    const float ax = x + 19.0f, d = (float)dir;
+    hud_ui_tri(ax, mid + 7.0f * d, ax - 8.0f, mid - 6.0f * d, ax + 8.0f, mid - 6.0f * d, 1.0f, 0.55f, 0.15f, 1);
+  }
+}
+static void draw_pills(const menu_state *m, float screen_w, float screen_h) {
+  pill p[PILLS_MAX];
+  const int n = pills(m, p);
+  if (!n) return;
+  hud_ui_begin(screen_w, screen_h);
+  for (int i = 0; i < n; ++i) draw_pill(m, &p[i], m->pill == i + 1);
+  hud_ui_end();
+}
 
 /* a choice of several (TEXTURES, a percentage, a named step): one box with the value's name in it and an arrow at each end, not LESS / MORE chips */
 #define IS_MULTI(r) ((r)->kind == OK_MIP || (r)->kind == OK_PCT || (r)->kind == OK_STEP)
@@ -2825,12 +2916,14 @@ static int optl_window(int n, int sel, float dy, int follow) {
 static int optl_max(const orow *r) { return r->kind == OK_MIP ? 3 : r->kind == OK_PCT ? 10 : r->max; }
 
 /* a row's chip c: its left edge and width (a choice of several: the box's left half one less, its right half one more) */
+static float optl_multi_w(void) { return optl_big() ? 250.0f : OPTL_MULTI_W; }
 static void optl_chip(const orow *r, int c, float *x, float *w) {
   if (IS_MULTI(r)) {
-    *w = 0.5f * OPTL_MULTI_W, *x = OPTL_X_ON + 0.5f * OPTL_MULTI_W * (float)c;
+    *w = 0.5f * optl_multi_w(), *x = OPTL_X_ON + 0.5f * optl_multi_w() * (float)c;
     return;
   }
   float w0 = IS_RES(r) ? 112.0f : IS_SUB(r) ? 110.0f : 70.0f;
+  if (optl_big()) w0 = IS_RES(r) || IS_SUB(r) ? 120.0f : 90.0f;
   *w = w0, *x = OPTL_X_ON + (w0 + OPTL_GAP) * (float)c;
 }
 
@@ -2971,7 +3064,7 @@ static int debug_rows(menu_state *m, orow r[8]) {
 
 /* chip c of a row chosen (not for the sub-menu's button) */
 static void optl_chip_set(menu_state *m, const orow *r, int c) {
-  if (IS_SUB(r) || !r->v) return;
+  if (IS_SUB(r) || !r->v || (r->kind == OK_STEP && !r->max)) return; /* (a step of nothing: a line that only tells) */
   if (r->kind == OK_PCT) { /* (the vibration's tenths: the left chip one less, the right one more) */
     int to = *r->v + (c == 0 ? -1 : 1);
     if (to < 0 || to > 10) {
@@ -3016,7 +3109,8 @@ static int optl_step(menu_state *m, const orow *rows, int n, int *sel, const men
   if (in->tab >= 0) return IS_SUB(r) ? 1 : (optl_chip_set(m, r, in->tab), 0);
   if (in->dy) {
     int to = *sel + in->dy;
-    if (to >= 0 && to < n) snd_menu(SND_CURSOR), *sel = to;
+    if (!in->rep) to = (to + n) % n; /* (round from the last row to the first and back, on a fresh press) */
+    if (to >= 0 && to < n && to != *sel) snd_menu(SND_CURSOR), *sel = to;
     return 0;
   }
   if (in->dx) {
@@ -3025,9 +3119,11 @@ static int optl_step(menu_state *m, const orow *rows, int n, int *sel, const men
   }
   if (in->ok) {
     if (IS_SUB(r)) return 1;
+    if (r->kind == OK_STEP && !r->max) return 0;
     if (r->kind == OK_STEP) *r->v = (*r->v + 1) % (r->max + 1), m->garage_changed = 1, snd_menu(SND_CURSOR);
     else if (r->kind == OK_MIP) m->mip = (m->mip + 1) % 4, m->garage_changed = 1, snd_menu(SND_CURSOR);
-    else if (r->kind == OK_PCT) *r->v = (*r->v + 1) % 11, m->garage_changed = 1, snd_menu(SND_CURSOR);    else optl_chip_set(m, r, IS_RES(r) ? !*r->v : (*r->v ? 1 : 0));
+    else if (r->kind == OK_PCT) *r->v = (*r->v + 1) % 11, m->garage_changed = 1, snd_menu(SND_CURSOR);
+    else optl_chip_set(m, r, IS_RES(r) ? !*r->v : (*r->v ? 1 : 0));
   }
   return 0;
 }
@@ -3035,74 +3131,134 @@ static int optl_step(menu_state *m, const orow *rows, int n, int *sel, const men
 /* a tap: the row (select) and the chip on it (tab); tapping the label of an already-focused row toggles/steps it */
 static void have_enter(menu_state *m);
 
-static void optl_pointer(const menu_state *m, menu_in *in, const orow *rows, int n, float dy, int cur_sel) {
-  float x = m->tap_x, y = m->tap_y;
-  const int first = optl_window(n, -1, dy, 0), shown = n - first < OPTL_SHOWN || dy != OPTL_DY ? n - first : OPTL_SHOWN;
-  int at = (int)floorf((y - (OPTL_Y0 - 0.5f * dy)) / dy);
-  if (at < 0 || at >= shown) return;
-  int row = first + at;
-  y += dy * (float)first; /* (as if the list were drawn from its first row: the chips' test below) */
+static void optl_pointer(const menu_state *m, menu_in *in) {
+  optl_list l;
+  if (!optl_list_of((menu_state *)m, &l)) return;
+  const float x = m->tap_x, y = m->tap_y;
+  pill p;
+  if (l.start && pill_at(m, x, y, &p)) {
+    in->select = l.n - 1, in->tab = 0;
+    return;
+  }
+  const int row = optl_at(&l, y);
+  if (row < 0) return;
   in->select = row;
-  if (IS_SUB(&rows[row])) {
+  if (IS_SUB(&l.r[row])) {
     in->tab = 0;
     return;
   }
-  float half_hit = dy > 28.0f ? 14.0f : 0.5f * dy;
   for (int c = 0; c < 2; ++c) {
     float cx, cw;
-    optl_chip(&rows[row], c, &cx, &cw);
-    if (x >= cx - 0.5f * OPTL_GAP && x < cx + cw + 0.5f * OPTL_GAP && y >= OPTL_Y0 + dy * (float)row - half_hit && y < OPTL_Y0 + dy * (float)row + half_hit) {
+    optl_chip(&l.r[row], c, &cx, &cw);
+    if (x >= cx - 0.5f * OPTL_GAP && x < cx + cw + 0.5f * OPTL_GAP) {
       in->tab = c;
       return;
     }
   }
-  if (row == cur_sel && x >= 12.0f && x < OPTL_X_ON) in->ok = 1;
+  if (row == *l.sel && x >= 12.0f && x < OPTL_X_ON) in->ok = 1;
 }
 
-static void draw_optlist(const menu_state *m, const orow *rows, int n, int sel, float dy, float screen_w, float screen_h) {
-  const float k = 1.6f, half = 0.5f * dy - (dy < 20.0f ? 1.0f : 2.0f), name_px = dy > 30.0f ? 3.0f : (dy < 20.0f ? 2.1f : 2.4f), chip_px = dy > 30.0f ? 2.6f : (dy < 20.0f ? 1.85f : 2.0f), chip_h = dy > 30.0f ? 24.0f : (dy < 22.0f ? dy - 3.0f : 20.0f);
-  if (sel < 0 || sel >= n) sel = 0;
-  const int first = optl_window(n, sel, dy, 1), last = dy == OPTL_DY && n > OPTL_SHOWN ? first + OPTL_SHOWN : n;
-  hud_ui_begin(screen_w, screen_h);
-  if (last - first < n) { /* the scroll bar: the list's height, the part shown lit */
-    const float top = OPTL_Y0 - 0.5f * dy + 2.0f, h = dy * (float)OPTL_SHOWN - 4.0f;
-    hud_ui_rect(612.0f * k, top * k, 12.0f * k, h * k, 0, 0, 0, 0.45f);
-    hud_ui_rect(612.0f * k, (top + h * (float)first / (float)n) * k, 12.0f * k, h * (float)OPTL_SHOWN / (float)n * k, 1.0f, 0.42f, 0.05f, 0.95f);
-    /* a double arrow each way there are more rows: under the list while some are below, over it once some are above; they bob */
-    const float bob = 2.5f * fabsf(sinf((float)m->t * 0.1f)), s = 9.0f, cx = 320.0f;
-    for (int d = 0; d < 2; ++d) {
-      const int down = d == 0;
-      if (down ? last >= n : first <= 0) continue;
-      const float y0 = down ? top + h + 8.0f + bob : top - 8.0f - bob, dir = down ? 1.0f : -1.0f;
-      for (int i = 0; i < 2; ++i) {
-        const float y = y0 + dir * 5.0f * (float)i;
-        hud_ui_tri((cx - s) * k, (y - dir * 0.5f * s) * k, (cx + s) * k, (y - dir * 0.5f * s) * k, cx * k, (y + dir * 0.5f * s) * k,
-                   1.0f, 0.55f, 0.15f, i ? 0.6f : 1.0f);
-      }
+/* the scroll bar of a list longer than its window (its height, the part shown lit), and a bobbing double arrow each way there are more rows */
+static void draw_optl_bar(const menu_state *m, const optl_list *l) {
+  if (l->max <= 0.0f) return;
+  const float k = 1.6f, top = l->top + 2.0f, h = l->h - 4.0f, all = l->h + l->max;
+  hud_ui_rect(612.0f * k, top * k, 12.0f * k, h * k, 0, 0, 0, 0.45f);
+  hud_ui_rect(612.0f * k, (top + h * optl_off / all) * k, 12.0f * k, h * l->h / all * k, 1.0f, 0.42f, 0.05f, 0.95f);
+  const float bob = 2.5f * fabsf(sinf((float)m->t * 0.1f)), s = 9.0f, cx = 320.0f;
+  for (int d = 0; d < 2; ++d) {
+    const int down = d == 0;
+    if (down ? optl_off > l->max - 2.0f : optl_off < 2.0f) continue;
+    const float y0 = down ? top + h + 8.0f + bob : top - 8.0f - bob, dir = down ? 1.0f : -1.0f;
+    for (int i = 0; i < 2; ++i) {
+      const float y = y0 + dir * 5.0f * (float)i;
+      hud_ui_tri((cx - s) * k, (y - dir * 0.5f * s) * k, (cx + s) * k, (y - dir * 0.5f * s) * k, cx * k, (y + dir * 0.5f * s) * k,
+                 1.0f, 0.55f, 0.15f, i ? 0.6f : 1.0f);
     }
   }
-  for (int r = first; r < last; ++r) {
-    const orow *o = &rows[r];
-    float y = OPTL_Y0 + dy * (float)(r - first);
+}
+
+/* the chosen row's note over the bottom bar. With the touch HUD its lines are joined and broken again into two, as large as they fit */
+static void optl_note(const char *note) {
+  char s[256];
+  snprintf(s, sizeof s, "%s", note);
+  char *nl = strchr(s, '\n');
+  if (!optl_big()) {
+    if (nl) *nl = 0;
+    note_text(s, nl ? 374.5f : 380.0f, 0.85f, 0.85f, 0.85f);
+    if (nl) note_text(nl + 1, 387.5f /* (clear of the bottom bar) */, 0.85f, 0.85f, 0.85f);
+    return;
+  }
+  for (char *c = s; *c; ++c)
+    if (*c == '\n') *c = ' ';
+  const float w = 976.0f, one = hud_ui_text_width(s, 1.0f);
+  float px = 3.0f;
+  const char *l2 = NULL;
+  for (; one * px > w; px -= 0.1f) { /* (two lines: broken at the last space the first has room for) */
+    const int len = (int)strlen(s), fit = (int)(w / (one / (float)len * px));
+    int br = fit < len ? fit : len;
+    while (br > 0 && s[br] != ' ') --br;
+    if (br > 0 && (len - br - 1 <= fit || px < 2.05f)) {
+      s[br] = 0, l2 = s + br + 1;
+      break;
+    }
+    if (px < 1.5f) break; /* (one long word) */
+  }
+  const float y = l2 ? 366.0f : 374.0f;
+  hud_ui_text(s, 32.0f, y * 1.6f, fit_px(s, px, w), 0.9f, 0.9f, 0.9f, 1);
+  if (l2) hud_ui_text(l2, 32.0f, (y + 16.0f) * 1.6f, fit_px(l2, px, w), 0.9f, 0.9f, 0.9f, 1);
+}
+
+/* what a screen draws under its rows (optl_list.foot): between these two, from the y returned (640 x 480) */
+static float optl_foot_begin(const menu_state *m, float screen_w, float screen_h) {
+  optl_list l;
+  optl_list_of((menu_state *)m, &l);
+  hud_ui_begin(screen_w, screen_h);
+  hud_ui_clip(l.top * 1.6f, (l.top + l.h) * 1.6f);
+  return l.top + l.dy * (float)optl_rows(&l) - optl_off;
+}
+static void optl_foot_end(void) {
+  hud_ui_clip_end();
+  hud_ui_end();
+}
+
+static void draw_optlist(const menu_state *m, float screen_w, float screen_h) {
+  optl_list l;
+  if (!optl_list_of((menu_state *)m, &l)) return;
+  const float k = 1.6f, dy = l.dy, half = 0.5f * dy - 2.0f, multi_w = optl_multi_w();
+  const float name_px = dy > 38.0f ? 3.3f : dy > 30.0f ? 3.0f : 2.4f, chip_px = dy > 38.0f ? 2.9f : dy > 30.0f ? 2.6f : 2.0f;
+  const float chip_h = dy > 38.0f ? 30.0f : dy > 30.0f ? 24.0f : dy < 25.0f ? 18.0f : 20.0f;
+  const int sel = *l.sel < 0 || *l.sel >= l.n ? 0 : *l.sel;
+  const int held = m->fg.on && m->fg.kind == FG_LIST && !m->fg.moved && !m->fg.bar ? optl_at(&l, m->fg.y0) : -1; /* (the row under the finger) */
+  hud_ui_begin(screen_w, screen_h);
+  draw_optl_bar(m, &l);
+  hud_ui_clip(l.top * k, (l.top + l.h) * k);
+  for (int r = (int)(optl_off / dy); r < optl_rows(&l) && dy * (float)r < optl_off + l.h; ++r) {
+    const orow *o = &l.r[r];
+    const float y = l.top + dy * ((float)r + 0.5f) - optl_off;
     int on = o->v ? *o->v : 0, row_on = r == sel;
     hud_ui_rect(0, (y - half) * k, 640.0f * k, 2.0f * half * k, 0, 0, 0, r & 1 ? 0.25f : 0.38f);
     if (row_on) {
+      hud_ui_rect(0, (y - half) * k, 640.0f * k, 2.0f * half * k, 0.55f, 0.22f, 0.0f, 0.5f);
       hud_ui_rect(2.0f * k, (y - half) * k, 4.0f * k, 2.0f * half * k, 1.0f, 0.42f, 0.05f, 1.0f);
       hud_ui_rect(2.0f * k, (y + half) * k, 636.0f * k, 2.0f, 1.0f, 0.42f, 0.05f, 0.85f);
     }
-    hud_ui_text(o->name, 20.0f * k, y * k - 3.5f * name_px, name_px, 1, 1, 1, 1);
+    if (r == held) hud_ui_rect(0, (y - half) * k, 640.0f * k, 2.0f * half * k, 1.0f, 0.42f, 0.05f, 0.35f);
+    const float npx = fit_px(o->name, name_px, (OPTL_X_ON - 28.0f) * k);
+    hud_ui_text(o->name, 20.0f * k, y * k - 3.5f * npx, npx, 1, 1, 1, 1);
     if (IS_MULTI(o)) { /* the value's name in one box, an arrow each side: on the chosen row they pulse outwards; one with nothing further that way is dim */
       const float x0 = OPTL_X_ON, s = 0.28f * chip_h;
       const int mx = optl_max(o), v = on < 0 ? 0 : on > mx ? mx : on;
-      hud_ui_rect(x0 * k, (y - 0.5f * chip_h) * k, OPTL_MULTI_W * k, chip_h * k, 0.35f, 0.15f, 0.0f, 0.9f);
-      hud_ui_rect(x0 * k, (y + 0.5f * chip_h - 2.0f) * k, OPTL_MULTI_W * k, 2.0f, 1.0f, 0.42f, 0.05f, 1.0f);
+      hud_ui_rect(x0 * k, (y - 0.5f * chip_h) * k, multi_w * k, chip_h * k, mx ? 0.35f : 0.0f, mx ? 0.15f : 0.0f, 0.0f, mx ? 0.9f : 0.4f);
+      if (mx) hud_ui_rect(x0 * k, (y + 0.5f * chip_h - 2.0f) * k, multi_w * k, 2.0f, 1.0f, 0.42f, 0.05f, 1.0f);
       char pct[8];
       snprintf(pct, sizeof pct, "%d%%", v * 10);
       const char *s_name = o->kind == OK_STEP ? o->names[v] : o->kind == OK_MIP ? MIP_NAME[v] : pct;
-      hud_ui_text(s_name, (x0 + 0.5f * OPTL_MULTI_W) * k - 0.5f * hud_ui_text_width(s_name, chip_px), y * k - 3.5f * chip_px, chip_px, 1, 1, 1, 1);
+      const float px = fit_px(s_name, chip_px, (multi_w - (mx ? 36.0f : 10.0f)) * k);
+      hud_ui_text(s_name, (x0 + 0.5f * multi_w) * k - 0.5f * hud_ui_text_width(s_name, px), y * k - 3.5f * px, px, 1, 1, 1, 1);
+      if (!mx) continue;
       const float bob = row_on ? 2.5f * fabsf(sinf((float)m->t * 0.1f)) : 0.0f;
       optl_arrow(x0 + 8.0f - bob, y, s, -1, v > 0 ? 1.0f : 0.25f, k);
-      optl_arrow(x0 + OPTL_MULTI_W - 8.0f + bob, y, s, 1, v < mx ? 1.0f : 0.25f, k);
+      optl_arrow(x0 + multi_w - 8.0f + bob, y, s, 1, v < mx ? 1.0f : 0.25f, k);
       continue;
     }
     for (int c = 0; c < (IS_SUB(o) ? 1 : 2); ++c) {
@@ -3113,19 +3269,20 @@ static void draw_optlist(const menu_state *m, const orow *rows, int n, int sel, 
       if (lit) hud_ui_rect(x * k, (y + 0.5f * chip_h - 2.0f) * k, w * k, 2.0f, 1.0f, 0.42f, 0.05f, 1.0f);
       const char *s = IS_SUB(o) ? (o->kind == OK_ACT && strcmp(o->name, "CHANGE SERVER") && strcmp(o->name, "SAVE DATA") && strcmp(o->name, "ONLINE SERVICES SETTINGS") ? (o->names ? o->names[0] : "RUN") : "OPEN >") /* (CHANGE SERVER, ONLINE SERVICES SETTINGS and SAVE DATA open their screens; an action may name its button) */ : o->kind == OK_WIN ? (c ? "FULLSCREEN" : "WINDOWED") : o->kind == OK_RES ? (m->res_phone ? (c ? "960 X 640" : "480 X 320") : (c ? "2048 X 1536" : "1024 X 768"))
                     : o->kind == OK_AA ? (c ? "2X" : "4X") : c ? "OFF" : "ON";
-      float px = IS_RES(o) ? 1.8f : chip_px;
+      float px = fit_px(s, IS_RES(o) ? 1.8f : chip_px, (w - 6.0f) * k);
       hud_ui_text(s, (x + 0.5f * w) * k - 0.5f * hud_ui_text_width(s, px), y * k - 3.5f * px, px, 1, 1, 1, lit ? 1.0f : 0.45f);
     }
   }
-  { /* (a note with a line break in it is two lines: the second 14 below) */
-    char line[256];
-    snprintf(line, sizeof line, "%s", rows[sel].note);
-    char *nl = strchr(line, '\n');
-    if (nl) *nl = 0;
-    note_text(line, nl ? 374.5f : 380.0f, 0.85f, 0.85f, 0.85f);
-    if (nl) note_text(nl + 1, 387.5f /* (clear of the bottom bar) */, 0.85f, 0.85f, 0.85f);
-  }
+  hud_ui_clip_end();
+  optl_note(l.r[sel].note);
   hud_ui_end();
+  if (l.start) {
+    pill p[PILLS_MAX];
+    if (!pills(m, p)) return;
+    hud_ui_begin(screen_w, screen_h);
+    draw_pill(m, &p[0], sel == l.n - 1);
+    hud_ui_end();
+  }
 }
 
 /* ---- EXTRAS (MENU_EXTRAS): the main menu's place for tools and modes that fit nowhere else, and a way in for mods. One row each in
@@ -3177,9 +3334,7 @@ static void draw_extras(const menu_state *m, int clock, int bars, float screen_w
   hud_ui_begin(screen_w, screen_h);
   if (!tb) hud_ui_text("EXTRAS", 24.0f * k, 40.0f * k, 4.0f, 1, 1, 1, 1);
   hud_ui_end();
-  orow r[EXTRAS_N];
-  int n = extras_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->extras_row, OPTL_DY, screen_w, screen_h);
+  draw_optlist(m, screen_w, screen_h);
 }
 
 static void option_enter(menu_state *m) {
@@ -3341,11 +3496,8 @@ static void draw_savedata(const menu_state *m, int clock, int bars, float screen
   static const char *const TITLE[4] = { "SAVE DATA", "IMPORT: CHOOSE A FILE", "IMPORT THIS FILE?", "IMPORT READY" };
   hud_ui_text(TITLE[m->sd_mode & 3], 24.0f * k, 34.0f * k, 4.0f, 1, 1, 1, 1);
   hud_ui_end();
-  orow r[16];
-  const int n = savedata_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->sd_row, SD_DY, screen_w, screen_h);
-  hud_ui_begin(screen_w, screen_h);
-  float y = OPTL_Y0 + SD_DY * (float)n + 6.0f;
+  draw_optlist(m, screen_w, screen_h);
+  float y = optl_foot_begin(m, screen_w, screen_h) + 8.0f;
   if (m->sd_mode == MENU_SD_SURE && m->sd_pick >= 0 && m->sd_pick < m->sd_n) {
     hud_ui_text(m->sd_name[m->sd_pick], 20.0f * k, y * k, 2.2f, 1.0f, 0.55f, 0.15f, 1);
     hud_ui_text(m->sd_info[m->sd_pick], 20.0f * k, (y + 15.0f) * k, 1.8f, 0.9f, 0.9f, 0.9f, 1);
@@ -3355,7 +3507,7 @@ static void draw_savedata(const menu_state *m, int clock, int bars, float screen
   else
     for (int i = 0; i < 2; ++i)
       if (m->sd_msg[i][0]) hud_ui_text(m->sd_msg[i], 20.0f * k, (y + 15.0f * (float)i) * k, i ? 1.8f : 2.2f, i ? 0.9f : 1.0f, i ? 0.9f : 0.55f, i ? 0.9f : 0.15f, 1);
-  hud_ui_end();
+  optl_foot_end();
 }
 
 static void draw_graphics(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
@@ -3373,9 +3525,7 @@ static void draw_graphics(const menu_state *m, int clock, int bars, float screen
   hud_ui_begin(screen_w, screen_h);
   if (!tb) hud_ui_text(page == MENU_PAGE_GAMEPLAY ? "GAMEPLAY" : page == MENU_PAGE_DISPLAY ? "DISPLAY" : "GRAPHICS", 24.0f * k, 34.0f * k, 4.0f, 1, 1, 1, 1);
   hud_ui_end();
-  orow r[16];
-  int n = graphics_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->gfx_row, optl_dy(n), screen_w, screen_h);
+  draw_optlist(m, screen_w, screen_h);
 }
 
 static void rumble_step(menu_state *m, const menu_in *in) {
@@ -3398,9 +3548,7 @@ static void draw_rumble(const menu_state *m, int clock, int bars, float screen_w
   hud_ui_begin(screen_w, screen_h);
   if (!tb) hud_ui_text("VIBRATION", 24.0f * k, 40.0f * k, 4.0f, 1, 1, 1, 1);
   hud_ui_end();
-  orow r[4];
-  int n = rumble_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->rum_row, OPTL_DY_DEBUG, screen_w, screen_h);
+  draw_optlist(m, screen_w, screen_h);
 }
 
 /* the display options screen (MENU_DISPLAY, PC): the black level, and a bar of greys to see it on */
@@ -3435,12 +3583,10 @@ static void draw_display(const menu_state *m, int clock, int bars, float screen_
   hud_ui_begin(screen_w, screen_h);
   if (!tb) hud_ui_text("DISPLAY OPTIONS", 24.0f * k, 40.0f * k, 4.0f, 1, 1, 1, 1);
   hud_ui_end();
-  orow r[4];
-  int n = display_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->disp_row, OPTL_DY_DEBUG, screen_w, screen_h);
+  draw_optlist(m, screen_w, screen_h);
   /* the greys: 16 steps from black to white, then a smooth ramp; the first two or three should be told apart, and the black a true black */
   hud_ui_begin(screen_w, screen_h);
-  const float x0 = 24.0f, w = 288.0f, y0 = 170.0f;
+  const float x0 = 24.0f, w = 288.0f, y0 = optl_big() ? 150.0f : 170.0f; /* (clear of the touch HUD's larger note) */
   for (int i = 0; i < 16; ++i) {
     float g = (float)(i * 17) / 255.0f;
     hud_ui_rect((x0 + w * (float)i / 16.0f) * k, y0 * k, w / 16.0f * k, 120.0f * k, g, g, g, 1.0f);
@@ -3454,7 +3600,7 @@ static void draw_display(const menu_state *m, int clock, int bars, float screen_
   hud_ui_end();
   /* and a frame of the game itself to judge it by: its shadows and dark metal should not look grey */
   int ref = anm_sprite(T_BLACKREF);
-  if (ref >= 0) anm_draw_part(ref, (float[4]){ 0, 0, (float)anm_sprite_width(ref), (float)anm_sprite_height(ref) }, (float[4]){ 344, 170, 608, 368 }, 1.0f);
+  if (ref >= 0) anm_draw_part(ref, (float[4]){ 0, 0, (float)anm_sprite_width(ref), (float)anm_sprite_height(ref) }, (float[4]){ 344, y0, 608, y0 + 198.0f }, 1.0f);
 }
 
 /* the network options screen (MENU_NETWORK): what helps when versus will not connect: the firewall, the log folder, the diagnostics for a bug report, the ping on the
@@ -3496,6 +3642,8 @@ static int net_rows(menu_state *m, orow r[10]) {
   return n;
 }
 #define NET_DY 24.0f
+#define NET_FOOT_K (optl_big() ? 1.35f : 1.0f) /* (the connection's lines under the rows: larger on a phone) */
+#define NET_FOOT (96.0f * NET_FOOT_K)
 
 static void net_enter(menu_state *m) {
   go(m, MENU_NETWORK);
@@ -3556,17 +3704,14 @@ static void draw_net(const menu_state *m, int clock, int bars, float screen_w, f
   hud_ui_begin(screen_w, screen_h);
   if (!tb) hud_ui_text(m->net_page ? "ONLINE SERVICES SETTINGS" : "NETWORK OPTIONS", 24.0f * k, 40.0f * k, 4.0f, 1, 1, 1, 1);
   hud_ui_end();
-  orow r[10];
-  int n = net_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->net_row, NET_DY, screen_w, screen_h);
+  draw_optlist(m, screen_w, screen_h);
   if (m->net_page) return; /* (the connection's lines are the main page's) */
   /* the connection's numbers (versus version, addresses, the ping, the last race's lost packets) */
-  hud_ui_begin(screen_w, screen_h);
-  float y = OPTL_Y0 + NET_DY * (float)n + 4.0f;
-  hud_ui_text("CONNECTION", 20.0f * k, y * k, 2.2f, 1.0f, 0.55f, 0.15f, 1);
+  const float z = NET_FOOT_K, y = optl_foot_begin(m, screen_w, screen_h) + 6.0f;
+  hud_ui_text("CONNECTION", 20.0f * k, y * k, 2.2f * z, 1.0f, 0.55f, 0.15f, 1);
   for (int i = 0; i < 6; ++i)
-    if (m->net_lines[i][0]) hud_ui_text(m->net_lines[i], 20.0f * k, (y + 15.0f + 12.5f * (float)i) * k, 1.8f, 0.9f, 0.9f, 0.9f, 1);
-  hud_ui_end();
+    if (m->net_lines[i][0]) hud_ui_text(m->net_lines[i], 20.0f * k, (y + (15.0f + 12.5f * (float)i) * z) * k, fit_px(m->net_lines[i], 1.8f * z, 580.0f * k), 0.9f, 0.9f, 0.9f, 1);
+  optl_foot_end();
 }
 
 /* ---- Local split-screen multiplayer setup lobby (MENU_LOCAL_SETUP) ---- */
@@ -3574,7 +3719,25 @@ static int LOCAL_START_ID = 1;
 static int LOCAL_PAIR_ID = 2;
 static int LOCAL_NPC_ID = 3;
 static const char *const CPU_LEVEL[6] = { "EASY", "NORMAL", "HARD", "EXPERT", "ACE", "RANDOM" };
-static int local_setup_rows(menu_state *m, orow r[16]) {
+static const char *const OPEN_BTN[1] = { "OPEN >" };
+static const char *const PICK_CHOOSE[2] = { "CHOOSE", "RANDOM" };
+/* a human seat's row: what drives it. On a PC 1P's is a choice (the keyboard, pad 1 or both); the others only tell their controller */
+static orow local_seat_row(menu_state *m, int p) {
+  static const char *const SEAT[4] = { "1P CONTROLLER", "2P CONTROLLER", "3P CONTROLLER", "4P CONTROLLER" };
+  static const char *const P1[3] = { "KB + PAD", "KB ONLY", "PAD ONLY" };
+  static const char *pad[4];
+  static char p1_note[128];
+  static int none;
+  const int slot = m->local_p1_input == 1 ? p - 1 : p; /* (KB ONLY: pad 1 is 2P's) */
+  pad[p] = slot >= 0 && slot < 4 && m->local_pad_names[slot][0] ? m->local_pad_names[slot] : hud_style() == HUD_STYLE_TOUCH ? "TOUCH CONTROLS" : "NOT CONNECTED";
+  if (p == 0 && !m->pad_only) {
+    snprintf(p1_note, sizeof p1_note, "KB ONLY GIVES PAD 1 TO 2P. PAD 1: %s", m->local_pad_names[0][0] ? m->local_pad_names[0] : "NOT CONNECTED");
+    return (orow){ SEAT[0], p1_note, OK_STEP, &m->local_p1_input, 2, P1 };
+  }
+  return (orow){ SEAT[p], "WHAT THIS PLAYER DRIVES WITH. CONNECT A CONTROLLER AND IT SHOWS HERE", OK_STEP, &none, 0, &pad[p] };
+}
+/* (4 seat rows, both of CONTROLLERS' and NPC VERSUS', START: 17 at most, OPTL_MAX) */
+static int local_setup_rows(menu_state *m, orow r[OPTL_MAX]) {
   static const char *const PL[3] = { "2P", "3P", "4P" };
   static const char *const HUM[5] = { "0 (ALL CPU)", "1 HUMAN", "2 HUMANS", "3 HUMANS", "4 HUMANS" };
   static const char *const CPU[4] = { "1P CPU LEVEL", "2P CPU LEVEL", "3P CPU LEVEL", "4P CPU LEVEL" };
@@ -3582,7 +3745,6 @@ static int local_setup_rows(menu_state *m, orow r[16]) {
   static const char *const VW[2][2] = { { "SPLIT ALL", "SPECTATE" }, { "SPLIT ALL", "AUTO (1P FULL)" } };
   static const char *const LAY[2] = { "STANDARD", "TABLETOP" };
   static const char *const GAS[2] = { "MANUAL", "AUTO" };
-  static const char *const P1[3] = { "KB + PAD", "KB ONLY", "PAD ONLY" };
   static const char *const KM[8] = { "3 KM", "5 KM", "10 KM", "15 KM", "20 KM", "30 KM", "40 KM", "50 KM" };
   static const char *const TM[3] = { "MORNING", "NIGHT", "RANDOM" };
   int max_h = m->local_players + 2;
@@ -3590,35 +3752,36 @@ static int local_setup_rows(menu_state *m, orow r[16]) {
   if (m->local_humans < 0) m->local_humans = 0;
   if (m->pad_only) m->local_p1_input = 2; /* console/handheld: P1 is always Pad 1 */
   int n = 0;
-  r[n++] = (orow){ "PLAYERS", "2P SIDE-BY-SIDE, 3P 2 TOP + 1 BOTTOM, OR 4P 2X2 GRID", OK_STEP, &m->local_players, 2, PL };
-  r[n++] = (orow){ "HUMAN PLAYERS", "HOW MANY SEATS ARE HUMAN. REMAINING SEATS ARE CONTROLLED BY CPU RACERS", OK_STEP, &m->local_humans, max_h, HUM };
-  for (int p = m->local_humans; p < max_h; ++p)
-    r[n++] = (orow){ CPU[p], "HOW WELL THIS CPU DRIVES AND TUNES. RANDOM PICKS A LEVEL FOR EVERY RACE AND TELLS NOBODY", OK_STEP, &m->local_ai_diff[p], 5, CPU_LEVEL };
-  r[n++] = (orow){ "VERSUS BOOST", "ARCADE GIVES THE CAR BEHIND THE ARCADE'S OWN BOOST. OFF IS PURE RAW PACE", OK_STEP, &m->local_ai_boost, 1, BST };
-  r[n++] = (orow){ "VIEW MODE", m->local_humans ? "SPLIT ALL SHOWS CPU SCREENS TOO. AUTO USES FULL-SCREEN WHEN 1 HUMAN PLAYS" : "SPLIT ALL SHOWS EVERY CPU. SPECTATE: ONE FULL SCREEN, FOLLOW ANY CAR WITH THE FREE CAM'S CAMERAS",
+  r[n++] = (orow){ "PLAYERS", "2P SIDE BY SIDE, 3P TWO OVER ONE, 4P A 2X2 GRID", OK_STEP, &m->local_players, 2, PL };
+  r[n++] = (orow){ "HUMAN PLAYERS", "HOW MANY SEATS PEOPLE PLAY. THE CPU DRIVES THE OTHERS", OK_STEP, &m->local_humans, max_h, HUM };
+  for (int p = 0; p < max_h; ++p)
+    r[n++] = p < m->local_humans ? local_seat_row(m, p)
+                                 : (orow){ CPU[p], "HOW WELL THIS CPU DRIVES AND TUNES. RANDOM: A NEW LEVEL EACH RACE, KEPT SECRET", OK_STEP, &m->local_ai_diff[p], 5, CPU_LEVEL };
+  r[n++] = (orow){ "COURSE", "CHOOSE: VOTE FOR THE AREA BEFORE THE RACE. RANDOM: THE GAME PICKS IT", OK_STEP, &m->local_course, 1, PICK_CHOOSE };
+  if (m->local_humans < max_h)
+    r[n++] = (orow){ "CPU CARS", "CHOOSE: 1P PICKS EACH CPU'S CAR. RANDOM: THE GAME PICKS THEM", OK_STEP, &m->local_cpu_cars, 1, PICK_CHOOSE };
+  r[n++] = (orow){ "DISTANCE", "HOW LONG THE RACE IS", OK_STEP, &m->local_km, 7, KM };
+  r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR ONE OF THEM AT RANDOM", OK_STEP, &m->local_time, 2, TM };
+  r[n++] = (orow){ "VERSUS BOOST", "ARCADE HELPS THE CAR BEHIND CATCH UP, AS THE ARCADE GAME DOES", OK_STEP, &m->local_ai_boost, 1, BST };
+  r[n++] = (orow){ "VIEW MODE", m->local_humans ? "SPLIT ALL SHOWS THE CPU SEATS TOO. AUTO: FULL SCREEN WHEN ONE PERSON PLAYS" : "SPLIT ALL SHOWS EVERY CPU. SPECTATE: ONE FULL SCREEN, FOLLOW ANY CAR",
                     OK_STEP, &m->local_cpu_view, 1, VW[m->local_humans > 0] };
-  r[n++] = (orow){ "SCREEN LAYOUT", "STANDARD FACES ONE SIDE. TABLETOP FACES OPPOSITE ENDS (2P VERTICAL, 3P/4P 180 DEG)", OK_STEP, &m->local_tabletop, 1, LAY };
-  r[n++] = (orow){ "TOUCH GAS", "AUTO HOLDS FULL THROTTLE ON TOUCH CONTROLS UNLESS BRAKING (GREAT FOR PHONES)", OK_STEP, &m->local_auto_gas, 1, GAS };
-  if (!m->pad_only)
-    r[n++] = (orow){ "P1 INPUT", "KB + PAD SHARES PAD 1 WITH KEYBOARD. KB ONLY ASSIGNS PAD 1 TO PLAYER 2", OK_STEP, &m->local_p1_input, 2, P1 };
-  r[n++] = (orow){ "DISTANCE", "LENGTH OF THE LOCAL VERSUS RACE (UP TO 50 KM)", OK_STEP, &m->local_km, 7, KM };
-  r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR RANDOM TIME OF DAY FOR THE RACE", OK_STEP, &m->local_time, 2, TM };
+  r[n++] = (orow){ "SCREEN LAYOUT", "TABLETOP: PLAYERS SIT AT OPPOSITE ENDS OF THE SCREEN", OK_STEP, &m->local_tabletop, 1, LAY };
+  r[n++] = (orow){ "TOUCH GAS", "AUTO: FULL GAS ON THE TOUCH CONTROLS UNLESS YOU BRAKE", OK_STEP, &m->local_auto_gas, 1, GAS };
   if (m->pad_pair_row)
-    r[n++] = (orow){ "PAIR CONTROLLERS", "OPEN THE SYSTEM CONTROLLER PAIRING AND GRIP ORDER SCREEN", OK_ACT, &LOCAL_PAIR_ID };
-  r[n++] = (orow){ "START LOCAL MULTIPLAYER", "BEGIN CAR SELECT, MAP VOTE, AND FULL-TUNE SETUP", OK_ACT, &LOCAL_START_ID };
-  r[n++] = (orow){ "NPC VERSUS", "ONE PLAYER, FULL SCREEN: RACE CPU RIVALS WITH YOUR GARAGE CAR", OK_ACT, &LOCAL_NPC_ID };
+    r[n++] = (orow){ "PAIR CONTROLLERS", "OPEN THE SYSTEM'S CONTROLLER PAIRING SCREEN", OK_ACT, &LOCAL_PAIR_ID, 0, OPEN_BTN };
+  r[n++] = (orow){ "NPC VERSUS", "ONE PLAYER, FULL SCREEN: RACE CPU RIVALS WITH YOUR GARAGE CAR", OK_ACT, &LOCAL_NPC_ID, 0, OPEN_BTN };
+  r[n++] = (orow){ "START", "PICK THE CARS AND THE COURSE, TUNE, AND RACE", OK_ACT, &LOCAL_START_ID };
   return n;
 }
-#define LOCAL_DY 16.5f
 
 static void local_setup_enter(menu_state *m) {
   go(m, MENU_LOCAL_SETUP);
   m->bars = 1;
   m->local_start_req = 0;
   if (m->pad_only) m->local_p1_input = 2;
-  orow r[16];
+  orow r[OPTL_MAX];
   int n = local_setup_rows(m, r);
-  if (m->local_row < 0 || m->local_row >= n) m->local_row = 0;
+  if (m->local_row < 0 || m->local_row >= n - 1) m->local_row = 0; /* (START pressed before: not left lit) */
 }
 
 static void local_setup_step(menu_state *m, const menu_in *in) {
@@ -3628,7 +3791,7 @@ static void local_setup_step(menu_state *m, const menu_in *in) {
     else selmenu_enter(m, SELMENU_PLAY_TYPE, 1);
     return;
   }
-  orow r[16];
+  orow r[OPTL_MAX];
   int n = local_setup_rows(m, r);
   if (optl_step(m, r, n, &m->local_row, in)) {
     snd_menu(SND_SELECT);
@@ -3667,34 +3830,7 @@ static void draw_local_setup(const menu_state *m, int clock, int bars, float scr
     hud_ui_text("EXPERIMENTAL LAB ACTIVE", 370.0f * k, 32.0f * k, 2.2f, 1.0f, 0.72f, 0.20f, 1);
     hud_ui_end();
   }
-  orow r[16];
-  int n = local_setup_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->local_row, LOCAL_DY, screen_w, screen_h);
-  /* The human seats' controllers below the rows (each CPU seat has a row) */
-  hud_ui_begin(screen_w, screen_h);
-  float y = OPTL_Y0 + LOCAL_DY * (float)n + 6.0f;
-  int npl = m->local_players + 2;
-  int nhum = m->local_humans > npl ? npl : m->local_humans;
-  if (nhum) hud_ui_text("CONTROLLERS", 20.0f * k, y * k, 1.9f, 1.0f, 0.55f, 0.15f, 1);
-  int touch_ready = hud_style() == HUD_STYLE_TOUCH;
-  static const float PCOL[4][3] = { { 1.0f, 0.35f, 0.35f }, { 0.35f, 0.65f, 1.0f }, { 0.35f, 0.9f, 0.45f }, { 1.0f, 0.85f, 0.25f } };
-  for (int i = 0; i < nhum; ++i) {
-    char line[96];
-    int p1_mode = m->pad_only ? 2 : m->local_p1_input;
-    int slot = p1_mode == 1 ? i - 1 : i;
-    const char *pad = (slot >= 0 && slot < 4 && m->local_pad_names[slot][0]) ? m->local_pad_names[slot] : NULL;
-    const char *fallback = touch_ready ? "TOUCH CONTROLS" : "NO CONTROLLER CONNECTED";
-    if (i == 0) {
-      if (p1_mode == 0) snprintf(line, sizeof line, "1P  KEYBOARD%s%s", pad ? " + " : "", pad ? pad : "");
-      else if (p1_mode == 1) snprintf(line, sizeof line, "1P  KEYBOARD");
-      else snprintf(line, sizeof line, "1P  %s", pad ? pad : fallback);
-    } else {
-      snprintf(line, sizeof line, "%dP  %s", i + 1, pad ? pad : fallback);
-    }
-    int ready = (i == 0 && p1_mode != 2) || pad != NULL || touch_ready;
-    hud_ui_text(line, 20.0f * k, (y + 12.0f + 10.5f * (float)i) * k, 1.6f, ready ? PCOL[i][0] : 0.65f, ready ? PCOL[i][1] : 0.65f, ready ? PCOL[i][2] : 0.65f, 1);
-  }
-  hud_ui_end();
+  draw_optlist(m, screen_w, screen_h);
 }
 
 /* ---- Experimental Lab (MENU_LAB: sandboxed local physics & car-scale playground) ---- */
@@ -3784,22 +3920,21 @@ static int lab_rows(menu_state *m, orow r[14]) {
   static const char *const SPD[5]     = { "50% (SLOW-MO)", "75%", "100% (NORMAL)", "125%", "150% (TURBO)" };
   static const char *const TRF[2]     = { "NORMAL", "OFF (EMPTY ROAD)" };
   int n = 0;
-  r[n++] = (orow){ "GAME MODE", "CHOOSE ANY LOCAL MODE FOR EXPERIMENTAL LAB (SANDBOXED - NO RECORDS OR STORY SAVED)", OK_STEP, &m->lab_mode, 3, MODES };
-  r[n++] = (orow){ "PRESET", "PICK A READY-MADE CHAOS PRESET OR TWEAK THE SLIDERS BELOW FOR CUSTOM", OK_STEP, &m->lab_preset, 6, PRESETS };
-  r[n++] = (orow){ "PLAYER CAR SIZE", "SCALE PLAYER CAR MESH, WHEELS & CAMERAS (35% MICRO RC TO 225% MONSTER)", OK_STEP, &m->lab_car_scale, 6, CSCL };
-  r[n++] = (orow){ "RIVAL / TRAFFIC SIZE", "SCALE TRAFFIC & AI RIVALS INDEPENDENTLY (OR MATCH PLAYER SIZE)", OK_STEP, &m->lab_traf_scale, 6, TSCL };
-  r[n++] = (orow){ "CAMERA SCALE", "SCALE WITH CAR KEEPS CAR NORMAL SIZE; FIXED KEEPS NORMAL CAMERA FOR TINY RC / GIANT LOOK", OK_STEP, &m->lab_cam_fixed, 1, CAMS };
-  r[n++] = (orow){ "SPEED PENALTY", "WALL & TRAFFIC CRASH SLOWDOWN: NONE KEEPS FULL SPEED, BOUNCE BOOST ACCELERATES", OK_STEP, &m->lab_penalty, 3, PEN };
-  r[n++] = (orow){ "POWER / TOP SPEED", "MULTIPLY ACCELERATION & TOP SPEED (UP TO ~600 KM/H AT 200%)", OK_STEP, &m->lab_power, 6, PWR };
-  r[n++] = (orow){ "TIRE GRIP", "ICE FOR ENDLESS DRIFTS OR RAILS FOR EXTREME CORNERING GRIP", OK_STEP, &m->lab_grip, 4, GRP };
-  r[n++] = (orow){ "TURNING", "SHARPEN OR WIDEN STEERING TURN RATE (COMBINE WITH RAILS GRIP FOR C1 MONSTER CORNERING)", OK_STEP, &m->lab_turn, 5, TRN };
-  r[n++] = (orow){ "GAME SPEED", "SLOW-MOTION (50%) TO TURBO (150%) SIMULATION PACE", OK_STEP, &m->lab_sim_spd, 4, SPD };
-  r[n++] = (orow){ "TRAFFIC", "KEEP HIGHWAY TRAFFIC OR CLEAR THE ROAD COMPLETELY", OK_STEP, &m->lab_no_traffic, 1, TRF };
-  r[n++] = (orow){ "RESET DEFAULTS", "RESTORE ALL EXPERIMENTAL LAB MODIFIERS BACK TO NORMAL (100%)", OK_ACT, &LAB_RESET_ID };
-  r[n++] = (orow){ "LAUNCH EXPERIMENTAL LAB", "ENTER SELECTED LOCAL MODE WITH ALL LAB MODIFIERS ACTIVE", OK_ACT, &LAB_LAUNCH_ID };
+  r[n++] = (orow){ "GAME MODE", "THE MODE TO PLAY. NO RECORDS OR STORY PROGRESS ARE SAVED", OK_STEP, &m->lab_mode, 3, MODES };
+  r[n++] = (orow){ "PRESET", "A READY-MADE MIX, OR CUSTOM WITH THE ROWS BELOW", OK_STEP, &m->lab_preset, 6, PRESETS };
+  r[n++] = (orow){ "PLAYER CAR SIZE", "YOUR CAR'S SIZE, WITH ITS WHEELS AND CAMERAS", OK_STEP, &m->lab_car_scale, 6, CSCL };
+  r[n++] = (orow){ "RIVAL / TRAFFIC SIZE", "THE OTHER CARS' SIZE, OR THE SAME AS YOURS", OK_STEP, &m->lab_traf_scale, 6, TSCL };
+  r[n++] = (orow){ "CAMERA SCALE", "FIXED KEEPS THE NORMAL CAMERA, SO A SMALL CAR LOOKS SMALL", OK_STEP, &m->lab_cam_fixed, 1, CAMS };
+  r[n++] = (orow){ "SPEED PENALTY", "HOW MUCH A CRASH SLOWS YOU. BOUNCE BOOST MAKES YOU FASTER", OK_STEP, &m->lab_penalty, 3, PEN };
+  r[n++] = (orow){ "POWER / TOP SPEED", "ACCELERATION AND TOP SPEED (ABOUT 600 KM/H AT 200%)", OK_STEP, &m->lab_power, 6, PWR };
+  r[n++] = (orow){ "TIRE GRIP", "ICE SLIDES ALL THE TIME, RAILS NEVER SLIDES", OK_STEP, &m->lab_grip, 4, GRP };
+  r[n++] = (orow){ "TURNING", "HOW FAST THE CAR TURNS WHEN YOU STEER", OK_STEP, &m->lab_turn, 5, TRN };
+  r[n++] = (orow){ "GAME SPEED", "FROM SLOW MOTION (50%) TO TURBO (150%)", OK_STEP, &m->lab_sim_spd, 4, SPD };
+  r[n++] = (orow){ "TRAFFIC", "KEEP THE TRAFFIC OR CLEAR THE ROAD", OK_STEP, &m->lab_no_traffic, 1, TRF };
+  r[n++] = (orow){ "RESET DEFAULTS", "PUT EVERY LAB SETTING BACK TO NORMAL", OK_ACT, &LAB_RESET_ID };
+  r[n++] = (orow){ "LAUNCH", "PLAY THE MODE CHOSEN ABOVE WITH THESE SETTINGS", OK_ACT, &LAB_LAUNCH_ID };
   return n;
 }
-#define LAB_DY 16.5f
 
 void menu_lab_open(menu_state *m) {
   go(m, MENU_LAB);
@@ -3807,7 +3942,7 @@ void menu_lab_open(menu_state *m) {
   m->lab_launch_req = 0;
   orow r[14];
   int n = lab_rows(m, r);
-  if (m->lab_row < 0 || m->lab_row >= n) m->lab_row = 0;
+  if (m->lab_row < 0 || m->lab_row >= n - 1) m->lab_row = 0; /* (LAUNCH pressed before: not left lit) */
 }
 
 static int FR_RETURN_SCREEN = MENU_VS_AREA;
@@ -3832,6 +3967,12 @@ static void freeroam_enter(menu_state *m, int ret_screen, int kind) {
   int nc = fr_count(m);
   if (m->fr_row < 0 || m->fr_row >= nc) m->fr_row = 0;
   m->fr_spawn = 0;
+}
+
+static void freeroam_back(menu_state *m) {
+  snd_menu(SND_CANCEL);
+  if (FR_RETURN_SCREEN == MENU_COURSE) car_select_enter(m, MENU_COURSE);
+  else go(m, FR_RETURN_SCREEN);
 }
 
 static void freeroam_step(menu_state *m, const menu_in *in) {
@@ -3863,8 +4004,7 @@ static void freeroam_step(menu_state *m, const menu_in *in) {
     }
   }
   if (in->back) {
-    snd_menu(SND_CANCEL);
-    go(m, FR_RETURN_SCREEN);
+    freeroam_back(m);
     return;
   }
   if (nc <= 0) return;
@@ -3874,26 +4014,6 @@ static void freeroam_step(menu_state *m, const menu_in *in) {
   int nsp = (!m->fr_kind && pk && pk->n_spawns > 0) ? pk->n_spawns : 1;
   if (m->fr_spawn < 0 || m->fr_spawn >= nsp) m->fr_spawn = 0;
 
-  if ((in->tab == 1 || in->dy) && m->fr_kind) { /* TRAFFIC pill, or up / down (a Tier A route; a track has none) */
-    if (pk && !pk->wcl[0]) m->fr_traffic = !m->fr_traffic;
-    snd_menu(SND_CURSOR);
-    return;
-  }
-  if (in->tab == 1) { /* SPAWN pill clicked */
-    m->fr_spawn = (m->fr_spawn + 1) % nsp;
-    snd_menu(SND_CURSOR);
-    return;
-  }
-  if (in->tab == 2 || in->view) { /* DAY/NIGHT pill clicked or VIEW */
-    m->fr_tod = !m->fr_tod;
-    snd_menu(SND_CURSOR);
-    return;
-  }
-  if (in->tab == 3) { /* STOCK MAPS pill clicked */
-    snd_menu(SND_CANCEL);
-    go(m, FR_RETURN_SCREEN);
-    return;
-  }
   if (in->select >= 0 && in->select < nc) {
     if (in->select == m->fr_row) {
       snd_menu(SND_SELECT);
@@ -3913,11 +4033,6 @@ static void freeroam_step(menu_state *m, const menu_in *in) {
       m->fr_spawn = 0;
       snd_menu(SND_CURSOR);
     }
-    return;
-  }
-  if (in->dy) {
-    m->fr_spawn = (m->fr_spawn + (in->dy > 0 ? 1 : nsp - 1)) % nsp;
-    snd_menu(SND_CURSOR);
     return;
   }
   if (in->ok) {
@@ -4009,35 +4124,9 @@ static void draw_freeroam(const menu_state *m, int clock, int bars, float screen
     if (sel < nc - 1) hud_ui_text(">>", (bx + big_w + 6.0f) * k, (big_y + 66.0f) * k, 2.8f, 1.0f, 0.25f, 0.20f, 0.95f);
 
     /* Route area below card strip intentionally left EMPTY when map has no routes! */
-
-    /* Bottom bar clickable pills: SPAWN | DAY/NIGHT | STOCK MAPS */
-    int nsp = (!m->fr_kind && pk && pk->n_spawns > 0) ? pk->n_spawns : 1;
-    int spi = (m->fr_spawn >= 0 && m->fr_spawn < nsp) ? m->fr_spawn : 0;
-    char sp_lbl[64];
-    if (m->fr_kind) snprintf(sp_lbl, sizeof sp_lbl, "TRAFFIC: %s", m->fr_traffic ? "ON" : "OFF");
-    else snprintf(sp_lbl, sizeof sp_lbl, "SPAWN: %s", (pk && pk->n_spawns > 0) ? pk->spawns[spi].name : "DEFAULT");
-    float spx = 2.0f;
-    while (spx > 1.2f && hud_ui_text_width(sp_lbl, spx) > (FR_BTN_SPAWN[2] - 10.0f) * k) spx -= 0.15f;
-    int has_pill = !m->fr_kind || (pk && !pk->wcl[0]); /* (a track has no traffic: no pill) */
-    if (has_pill) hud_ui_button(FR_BTN_SPAWN[0] * k, FR_BTN_SPAWN[1] * k, FR_BTN_SPAWN[2] * k, FR_BTN_SPAWN[3] * k, 0);
-    if (has_pill) hud_ui_text(sp_lbl, (FR_BTN_SPAWN[0] + 0.5f * FR_BTN_SPAWN[2]) * k - 0.5f * hud_ui_text_width(sp_lbl, spx),
-                (FR_BTN_SPAWN[1] + 0.5f * FR_BTN_SPAWN[3]) * k - 3.5f * spx, spx, 0.85f, 0.95f, 1.0f, 1);
-
-    const char *tod_lbl = m->fr_tod ? "TIME: NIGHT" : "TIME: DAY";
-    float dpx = 2.1f;
-    while (dpx > 1.3f && hud_ui_text_width(tod_lbl, dpx) > (FR_BTN_TOD[2] - 10.0f) * k) dpx -= 0.15f;
-    hud_ui_button(FR_BTN_TOD[0] * k, FR_BTN_TOD[1] * k, FR_BTN_TOD[2] * k, FR_BTN_TOD[3] * k, 0);
-    hud_ui_text(tod_lbl, (FR_BTN_TOD[0] + 0.5f * FR_BTN_TOD[2]) * k - 0.5f * hud_ui_text_width(tod_lbl, dpx),
-                (FR_BTN_TOD[1] + 0.5f * FR_BTN_TOD[3]) * k - 3.5f * dpx, dpx, 1.0f, m->fr_tod ? 0.78f : 0.95f, m->fr_tod ? 1.0f : 0.65f, 1);
   }
-
-  /* STOCK MAPS return button */
-  const char *st_lbl = m->fr_kind ? "STOCK COURSES" : "STOCK MAPS";
-  float bpx = 2.2f;
-  hud_ui_button(FR_BTN_STOCK[0] * k, FR_BTN_STOCK[1] * k, FR_BTN_STOCK[2] * k, FR_BTN_STOCK[3] * k, 0);
-  hud_ui_text(st_lbl, (FR_BTN_STOCK[0] + 0.5f * FR_BTN_STOCK[2]) * k - 0.5f * hud_ui_text_width(st_lbl, bpx),
-              (FR_BTN_STOCK[1] + 0.5f * FR_BTN_STOCK[3]) * k - 3.5f * bpx, bpx, 1, 1, 1, 1);
   hud_ui_end();
+  draw_pills(m, screen_w, screen_h); /* (SPAWN or TRAFFIC, TIME, STOCK MAPS) */
 }
 
 static void lab_step(menu_state *m, const menu_in *in) {
@@ -4092,37 +4181,37 @@ static void draw_lab(const menu_state *m, int clock, int bars, float screen_w, f
     hud_ui_text("EXPERIMENTAL LAB", 28.0f * 1.6f, 34.0f * 1.6f, 3.6f, 1.0f, 0.72f, 0.20f, 1);
     hud_ui_end();
   }
-  orow r[14];
-  int n = lab_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->lab_row, LAB_DY, screen_w, screen_h);
+  draw_optlist(m, screen_w, screen_h);
 }
 
 /* ---- Single Player -> Versus Battle -> NPC VERSUS setup (MENU_NPC_VS) ---- */
 static int NPC_START_ID = 1;
-static int npc_vs_rows(menu_state *m, orow r[8]) {
+static int npc_vs_rows(menu_state *m, orow r[OPTL_MAX]) {
   static const char *const RV[3] = { "1 RIVAL (1V1)", "2 RIVALS (3 CARS)", "3 RIVALS (4 CARS)" };
   static const char *const LV[4] = { "", "RIVAL 1 LEVEL", "RIVAL 2 LEVEL", "RIVAL 3 LEVEL" };
   static const char *const BST[2] = { "OFF (PURE)", "ARCADE" };
   static const char *const KM[8] = { "3 KM", "5 KM", "10 KM", "15 KM", "20 KM", "30 KM", "40 KM", "50 KM" };
   static const char *const TM[3] = { "MORNING", "NIGHT", "RANDOM" };
   int n = 0;
-  r[n++] = (orow){ "RIVALS", "NUMBER OF CPU OPPONENTS TO BATTLE IN FULL-SCREEN VERSUS, IN RANDOM STANDARD CARS", OK_STEP, &m->npc_rivals, 2, RV };
+  r[n++] = (orow){ "RIVALS", "HOW MANY CPU CARS YOU RACE, FULL SCREEN", OK_STEP, &m->npc_rivals, 2, RV };
   for (int p = 1; p <= m->npc_rivals + 1; ++p)
-    r[n++] = (orow){ LV[p], "EASY TO HARD ARE TUNED AFTER YOUR CAR, EXPERT AND ACE FULLY. RANDOM NEVER TELLS ITS LEVEL", OK_STEP, &m->npc_diff[p], 5, CPU_LEVEL };
-  r[n++] = (orow){ "VERSUS BOOST", "ARCADE GIVES THE CAR BEHIND THE ARCADE'S OWN BOOST. OFF IS PURE RAW PACE", OK_STEP, &m->npc_boost, 1, BST };
-  r[n++] = (orow){ "DISTANCE", "LENGTH OF THE NPC VERSUS BATTLE (UP TO 50 KM)", OK_STEP, &m->npc_km, 7, KM };
-  r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR RANDOM TIME OF DAY FOR THE RACE", OK_STEP, &m->npc_time, 2, TM };
-  r[n++] = (orow){ "START NPC VERSUS", "PICK YOUR DRIVING AREA AND BATTLE WITH YOUR GARAGE CAR", OK_ACT, &NPC_START_ID };
+    r[n++] = (orow){ LV[p], "EASY TO HARD ARE TUNED AFTER YOUR CAR, EXPERT AND ACE FULLY. RANDOM KEEPS IT SECRET", OK_STEP, &m->npc_diff[p], 5, CPU_LEVEL };
+  r[n++] = (orow){ "COURSE", "CHOOSE: PICK THE AREA BEFORE THE RACE. RANDOM: THE GAME PICKS IT", OK_STEP, &m->npc_course, 1, PICK_CHOOSE };
+  r[n++] = (orow){ "RIVAL CARS", "CHOOSE: YOU PICK EACH RIVAL'S CAR. RANDOM: THE GAME PICKS THEM", OK_STEP, &m->npc_cars, 1, PICK_CHOOSE };
+  r[n++] = (orow){ "DISTANCE", "HOW LONG THE RACE IS", OK_STEP, &m->npc_km, 7, KM };
+  r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR ONE OF THEM AT RANDOM", OK_STEP, &m->npc_time, 2, TM };
+  r[n++] = (orow){ "VERSUS BOOST", "ARCADE HELPS THE CAR BEHIND CATCH UP, AS THE ARCADE GAME DOES", OK_STEP, &m->npc_boost, 1, BST };
+  r[n++] = (orow){ "START", "PICK THE CARS AND THE COURSE, AND RACE WITH YOUR GARAGE CAR", OK_ACT, &NPC_START_ID };
   return n;
 }
-#define NPC_DY 26.0f
+#define NPC_DY 24.0f /* (all its rows and the match summary fit) */
 
 static void npc_vs_enter(menu_state *m) {
   go(m, MENU_NPC_VS);
   m->bars = 1;
   m->npc_start_req = 0;
-  orow r[8];
-  if (m->npc_row < 0 || m->npc_row >= npc_vs_rows(m, r)) m->npc_row = 0;
+  orow r[OPTL_MAX];
+  if (m->npc_row < 0 || m->npc_row >= npc_vs_rows(m, r) - 1) m->npc_row = 0; /* (START pressed before: not left lit) */
 }
 
 static void npc_vs_step(menu_state *m, const menu_in *in) {
@@ -4132,7 +4221,7 @@ static void npc_vs_step(menu_state *m, const menu_in *in) {
     else local_setup_enter(m);
     return;
   }
-  orow r[8];
+  orow r[OPTL_MAX];
   int n = npc_vs_rows(m, r);
   if (optl_step(m, r, n, &m->npc_row, in)) {
     snd_menu(SND_SELECT);
@@ -4151,19 +4240,16 @@ static void draw_npc_vs(const menu_state *m, int clock, int bars, float screen_w
     hud_ui_text("NPC VERSUS BATTLE", 24.0f * k, 22.0f * k, 4.0f, 1, 1, 1, 1);
     hud_ui_end();
   }
-  orow r[8];
-  int n = npc_vs_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->npc_row, NPC_DY, screen_w, screen_h);
-  hud_ui_begin(screen_w, screen_h);
-  float y = OPTL_Y0 + NPC_DY * (float)n + 14.0f;
+  draw_optlist(m, screen_w, screen_h);
+  const float y = optl_foot_begin(m, screen_w, screen_h) + 10.0f;
   const cardb_car *car = chosen_car(m, m->car);
   int pw, hd;
   menu_tune(m, &pw, &hd);
   char info[120];
   snprintf(info, sizeof info, "YOUR CAR: %s  (%d HP  %s)", car->label, car_tune_hp(car->hp, pw), m->manual ? "MT" : "AT");
   hud_ui_text("MATCH SUMMARY", 20.0f * k, y * k, 2.2f, 1.0f, 0.55f, 0.15f, 1);
-  hud_ui_text(info, 20.0f * k, (y + 16.0f) * k, 1.8f, 0.95f, 0.95f, 0.95f, 1);
-  hud_ui_end();
+  hud_ui_text(info, 20.0f * k, (y + 16.0f) * k, optl_big() ? 2.4f : 1.8f, 0.95f, 0.95f, 0.95f, 1);
+  optl_foot_end();
 }
 
 static void option_step(menu_state *m, const menu_in *in) {
@@ -4202,6 +4288,37 @@ static int dlc_filtered_indices(int filt, int out[DLC_MAX_PACKS]) {
   for (int i = 0; i < total && n < DLC_MAX_PACKS; ++i)
     if (dlc_matches_filter(dlc_get(i), filt)) out[n++] = i;
   return n;
+}
+
+static int optl_list_of(menu_state *m, optl_list *l) {
+  _Static_assert(EXTRAS_N <= OPTL_MAX, "EXTRAS has more rows than OPTL_MAX");
+  l->n = l->start = 0, l->dy = OPTL_DY, l->foot = l->room = l->top = 0.0f;
+  switch (m->screen) {
+  case MENU_OPTION: l->n = option_rows(m, l->r), l->sel = &m->focus; break;
+  case MENU_EXTRAS: l->n = extras_rows(m, l->r), l->sel = &m->extras_row; break;
+  case MENU_GRAPHICS: l->n = graphics_rows(m, l->r), l->sel = &m->gfx_row; break;
+  case MENU_HUDOPT: l->n = debug_rows(m, l->r), l->sel = &m->hud_row, l->dy = OPTL_DY_DEBUG; break;
+  case MENU_RUMBLE: l->n = rumble_rows(m, l->r), l->sel = &m->rum_row, l->dy = OPTL_DY_DEBUG; break;
+  case MENU_DISPLAY: l->n = display_rows(m, l->r), l->sel = &m->disp_row, l->dy = OPTL_DY_DEBUG; break;
+  case MENU_SAVEDATA:
+    l->n = savedata_rows(m, l->r), l->sel = &m->sd_row, l->dy = SD_DY;
+    l->foot = m->sd_mode == MENU_SD_SURE ? 76.0f : 42.0f;
+    break;
+  case MENU_NETWORK: l->n = net_rows(m, l->r), l->sel = &m->net_row, l->dy = NET_DY, l->foot = m->net_page ? 0.0f : NET_FOOT; break;
+  case MENU_LOCAL_SETUP: l->n = local_setup_rows(m, l->r), l->sel = &m->local_row, l->start = 1; break;
+  case MENU_LAB: l->n = lab_rows(m, l->r), l->sel = &m->lab_row, l->start = 1; break;
+  case MENU_NPC_VS: l->n = npc_vs_rows(m, l->r), l->sel = &m->npc_row, l->dy = NPC_DY, l->start = 1, l->foot = 46.0f; break;
+  case MENU_DLC: { /* (its rows are its own: draw_dlc) */
+    int fidx[DLC_MAX_PACKS];
+    const int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
+    l->n = cnt + (m->dlc_pick_row ? 1 : 0) + 1, l->sel = &m->dlc_row, l->dy = 33.0f, l->room = 240.0f;
+    if (!cnt) l->top = 204.0f;
+    break;
+  }
+  default: return 0;
+  }
+  optl_fit(l);
+  return 1;
 }
 
 static void dlc_step(menu_state *m, const menu_in *in) {
@@ -4312,16 +4429,9 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   int rescan_row = cnt + (m->dlc_pick_row ? 1 : 0);
   int rows = rescan_row + 1;
   int sel = m->dlc_row < 0 ? 0 : (m->dlc_row >= rows ? rows - 1 : m->dlc_row);
-  int max_vis = 6;
-  int start = sel >= max_vis ? sel - max_vis + 1 : 0;
-
-  if (rows > max_vis) {
-    /* Touch-friendly scroll up / down buttons below the 6-row list (clear of the TIME badge) */
-    hud_ui_rect(546.0f * k, 310.0f * k, 32.0f * k, 22.0f * k, 0.14f, 0.18f, 0.28f, sel > 0 ? 0.92f : 0.42f);
-    hud_ui_tri(562.0f * k, 315.0f * k, 555.0f * k, 326.0f * k, 569.0f * k, 326.0f * k, 1, 1, 1, sel > 0 ? 0.95f : 0.35f);
-    hud_ui_rect(584.0f * k, 310.0f * k, 32.0f * k, 22.0f * k, 0.14f, 0.18f, 0.28f, sel < rows - 1 ? 0.92f : 0.42f);
-    hud_ui_tri(600.0f * k, 326.0f * k, 593.0f * k, 315.0f * k, 607.0f * k, 315.0f * k, 1, 1, 1, sel < rows - 1 ? 0.95f : 0.35f);
-  }
+  optl_list l;
+  optl_list_of((menu_state *)m, &l);
+  draw_optl_bar(m, &l);
 
   if (cnt == 0) {
     hud_ui_text(m->dlc_filter == 0 ? "NO DLC PACKS INSTALLED" : "NO PACKS IN THIS CATEGORY", 24.0f * k, 114.0f * k, 2.6f, 1.0f, 0.7f, 0.25f, 1);
@@ -4329,44 +4439,49 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
     hud_ui_text(dlc_root_dir(), 24.0f * k, 168.0f * k, 1.75f, 0.55f, 0.9f, 1.0f, 1);
   }
 
-  float y0 = cnt == 0 ? 220.0f : 112.0f;
-  float dy = 33.0f;
-  for (int vi = 0; vi < max_vis && start + vi < rows; ++vi) {
-    int idx = start + vi;
-    float y = y0 + vi * dy;
+  /* (on a phone the rows are taller, and all in them) */
+  const float z = optl_big() ? 1.25f : 1.0f, half = 0.5f * l.dy - 2.5f, rw = l.max > 0.0f ? 590.0f : 600.0f, bh = 11.0f * z;
+  const int held = m->fg.on && m->fg.kind == FG_LIST && !m->fg.moved && !m->fg.bar ? optl_at(&l, m->fg.y0) : -1;
+  hud_ui_clip(l.top * k, (l.top + l.h) * k);
+  for (int idx = (int)(optl_off / l.dy); idx < rows && l.dy * (float)idx < optl_off + l.h; ++idx) {
+    const float y = l.top + l.dy * ((float)idx + 0.5f) - optl_off;
     int is_sel = (idx == sel);
-    hud_ui_rect(20.0f * k, (y - 14.0f) * k, 600.0f * k, 28.0f * k,
+    hud_ui_rect(20.0f * k, (y - half) * k, rw * k, 2.0f * half * k,
                 is_sel ? 0.28f : 0.05f, is_sel ? 0.14f : 0.06f, is_sel ? 0.04f : 0.09f, is_sel ? 0.92f : 0.65f);
-    if (is_sel) hud_ui_rect(20.0f * k, (y - 14.0f) * k, 4.0f * k, 28.0f * k, 1.0f, 0.50f, 0.08f, 1.0f);
+    if (is_sel) hud_ui_rect(20.0f * k, (y - half) * k, 4.0f * k, 2.0f * half * k, 1.0f, 0.50f, 0.08f, 1.0f);
+
+    if (idx == held) hud_ui_rect(20.0f * k, (y - half) * k, rw * k, 2.0f * half * k, 1.0f, 0.42f, 0.05f, 0.35f);
 
     if (idx < cnt) {
       const dlc_pack *pk = dlc_get(fidx[idx]);
       char lbl[120];
       snprintf(lbl, sizeof lbl, "[%s] %s", dlc_type_name(pk->type), pk->name);
-      hud_ui_text(lbl, 32.0f * k, (y - 6.0f) * k, 2.1f, 1, 1, 1, is_sel ? 1.0f : 0.82f);
+      const float lpx = fit_px(lbl, 2.1f * z, 420.0f * k);
+      hud_ui_text(lbl, 32.0f * k, y * k - 3.5f * lpx, lpx, 1, 1, 1, is_sel ? 1.0f : 0.82f);
       const char *st = pk->enabled ? "ON" : "OFF";
-      hud_ui_rect(460.0f * k, (y - 11.0f) * k, 74.0f * k, 22.0f * k,
+      hud_ui_rect(460.0f * k, (y - bh) * k, 74.0f * k, 2.0f * bh * k,
                   pk->enabled ? 0.12f : 0.25f, pk->enabled ? 0.42f : 0.12f, pk->enabled ? 0.18f : 0.12f, 0.92f);
-      float tw = hud_ui_text_width(st, 2.0f);
-      hud_ui_text(st, 497.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.0f, 1, 1, 1, 1);
+      float tw = hud_ui_text_width(st, 2.0f * z);
+      hud_ui_text(st, 497.0f * k - 0.5f * tw, y * k - 3.5f * 2.0f * z, 2.0f * z, 1, 1, 1, 1);
       int armed = (m->dlc_confirm == idx + 1);
       const char *dl = armed ? "DEL?" : "DEL";
-      hud_ui_rect(542.0f * k, (y - 11.0f) * k, 68.0f * k, 22.0f * k,
+      hud_ui_rect(542.0f * k, (y - bh) * k, 68.0f * k, 2.0f * bh * k,
                   armed ? 0.72f : 0.30f, armed ? 0.12f : 0.10f, armed ? 0.12f : 0.12f, 0.94f);
-      float dw = hud_ui_text_width(dl, 1.9f);
-      hud_ui_text(dl, 576.0f * k - 0.5f * dw, (y - 5.5f) * k, 1.9f, 1, armed ? 0.95f : 0.85f, armed ? 0.85f : 0.85f, 1);
+      float dw = hud_ui_text_width(dl, 1.9f * z);
+      hud_ui_text(dl, 576.0f * k - 0.5f * dw, y * k - 3.5f * 1.9f * z, 1.9f * z, 1, armed ? 0.95f : 0.85f, armed ? 0.85f : 0.85f, 1);
     } else if (idx == import_row) {
-      hud_ui_text("IMPORT .F3DLC FILE", 32.0f * k, (y - 6.0f) * k, 2.2f, 0.55f, 1.0f, 0.72f, 1);
-      hud_ui_rect(510.0f * k, (y - 11.0f) * k, 96.0f * k, 22.0f * k, 0.12f, 0.36f, 0.22f, 0.92f);
-      float tw = hud_ui_text_width("BROWSE", 2.0f);
-      hud_ui_text("BROWSE", 558.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.0f, 1, 1, 1, 1);
+      hud_ui_text("IMPORT .F3DLC FILE", 32.0f * k, y * k - 3.5f * 2.2f * z, 2.2f * z, 0.55f, 1.0f, 0.72f, 1);
+      hud_ui_rect(510.0f * k, (y - bh) * k, 96.0f * k, 2.0f * bh * k, 0.12f, 0.36f, 0.22f, 0.92f);
+      float tw = hud_ui_text_width("BROWSE", 2.0f * z);
+      hud_ui_text("BROWSE", 558.0f * k - 0.5f * tw, y * k - 3.5f * 2.0f * z, 2.0f * z, 1, 1, 1, 1);
     } else {
-      hud_ui_text("LIVE RELOAD DLC PACKS", 32.0f * k, (y - 6.0f) * k, 2.2f, 0.65f, 0.92f, 1.0f, 1);
-      hud_ui_rect(510.0f * k, (y - 11.0f) * k, 96.0f * k, 22.0f * k, 0.12f, 0.22f, 0.38f, 0.92f);
-      float tw = hud_ui_text_width("RELOAD", 2.0f);
-      hud_ui_text("RELOAD", 558.0f * k - 0.5f * tw, (y - 6.0f) * k, 2.0f, 1, 1, 1, 1);
+      hud_ui_text("LIVE RELOAD DLC PACKS", 32.0f * k, y * k - 3.5f * 2.2f * z, 2.2f * z, 0.65f, 0.92f, 1.0f, 1);
+      hud_ui_rect(510.0f * k, (y - bh) * k, 96.0f * k, 2.0f * bh * k, 0.12f, 0.22f, 0.38f, 0.92f);
+      float tw = hud_ui_text_width("RELOAD", 2.0f * z);
+      hud_ui_text("RELOAD", 558.0f * k - 0.5f * tw, y * k - 3.5f * 2.0f * z, 2.0f * z, 1, 1, 1, 1);
     }
   }
+  hud_ui_clip_end();
   /* Bottom info / confirmation banner */
   if (m->dlc_confirm > 0 && m->dlc_confirm <= cnt) {
     const dlc_pack *pk = dlc_get(fidx[m->dlc_confirm - 1]);
@@ -4463,9 +4578,7 @@ static void draw_option(const menu_state *m, int clock, int bars, float screen_w
   anm_swap title = { anm_sprite(T_TOPBAR_MES), anm_sprite(OPT_TEXT + O_TITLE) };
   draw_topbar(bars, 1, &title);
   draw_bottom(bars, 1);
-  orow r[16];
-  int n = option_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->focus, optl_dy(n), screen_w, screen_h);
+  draw_optlist(m, screen_w, screen_h);
 }
 
 static void draw_hudopt(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
@@ -4477,9 +4590,7 @@ static void draw_hudopt(const menu_state *m, int clock, int bars, float screen_w
   hud_ui_begin(screen_w, screen_h);
   if (!tb) hud_ui_text("DEBUG OPTIONS", 24.0f * k, 40.0f * k, 4.0f, 1, 1, 1, 1);
   hud_ui_end();
-  orow r[8];
-  int n = debug_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->hud_row, OPTL_DY_DEBUG, screen_w, screen_h);
+  draw_optlist(m, screen_w, screen_h);
 }
 
 
@@ -6723,6 +6834,17 @@ static void main_menu_enter(menu_state *m) {
   selmenu_enter(m, SELMENU_MAIN, 0);
 }
 
+/* back from the garage, or the makers of a save without a car: the screen that opened it */
+static void cars_back(menu_state *m) {
+  if (m->lab_active) menu_lab_open(m);
+#ifndef FURA_LITE
+  else if (m->npc_flow) m->npc_flow = 0, local_setup_enter(m); /* (Local Multi's NPC VERSUS) */
+  else selmenu_enter(m, SELMENU_PLAY_TYPE, 0);
+#else
+  else main_menu_enter(m);
+#endif
+}
+
 /* a new kind of car, its colour chosen: STOCK or FULL TUNED registers it, then its name, its card, on */
 static void new_car_choose(menu_state *m, int full) {
   m->new_card = 1;
@@ -7429,6 +7551,14 @@ static int milage_enter(menu_state *m, int after_race);
 static void back_to_modes(menu_state *m, int white) {
   int game = m->game != MENU_GAME_TA;
   m->gb.finish = m->gb.due = 0;
+  if (m->fr_race) { /* (a DLC map or course: the list it was launched from) */
+    m->fr_race = 0;
+    freeroam_enter(m, FR_RETURN_SCREEN, m->fr_kind);
+    m->t = white ? FADE : 0;
+    m->flash = white ? FLASH_LEN : 0;
+    m->tap = m->key = m->key_held = m->back = m->leaving = 0;
+    return;
+  }
   go(m, game ? MENU_GAME : MENU_COURSE); /* (the time attack: its course select, the screen before the time zone) */
   m->t = white ? FADE : 0; /* white: no fade in from black */
   m->sel = game ? game_slot(m->game) : m->course;
@@ -7442,7 +7572,8 @@ static void back_to_modes(menu_state *m, int white) {
 
 /* the game mode select after free drive, and after its mileage tally */
 static void free_drive_menus(menu_state *m, int white) {
-  car_select_enter(m, MENU_GAME);
+  if (m->lab_active) menu_lab_open(m);
+  else car_select_enter(m, MENU_GAME), m->sel = m->vs.free_disc;
   m->t = white ? FADE : 0;
   m->bars = 1;
   m->flash = white ? FLASH_LEN : 0;
@@ -8798,65 +8929,6 @@ static const float *dlccourse_key(void) { return hud_style() == HUD_STYLE_TOUCH 
 /* ---- the game mode select's FREE DRIVE & OPEN ROAM keys (non-overlapping):
  * FREE DRIVE = VIEW / DOWN / tap; OPEN ROAM = UP / tap ---- */
 static int free_key_on(const menu_state *m) { return m->screen == MENU_GAME; }
-/* a pill r (640 x 480) with its text, dy the direction that presses it (-1 up, 1 down: an arrow at its left end; the touch bar has none) */
-static void draw_dir_key(const float *r, const char *t, float px, int dy, float cr, float cg, float cb) {
-  const float k = 1.6f;
-#ifdef FURA_LITE
-  dy = 0;
-#endif
-  if (hud_style() == HUD_STYLE_TOUCH) dy = 0;
-  const float in = dy ? 15.0f : 0.0f, y = (r[1] + 0.5f * r[3]) * k, x = (r[0] + 12.0f) * k;
-  while (px > 1.5f && hud_ui_text_width(t, px) > (r[2] - in - 10.0f) * k) px -= 0.1f;
-  hud_ui_button(r[0] * k, r[1] * k, r[2] * k, r[3] * k, 0);
-  hud_ui_text(t, (r[0] + in + 0.5f * (r[2] - in)) * k - 0.5f * hud_ui_text_width(t, px), y - 3.5f * px, px, cr, cg, cb, 1);
-  if (dy) hud_ui_tri(x, y + 7.0f * dy, x - 8.0f, y - 6.0f * dy, x + 8.0f, y - 6.0f * dy, 1.0f, 0.55f, 0.15f, 1);
-}
-static void draw_free_key(float screen_w, float screen_h) {
-  hud_ui_begin(screen_w, screen_h);
-  draw_dir_key(traffic_key(), "FREE DRIVE", 3.0f, 1, 1, 1, 1);
-#ifndef FURA_LITE
-  draw_dir_key(openroam_key(), "OPEN ROAM", 3.0f, -1, 0.72f, 0.95f, 1.0f);
-#endif
-  hud_ui_end();
-}
-static void draw_dlc_maps_key(float screen_w, float screen_h) {
-#ifdef FURA_LITE
-  (void)screen_w; (void)screen_h;
-#else
-  char ot[32];
-  int nm = dlc_freeroam_map_count();
-  snprintf(ot, sizeof ot, nm > 0 ? "DLC MAPS (%d)" : "DLC MAPS", nm);
-  hud_ui_begin(screen_w, screen_h);
-  draw_dir_key(openroam_key(), ot, 2.6f, -1, 0.72f, 0.95f, 1.0f);
-  hud_ui_end();
-#endif
-}
-/* the time attack's course select: DLC COURSES (Tier A routes, Tier B tracks) in the OPEN ROAM key's place (UP / a tap) */
-static void draw_dlc_courses_key(float screen_w, float screen_h) {
-#ifdef FURA_LITE
-  (void)screen_w; (void)screen_h;
-#else
-  int nc = dlc_course_count();
-  if (nc <= 0) return;
-  char ot[32];
-  snprintf(ot, sizeof ot, "DLC COURSES (%d)", nc);
-  hud_ui_begin(screen_w, screen_h);
-  draw_dir_key(dlccourse_key(), ot, 2.6f, -1, 0.72f, 0.95f, 1.0f);
-  hud_ui_end();
-#endif
-}
-static void draw_traffic_key(int on, float screen_w, float screen_h) {
-  const float k = 1.6f, *r = traffic_key();
-  float px = 3.0f;
-  const char *t = on ? "TRAFFIC: ON" : "TRAFFIC: OFF";
-  hud_ui_begin(screen_w, screen_h);
-  while (px > 1.6f && hud_ui_text_width(t, px) > (r[2] - 10.0f) * k) px -= 0.2f;
-  hud_ui_button(r[0] * k, r[1] * k, r[2] * k, r[3] * k, 0);
-  hud_ui_text(t, (r[0] + 0.5f * r[2]) * k - 0.5f * hud_ui_text_width(t, px), (r[1] + 0.5f * r[3]) * k - 3.5f * px, px,
-              1, on ? 0.8f : 1, on ? 0.3f : 1, 1);
-  hud_ui_end();
-}
-static void draw_traffic(const menu_state *m, float screen_w, float screen_h) { draw_traffic_key(m->ta_traffic, screen_w, screen_h); }
 /* Open Roam (free drive's UNCHAINED rules) on its area select: the stock cities' traffic on or off (the DLC maps have none yet) */
 static int roam_traffic_key_on(const menu_state *m) {
 #ifdef FURA_LITE
@@ -8865,6 +8937,98 @@ static int roam_traffic_key_on(const menu_state *m) {
 #else
   return m->vs.free && m->fr_rules == 0 && !m->local_mp && !m->vs.voted && m->vs.area_final < 0;
 #endif
+}
+
+static pill pill_of(int id, int dir, int lit, int view, const float *r, const char *name) {
+  pill p = { id, dir, lit, view, r, "" };
+  snprintf(p.name, sizeof p.name, "%s", name);
+  return p;
+}
+/* the pills of the screen, in Down's order from the cards (docs/dev/BUTTON_MAP.md) */
+static int pills(const menu_state *m, pill p[PILLS_MAX]) {
+  int n = 0;
+  if (m->deciding || m->local_mp) return 0;
+  if (m->screen == MENU_GAME) {
+    p[n++] = pill_of(PILL_FREE, 1, 0, 1, traffic_key(), "FREE DRIVE");
+#ifndef FURA_LITE
+    p[n++] = pill_of(PILL_ROAM, -1, 0, 0, openroam_key(), "OPEN ROAM");
+#endif
+  }
+  if (m->screen == MENU_COURSE) {
+    p[n++] = pill_of(PILL_TA_TRAFFIC, 1, m->ta_traffic, 1, traffic_key(), m->ta_traffic ? "TRAFFIC: ON" : "TRAFFIC: OFF");
+#ifndef FURA_LITE
+    char t[40];
+    snprintf(t, sizeof t, "DLC COURSES (%d)", dlc_course_count());
+    if (dlc_course_count() > 0) p[n++] = pill_of(PILL_COURSES, -1, 0, 0, dlccourse_key(), t);
+#endif
+  }
+#ifndef FURA_LITE
+  if (m->screen == MENU_VS_AREA && m->vs.free && !m->vs.voted && m->vs.area_final < 0) {
+    char t[40];
+    snprintf(t, sizeof t, dlc_freeroam_map_count() > 0 ? "DLC MAPS (%d)" : "DLC MAPS", dlc_freeroam_map_count());
+    if (roam_traffic_key_on(m)) p[n++] = pill_of(PILL_ROAM_TRAFFIC, 1, m->roam_traffic, 1, traffic_key(), m->roam_traffic ? "TRAFFIC: ON" : "TRAFFIC: OFF");
+    p[n++] = pill_of(PILL_MAPS, -1, 0, 0, openroam_key(), t);
+  }
+  if (m->screen == MENU_FREEROAM) {
+    const dlc_pack *pk = fr_count(m) > 0 ? fr_get(m, m->fr_row) : NULL;
+    if (pk && !m->fr_kind) {
+      char t[48];
+      const int s = m->fr_spawn >= 0 && m->fr_spawn < pk->n_spawns ? m->fr_spawn : 0;
+      snprintf(t, sizeof t, "SPAWN: %.38s", pk->n_spawns > 0 ? pk->spawns[s].name : "DEFAULT");
+      p[n++] = pill_of(PILL_SPAWN, 1, 0, 0, FR_BTN_SPAWN, t);
+    } else if (pk && !pk->wcl[0]) { /* (a track has no traffic: no pill) */
+      p[n++] = pill_of(PILL_FR_TRAFFIC, 1, m->fr_traffic, 0, FR_BTN_SPAWN, m->fr_traffic ? "TRAFFIC: ON" : "TRAFFIC: OFF");
+    }
+    if (pk) p[n] = pill_of(PILL_TIME, n ? 0 : 1, 0, 1, FR_BTN_TOD, m->fr_tod ? "TIME: NIGHT" : "TIME: DAY"), ++n;
+    p[n++] = pill_of(PILL_STOCK, -1, 0, 0, FR_BTN_STOCK, m->fr_kind ? "STOCK COURSES" : "STOCK MAPS");
+  }
+  if (m->screen == MENU_LOCAL_SETUP || m->screen == MENU_NPC_VS || m->screen == MENU_LAB)
+    p[n++] = pill_of(PILL_START, 1, 0, 0, traffic_key(), m->screen == MENU_LAB ? "LAUNCH" : "START");
+#endif
+  return n;
+}
+/* the pill at (x, y) (640 x 480; a few units round it count): its place from 1, or 0 */
+static int pill_at(const menu_state *m, float x, float y, pill *out) {
+  pill p[PILLS_MAX];
+  const int n = pills(m, p);
+  for (int i = 0; i < n; ++i) {
+    const float *r = p[i].r;
+    if (x < r[0] || x >= r[0] + r[2] || y < r[1] - 6 || y >= r[1] + r[3] + 6) continue;
+    *out = p[i];
+    return i + 1;
+  }
+  return 0;
+}
+/* Moves the highlight between the cards and the pills, and takes from *in what it used: up and down go round them all, VIEW goes to its own, left and
+ * right to the one on that side or back to the cards. Returns the id of the pill pressed (A on it, or a tap), else 0. */
+static int pill_step(menu_state *m, menu_in *in) {
+  pill p[PILLS_MAX];
+  const int n = pills(m, p);
+  if (!n || p[0].id == PILL_START) return 0; /* (a list's: its last row, optl_step) */
+  if (m->pill > n) m->pill = 0;
+  if (in->pill) {
+    m->pill = 0;
+    return in->pill;
+  }
+  const int was = m->pill;
+  if (in->view) {
+    for (int i = 0; i < n; ++i)
+      if (p[i].view) m->pill = i + 1;
+  } else if (in->dy) {
+    m->pill = (m->pill + in->dy + n + 1) % (n + 1);
+  } else if (in->dx && was) {
+    int to = 0;
+    for (int i = 0; i < n; ++i) { /* (the nearest on that side) */
+      const float d = (p[i].r[0] - p[was - 1].r[0]) * (float)in->dx;
+      if (d > 0.0f && (!to || d < (p[to - 1].r[0] - p[was - 1].r[0]) * (float)in->dx)) to = i + 1;
+    }
+    m->pill = to, in->dx = 0;
+  } else if (in->ok && was) {
+    return p[was - 1].id;
+  }
+  in->view = in->dy = 0;
+  if (m->pill != was) snd_menu(SND_CURSOR);
+  return 0;
 }
 
 static void st_step(menu_state *m, const menu_in *in) {
@@ -10221,6 +10385,7 @@ void menu_init(menu_state *m) {
   m->local_cpu_view = 0; /* SPLIT ALL */
   m->local_p1_input = 0; /* KB + PAD */
   m->local_km = 1; /* 5 KM */
+  m->local_cpu_cars = m->npc_cars = 1; /* RANDOM */
   m->local_time = 0; /* MORNING */
   m->local_traffic = 1; /* ON */
   m->local_row = 0;
@@ -10281,9 +10446,11 @@ void menu_garage_reset(menu_state *m) {
 }
 
 static void go(menu_state *m, int screen) {
-  optl_hold = 0; /* (a list a swipe moved: back to following its selection) */
+  optl_hold = 0, optl_off = optl_vel = 0.0f, optl_snap = 1; /* (a list: from its top, at its chosen row) */
+  m->pill = 0, m->fg.on = m->fg.owed = 0;
   m->screen = screen;
   m->vs.caret = m->vs.sel_a = -1, m->vs.drag = 0; /* (the join screen's field: its caret at the end) */
+  if (screen == MENU_PRE) m->fr_race = 0; /* (a race of the game's own) */
   if (screen != MENU_VS_SEL) m->sel_menu = 0; /* (the port's own choices ride on that screen's discs: selmenu_enter) */
   m->pre_quiet = 0;
   m->t = 0;
@@ -10387,41 +10554,60 @@ static int srv_hit(const menu_state *m, float x, float y);
 static int gb_fail_hit(float x, float y);
 static int gb_taken_hit(float x, float y);
 static void viewer_pointer(menu_state *m, int btn, int phase, float x, float y);
-/* A swipe up or down on a list that scrolls (EXTRAS, GRAPHICS, the OPTION pages with more rows than fit): the list moves with the finger. A touch
- * there that hardly moves is a tap where it began, when the finger comes off (so a swipe begun on a chip changes nothing). A drag on the scroll
- * bar moves its thumb with the finger instead (the list the other way). */
-static struct { void *id; int on, moved, first0, n, bar; float x0, y0; } OSW;
-static int optl_scroll_n(menu_state *m) {
-  orow r[EXTRAS_N > 16 ? EXTRAS_N : 16];
-  const int n = m->screen == MENU_EXTRAS ? extras_rows(m, r) : m->screen == MENU_GRAPHICS ? graphics_rows(m, r) : m->screen == MENU_OPTION ? option_rows(m, r) : 0;
-  return n > OPTL_SHOWN && (m->screen == MENU_EXTRAS || optl_dy(n) == OPTL_DY) ? n : 0;
-}
-static int optl_swipe(menu_state *m, void *id, int phase, float x, float y) {
-  x *= 640.0f / 1024.0f, y *= 480.0f / 768.0f;
-  if (phase == TOUCH_BEGAN) {
-    if (OSW.on) return 0;
-    const int n = optl_scroll_n(m);
-    const float top = OPTL_Y0 - 0.5f * OPTL_DY, bottom = top + OPTL_DY * (float)OPTL_SHOWN;
-    if (!n || y < top || y >= bottom || x >= 640.0f) return 0;
-    OSW.id = id, OSW.on = 1, OSW.moved = 0, OSW.first0 = optl_first, OSW.n = n, OSW.x0 = x, OSW.y0 = y;
-    OSW.bar = x >= 600.0f; /* (on the scroll bar, draw_optlist's at 612: its thumb follows the finger, the other way from the list) */
-    return 1;
+/* ---- the finger on a list, a pill or a card strip: a tap counts where it came down, when it comes off (so a swipe chooses nothing, and sliding off
+ * a button cancels it); a drag moves the list with the finger, or steps the cards one a card's width (a quick short one: one card) ---- */
+#define CARD_STEP 88.0f
+static int card_strip(const menu_state *m) {
+  switch (m->screen) {
+  case MENU_CAR: case MENU_GARAGE: case MENU_GAME: case MENU_VS_SEL: case MENU_MODE: case MENU_COURSE: case MENU_TEN_COURSE: case MENU_TEN_LEVEL:
+  case MENU_ST_LEVEL: case MENU_ST_RIVAL: return 1;
+  case MENU_FREEROAM: return fr_count(m) > 0;
+  case MENU_VS_AREA: return !m->vs.voted && m->vs.area_final < 0;
+  default: return 0;
   }
-  if (!OSW.on || id != OSW.id) return 0;
-  const float d = y - OSW.y0;
-  if (phase == TOUCH_MOVED) {
-    if (!OSW.moved && fabsf(d) > 8.0f) OSW.moved = 1;
-    if (OSW.moved) {
-      const float bar_h = OPTL_DY * (float)OPTL_SHOWN - 4.0f; /* (draw_optlist's bar: the whole list over its height) */
-      int f = OSW.bar ? OSW.first0 + (int)lroundf(d * (float)OSW.n / bar_h) : OSW.first0 - (int)lroundf(d / OPTL_DY);
-      f = f < 0 ? 0 : f > OSW.n - OPTL_SHOWN ? OSW.n - OPTL_SHOWN : f;
-      if (f != optl_first) snd_menu(SND_CURSOR);
-      optl_first = f, optl_hold = optl_hold ? optl_hold : 1;
+}
+static int finger_touch(menu_state *m, void *id, int phase, float x, float y) {
+  const int key = phase == TOUCH_BEGAN ? hud_menu_key(x, y) : 0;
+  x *= 640.0f / 1024.0f, y *= 480.0f / 768.0f;
+  optl_list l;
+  if (phase == TOUCH_BEGAN) {
+    int kind = 0;
+    pill p;
+    if (pill_at(m, x, y, &p)) kind = FG_PILL;
+    else if (key && key != HUD_MENU_HIDDEN) return 0;
+    else if (optl_list_of(m, &l)) kind = y >= l.top && y < l.top + l.h && x < 640.0f ? FG_LIST : 0;
+    else if (card_strip(m) && !m->deciding && y > 60.0f && y < 400.0f) kind = FG_CARDS;
+    if (!kind) return 0;
+    memset(&m->fg, 0, sizeof m->fg);
+    m->fg.id = id, m->fg.on = 1, m->fg.kind = kind, m->fg.x0 = x, m->fg.y0 = y;
+    if (kind == FG_LIST) {
+      m->fg.moved = fabsf(optl_vel) > 1.0f; /* (on a list still gliding: it stops, and nothing else) */
+      m->fg.bar = l.max > 0.0f && x >= 600.0f, m->fg.off0 = optl_off, optl_vel = 0.0f;
+      if (m->fg.moved) optl_hold = 1, optl_hold_sel = *l.sel, optl_hold_n = l.n;
     }
     return 1;
   }
-  OSW.on = 0; /* (the finger off) */
-  if (!OSW.moved) m->tap_x = OSW.x0, m->tap_y = OSW.y0, m->tap = 1;
+  if (!m->fg.on || id != m->fg.id) return 0;
+  const float dx = x - m->fg.x0, dy = y - m->fg.y0;
+  if (m->fg.kind == FG_PILL) {
+    pill a, b;
+    if (!pill_at(m, x, y, &a) || !pill_at(m, m->fg.x0, m->fg.y0, &b) || a.id != b.id) m->fg.moved = 1;
+  } else if (m->fg.kind == FG_LIST && optl_list_of(m, &l)) {
+    if (!m->fg.moved && fabsf(dy) > (l.max > 0.0f ? 8.0f : 0.5f * l.dy)) {
+      m->fg.moved = 1;
+      if (l.max > 0.0f) optl_hold = 1, optl_hold_sel = *l.sel, optl_hold_n = l.n;
+    }
+    if (m->fg.moved && l.max > 0.0f) optl_off = optl_clamp(&l, m->fg.off0 + (m->fg.bar ? dy * (l.h + l.max) / (l.h - 4.0f) : -dy));
+  } else if (m->fg.kind == FG_CARDS) {
+    if (fabsf(dx) > 12.0f || fabsf(dy) > 20.0f) m->fg.moved = 1;
+    int to = (int)(-dx / CARD_STEP);
+    if (phase == TOUCH_ENDED && !to && !m->fg.done && fabsf(dx) > 24.0f && fabsf(dx) > fabsf(dy) && m->fg.t < 24) to = dx < 0.0f ? 1 : -1;
+    m->fg.owed += to - m->fg.done, m->fg.done = to;
+  }
+  if (phase == TOUCH_ENDED) {
+    m->fg.on = 0;
+    if (!m->fg.moved) m->tap_x = m->fg.x0, m->tap_y = m->fg.y0, m->tap = 1;
+  }
   return 1;
 }
 
@@ -10460,7 +10646,7 @@ void menu_touch(menu_state *m, void *id, int phase, float x, float y) {
     }
   }
   if (fld_touch(m, phase, x, y)) return; /* (the online join screen's field: its caret and selection) */
-  if (!m->pause.open && (phase != TOUCH_BEGAN || hud_menu_key(x, y) == 0) && optl_swipe(m, id, phase, x, y)) return; /* (a list that scrolls: moved by a swipe) */
+  if (finger_touch(m, id, phase, x, y)) return;
   if (phase == TOUCH_ENDED) m->vs.held = 0, m->test_hold = 0;
 
   if (phase == TOUCH_ENDED && !m->back_touch) m->key_held = 0;
@@ -13931,7 +14117,7 @@ static void vs_step(menu_state *m, const menu_in *in) {
     m->vs.focus = 0;
     m->vs.pw_ask = 0, m->vs.pw[0] = 0;
     if (m->vs.free) free_drive_leave(m, 0); /* (its game could not be hosted: left on, its 999 km was the next race's goal) */
-    else go(m, MENU_VS_SEL);
+    else car_select_enter(m, MENU_VS_SEL); /* (on the disc it was opened from) */
     return;
   }
   if (in->view && m->vs.kind == MENU_VS_NET && m->vs.state == MENU_VS_OFF && m->vs_kbd_row) {
@@ -14892,6 +15078,7 @@ static void vs_area_enter(menu_state *m) {
   m->vs.voted = m->vs.vote = m->vs.vote_t = 0;
   m->vs.area_final = -1;
   m->vs.final_t = 0;
+  m->roll.on = 0;
   m->music = 1;
 }
 
@@ -14959,6 +15146,36 @@ static int area_tap_dir(const menu_state *m) {
   return m->tap_x < left ? -1 : m->tap_x > left + 164.0f ? 1 : 0;
 }
 
+/* Local Multi and NPC Versus: the random start, shown. The area's starts flick past on the arcade's plate, slower and slower, and stop on the one
+ * drawn (draw_roll). The arcade has no such roll: its versus draws the start unseen. */
+static const unsigned char ROLL_AT[] = { 0, 5, 10, 15, 21, 27, 34, 42, 51, 62, 76, 94, 118 }; /* the steps at which the next name shows */
+#define ROLL_LAST ((int)(sizeof ROLL_AT / sizeof *ROLL_AT) - 1)
+#define ROLL_HOLD 75 /* the start drawn stays up */
+static int roll_name(const menu_state *m) { /* the name shown, counted from the first */
+  int k = 0;
+  while (k < ROLL_LAST && m->roll.t >= ROLL_AT[k + 1]) k++;
+  return k;
+}
+static int roll_ramp(const menu_state *m) {
+  const int n = m->roll.n > 0 ? m->roll.n : 1;
+  return m->roll.first + (m->roll.ramp - m->roll.first + (ROLL_LAST - roll_name(m)) * (n - 1)) % n; /* (backwards from the last one) */
+}
+static void roll_tick(menu_state *m) {
+  if (!m->roll.on || menu_local_roll_done(m)) return;
+  const int was = roll_name(m);
+  m->roll.t++;
+  const int now = roll_name(m);
+  if (now != was && m->local_seat == 0) snd_menu(now == ROLL_LAST ? SND_SELECT : SND_CURSOR);
+}
+void menu_local_roll(menu_state *m, int first, int n, int ramp) {
+  m->roll.on = 1;
+  m->roll.first = first;
+  m->roll.n = n;
+  m->roll.ramp = ramp;
+  m->roll.t = n > 1 ? 0 : ROLL_AT[ROLL_LAST] - 1; /* (one start: nothing to roll) */
+}
+int menu_local_roll_done(const menu_state *m) { return m->roll.on && m->roll.t >= ROLL_AT[ROLL_LAST] + ROLL_HOLD; }
+
 static void vs_area_step(menu_state *m, const menu_in *in) {
   /* the vote lost its lobby (the host gone, the connection lost): back to the versus screen */
   if (m->vs.state != MENU_VS_LOBBY) {
@@ -14980,21 +15197,9 @@ static void vs_area_step(menu_state *m, const menu_in *in) {
     }
     m->vs.final_t++;
     m->vs.timer = 0; /* (decided: the bar's timer at its 0) */
+    roll_tick(m);
     return;
   }
-#ifndef FURA_LITE
-  if (m->vs.free && !m->vs.voted && m->vs.area_final < 0 && (in->tab >= 0 || in->dy < 0)) { /* the DLC MAPS key, or up */
-    snd_menu(SND_SELECT);
-    freeroam_enter(m, MENU_VS_AREA, 0);
-    return;
-  }
-  if (roam_traffic_key_on(m) && in->view) { /* the view button (or the TRAFFIC key): Open Roam's traffic on or off */
-    snd_menu(SND_CURSOR);
-    m->roam_traffic = !m->roam_traffic;
-    m->garage_changed = 1; /* (saved with the options: roamtraffic) */
-    return;
-  }
-#endif
   /* the 20 s (debug_time_keep aside): the shown second's ti_count from 9 down */
   if (m->vs.timer > 0 && !MENU_VS_SOLO(m)) { /* (free drive: no time limit) */
     int was = (m->vs.timer + 59) / 60;
@@ -15113,8 +15318,7 @@ static void draw_vs_area(const menu_state *m, int clock, int bars, float screen_
   else draw_topbar_timed(bars, fade, &mes), vs_timer(m->vs.timer, bars, fade);
   draw_bottom(bars, fade);
   if (!m->vs.voted && m->vs.area_final < 0) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, MENU_VS_SOLO(m)); /* (the touch screen's back key: free drive's only, back out to the game mode select; a versus has no way back from its vote, issue 95) */
-  if (m->vs.free && !m->vs.voted && m->vs.area_final < 0) draw_dlc_maps_key(screen_w, screen_h);
-  if (roam_traffic_key_on(m)) draw_traffic_key(m->roam_traffic, screen_w, screen_h);
+  draw_pills(m, screen_w, screen_h); /* (TRAFFIC, DLC MAPS) */
   draw_vs_omakase(m, screen_w, screen_h);
   if (m->vs.timer == 0 && m->vs.area_final < 0) draw_wait(0, m->t, fade); /* (the time up: waiting on the others, dimmed) */
 }
@@ -15354,6 +15558,31 @@ static void draw_vs_match(const menu_state *m, void (*draw3d)(void *), void *ctx
 }
 
 #include "ghostmenu.h"
+
+/* the start roll's plate over the area select (roll_tick): the arcade's own "Starting point" plate, its name the start shown now */
+static void draw_roll(const menu_state *m, float screen_w, float screen_h) {
+  static int plate = -2;
+  if (plate == -2) plate = anm_find("menu_g_car_tg_decide_startramp");
+  const int ramp = roll_ramp(m), since = m->roll.t - ROLL_AT[ROLL_LAST];
+  if (ramp < 0 || ramp >= GB_RAMPS) return;
+  const int name = anm_sprite(GB_RAMP_PIC[ramp][2]);
+  anm_fill(0, 0, 0, 0.35f);
+  if (plate >= 0 && name >= 0) {
+    anm_swap sw[2] = { { anm_sprite(PIC_menu_p_pre_ramp_template), name }, { anm_sprite(PIC_menu_p_pre_course_stemplate), anm_sprite(GB_RAMP_PIC[ramp][0]) } };
+    anm_draw_ex(plate, 0, 1, 0, 168.0f, sw, 2); /* (under the area's card) */
+  } else { /* (a menu_extra.bin from before the ghost battles) */
+    hud_ui_begin(screen_w, screen_h);
+    hud_ui_rrect(212, 440, 600, 96, 8, 0.10f, 0.07f, 0.05f, 0.92f);
+    hud_ui_text("STARTING POINT", 236, 454, 2.2f, 1.0f, 0.72f, 0.20f, 1);
+    hud_ui_text(VS_RAMPS[ramp], 236, 488, fit_px(VS_RAMPS[ramp], 3.4f, 552), 1, 1, 1, 1);
+    hud_ui_end();
+  }
+  if (since >= 0 && since < 10) { /* (landed: a short flash) */
+    hud_ui_begin(screen_w, screen_h);
+    hud_ui_rect(-anm_edge(), 0, 1024.0f + 2.0f * anm_edge(), 768, 1, 1, 1, 0.3f * (1.0f - (float)since / 10.0f));
+    hud_ui_end();
+  }
+}
 static int gb_result_anim(int k) { return k ? GB.moji : GB.bar; }
 
 /* The pointer (a tap of the touch screen or a click) as intents (menu_in): the screens that read only menu_in have their adapter
@@ -15362,6 +15591,11 @@ static int gb_result_anim(int k) { return k ? GB.moji : GB.bar; }
  * towards what is tapped, and decide on the selected one; the course's TRAFFIC key is the view button. */
 static int menu_pointer(const menu_state *m, menu_in *in) {
   float x = m->tap_x, y = m->tap_y;
+  pill p;
+  if (pill_at(m, x, y, &p) && p.id != PILL_START) {
+    in->pill = p.id;
+    return 1;
+  }
   if (m->screen == MENU_MAKER) {
     int k = (int)floorf((x - MAKER_X0) / MAKER_STEP);
     float off = x - MAKER_X0 - MAKER_STEP * (float)k;
@@ -15382,22 +15616,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     else if (k >= 0) in->select = k;
     return 1;
   }
-    if (m->screen == MENU_GAME || m->screen == MENU_VS_SEL || m->screen == MENU_MODE || m->screen == MENU_COURSE ||
-      m->screen == MENU_TEN_COURSE) {
-    if ((m->screen == MENU_COURSE && ch_hit(m, traffic_key())) || (free_key_on(m) && ch_hit(m, traffic_key()))) { /* (TRAFFIC; FREE DRIVE, issue 90) */
-      in->view = 1;
-      return 1;
-    }
-#ifndef FURA_LITE
-    if (m->screen == MENU_COURSE && m->from < 0 && dlc_course_count() > 0 && ch_hit(m, dlccourse_key())) { /* DLC COURSES */
-      in->tab = 1;
-      return 1;
-    }
-    if (free_key_on(m) && ch_hit(m, openroam_key())) { /* OPEN ROAM button next to FREE DRIVE */
-      in->tab = 1;
-      return 1;
-    }
-#endif
+  if (m->screen == MENU_GAME || m->screen == MENU_VS_SEL || m->screen == MENU_MODE || m->screen == MENU_COURSE || m->screen == MENU_TEN_COURSE) {
     if (m->screen == MENU_GAME || m->screen == MENU_VS_SEL) { /* the discs: the one tapped is chosen (on the one already on, decided); between them, nothing */
       int h = disc_hit(m);
       if (h >= 0) in->select = h;
@@ -15417,17 +15636,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     gb_pointer(m, in);
     return 1;
   }
-  if (m->screen == MENU_VS_AREA) { /* DLC MAPS button in Free Drive / Open Roam, or the strip's card */
-#ifndef FURA_LITE
-    if (m->vs.free && !m->vs.voted && m->vs.area_final < 0 && ch_hit(m, openroam_key())) {
-      in->tab = 1;
-      return 1;
-    }
-    if (roam_traffic_key_on(m) && ch_hit(m, traffic_key())) { /* Open Roam's TRAFFIC */
-      in->view = 1;
-      return 1;
-    }
-#endif
+  if (m->screen == MENU_VS_AREA) { /* the strip's card */
     int d = area_tap_dir(m);
     if (d == 0) in->ok = 1;
     else if (d != 2) in->dx = d;
@@ -15447,31 +15656,18 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     }
     int fidx[DLC_MAX_PACKS];
     int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
-    int rows = cnt + (m->dlc_pick_row ? 1 : 0) + 1;
-    int sel = m->dlc_row < 0 ? 0 : (m->dlc_row >= rows ? rows - 1 : m->dlc_row);
-    int max_vis = 6;
-    int start = sel >= max_vis ? sel - max_vis + 1 : 0;
-    if (rows > max_vis && y >= 306.0f && y < 336.0f) {
-      if (x >= 542.0f && x < 582.0f) { in->dy = -1; return 1; }
-      if (x >= 582.0f && x < 622.0f) { in->dy = 1; return 1; }
-    }
     if (m->dlc_confirm > 0 && m->dlc_confirm <= cnt && x >= 20.0f && x < 620.0f && y >= 352.0f && y < 392.0f) {
       in->select = m->dlc_confirm - 1;
       in->view = 1;
       return 1;
     }
-    float y0 = cnt == 0 ? 220.0f : 112.0f;
-    float dy = 33.0f;
-    for (int vi = 0; vi < max_vis && start + vi < rows; ++vi) {
-      float ry = y0 + vi * dy;
-      if (x >= 20.0f && x < 620.0f && y >= ry - 15.0f && y < ry + 15.0f) {
-        int idx = start + vi;
-        in->select = idx;
-        if (idx < cnt && x >= 540.0f) in->view = 1;
-        else in->ok = 1;
-        return 1;
-      }
-    }
+    optl_list l;
+    optl_list_of((menu_state *)m, &l);
+    const int idx = optl_at(&l, y);
+    if (idx < 0 || x < 20.0f || x >= 620.0f) return 1;
+    in->select = idx;
+    if (idx < cnt && x >= 540.0f) in->view = 1;
+    else in->ok = 1;
     return 1;
   }
   if (m->screen == MENU_PORTINFO) {
@@ -15496,52 +15692,15 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     }
     return 1;
   }
-  if (m->screen == MENU_HUDOPT) { /* a row, and a chip on it */
-    orow r[8];
-    optl_pointer(m, in, r, debug_rows((menu_state *)m, r), OPTL_DY_DEBUG, m->hud_row);
+  if (m->screen == MENU_HUDOPT || m->screen == MENU_RUMBLE || m->screen == MENU_EXTRAS || m->screen == MENU_DISPLAY || m->screen == MENU_NETWORK ||
+      m->screen == MENU_LOCAL_SETUP || m->screen == MENU_NPC_VS || m->screen == MENU_LAB || m->screen == MENU_SAVEDATA || m->screen == MENU_GRAPHICS ||
+      m->screen == MENU_OPTION) { /* a row, and a chip on it */
+    optl_pointer(m, in);
     return 1;
   }
-  if (m->screen == MENU_RUMBLE) {
-    orow r[4];
-    optl_pointer(m, in, r, rumble_rows((menu_state *)m, r), OPTL_DY_DEBUG, m->rum_row);
-    return 1;
-  }
-  if (m->screen == MENU_EXTRAS) {
-    orow r[EXTRAS_N];
-    optl_pointer(m, in, r, extras_rows((menu_state *)m, r), OPTL_DY, m->extras_row);
-    return 1;
-  }
-  if (m->screen == MENU_DISPLAY) {
-    orow r[4];
-    optl_pointer(m, in, r, display_rows((menu_state *)m, r), OPTL_DY_DEBUG, m->disp_row);
-    return 1;
-  }
-  if (m->screen == MENU_NETWORK) {
-    orow r[10];
-    optl_pointer(m, in, r, net_rows((menu_state *)m, r), NET_DY, m->net_row);
-    return 1;
-  }
-  if (m->screen == MENU_LOCAL_SETUP) {
-    orow r[16];
-    optl_pointer(m, in, r, local_setup_rows((menu_state *)m, r), LOCAL_DY, m->local_row);
-    return 1;
-  }
-  if (m->screen == MENU_NPC_VS) {
-    orow r[8];
-    optl_pointer(m, in, r, npc_vs_rows((menu_state *)m, r), NPC_DY, m->npc_row);
-    return 1;
-  }
-  if (m->screen == MENU_LAB) {
-    orow r[14];
-    optl_pointer(m, in, r, lab_rows((menu_state *)m, r), LAB_DY, m->lab_row);
-    return 1;
-  }
-  if (m->screen == MENU_FREEROAM) { /* Arcade DLC Map card strip + chevrons + bottom bar pills */
-    if (ch_hit(m, FR_BTN_STOCK)) { in->tab = 3; return 1; }
+  if (m->screen == MENU_FREEROAM) { /* Arcade DLC Map card strip + chevrons */
     int nc = fr_count(m);
     if (nc <= 0) return 1;
-    if (ch_hit(m, FR_BTN_SPAWN)) { in->tab = 1; return 1; }
-    if (ch_hit(m, FR_BTN_TOD))   { in->tab = 2; return 1; }
     int sel = m->fr_row < 0 ? 0 : (m->fr_row >= nc ? nc - 1 : m->fr_row);
     const float big_w = 144.0f, big_h = 148.0f, big_y = 86.0f;
     const float sm_w = 84.0f, sm_h = 86.0f, sm_y = 108.0f;
@@ -15569,16 +15728,6 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
         return 1;
       }
     }
-    return 1;
-  }
-  if (m->screen == MENU_SAVEDATA) {
-    orow r[16];
-    optl_pointer(m, in, r, savedata_rows((menu_state *)m, r), SD_DY, m->sd_row);
-    return 1;
-  }
-  if (m->screen == MENU_GRAPHICS) {
-    orow r[16];
-    { int gn = graphics_rows((menu_state *)m, r); optl_pointer(m, in, r, gn, optl_dy(gn), m->gfx_row); }
     return 1;
   }
   if (m->screen == MENU_BINDINGS && bind_touch(m)) {
@@ -15642,11 +15791,6 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
       }
     }
     if (m->bind_wait) in->aux = 1; /* (a tap while it waits: the wait ends, then the tap's cell) */
-    return 1;
-  }
-  if (m->screen == MENU_OPTION) { /* a row and the chip tapped on it */
-    orow r[16];
-    { int on_ = option_rows((menu_state *)m, r); optl_pointer(m, in, r, on_, optl_dy(on_), m->focus); }
     return 1;
   }
   if (m->screen == MENU_TG_GET || m->screen == MENU_TG_AERO) { /* either side of the middle steps, the middle decides */
@@ -15886,7 +16030,7 @@ static void gate_step(menu_state *m, menu_in *in, int dx, int tap) {
   }
   snd_menu(SND_CANCEL);
   if (ghost && m->screen == MENU_GHOST) go(m, MENU_GAME), m->bars = 1; /* (in the ghost battle when the server turned away: back to the game select) */
-  if (m->screen == MENU_VS && m->vs.browse && m->vs.state == MENU_VS_OFF) go(m, MENU_VS_SEL), m->bars = 1;
+  if (m->screen == MENU_VS && m->vs.browse && m->vs.state == MENU_VS_OFF) car_select_enter(m, MENU_VS_SEL), m->bars = 1;
 }
 
 /* ---- CAR VIEWER (MENU_VIEWER, EXTRAS' first): one car, the game's or the garage's, on a background of its own. ORBIT turns the camera round it,
@@ -16076,6 +16220,11 @@ void menu_viewer_mouse(menu_state *m, int btn, int phase, float x, float y) {
 }
 void menu_viewer_wheel(menu_state *m, float v) {
   if (m->screen == MENU_VIEWER) m->vw.wheel += v;
+  optl_list l;
+  if (optl_list_of(m, &l) && l.max > 0.0f) { /* (a list: a row and a half a notch) */
+    optl_vel -= v * l.dy * 0.075f;
+    optl_hold = 1, optl_hold_sel = *l.sel, optl_hold_n = l.n;
+  }
 }
 int menu_viewer_on(const menu_state *m) { return m->screen == MENU_VIEWER; }
 
@@ -16403,6 +16552,44 @@ static void draw_viewer(const menu_state *m, int clock, void (*draw3d)(void *), 
   hud_ui_end();
 }
 
+/* FREE DRIVE (unchained 0: the arcade's rules) or OPEN ROAM (1: no barriers, any way round): a versus game of this machine alone (app.c vs_menu), the
+ * area and the time of day voted for, then 999 km and on (app.c moves the goal): no time limit, the versus' traffic, the route free at every junction
+ * (CBranch: the side of the road the leader crosses on) */
+static void free_drive_enter(menu_state *m, int unchained) {
+  snd_menu(SND_TIME_EXTEND); /* (system_se/turning6, the checkpoint's TIME EXTEND) */
+  fprintf(stderr, unchained ? "open roam: on (unchained free drive)\n" : "free drive: on\n");
+  m->fr_rules = !unchained;
+  m->vs.free = 1;
+  m->vs.free_disc = m->sel;
+  if (!m->vs.km_before_free) m->vs.km_before_free = m->vs.km;
+  m->game = MENU_GAME_VS;
+  m->vs.kind = MENU_VS_LAN;
+  m->sel_menu = SELMENU_VS;
+  go(m, MENU_VS);
+  m->bars = 1;
+  m->vs.held = 0;
+}
+/* a pill pressed (pill_step) */
+static void pill_press(menu_state *m, int id) {
+  switch (id) {
+  case PILL_FREE: free_drive_enter(m, 0); return;
+  case PILL_ROAM: free_drive_enter(m, 1); return;
+  case PILL_COURSES: snd_menu(SND_SELECT); m->course = m->sel; freeroam_enter(m, MENU_COURSE, 1); return;
+  case PILL_MAPS: snd_menu(SND_SELECT); freeroam_enter(m, MENU_VS_AREA, 0); return;
+  case PILL_STOCK: freeroam_back(m); return;
+  case PILL_TA_TRAFFIC: m->ta_traffic = !m->ta_traffic, m->garage_changed = 1; break;
+  case PILL_ROAM_TRAFFIC: m->roam_traffic = !m->roam_traffic, m->garage_changed = 1; break; /* (saved with the options: roamtraffic) */
+  case PILL_FR_TRAFFIC: m->fr_traffic = !m->fr_traffic; break;
+  case PILL_TIME: m->fr_tod = !m->fr_tod; break;
+  case PILL_SPAWN: {
+    const dlc_pack *pk = fr_get(m, m->fr_row);
+    m->fr_spawn = pk && pk->n_spawns > 0 ? (m->fr_spawn + 1) % pk->n_spawns : 0;
+    break;
+  }
+  }
+  snd_menu(SND_CURSOR);
+}
+
 static void step(menu_state *m) {
   m->t++;
   m->clock++;
@@ -16427,6 +16614,11 @@ static void step(menu_state *m) {
     if (m->loading) m->load_shown = m->loading, m->load_out = 0;
     else if (m->load_shown && m->load_out < LOADING_OUT) m->load_out++;
   }
+  if (m->fg.on) m->fg.t++;
+  if (m->fg.owed && !m->key && !m->deciding && (m->screen == MENU_VS_AREA ? m->vs.item_from : m->from) < 0) { /* (a swipe's cards: the next once the strip is at rest) */
+    m->key = m->fg.owed > 0 ? 1 : -1;
+    m->fg.owed -= m->key;
+  }
   int tap = m->tap, key = m->key, back = m->back, option = m->option;
   int hidden = m->hidden;
   m->tap = m->key = m->back = m->option = m->hidden = 0;
@@ -16434,7 +16626,7 @@ static void step(menu_state *m) {
   m->act_ok = m->act_up = m->act_down = m->act_view = m->act_left = m->act_right = 0; /* (this step's controls) */
   /* the input as the migrated screens read it: the controls, and the pointer turned into the same (menu_pointer) */
   menu_in in = { .dx = key, .dy = down - up, .select = -1, .tab = -1, .ok = ok, .back = back, .view = view,
-                 .any = tap || key };
+                 .any = tap || key, .rep = m->act_rep };
   if (tap || key || back || ok || up || down || view || left || right || option) m->input_n++;
   if (m->act_interrupt && m->screen == MENU_CARD) in.aux = 1; /* (the interrupt switch, HEADLIGHT FLASH's: the card's time attack list stops or goes on, as the arcade's) */
   m->act_interrupt = 0;
@@ -16446,9 +16638,17 @@ static void step(menu_state *m) {
     gate_step(m, &in, in.dx ? in.dx : right - left, tap);
     return;
   }
-  if (tap && !ok) menu_pointer(m, &in);
+  if (tap && !ok) {
+    menu_pointer(m, &in);
+    if (!in.pill) m->pill = 0; /* (a tap on the cards) */
+  }
   if (m->flash) m->flash--;
   if (m->bars && ++m->bars > 11) m->bars = 0;
+  const int pressed = pill_step(m, &in);
+  if (pressed) {
+    pill_press(m, pressed);
+    return;
+  }
   if (m->screen == MENU_VIEWER) {
     viewer_step(m, &in);
     return;
@@ -16537,6 +16737,12 @@ static void step(menu_state *m) {
   if (back && m->vs.practice && m->screen == MENU_VS_AREA && m->vs.area_final < 0) { /* (PRACTICE: back to the lobby) */
     snd_menu(SND_CANCEL);
     menu_vs_practice_end(m, NULL);
+    return;
+  }
+  if (back && m->local_mp && m->screen == MENU_VS_AREA && m->vs.area_final < 0 && m->vs.item_from < 0) { /* the vote taken back, or (1P) the cars again */
+    snd_menu(SND_CANCEL);
+    if (m->vs.voted) m->vs.voted = 0;
+    else m->local_back_lobby = 1;
     return;
   }
   if (m->screen == MENU_VS_AREA) {
@@ -16650,10 +16856,8 @@ static void step(menu_state *m) {
         vs_away_return(m); /* (the lobby's CHANGE CAR: back to the lobby, the car as it was) */
       } else if (m->keep_ask) {
         card_enter(m, MENU_SETTING);
-      } else if (m->lab_active) {
-        menu_lab_open(m);
       } else {
-        main_menu_enter(m);
+        cars_back(m);
       }
       return;
     }
@@ -16794,7 +16998,7 @@ static void step(menu_state *m) {
   if (back && m->screen == MENU_MAKER && m->from < 0) {
     snd_menu(SND_CANCEL);
     if (m->local_mp) {
-      if (m->local_seat == 0) m->local_back_lobby = 1;
+      m->local_back_lobby = 1;
       return;
     }
     /* back to the save's cars, or the saves (a test without them: the title screen) */
@@ -16805,10 +17009,8 @@ static void step(menu_state *m) {
       m->deciding = FADE;
     } else if (m->n_own) {
       have_enter(m);
-    } else if (m->lab_active) {
-      menu_lab_open(m);
     } else {
-      main_menu_enter(m);
+      cars_back(m);
     }
     return;
   }
@@ -17097,19 +17299,6 @@ static void step(menu_state *m) {
     ten_level_step(m, &in);
     return;
   }
-  if (m->screen == MENU_COURSE && in.view && m->from < 0) { /* the view button (or the TRAFFIC key): traffic on or off */
-    snd_menu(SND_CURSOR);
-    m->ta_traffic = !m->ta_traffic;
-    m->garage_changed = 1;
-    return;
-  }
-#ifndef FURA_LITE
-  if (m->screen == MENU_COURSE && m->from < 0 && (in.tab >= 0 || in.dy < 0) && dlc_course_count() > 0) { /* DLC COURSES */
-    snd_menu(SND_SELECT);
-    freeroam_enter(m, MENU_COURSE, 1);
-    return;
-  }
-#endif
   if (m->screen == MENU_TEN_COURSE) m->card_t++;
   if (m->screen == MENU_VS_SEL) m->sel_age++;
   if (m->screen == MENU_VS_SEL && m->sel_menu == SELMENU_TRANS) m->spin -= 0.3f; /* (the car on its turntable, as the colour select's) */
@@ -17135,38 +17324,6 @@ static void step(menu_state *m) {
       m->t = 0;
       return;
     }
-  }
-#ifndef FURA_LITE
-  if (m->screen == MENU_GAME && (in.tab >= 0 || in.dy < 0)) { /* OPEN ROAM: Unchained Free Drive flow (no barriers + DLC Maps tab) */
-    snd_menu(SND_TIME_EXTEND);
-    fprintf(stderr, "open roam: on (unchained free drive)\n");
-    m->vs.free = 1;
-    m->fr_rules = 0; /* UNCHAINED */
-    if (!m->vs.km_before_free) m->vs.km_before_free = m->vs.km;
-    m->game = MENU_GAME_VS;
-    m->vs.kind = MENU_VS_LAN;
-    m->sel_menu = SELMENU_VS;
-    go(m, MENU_VS);
-    m->bars = 1;
-    m->vs.held = 0;
-    return;
-  }
-#endif
-  if (m->screen == MENU_GAME && (in.view || in.dy > 0)) { /* FREE DRIVE button / VIEW / DOWN on MENU_GAME */
-    m->fr_rules = 1; /* ARCADE */
-    /* FREE DRIVE (experimental, hidden: the view button on the game mode select, whichever mode is chosen): a versus game of this machine alone (app.c vs_menu), the area and
-     * the time of day voted for, then 999 km and on (app.c moves the goal): no time limit, the versus' traffic, the route free at every junction (CBranch: the side of the road the leader crosses on) */
-    snd_menu(SND_TIME_EXTEND); /* (system_se/turning6, the checkpoint's TIME EXTEND) */
-    fprintf(stderr, "free drive: on\n");
-    m->vs.free = 1;
-    if (!m->vs.km_before_free) m->vs.km_before_free = m->vs.km;
-    m->game = MENU_GAME_VS;
-    m->vs.kind = MENU_VS_LAN;
-    m->sel_menu = SELMENU_VS;
-    go(m, MENU_VS);
-    m->bars = 1;
-    m->vs.held = 0;
-    return;
   }
   if (!in.dx && !in.ok) return;
   int d = in.dx;
@@ -17198,6 +17355,7 @@ int menu_update(menu_state *m, float dt) {
     m->acc -= 1.0f / 60.0f;
     int was_deciding = m->deciding;
     step(m);
+    optl_tick(m);
     if (m->screen == MENU_VS_MATCH && gb_match(m) && !m->vs.match_played && m->vs.match_t >= gb_match_end(m) + MATCH_FADE) { /* (the two cars are in: the race) */
       m->vs.match_played = 1;
       return 1;
@@ -17323,7 +17481,9 @@ int menu_update(menu_state *m, float dt) {
         viewer_picked(m, -1, m->maker, m->car, m->sel); /* (the car viewer's stock car: nothing registered, the car on hand put back) */
       } else if (m->screen == MENU_COLOR) {
         m->color = m->sel;
-        if (m->local_mp) {
+        if (m->local_cpu) {
+          m->local_done = 1; /* (a CPU's car is automatic) */
+        } else if (m->local_mp) {
           selmenu_enter(m, SELMENU_TRANS, m->manual ? 1 : 0);
         } else if (m->save_skip) {
           own_register(m);
@@ -18068,6 +18228,7 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
   }
   if (m->screen == MENU_VS_AREA) {
     draw_vs_area(m, clock, bars, screen_w, screen_h, mini3d);
+    if (m->roll.on) draw_roll(m, screen_w, screen_h);
     return;
   }
   if (m->screen == MENU_VS_MATCH) {
@@ -18158,14 +18319,12 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
   }
   draw_bottom(bars, fade);
   if (!m->deciding) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, 1);
-  if (!m->deciding && m->screen == MENU_COURSE && m->from < 0) draw_traffic(m, screen_w, screen_h);
   if (m->screen == MENU_COURSE && MENU_SRV_TA(m) && !MENU_GATED(m, MENU_OFF_TA) && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
     hud_ui_begin(screen_w, screen_h); /* (time attack's records go to that server: under the top bar's title, as Ghost Versus Battle's) */
     draw_connected(m);
     hud_ui_end();
   }
-  if (!m->deciding && m->screen == MENU_COURSE && m->from < 0) draw_dlc_courses_key(screen_w, screen_h);
-  if (!m->deciding && !m->local_mp && free_key_on(m) && m->from < 0) draw_free_key(screen_w, screen_h);
+  if (m->screen == MENU_GAME || m->screen == MENU_COURSE) draw_pills(m, screen_w, screen_h);
   if (m->local_mp && m->local_done) draw_wait(0, m->t, 1.0f);
   if (black > 0.0f) anm_fill(0, 0, 0, black);
   if (m->flash) anm_fill(1, 1, 1, (float)m->flash / FLASH_LEN);
@@ -18197,6 +18356,13 @@ void menu_local_init_seat(menu_state *m, int seat, int n_players) {
   m->sel = m->maker;
   m->bars = 0;
   m->flash = 0;
+}
+
+/* back from the course to the cars: this seat's again from its colour (done: it stays as it is, waiting) */
+void menu_local_cars(menu_state *m, int done) {
+  car_select_enter(m, MENU_COLOR);
+  m->bars = 0;
+  m->local_done = done;
 }
 
 void menu_local_enter_map(menu_state *m, int seat, int n_players) {

@@ -46,13 +46,16 @@
   },
   "reusable_list_layout_optlist": {
     "source_file": "src/menu.c",
-    "functions": ["draw_optlist", "optl_step", "optl_pointer", "optl_chip_set"],
+    "functions": ["optl_list_of", "draw_optlist", "optl_step", "optl_pointer", "optl_tick", "optl_chip_set"],
+    "scrolling": "A list that fits shows whole; a longer one scrolls smoothly in a window of 224 units (240 with the touch HUD)",
+    "selected_row": "Brown tint over the row, orange bar at the left, orange line under it",
     "constants_640x480": {
       "OPTL_Y0": 118.0,
       "OPTL_X_ON": 330.0,
       "OPTL_GAP": 10.0,
       "OPTL_DY_default": 28.0,
       "OPTL_DY_debug": 36.0,
+      "OPTL_DY_TOUCH": 40.0,
       "OPTL_MULTI_W": 180.0,
       "row_label_x": 20.0,
       "accent_bar_x": 2.0,
@@ -74,6 +77,12 @@
       "OK_SUB / OK_PAGE / OK_RUMBLE / OK_NET / OK_INFO / OK_DISPLAY / OK_GFX": "Single 'OPEN >' button navigating to a sub-screen",
       "OK_ACT": "Single 'RUN' action button"
     }
+  },
+  "bottom_bar_pills": {
+    "source_file": "src/menu.c",
+    "functions": ["pills", "pill_step", "pill_press", "draw_pills"],
+    "look": "Black outlined chip in the bottom bar; highlighted: brown chip, orange bar at the left and orange line under it",
+    "input": "Up, Down and VIEW highlight, OK presses, a tap presses at once"
   },
   "reusable_disc_selector_selmenu": {
     "source_file": "src/menu.c",

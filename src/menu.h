@@ -51,6 +51,8 @@ typedef struct {
   int back, view;
   int aux;     /* a key of the screen's own (the setting's METER / BGM, the save's "i"): the pointer's, until the controls have one */
   int any;     /* any press at all: the screens that wait to be dismissed */
+  int rep;     /* the press is a held key's repeat (a list goes round from its end only on a fresh one) */
+  int pill;    /* a pill pressed outright (a pointer on it): its id (menu.c PILL_*), else 0 */
 } menu_in;
 
 /* The race's pause menu: the arcade's continue dialog (clSeqContinueThread: "Continue?" over
@@ -622,6 +624,7 @@ typedef struct {
     int rules_open; /* the host's GAME SETTINGS page is over the lobby (vs_rules) */
     int timer_on, traffic_on, density; /* its rows beside all_out, saved; the host's go to all: the versus' own TIME LIMIT, the traffic, how much (car.h CAR_DENSITY_*) */
     int free; /* FREE DRIVE (hidden, experimental): this machine's own versus game, started at once, 99 km (app.c vs_menu) */
+    int free_disc;      /* the game select's disc free drive was opened from, on again after it */
     int km_before_free; /* the lobby's distance before free drive set its 99 km, put back when it is left (issue 109) */
     int away; /* out of the lobby, still in its game: 1 CHANGE CAR (the garage's cars, no new one), 2 CUSTOMIZE CAR (no delete), 3 the online lobby's GARAGE discs
                * (CHANGE CAR or CUSTOMIZE CAR); NOT READY meanwhile, back to the lobby after */
@@ -763,6 +766,8 @@ typedef struct {
   int local_p1_input;    /* APP_P1_KB_PAD, APP_P1_KB_ONLY, APP_P1_PAD_ONLY */
   int local_km;          /* 0: 3 km, 1: 5 km, 2: 10 km, 3: 15 km */
   int local_time;        /* 0: morning, 1: night, 2: random */
+  int local_course;      /* the COURSE row: 0 CHOOSE (the area select), 1 RANDOM */
+  int local_cpu_cars;    /* the CPU CARS row: 0 CHOOSE (1P picks them), 1 RANDOM */
   int local_traffic;     /* unused (versus always has highway traffic) */
   int local_row;         /* focused row on MENU_LOCAL_SETUP */
   int local_start_req;   /* set to 1 when START is pressed on MENU_LOCAL_SETUP */
@@ -772,6 +777,8 @@ typedef struct {
   int npc_boost;         /* 0: OFF, 1: ARCADE */
   int npc_km;            /* 0..3: 3/5/10/15 km */
   int npc_time;          /* 0: morning, 1: night, 2: random */
+  int npc_course;        /* COURSE and RIVAL CARS, as Local Multi's */
+  int npc_cars;
   int npc_row;           /* focused row on MENU_NPC_VS */
   int npc_start_req;     /* set to 1 when START is pressed on MENU_NPC_VS */
   int npc_flow;          /* NPC VERSUS picked in the Local Multi hub: the car first, then MENU_NPC_VS */
@@ -799,6 +806,7 @@ typedef struct {
   int cmap_phys;         /* GAMEPLAY > CUSTOM MAP PHYSICS: 1 NATIVE (the arcade's car on the map, cmapphys.c), 0 CLASSIC (projected) */
   int roam_traffic;      /* Open Roam's TRAFFIC pill on the area select (stock cities): 1 ON (the versus' traffic, the oncoming cars), 0 OFF */
   int fr_launch_req;     /* 1 when LAUNCH is pressed on MENU_FREEROAM */
+  int fr_race;           /* the race on was launched from there: its end goes back to that list */
   int fr_kind;           /* MENU_FREEROAM lists 0 DLC maps, 1 DLC courses (Tier A routes, Tier B tracks) */
   int fr_traffic;        /* the DLC courses' TRAFFIC pill (Tier A): 0 off, 1 on */
   int dlc_filter;        /* 0 ALL, 1 BGM, 2 MAPS, 3 COURSES */
@@ -817,7 +825,17 @@ typedef struct {
   int local_mp;          /* 1: this menu_state is running inside a split-viewport local MP seat */
   int local_seat;        /* 0..3 */
   int local_done;        /* 1: seat finished car+trans select, waiting for others */
-  int local_back_lobby;  /* 1: P1 pressed BACK on MENU_MAKER to return to MENU_LOCAL_SETUP */
+  int local_back_lobby;  /* 1: BACK pressed on this seat's MENU_MAKER (app.c local_seat_back) or course cards (local_cars_again) */
+  int local_cpu;         /* 1: a CPU's seat, whose car 1P chooses (no transmission) */
+  struct { int on, t, first, n, ramp; } roll; /* the start rolling past on MENU_VS_AREA (menu_local_roll): the area's first start, how many, the one drawn */
+  int pill;              /* the bottom bar's pill highlighted (menu.c pills): 1.., 0 the cards */
+  int act_rep;           /* the last control came from a held key's repeat (set by the app before menu_action) */
+  struct {               /* the finger (or the mouse) on a list, a pill or a card strip (menu.c finger_touch) */
+    void *id;
+    int on, kind, moved, bar; /* moved: no tap any more; bar: on the list's scroll bar */
+    int t, done, owed;        /* steps since it came down; a card strip's cards: stepped by this swipe, still to step */
+    float x0, y0, off0;       /* where it came down (640 x 480), and the list's scroll then */
+  } fg;
 } menu_state;
 enum { MENU_VS_OFF, MENU_VS_CONNECTING, MENU_VS_LOBBY, MENU_VS_LOADING, MENU_VS_RACE };
 enum { MENU_VS_LAN, MENU_VS_NET, MENU_VS_BROWSE /* (MENU_VS_NET with vs.browse) */, MENU_VS_KINDS };
@@ -1207,8 +1225,11 @@ void menu_local_play_type_open(menu_state *m, int sel);
 void menu_lab_open(menu_state *m);
 void menu_lab_apply(const menu_state *m);
 void menu_local_init_seat(menu_state *m, int seat, int n_players);
+void menu_local_cars(menu_state *m, int done);
 void menu_local_enter_map(menu_state *m, int seat, int n_players);
 void menu_local_enter_tune(menu_state *m);
+void menu_local_roll(menu_state *m, int first, int n, int ramp); /* the area decided: its n starts from first roll past and stop on ramp */
+int menu_local_roll_done(const menu_state *m);
 
 #endif
 

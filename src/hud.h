@@ -273,6 +273,9 @@ void hud_ui_rrect(float x, float y, float w, float h, float radius, float r, flo
 float hud_ui_text(const char *s, float x, float y, float px, float r, float g, float b, float a);
 float hud_ui_text_width(const char *s, float px);
 void hud_ui_end(void);
+/* between begin and end: draw only from y0 to y1 (a list that scrolls), until hud_ui_clip_end; not for a turned (tabletop) view */
+void hud_ui_clip(float y0, float y1);
+void hud_ui_clip_end(void);
 
 /* Compact per-viewport HUD for 2P-4P local split-screen races (pixel coordinates vw x vh). */
 void hud_draw_split(int seat, int n_players, const car_state *c, int manual, float vw, float vh, int hp, int is_cpu);

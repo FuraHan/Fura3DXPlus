@@ -3660,6 +3660,7 @@ static float ui_v[UI_QUADS * 12];
 static int ui_n;
 static float ui_rgba[4];
 static mat4 ui_proj; /* hud_ui_begin's projection, for the text's textured program */
+static float ui_clip_h = 768.0f; /* and its height, for hud_ui_clip */
 
 static void ui_flush(void) {
   if (!ui_n) return;
@@ -3685,6 +3686,7 @@ void hud_ui_begin(float screen_w, float screen_h) {
   glUseProgram(prog);
   mat4 proj = screen_ortho(screen_w, screen_h);
   ui_proj = proj;
+  ui_clip_h = screen_h;
   glUniformMatrix4fv(u_proj, 1, GL_FALSE, proj.m);
   glDisable(GL_DEPTH_TEST);
   glDisable(GL_CULL_FACE);
@@ -3815,6 +3817,21 @@ void hud_draw_split(int seat, int n_players, const car_state *c, int manual, flo
   }
 
   hud_ui_end();
+}
+
+void hud_ui_clip(float y0, float y1) {
+  ui_flush();
+  GLint vp[4];
+  glGetIntegerv(GL_VIEWPORT, vp);
+  const float sy = (float)vp[3] / ui_clip_h;
+  const GLint b = vp[1] + (GLint)((ui_clip_h - y1) * sy + 0.5f), t = vp[1] + (GLint)((ui_clip_h - y0) * sy + 0.5f);
+  glEnable(GL_SCISSOR_TEST);
+  glScissor(vp[0], b, vp[2], t > b ? t - b : 0);
+}
+
+void hud_ui_clip_end(void) {
+  ui_flush();
+  glDisable(GL_SCISSOR_TEST);
 }
 
 void hud_ui_end(void) {

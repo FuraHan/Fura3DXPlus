@@ -5,7 +5,7 @@ This folder holds visual screenshots and structured catalogs extracted from the 
 See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full architectural and coding guide.
 
 ## Catalogs (`catalog/`)
-- [`menu_screens.json`](catalog/menu_screens.json) — Index of 56 of the 61 `MENU_*` screens (`0..55`; the Fura screens `MENU_LOCAL_SETUP` … `MENU_FREEROAM`, `56..60`, are not catalogued yet), their C draw functions, categories, and types.
+- [`menu_screens.json`](catalog/menu_screens.json) — All 69 `MENU_*` screens (`0..68`), their C draw functions, categories, types and screenshots.
 - [`ui_design_tokens.json`](catalog/ui_design_tokens.json) — Exact RGBA palette, typography scales, coordinate conversions, `draw_optlist` metrics, and `draw_selmenu` disc specs.
 - [`menu_animations.json`](catalog/menu_animations.json) — Complete list of all 347 animations in `data/menu.bin` and 61 animations / 1,117 sprites in `data/menu_extra.bin`.
 
@@ -22,7 +22,10 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 ### 2. Main Menu, Profile & Car Registration
 | File | Screen | Notes |
 |---|---|---|
-| `05_main_menu.png` | `MENU_VS_SEL` (37, `SELMENU_MAIN`) | 3-disc Play / Settings / Exit |
+| `05_main_menu.png` | `MENU_VS_SEL` (37, `SELMENU_MAIN`) | 4-disc Play / Settings / Extras / Exit |
+| `56_play_type_discs.png` | `MENU_VS_SEL` (37, `SELMENU_PLAY_TYPE`) | 3-disc Single Player / Local Multi / Experimental Lab |
+| `65_extras.png` | `MENU_EXTRAS` (67) | Extras list (`draw_optlist`) |
+| `66_car_viewer.png` | `MENU_VIEWER` (68) | Car viewer |
 | `06_save_slots.png` | `MENU_SAVE` (25) | 4-slot Save Data manager |
 | `07_garage_grid.png` | `MENU_HAVE` (26) | 5-column Garage grid + Register New Car |
 | `08_car_card_p1.png` | `MENU_CARD` (28, Page 1) | Car card summary + 3D car |
@@ -38,7 +41,8 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 | File | Screen | Notes |
 |---|---|---|
 | `16_play_mode_select.png` | `MENU_VS_SEL` (37, `SELMENU_MODE`) | 3-disc Solo / Versus Battle / Car Settings |
-| `17_solo_game_mode.png` | `MENU_GAME` (10) | 3-disc Story / 10 Outrun / Time Attack |
+| `17_solo_game_mode.png` | `MENU_GAME` (10) | 4-disc Story / Ghost Versus Battle / 10 Outrun / Time Attack, with the `OPEN ROAM` and `FREE DRIVE` pills |
+| `57_versus_discs.png` | `MENU_VS_SEL` (37, `SELMENU_VS`) | 3-disc LAN Versus / Server Browser / Direct Connect |
 | `18_car_settings_discs.png` | `MENU_VS_SEL` (37, `SELMENU_CAR`) | 4-disc Transmission / Customize / Meter & BGM / Delete |
 | `19_customize_discs.png` | `MENU_VS_SEL` (37, `SELMENU_CUSTOM`) | 2-disc Dress-up Parts / Paint Color |
 | `20_dressup_select.png` | `MENU_TG_SELECT` (32) | Dress-up category wheel + 3D car |
@@ -55,6 +59,14 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 | `27_ta_course.png` | `MENU_COURSE` (12) | Time Attack course strip + map + traffic toggle |
 | `28_day_bgm_select.png` | `MENU_BGM` (13) | Time zone (Day/Night) spin box + BGM list |
 | `29_pre_race_title.png` | `MENU_PRE` (16) | Race title page + NOW LOADING |
+| `60_open_roam_area.png` | `MENU_VS_AREA` (38, Open Roam) | Area card strip, `DLC MAPS` pill highlighted |
+| `61_dlc_maps.png` | `MENU_FREEROAM` (60, maps) | DLC map cards with `SPAWN` / `TIME` / `STOCK MAPS` pills |
+| `62_dlc_courses.png` | `MENU_FREEROAM` (60, courses) | DLC course cards |
+| `70_ghost_battle_level.png` | `MENU_GHOST` (62, level) | Ghost Versus Battle: the opponent's level |
+| `71_ghost_battle_rival.png` | `MENU_GHOST` (62, rival) | Ghost Versus Battle: the chosen opponent |
+| `58_experimental_lab.png` | `MENU_LAB` (59) | Experimental Lab list with the `LAUNCH` pill |
+| `63_local_multi_cpu_car.png` | `MENU_CAR` (7, Local Multi) | 1P chooses 2P CPU's car; seats still to come are dark |
+| `64_npc_rival_car.png` | `MENU_CAR` (7, NPC Versus) | A rival's car, with the `RIVAL 1` badge |
 
 ### 5. Settings & Port-Native Custom Menus (`hud_ui_*`)
 | File | Screen | Notes |
@@ -71,6 +83,10 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 | `39_controls_bindings.png` | `MENU_BINDINGS` (47) | Tabbed Controls / Key / Pad / Axis bindings |
 | `40_sound_volume.png` | `MENU_VOLUME` (49) | 8-channel bar Volume Mixer + Music Test |
 | `41_display_black_level.png` | `MENU_DISPLAY` (53) | Black Level calibration screen |
+| `59_dlc_manager.png` | `MENU_DLC` (58) | DLC manager: filter tabs, ON / OFF and DEL |
+| `67_save_data.png` | `MENU_SAVEDATA` (66) | Export and import of the save (`draw_optlist`) |
+| `68_change_server.png` | `MENU_SERVERS` (65) | Server list |
+| `69_online_services.png` | `MENU_ONLINE_ASK` (64) | First start: online services on or off |
 | `42_versus_lobby.png` | `MENU_VS` (36) | LAN / Online Versus lobby (pure `hud_ui_*`) |
 | `43_key_layout_editor.png` | `MENU_LAYOUT` (43) | Interactive touch key & HUD layout editor |
 
@@ -80,6 +96,10 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 | `44_race_hud_arcade.png` | In-Race (`-1`) | Full Arcade HUD (meters, plate, map, timer, shifter) |
 | `45_race_pause_overlay.png` | In-Race Pause | Pause overlay (CONTINUE / RESTART / EXIT discs) |
 | `46_race_hud_touch.png` | In-Race (`--hud touch`) | Touch HUD with virtual pedals, steering & compact gauges |
+| `52_local_multi_setup.png` | `MENU_LOCAL_SETUP` (56) | Local Multi's setup list with the `START` pill |
+| `53_local_multi_setup_touch.png` | `MENU_LOCAL_SETUP` (56, `--hud touch`) | The same with 40 unit rows |
+| `54_npc_versus_setup.png` | `MENU_NPC_VS` (57) | NPC Versus' setup list and match summary |
+| `55_start_roll.png` | `MENU_VS_AREA` (38, NPC Versus) | The start roll on the arcade's plate |
 | `47_race_hud_track_laps.png` | In-Race, DLC track (Tier B circuit) | Time attack boxes with `LAP n / N` in place of "till goal", `TOTAL TIME`, `LAP TIME` rows, `RECORD TIME` / `YOUR RECORD` |
 | `48_race_hud_track_gates.png` | In-Race, DLC track (point to point) | The same with `GATE n / N` and `SECTION TIME` rows |
 | `49_track_result.png` | Result page, DLC track | The stock result page after the `FINISH` banner: pack name, pack bests, a `SECTION n` row per lap / gate, `TOTAL TIME`, `Maximum Speed` |
