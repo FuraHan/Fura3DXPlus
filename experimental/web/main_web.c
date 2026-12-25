@@ -235,6 +235,11 @@ static void frame(void) {
     if (start_at < 0) start_at = atof(getenv("MT3DX_AUTOSTART"));
     if (t > start_at) start_at = t + 1, app_press_start();
   }
+  static int up;
+  if (!up) { /* the maker logos and the notice, 14 s: skipped as by a key (the player has just pressed Play), the page in front till then. A test script does it itself */
+    if (app_screen() == MENU_LOGO && !getenv("MT3DX_SCRIPT")) app_menu_action(BM_OK);
+    else { up = 1; MAIN_THREAD_ASYNC_EM_ASM({ Page.started(); }); }
+  }
   if (getenv("MT3DX_SCRIPT")) script_check(t);
   if (getenv("MT3DX_AUTODRIVE") && app_racing()) app_key(APP_KEY_ACCEL, 1);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -283,7 +288,6 @@ int main(void) {
   bgm_init(DATA);
   pthread_t th;
   if (pthread_create(&th, NULL, mixer, NULL) != 0) fprintf(stderr, "no sound thread\n");
-  MAIN_THREAD_ASYNC_EM_ASM({ Page.started(); });
   if (getenv("MT3DX_AUTOQUIT")) quit_at = atof(getenv("MT3DX_AUTOQUIT"));
   T0 = now_s();
   emscripten_set_main_loop(frame, 0, 1);

@@ -1,6 +1,6 @@
 # Fura3DXPlus Web
 
-The Full edition in a browser: WebAssembly, WebGL 2, the game data kept on the player's own device. State on 2026-12-24: **every offline mode plays, 60 fps at 1080p on an integrated Intel GPU; versus for 2 to 4 players of the same web host.** Game code of `v1.4.2`. Only the sources are in git: `build/` holds the game data, the program and a private key, never share it.
+The Full edition in a browser: WebAssembly, WebGL 2, the game data kept on the player's own device. State on 2026-12-24: **every offline mode plays, 60 fps at 1080p on an integrated Intel GPU; versus for 2 to 4 players of the same web host**, tried by the user over LAN (2026-12-25). Done for now; what could come later is at the end. Game code of `v1.4.2`. Only the sources are in git: `build/` holds the game data, the program and a private key, never share it.
 
 ## Play it
 ```bash
@@ -49,6 +49,7 @@ Needs Emscripten in `~/emsdk` (made with 7.0.5) and the generated `src/phys/phys
 | `vao.js` | a fix for Emscripten's `FULL_ES2` (below) |
 | `serve.py`, `test_serve.py` | the host: page, https, game data (`--data`), the players' network; its test |
 | `roomsock.c` | the game's end of that network |
+| `filecache.c` | the game data read in blocks: a read is a trip to the storage's thread, and the C library's are 1 KB; its self-check is at its end |
 | `test.mjs`, `modes.sh`, `versus.sh`, `sheet.py` | headless browser runs, every mode by script, races between browsers, pictures side by side |
 
 ## Measured (Brave 159.1 headless, Intel UHD of an 11th gen laptop, 2026-12-24)
@@ -58,6 +59,8 @@ Needs Emscripten in `~/emsdk` (made with 7.0.5) and the generated `src/phys/phys
 | Time Attack (0.9 km, autopilot) | 0'24"184 and all four section times, same as Linux |
 | Race, flat out, 1280x720 and 1920x1080 | 16.67 ms steady (a screenshot by `test.mjs` costs one frame of up to 160 ms); the game's own part 3 to 8 ms |
 | Local Multi 4 at 1920x1080 | 16.67 ms steady |
+| Play pressed to the game running | 0.85 s (1.8 s before the page prepared the program and the screen's rate ahead, and before `filecache.c`); held to one CPU thread 1.3 s (2.35 s) |
+| Play pressed to the title | about 1.5 s (15 s before: the maker logos and the notice are skipped now, `main_web.c`) |
 | Hitch while a race loads | 0.1 to 0.35 s; Local Multi and NPC Versus 1 to 2 s |
 | Import: zip 933 MB / folder 933 MB / 3 GB zip | 4.5 to 9 s / 5 s / 17 s (slower on a busy disk) |
 | Page to title | 1.5 to 3 s |
@@ -78,7 +81,7 @@ Modes run by script: Time Attack (to the results), Story, Ghost Battle, 10 outru
 - **HUD drawn, road and cars missing:** `-sFULL_ES2` keeps the list of vertex arrays read from plain memory once for the whole context, not for each vertex array object. The HUD's pointers replaced the models'. `vao.js` swaps the list with the object. It overrides the `emscripten_gl...` names: the engine looks the calls up by name, and those end there.
 - **Imports that stood still:** a forced disk write for each of 1862 small files (and one for the log) made the disk stop for up to a minute. Only files over 1 MB are forced now, and a resume compares sizes. Before: 22 of 36 runs over 12 s; after: 15 of 15 in 2.5 to 4 s.
 - **Free space:** Brave's `storage.estimate()` always says 2 GB and lets more be written, so nothing is refused beforehand.
-- **Test runs:** storage belongs to host and port (`PROFILE/port`). The first key skips the logos, the second is START whatever it is. Scripted runs are silent without `MT3DX_AUDIO=1`.
+- **Test runs:** storage belongs to host and port (`PROFILE/port`). With `MT3DX_SCRIPT` the logos play and its first key skips them; without it the first key is START, whatever it is. Scripted runs are silent without `MT3DX_AUDIO=1`.
 
 ## Test it
 ```bash

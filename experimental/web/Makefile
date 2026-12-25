@@ -7,11 +7,11 @@ T = $(R)/third_party
 DATA ?= $(R)/output/data
 SRC = $(filter-out http nat punch ztnx_ipc net_stub,$(patsubst $(R)/src/%.c,%,$(wildcard $(R)/src/*.c)))
 Z = adler32 crc32 inffast inflate inftrees zutil uncompr compress deflate trees
-O = $(B)/phys_rc.o $(B)/rc_runtime.o $(SRC:%=$(B)/%.o) $(Z:%=$(B)/z_%.o) $(B)/main_web.o $(B)/bgm.o $(B)/loopsock.o $(B)/roomsock.o $(B)/net_none.o
+O = $(B)/phys_rc.o $(B)/rc_runtime.o $(SRC:%=$(B)/%.o) $(Z:%=$(B)/z_%.o) $(B)/main_web.o $(B)/bgm.o $(B)/loopsock.o $(B)/roomsock.o $(B)/filecache.o $(B)/net_none.o
 OPT = -O2
 CFLAGS = $(OPT) -std=gnu99 -pthread -ffp-contract=off -fno-strict-aliasing -w -Werror=implicit-function-declaration -DRC_FPT=double -DWMMT_EGL -DNDEBUG -DLOOP_FAR \
   -I$(S) -I$(S)/phys -I$(B) -I$(R)/platform/sdl2 -I../common -I$(T)/stb -I$(T)/dr_libs -I$(T)/zlib
-LDFLAGS = $(OPT) -pthread -sPROXY_TO_PTHREAD -sOFFSCREENCANVAS_SUPPORT -sPTHREAD_POOL_SIZE=4 -sWASMFS -sFORCE_FILESYSTEM \
+LDFLAGS = $(OPT) -pthread -Wl,--wrap=fopen -sPROXY_TO_PTHREAD -sOFFSCREENCANVAS_SUPPORT -sPTHREAD_POOL_SIZE=4 -sWASMFS -sFORCE_FILESYSTEM \
   -sFULL_ES2 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sGL_ENABLE_GET_PROC_ADDRESS \
   -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=512MB -sMAXIMUM_MEMORY=4GB -sSTACK_SIZE=8MB -sDEFAULT_PTHREAD_STACK_SIZE=1MB \
   -sMODULARIZE -sEXPORT_NAME=createGame -sENVIRONMENT=web,worker -sEXPORTED_RUNTIME_METHODS=ccall,ENV,HEAP8 -sEXPORTED_FUNCTIONS=_main,_free
@@ -27,7 +27,7 @@ $(OUT)/build.json: $(DATA)/phys.img | $(OUT)
 $(B)/from_sdl.inc: $(R)/platform/sdl2/main_sdl.c | $(B)
 	awk '/^static int fc_key_of\(/,/^}/; /^static void script_check\(/,/^}/' $< > $@
 	test `grep -c '^}' $@` = 2
-$(B)/roomsock.o: roomsock.c | $(B)
+$(B)/roomsock.o $(B)/filecache.o: $(B)/%.o: %.c | $(B)
 	emcc $(CFLAGS) -MMD -c $< -o $@
 $(B)/main_web.o: main_web.c $(B)/from_sdl.inc
 	emcc $(CFLAGS) -MMD -c $< -o $@

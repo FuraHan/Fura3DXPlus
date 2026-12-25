@@ -24,7 +24,7 @@ async function home() {
   const ok = await readJson("data.ok");
   if (ok && ok.phys === build.phys) {
     $("kept").textContent = `Game data on this device: ${gb(ok.bytes)}.`;
-    show("ready");
+    show("ready"), warm();
     if (Q.has("play")) play(); else $("play").focus();
   } else {
     if (ok) fail("The game was updated and needs its data again (made by the same version).");
@@ -82,6 +82,11 @@ const refresh = () => new Promise(done => { // the screen's refresh rate: the mi
   requestAnimationFrame(f);
 });
 
+// what needs no click is done while the page waits for one: the screen measured, the program fetched and compiled
+let ready;
+const warm = () => ready ??= Promise.all([refresh(), WebAssembly.compileStreaming(fetch("game.wasm")),
+  new Promise((ok, no) => { const s = document.createElement("script"); s.src = "game.js", s.onload = ok, s.onerror = () => no(Error("game.js did not load")), document.head.append(s); })]);
+
 async function play() {
   const touch = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
   if (touch) document.documentElement.requestFullscreen?.().then(() => screen.orientation.lock("landscape")).catch(() => {}); // (first: it must be in the tap itself)
@@ -89,12 +94,13 @@ async function play() {
   awake(), document.addEventListener("visibilitychange", awake);
   show("busy"), $("what").textContent = "Starting…", $("bar").removeAttribute("value"), $("detail").textContent = "";
   const sound = new AudioContext({ sampleRate: 44100, latencyHint: "interactive" }); // (made in the click, so it may play)
-  const env = { WEB_HZ: String(await refresh()) };
+  let hz, program;
+  try { [hz, program] = await warm(); } catch (e) { return ready = null, fail(`The game could not be loaded: ${e.message}`), show("ready"); }
+  const env = { WEB_HZ: String(hz) };
   if (touch) env.WEB_TOUCH = "1";
   for (const [k, v] of Q) if (/^(MT3DX|WMMT|WEB)_/.test(k)) env[k] = v;
-  if (!globalThis.createGame) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "game.js", s.onload = ok, s.onerror = no, document.head.append(s); });
   const out = t => { note(t), console.log(t); };
-  M = globalThis.Game = await createGame({ canvas: $("canvas"), print: out, printErr: out, preRun: m => Object.assign(m.ENV, env), onAbort: why => { note(String(why)), Page.over("crash"); } });
+  M = globalThis.Game = await createGame({ canvas: $("canvas"), instantiateWasm: (imports, done) => (WebAssembly.instantiate(program, imports).then(i => done(i, program)), {}), print: out, printErr: out, preRun: m => Object.assign(m.ENV, env), onAbort: why => { note(String(why)), Page.over("crash"); } });
   addEventListener("error", e => note(e.message));
   size(), input();
   await sound.audioWorklet.addModule("audio.js");

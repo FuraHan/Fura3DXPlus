@@ -11,8 +11,8 @@ one() {
     story)    q="MT3DX_GOTO=10&MT3DX_SCRIPT=${G}0:@OK%2B&MT3DX_STORY_KM=1&MT3DX_STORY_WIN=1&$D" W=80 S=30,45,60,75;;
     ghost)    q="MT3DX_GOTO=10&MT3DX_SCRIPT=${G}${R}0:@OK%2B&$D";;
     ten)      q="MT3DX_GOTO=10&MT3DX_SCRIPT=${G}$R${R}0:@OK%2B&$D";;
-    free)     q="MT3DX_GOTO=10&MT3DX_SCRIPT=${G}10:@DOWN;0:@OK%2B&$D";;
-    openroam) q="MT3DX_GOTO=10&MT3DX_SCRIPT=${G}10:@UP;0:@OK%2B&$D";;
+    free)     q="MT3DX_GOTO=10&MT3DX_SCRIPT=${G}10:@DOWN;10:@OK;0:@OK%2B&$D";;
+    openroam) q="MT3DX_GOTO=10&MT3DX_SCRIPT=${G}10:@UP;10:@OK;0:@OK%2B&$D";;
     npc)      q="MT3DX_SCRIPT=${G}&MT3DX_LOCAL_TEST=2:npc_race&$D";;
     local*)   q="MT3DX_SCRIPT=${G}&MT3DX_LOCAL_TEST=${n#local}:race&MT3DX_LOCAL_AUTOGAS=1";;
     replay)   q="MT3DX_SCRIPT=${G}&MT3DX_GOTO=60&MT3DX_FR_MAP=0&$D&MT3DX_REPLAY=600:4:2&MT3DX_REPLAY_LEAVE=600";;
