@@ -5,7 +5,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
-## v1.5.0 (not released yet)
+## v1.5.0 (2026-12-25)
 
 ### CPU drivers
 NPC Versus, the CPU seats of Local Multi, the Free Cam's `AUTO: CPU` and the AI driver of LAN versus ([`AI_NPC.md`](docs/features/AI_NPC.md)).
