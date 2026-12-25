@@ -19,7 +19,7 @@
 | **Linux / Windows / macOS** | OpenGL / GLES2 (`SDL2`) | Full keyboard + multi-gamepad + wheel/FFB, 2P–4P split-screen, native `.F3DLC` file picker, `ffmpeg` extended BGM formats |
 | **Nintendo Switch 1** | Native **`deko3d`** (`dkgl`, default) + `--mesa` fallback | Locked **60 FPS** in 1P & 4P split-screen (`5.9 ms` draw), native `hidLaShowControllerSupport` pairing, per-player HD Rumble, `clkrst` DVFS boost, `zerotier-nx` dual-socket hosting |
 | **Android (`arm64-v8a`)** | **Vulkan** (`vkgl.c`, default) + GLES3 fallback + **AAudio** | Standalone `--embed` APK (no `adb` needed), **Tabletop Face-to-Face** 2P–4P split-screen, 16-finger touch + `TOUCH GAS: AUTO`, 4 Bluetooth/USB gamepads |
-| **PlayStation 3 / PSP** (experimental) | RSX / GU | Micro and Mini on PS3, Micro on PSP, from your own data. Tested in emulators only: [`PS3_PSP.md`](docs/platforms/PS3_PSP.md) |
+| **PlayStation 3 / PSP** (experimental) | RSX / GU | Micro and Mini on PS3, Micro on PSP, from your own data. On a real PSP a race runs at 5 to 15 fps; PS3 waits for a test on a console: [`PS3_PSP.md`](docs/platforms/PS3_PSP.md) |
 | **Web browser** (experimental) | WebGL 2 | Full, on a PC or a phone, from your own data kept on the device; versus for 2 to 4 players of the same host: [`experimental/web/`](experimental/web/README.md) |
 
 ---

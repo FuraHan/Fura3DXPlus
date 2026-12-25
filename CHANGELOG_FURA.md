@@ -28,6 +28,9 @@ Local Multi with no human player: `VIEW MODE: SPECTATE` ([`CAMERA_MODES.md`](doc
 - **Change the car it follows** with `[` `]`, D-pad left / right, or a tap on `CAR`. A line shows its place, speed and way left.
 - **The Free Cam of NPC Versus** can follow the rivals too.
 
+### PSP
+- **PSP:** runs on a real console, at about 5 to 15 fps in a race. The car select loads the car in front first, so it should no longer stay at `NOW LOADING`. The city and the cars are sent to the graphics chip in a faster way (gain on a console not measured yet), the race shows behind the pause menu, and screens fade again.
+
 ---
 
 ## v1.4.2 (2026-12-24)

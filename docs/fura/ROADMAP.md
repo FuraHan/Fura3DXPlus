@@ -109,7 +109,8 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 ### `v1.4.1` — PlayStation 3 and PSP ports (experimental)
 
 - [x] Micro and Mini on PS3, Micro on PSP, as ISO; every mode run in the emulators ([`PS3_PSP.md`](../platforms/PS3_PSP.md)).
-- [ ] Run on real consoles.
+- [x] PSP on a real console (5 to 15 fps in a race).
+- [ ] PS3 on a real console.
 
 ### `v1.4.2` — upstream Super3DX+ 1.3.2
 

@@ -160,7 +160,10 @@ static void stats(double t, double frame, double cpu) {
   ++n, sum += frame, csum += cpu;
   if (frame > worst) worst = frame;
   if (t - from >= 5) {
-
+#ifdef FURA_PSP
+    extern uint32_t gu_wait;
+    fprintf(stderr, "ge wait %.1f ms a frame\n", gu_wait / 1e3 / n), gu_wait = 0;
+#endif
     if (rc_heap_next - RC_HEAP_BASE) fprintf(stderr, "physics heap %u KB\n", (unsigned)(rc_heap_next - RC_HEAP_BASE) >> 10);
     fprintf(stderr, "[%6.1f] screen %d  frame %.1f ms (cpu %.1f, worst %.1f, uneven %d of %d)  draws %u  tris %u  tex %u KB  buf %u KB  main free %u KB\n", t, app_screen(), sum / n * 1e3, csum / n * 1e3, worst * 1e3, uneven, n,
             (unsigned)GLC.n.draws / (unsigned)n, (unsigned)GLC.n.tris / (unsigned)n, (unsigned)(GLC.n.tex_bytes >> 10), (unsigned)(GLC.n.buf_bytes >> 10), (unsigned)(plat_mem_free() >> 10));
@@ -195,6 +198,7 @@ int main(int argc, char **argv) {
   fprintf(stderr, "Fura3DXPlus " EDITION ", data %s, saves in %s, main free %u KB\n", data, ROOT, (unsigned)(plat_mem_free() >> 10));
   setenv("WMMT_NO_HQ", "1", 0), setenv("WMMT_ANISO", "1", 0), setenv("WMMT_LODBIAS", "0", 0), setenv("WMMT_NO_OVERHEAD", "1", 0), setenv("WMMT_NO_SHARPEN", "1", 0);
   read_env();
+  if (getenv("SAVE")) snprintf(save, sizeof save, "%s/%s", ROOT, getenv("SAVE")), mkdir(save, 0777); /* (a test on a console: not the player's own save) */
 #ifdef FURA_PSP
   if (getenv("HOLD_KB")) for (int i = atoi(getenv("HOLD_KB")) / 256; i > 0; --i) malloc(256 << 10); /* (a test: a real PSP has less than PPSSPP) */
 #endif

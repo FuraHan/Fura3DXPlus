@@ -94,7 +94,7 @@ class Wpk:
             old = s.part.get(off)
             if not old or len(old[1]) < n: s.part[off] = (kind, bytes(d[off:off + n]))
         for _, w, h, fmt, off, size in s.tex: take(off, size, "t%d" % fmt if fmt > 2 else "2")
-        for b in s.batch: take(b[2], b[3] * s.stride, "v%d" % s.stride); take(b[4], b[5] * 2, "2")
+        for b in s.batch: take(b[2], b[3] * s.stride, "v%d" % s.stride); take(b[4], (b[5] & ~STRIP) * 2, "2")
         for _, _, off, n in s.cubes: take(off, n, "2")
         for b, _, _, off in s.gloss:
             if off: take(off, s.batch[b][3] * 8, "2")
@@ -172,6 +172,74 @@ def uv_near(p):
         p.part[b[2]] = kind, v.tobytes()
 
 
+STRIP = 1 << 31  # in a batch's count of indices: they are one strip, not a list (psp)
+
+
+def weld(v, stride):
+    """each vertex's first one alike"""
+    first = {}
+    return [first.setdefault(v[i:i + stride], i // stride) for i in range(0, len(v) - stride + 1, stride)]
+
+
+def faces(ix, to, is_strip=False):
+    """the triangles over the welded vertices, those without a surface left out"""
+    s = [to[i] for i in np.frombuffer(ix, "<u2").tolist()]
+    if is_strip: t = [(s[i + i % 2], s[i + 1 - i % 2], s[i + 2]) for i in range(len(s) - 2)]
+    else: t = list(zip(s[0::3], s[1::3], s[2::3]))
+    return [x for x in t if x[0] != x[1] != x[2] != x[0]]
+
+
+def strip(T):
+    """triangles as one strip, its pieces joined by triangles without a surface"""
+    side = {}  # edge, in its triangle's direction: (triangle, the corner across)
+    for i, t in enumerate(T):
+        for k in range(3): side.setdefault((t[k], t[k - 2]), []).append((i, t[k - 1]))
+    used, out = bytearray(len(T)), []
+    for i, t in enumerate(T):
+        if used[i]: continue
+        best = ()
+        for k in range(3):
+            s, mine = [t[k], t[k - 2], t[k - 1]], {i}
+            while True:
+                e = (s[-1], s[-2]) if len(s) % 2 else (s[-2], s[-1])
+                n = next(((q, c) for q, c in side.get(e, ()) if not used[q] and q not in mine), None)
+                if not n: break
+                mine.add(n[0]); s.append(n[1])
+            if len(s) > len(best): best, took = s, mine
+        for q in took: used[q] = 1
+        if out: out += [out[-1], best[0]] + [best[0]] * (len(out) % 2)  # (a piece starts at an even place: that is how its triangles turn)
+        out += best
+    return out
+
+
+def strips(p):
+    """The PSP's chip draws vertices that lie one after another 4 to 6 times faster than through indices, so the game lays them out in the indices'
+    order as it loads (render.c batches_up). A batch that is shorter as a strip becomes one, but not a blended one: its triangles keep their order"""
+    done, near = {}, {}
+    for i, b in enumerate(p.batch):
+        n, k = b[5] // 3 * 3, b[2:6]
+        if n < 3 or b[1] & 3: continue
+        if k not in done:
+            s = strip(faces(p.part[b[4]][1][:n * 2], weld(p.part[b[2]][1][:b[3] * p.stride], p.stride)))
+            done[k] = b[4:6]
+            if 3 <= len(s) < n:
+                done[k] = -200000 - i, len(s) | STRIP
+                p.part[done[k][0]] = "2", np.array(s, "<u2").tobytes()
+                near.setdefault(b[4], []).append(done[k][0])
+        p.batch[i] = (*b[:4], *done[k], *b[6:])
+    # (in the file where the list was, after its vertices: a jump there and back a batch made a disc's loading 25 s longer)
+    p.part = {k: p.part[k] for at in list(p.part) if at > -200000 for k in (at, *near.get(at, ()))}
+
+
+def same_faces(p, s, q, t):
+    """batch t of q has batch s's triangles, turned the same way"""
+    n = t[5] & ~STRIP
+    x, ix, iy = q.part[t[2]][1][:t[3] * q.stride], p.part[s[4]][1][:s[5] * 2], q.part[t[4]][1][:n * 2]
+    if n == t[5]: return ix == iy
+    to, turn = weld(x, q.stride), lambda f: min(f, f[1:] + f[:1], f[2:] + f[:2])
+    return sorted(map(turn, faces(ix, to))) == sorted(map(turn, faces(iy, to, True)))
+
+
 def same_uv(a, b, ix):
     """the vertices alike but for whole repeats, the same for a triangle's three corners"""
     a, b = (np.frombuffer(x, np.uint8).reshape(-1, 24) for x in (a, b))
@@ -211,6 +279,7 @@ def wpk(d, rel):
                 p.part[done[k][2]] = ("t%d" % f, b)
             f, b, at = done[k]
             p.tex[i] = (name, w, h, f, at, len(b))
+        if psp: strips(p)
         used = {t[4] for t in p.tex} | {b[2] for b in p.batch} | {b[4] for b in p.batch} | {c[2] for c in p.cubes} | {g[3] for g in p.gloss}
         p.part = {k: v for k, v in p.part.items() if k in used}
     return p.save("<" if psp else ">")
@@ -234,9 +303,9 @@ def wpk_check(a, b, rel):
         seen = g[..., 3] >= 128 if u[3] == 10 else np.ones(g.shape[:2], bool)
         if seen.any(): worst = min(worst, 10 * np.log10(65025 / max(((g - r)[seen] ** 2).mean(), 1e-3)))
     for s, t in zip(p.batch, q.batch):
-        if s[:2] + s[3:4] + s[5:] != t[:2] + t[3:4] + t[5:]: return "batch table"
+        if s[:2] + s[3:4] + s[6:] != t[:2] + t[3:4] + t[6:]: return "batch table"
         x, y, ix = p.part[s[2]][1][:s[3] * p.stride], q.part[t[2]][1][:s[3] * p.stride], p.part[s[4]][1][:s[5] * 2]
-        if ix != q.part[t[4]][1][:s[5] * 2] or (x != y and not (CONSOLE == "psp" and p.stride == 24 and same_uv(x, y, ix))): return "batch"
+        if not same_faces(p, s, q, t) or (x != y and not (CONSOLE == "psp" and p.stride == 24 and same_uv(x, y, ix))): return "batch"
     for s, t in zip(p.cubes, q.cubes):
         if p.part[s[2]][1][:s[3]] != q.part[t[2]][1][:s[3]]: return "cube"
     for s, t in zip(p.gloss, q.gloss):

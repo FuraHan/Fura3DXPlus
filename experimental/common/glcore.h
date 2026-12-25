@@ -99,5 +99,8 @@ void glc_present(void);
 void *glc_shot(int *w, int *h);                  /* the last frame as RGBA, bottom row first; free() it */
 uint32_t glc_mem_free(void);
 extern const float *glc_pack; /* (PSP: gugl.c) */
+/* (PSP: a map batch's vertices are followed by one of these for every GLC_PART triangles: the ball round them and their longest edge, in glc_pack[11]s. glc_pack[12]: the batch's vertices, 0: it has none) */
+#define GLC_PART 16
+typedef struct { int16_t mid[3]; uint16_t r, edge, none; } glc_part;
 extern int glc_soft; /* (the same: the next draw's see-through edges are blended, not cut: a painted line thinner than a pixel came out as dots) */
 #endif

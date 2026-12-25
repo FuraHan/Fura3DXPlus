@@ -92,8 +92,11 @@ void plat_exit(void) { sceKernelExitGame(); }
 void plat_pad(int port, uint8_t *h, float *ax) {
   if (port) return;
   SceCtrlData d;
+  SceCtrlLatch l; /* (a tap shorter than a slow frame) */
+  static int first = 1;
   sceCtrlPeekBufferPositive(&d, 1);
-  unsigned b = d.Buttons;
+  unsigned b = d.Buttons | (sceCtrlReadLatch(&l) > 0 && !first ? l.uiMake : 0);
+  first = 0;
   h[BP_A] = !!(b & PSP_CTRL_CROSS), h[BP_B] = !!(b & PSP_CTRL_CIRCLE), h[BP_X] = !!(b & PSP_CTRL_SQUARE), h[BP_Y] = !!(b & PSP_CTRL_TRIANGLE);
   h[BP_BACK] = !!(b & PSP_CTRL_SELECT), h[BP_START] = !!(b & PSP_CTRL_START);
   h[BP_LT] = !!(b & PSP_CTRL_LTRIGGER), h[BP_RT] = !!(b & PSP_CTRL_RTRIGGER);

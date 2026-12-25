@@ -1,12 +1,13 @@
 # PlayStation 3 and PSP ports
 
-**Status:** experimental (`v1.4.1`). Every mode was run by script in the RPCS3 and PPSSPP emulators. On a real PS3 `v1.4.1` starts and races, but the road and walls flicker between wrong textures; a fix is in the source, not yet confirmed on a console. On a real PSP Go the `v1.4.1` ISO starts, but got too little memory from the firmware: white boxes in the menus and a crash at the race. Use the folder version (Install), not yet confirmed on a console.
+**Status:** experimental (`v1.4.1`). Every mode was run by script in the RPCS3 and PPSSPP emulators. On a real PS3 `v1.4.1` starts and races, but the road and walls flicker between wrong textures; a fix is in the source, not yet confirmed on a console. On a real PSP it races, at about 5 to 10 fps in 10 outrun and 10 to 15 fps in Time Attack (2026-12-25). Use the folder version (Install): the `v1.4.1` ISO got too little memory from the firmware, with white boxes in the menus and a crash at the race. A faster way of drawing is in the source since, not yet measured on a console.
 
 | | PS3 | PSP |
 |---|---|---|
 | Editions | Micro (Lite's features), Mini (Full's: Local Multi, NPC Versus, Free Roam) | Micro |
 | Needs | custom firmware or HEN | custom firmware and 64 MB of memory (PSP-2000 or later) |
 | Race speed in the emulator | 60 fps | 30 to 60 fps |
+| Race speed on a console | not measured | 5 to 15 fps |
 | Size with data | 2.5 GB | 0.9 GB |
 | Not there | LAN and online, DLC maps, videos, blur, mirror | the same, and city buildings, wet road, night maps |
 

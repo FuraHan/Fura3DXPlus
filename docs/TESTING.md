@@ -319,6 +319,9 @@ After updating the data (`setup.py --mode data`: the cars and the extras).
 | CO2 | PSP-2000 or later, PPSSPP | Start the ISO | Blue for a few seconds (3 s in PPSSPP), then the title |
 | CO9 | Real PSP-2000 or later, best a PSP Go | Unpack `Fura3DXPlus-Micro.zip` on the stick or the Go's own storage, start it from Game, go through the menus, race in Tokyo and one Ghost Battle | No memory message; every picture in the menus, no white boxes; both races run. `log.txt` beside `EBOOT.PBP` has `main free` 30720 KB or more in its first line |
 | CO10 | Real PSP, extra memory off in the firmware | Start the ISO | `Not enough memory` with the free MB; X goes on, O quits |
+| CO11 | Real PSP | New car: choose Nissan, wait, go right five times, back left once, OK; the same on the `?` page; then choose a colour and a name, and race in that car | The car in front shows within a few seconds, the ones beside it after it; left and right work while `NOW LOADING` shows; no car is left out, no crash |
+| CO12 | Real PSP | Unpack the speed test (`output/lite/psp/speedtest/README.txt`), run Time Attack and 10 outrun, keep both `log.txt` | Each drives by itself, quits after 3 minutes; the five-second lines show `frame`, `ge wait` and `prof` |
+| CO13 | Real PSP | Pause a race, CONTINUE, pause, RESTART, pause, EXIT; go through the menus | The race shows darkened behind the pause box; RESTART fades to black, EXIT to white; menus fade in and out |
 | CO3 | Both | Race once, leave the game, start it again | The save and the time are kept |
 | CO4 | Both | Drive a whole course in each city | No shaking, no road edge sinking, no black areas; sound all the way |
 | CO5 | PS3 Mini | Local Multi with two to four real pads | Every pad drives its own car, START pauses |

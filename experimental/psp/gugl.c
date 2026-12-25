@@ -43,7 +43,8 @@ int be_program(glc_prog *p) {
   b->prog = d ? atoi(d + 13) : 0, b->menu = strstr(fs, "#define MENU 1") != NULL;
   b->cutout = strstr(fs, "#define CUTOUT 1") || strstr(fs, "uAlphaRef") || b->u[U_CUT] || (!strstr(fs, "CUTOUT") && strstr(fs, "discard"));
   b->fringe = strstr(fs, "c.a >= uAlphaRef) discard") != NULL; /* (the soft part alone, its core is drawn: wpk_draw) */
-  b->kind = b->u[U_MVP] ? (b->u[U_AMB] ? LIT : WORLD) : other || !b->u[U_TEX] ? SKIP : SPRITE;
+  for (int i = 0; i < p->n; ++i) if (b->u[U_PROJ] && !strcmp(p->u[i].name, "uColor")) b->u[U_MUL] = p->u[i].v, b->flat = 1; /* (the HUD's plain areas and fades) */
+  b->kind = b->u[U_MVP] ? (b->u[U_AMB] ? LIT : WORLD) : other || (!b->u[U_TEX] && !b->flat) ? SKIP : SPRITE;
   p->be = b;
   return 1;
 }
@@ -82,17 +83,23 @@ void be_tex_alloc(glc_tex *t) {
   if (t->rt || t->cube || (t->w == SW && t->h == SH)) { t->be.mem = NOTHING; return; }
   int drop = 0, pot = !(t->w & (t->w - 1)) && !(t->h & (t->h - 1));
   while ((t->w > t->h ? t->w : t->h) >> drop > TEX_MAX && (!dxt(t) || pot)) ++drop;
-  if (glc_spare && pot && (t->w > t->h ? t->w : t->h) >> drop > 128 && plat_mem_free() < 8 << 20) ++drop; /* (a ghost battle: what comes last is taken at half size. 4 was too late on a real PSP Go, 5 MB less than PPSSPP has) */
+  if (glc_spare && pot && (t->w > t->h ? t->w : t->h) >> drop > 128 && plat_mem_free() < 10 << 20) ++drop; /* (a ghost battle: what comes last is taken at half size. 4 was too late on a real PSP Go, 5 MB less than PPSSPP has) */
   int lw = lg2((t->w + (1 << drop) - 1) >> drop), lh = lg2((t->h + (1 << drop) - 1) >> drop);
   t->be.pitch = (uint32_t)drop, t->be.aux = (uint32_t)(psm(t) | lw << 8 | lh << 12);
-  uint32_t n = pot ? level_at(t, (lw > lh ? lw : lh) + 1) : level_bytes(t, 0);
+  uint32_t n = pot && t->min != GL_LINEAR && t->min != GL_NEAREST ? level_at(t, (lw > lh ? lw : lh) + 1) : level_bytes(t, 0);
   t->be.mem = memalign(16, n), t->be.size = t->be.mem ? n : 0;
   if (t->be.mem) memset(t->be.mem, 0, n);
 }
 /* A real GE draws while the CPU goes on (PPSSPP draws in step): what this frame has drawn is waited for before memory it may read is freed or written */
 static int BUSY; /* something was drawn since the GE was last waited for */
 static void start(void) { BUSY = 0, sceGuStart(GU_DIRECT, LIST); }
-static void kick(void) { sceGuFinish(), sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE), start(); }
+uint32_t gu_wait; /* us the CPU stood waiting for the GE (main.c stats): much of the frame, and the GE is what is too slow */
+static void finish(void) {
+  const uint32_t t = sceKernelGetSystemTimeLow();
+  sceGuFinish(), sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+  gu_wait += sceKernelGetSystemTimeLow() - t;
+}
+static void kick(void) { finish(), start(); }
 static void settle(void) { if (BUSY) kick(); }
 void be_tex_free(glc_tex *t) { if (t->be.mem && t->be.mem != NOTHING) settle(); if (t->be.mem != NOTHING) free(t->be.mem); t->be.mem = NULL; }
 
@@ -146,7 +153,7 @@ static void put(glc_tex *t, int l, int drop, int x, int y, int w, int h, GLenum 
 void be_tex_level(glc_tex *t, int face, int level, int w, int h, GLenum fmt, GLenum type, const void *px, uint32_t bytes) {
   int drop = (int)t->be.pitch, l = level - drop;
   (void)face;
-  if (t->be.mem == NOTHING) return;
+  if (t->be.mem == NOTHING || (l > 0 && level_at(t, l) + level_bytes(t, l) > t->be.size)) return; /* (no room was made for its levels: be_tex_alloc) */
   settle();
   if (dxt(t)) { /* the blocks' halves the other way round */
     if (l < 0) return;
@@ -248,6 +255,7 @@ static void texture(const glc_tex *t, float *su, float *sv) {
   int m = t->be.aux & 255, lw = t->be.aux >> 8 & 15, lh = t->be.aux >> 12 & 15, drop = (int)t->be.pitch, have = t->levels - 1 - drop, mips = have > 0 && t->min != GL_LINEAR && t->min != GL_NEAREST ? have > 7 ? 7 : have : 0;
   sceGuEnable(GU_TEXTURE_2D);
   if (m == GU_PSM_T8) sceGuClutMode(GU_PSM_8888, 0, 255, 0), sceGuClutLoad(32, clut[t->fmt == GL_ALPHA]);
+  if (t->be.size == level_bytes(t, 0)) mips = 0;
   while (mips && (1 << lw >> mips < 1 || 1 << lh >> mips < 1)) --mips;
   sceGuTexMode(m, mips, 0, GU_FALSE);
   for (int l = 0; l <= mips; ++l) sceGuTexImage(l, 1 << lw >> l, 1 << lh >> l, row(t, l), (uint8_t *)t->be.mem + level_at(t, l));
@@ -313,6 +321,7 @@ uint32_t gu_gathered; /* (prof.c) */
 static vtx *gather(const prog *b, int lo, int hi, float *org) { /* org: what the places are from */
   gu_gathered += (uint32_t)(hi - lo);
   const glc_attr *a = GLC.vao->a;
+  const float *mul = b->u[U_MUL]; /* (such a program has no colours of corners; the GE takes no ambient colour beside them) */
   vtx *o = room((uint32_t)(hi - lo) * sizeof(vtx)), *q = o;
   if (!o) return NULL;
   org[0] = org[1] = org[2] = 0;
@@ -322,7 +331,7 @@ static vtx *gather(const prog *b, int lo, int hi, float *org) { /* org: what the
     if (a[0].on) attr(&a[0], i, p, 3);
     if (a[1].on) attr(&a[1], i, uv, 2);
     if (a[2].on && a[2].type == GL_UNSIGNED_BYTE && !a[2].buf) memcpy(&q->c, a[2].ptr + (size_t)i * (size_t)a[2].stride, 4);
-    else { if (a[2].on) attr(&a[2], i, c, 4); q->c = b->u[U_MUL] ? ~0u : rgba(c); }
+    else { if (a[2].on) attr(&a[2], i, c, 4); q->c = rgba(mul ? mul : c); }
     if (b->u[U_PROJ]) {
       const float *m = b->u[U_PROJ];
       float w = m[3] * p[0] + m[7] * p[1] + m[15], x = (m[0] * p[0] + m[4] * p[1] + m[12]) / w, y = (m[1] * p[0] + m[5] * p[1] + m[13]) / w;
@@ -343,7 +352,7 @@ static void recipe(const prog *b) {
   float su, sv;
   int unit = 0;
   for (int i = 0; i < GLC.prog->n; ++i) if (GLC.prog->u[i].v == b->u[U_TEX]) unit = (int)GLC.prog->u[i].v[0] & (GLC_UNITS - 1);
-  const glc_tex *t = glc_texture(GLC.tex[unit]);
+  const glc_tex *t = b->flat ? NULL : glc_texture(GLC.tex[unit]);
   none = t && t->be.mem == NOTHING;
   texture(none ? NULL : t, &su, &sv);
   static const ScePspFMatrix4 ONE = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
@@ -358,7 +367,6 @@ static void recipe(const prog *b) {
   if (b->kind == SPRITE) { /* its colours: a plain factor, over 1 is lost */
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
     sceGuDisable(GU_FOG), sceGuDisable(GU_LIGHTING), sceGuDisable(GU_CLIP_PLANES), identity();
-    sceGuAmbientColor(b->u[U_MUL] ? rgba(b->u[U_MUL]) : ~0u);
     return;
   }
   sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
@@ -405,9 +413,14 @@ static int shine(const prog *b) {
 }
 
 /* The GE drops a triangle with a corner outside its 4096 x 4096 pixels: the big ones beside or under the camera left holes. A packed batch
- * that reaches out is gone through here: the triangles that go out are cut at the edge into CUT, the others' indices go into
- * KEEP. An opaque one is drawn whole as well (KEEP stays empty): what the GE does not drop is then there twice, and the same. -1: nothing of it in view */
-#define KEEP_MAX 24576
+ * that reaches out (a list, or a strip: every other triangle turned, some of no surface) is gone through here, GLC_PART triangles at a time by the
+ * ball round them. What is in view and far enough goes into RUN; of the rest each triangle is looked at: what goes out is cut at the edge into
+ * CUT, the others' indices go into KEEP. An opaque batch's are in RUN as well, not in KEEP: what the GE does not drop is then there twice, and the
+ * same. -1: nothing of it in view. (Every triangle of a batch was looked at before: 9 to 55 ms a frame in PPSSPP) */
+#define KEEP_MAX 6144
+#define RUN_MAX 256
+static struct { uint16_t at, n; } RUN[RUN_MAX]; /* parts */
+static int n_run;
 #define CUT_MAX 2048
 static uint16_t KEEP[KEEP_MAX];
 static vtx CUT[CUT_MAX];
@@ -425,7 +438,8 @@ static void between(cutv *o, const cutv *a, const cutv *b, float t) {
   for (int s = 0; s < 32; s += 8) { float x = (float)(a->v.c >> s & 255), y = (float)(b->v.c >> s & 255); o->v.c |= (uint32_t)(x + (y - x) * t + 0.5f) << s; }
   for (int i = 0; i < 5; ++i) o->d[i] = a->d[i] + (b->d[i] - a->d[i]) * t;
 }
-static int guard(const float *m, const float *k, const uint8_t *v, int stride, const uint16_t *ip, int count, int opaque) {
+static int guard(const float *m, const float *k, const uint8_t *v, int strip, int count, int opaque) {
+  enum { stride = 12 };
   /* a unit's worth of w that x and y may be: the space's half over the view's, a little less */
   const float gx = 4000.0f / (float)GLC.view[2], gy = 4000.0f / (float)GLC.view[3], s = 1 / 32767.0f;
   float r[4][4], reach[4]; /* the clip space's x, y, z, w over the packed places, and how far each goes from its middle (r[][3]) in the batch's box */
@@ -438,53 +452,72 @@ static int guard(const float *m, const float *k, const uint8_t *v, int stride, c
   /* no corner deeper than `deep` can be out: this is all most of them are asked */
   float deep = fmaxf((fabsf(r[0][3]) + reach[0]) / gx, (fabsf(r[1][3]) + reach[1]) / gy);
   deep = fmaxf(deep, 40.0f); /* (4 m: beyond any near plane here) */
-  if (w0 > deep || count > KEEP_MAX) return 0;
-  static struct { int i; float w; } C[64]; /* the last corners seen */
-  for (int i = 0; i < 64; ++i) C[i].i = -1;
+  if (w0 > deep || (int)k[12] != count) return 0;
+  static struct { int i; float w; } C[4]; /* the last corners seen (a strip's) */
+  for (int i = 0; i < 4; ++i) C[i].i = -1;
   const float wx = r[3][0], wy = r[3][1], wz = r[3][2], wo = r[3][3];
-  n_keep = n_cut = 0;
-  for (int i = 0; i + 2 < count; i += 3) {
-    float w[3];
-    for (int j = 0; j < 3; ++j) {
-      const int n = ip[i + j], h = n & 63;
-      if (C[h].i != n) {
-        const int16_t *p = (const int16_t *)(v + n * stride + stride - 6);
-        C[h].i = n, C[h].w = wx * (float)p[0] + wy * (float)p[1] + wz * (float)p[2] + wo;
+  n_keep = n_cut = n_run = 0;
+  /* A triangle in view is within its longest edge e of a place |x| <= w: its corners have |x| <= w + nx e and a depth of w - nw e or more, inside
+   * gx times it from w = e (nx + gx nw) / (gx - 1) on */
+#define LEN(c) sqrtf(m[c] * m[c] + m[4 + c] * m[4 + c] + m[8 + c] * m[8 + c])
+  const float nx = LEN(0) * k[11], ny = LEN(1) * k[11], nw = LEN(3) * k[11], most = deep;
+  const float edges = fmaxf((nx + gx * nw) / (gx - 1), (ny + gy * nw) / (gy - 1));
+  const glc_part *part = (const glc_part *)(v + count * stride);
+  const int step = strip ? 1 : 3, parts = ((strip ? count - 2 : count / 3) + GLC_PART - 1) / GLC_PART;
+  for (int g = 0; g < parts; ++g, ++part) {
+    const float a = part->mid[0], b = part->mid[1], c = part->mid[2], R = part->r, W = wx * a + wy * b + wz * c + wo, hi = W + nw * R, lo = W - nw * R;
+    if (hi <= 0 || fabsf(r[0][0] * a + r[0][1] * b + r[0][2] * c + r[0][3]) - nx * R > hi || fabsf(r[1][0] * a + r[1][1] * b + r[1][2] * c + r[1][3]) - ny * R > hi) continue;
+    deep = fminf(most, fmaxf(40.0f, edges * (float)part->edge));
+    const int whole = lo > deep || opaque || n_keep + GLC_PART * 3 > KEEP_MAX;
+    if (whole) {
+      if (n_run && (RUN[n_run - 1].at + RUN[n_run - 1].n == g || n_run == RUN_MAX)) RUN[n_run - 1].n = (uint16_t)(g + 1 - RUN[n_run - 1].at);
+      else RUN[n_run].at = (uint16_t)g, RUN[n_run++].n = 1;
+    }
+    if (lo > deep) continue;
+    for (int i = g * GLC_PART * step, end = i + GLC_PART * step; i < end && i + 2 < count; i += step) {
+      const int turn = strip & i, ip[3] = { i + turn, i + 1 - turn, i + 2 };
+      float w[3];
+      for (int j = 0; j < 3; ++j) {
+        const int n = ip[j], h = n & 3;
+        if (C[h].i != n) {
+          const int16_t *p = (const int16_t *)(v + n * stride + stride - 6);
+          C[h].i = n, C[h].w = wx * (float)p[0] + wy * (float)p[1] + wz * (float)p[2] + wo;
+        }
+        w[j] = C[h].w;
       }
-      w[j] = C[h].w;
-    }
-    if (w[0] > deep && w[1] > deep && w[2] > deep) { good: if (!opaque) KEEP[n_keep++] = ip[i], KEEP[n_keep++] = ip[i + 1], KEEP[n_keep++] = ip[i + 2]; continue; }
-    if (w[0] <= 0 && w[1] <= 0 && w[2] <= 0) continue;
-    cutv a[2][9], *q = a[0], *o = a[1];
-    int n = 3, any = 0, all = ~0;
-    for (int j = 0; j < 3; ++j) {
-      const int16_t *p = (const int16_t *)(v + ip[i + j] * stride + stride - 6);
-      const float X = r[0][0] * p[0] + r[0][1] * p[1] + r[0][2] * p[2] + r[0][3], Y = r[1][0] * p[0] + r[1][1] * p[1] + r[1][2] * p[2] + r[1][3], Z = r[2][0] * p[0] + r[2][1] * p[1] + r[2][2] * p[2] + r[2][3], W = w[j];
-      q[j].d[0] = Z + W, q[j].d[1] = gx * W - X, q[j].d[2] = gx * W + X, q[j].d[3] = gy * W - Y, q[j].d[4] = gy * W + Y;
-      int c = 0;
-      for (int e = 0; e < 5; ++e) c |= (q[j].d[e] < 0) << e;
-      any |= c, all &= c | (X > W) << 5 | (X < -W) << 6 | (Y > W) << 7 | (Y < -W) << 8;
-    }
-    if (all) continue; /* (wholly beyond one edge) */
-    if (!any) goto good;
-    for (int j = 0; j < 3; ++j) {
-      const uint8_t *b = v + ip[i + j] * stride;
-      const int16_t *t = (const int16_t *)b, *p = (const int16_t *)(b + stride - 6);
-      q[j].v = (vtx){ (float)t[0] * s * k[6] + k[8], (float)t[1] * s * k[7] + k[9], color16((uint16_t)t[2], k[10] != 0), (float)p[0] * s * k[0], (float)p[1] * s * k[1], (float)p[2] * s * k[2] };
-    }
-    for (int e = 0; e < 5 && n; ++e) {
-      if (!(any >> e & 1)) continue;
-      int c = 0;
-      for (int j = 0; j < n; ++j) {
-        const cutv *x = &q[j], *y = &q[j + 1 < n ? j + 1 : 0];
-        if (x->d[e] >= 0) o[c++] = *x;
-        if ((x->d[e] >= 0) != (y->d[e] >= 0)) between(&o[c++], x, y, x->d[e] / (x->d[e] - y->d[e]));
+      if (w[0] > deep && w[1] > deep && w[2] > deep) { good: if (!whole) KEEP[n_keep++] = (uint16_t)ip[0], KEEP[n_keep++] = (uint16_t)ip[1], KEEP[n_keep++] = (uint16_t)ip[2]; continue; }
+      if (w[0] <= 0 && w[1] <= 0 && w[2] <= 0) continue;
+      cutv a[2][9], *q = a[0], *o = a[1];
+      int n = 3, any = 0, all = ~0;
+      for (int j = 0; j < 3; ++j) {
+        const int16_t *p = (const int16_t *)(v + ip[j] * stride + stride - 6);
+        const float X = r[0][0] * p[0] + r[0][1] * p[1] + r[0][2] * p[2] + r[0][3], Y = r[1][0] * p[0] + r[1][1] * p[1] + r[1][2] * p[2] + r[1][3], Z = r[2][0] * p[0] + r[2][1] * p[1] + r[2][2] * p[2] + r[2][3], W = w[j];
+        q[j].d[0] = Z + W, q[j].d[1] = gx * W - X, q[j].d[2] = gx * W + X, q[j].d[3] = gy * W - Y, q[j].d[4] = gy * W + Y;
+        int c = 0;
+        for (int e = 0; e < 5; ++e) c |= (q[j].d[e] < 0) << e;
+        any |= c, all &= c | (X > W) << 5 | (X < -W) << 6 | (Y > W) << 7 | (Y < -W) << 8;
       }
-      cutv *z = q; q = o, o = z, n = c;
+      if (all) continue; /* (wholly beyond one edge) */
+      if (!any) goto good;
+      for (int j = 0; j < 3; ++j) {
+        const uint8_t *b = v + ip[j] * stride;
+        const int16_t *t = (const int16_t *)b, *p = (const int16_t *)(b + stride - 6);
+        q[j].v = (vtx){ (float)t[0] * s * k[6] + k[8], (float)t[1] * s * k[7] + k[9], color16((uint16_t)t[2], k[10] != 0), (float)p[0] * s * k[0], (float)p[1] * s * k[1], (float)p[2] * s * k[2] };
+      }
+      for (int e = 0; e < 5 && n; ++e) {
+        if (!(any >> e & 1)) continue;
+        int c = 0;
+        for (int j = 0; j < n; ++j) {
+          const cutv *x = &q[j], *y = &q[j + 1 < n ? j + 1 : 0];
+          if (x->d[e] >= 0) o[c++] = *x;
+          if ((x->d[e] >= 0) != (y->d[e] >= 0)) between(&o[c++], x, y, x->d[e] / (x->d[e] - y->d[e]));
+        }
+        cutv *z = q; q = o, o = z, n = c;
+      }
+      for (int j = 2; j < n && n_cut + 3 <= CUT_MAX; ++j) CUT[n_cut++] = q[0].v, CUT[n_cut++] = q[j - 1].v, CUT[n_cut++] = q[j].v;
     }
-    for (int j = 2; j < n && n_cut + 3 <= CUT_MAX; ++j) CUT[n_cut++] = q[0].v, CUT[n_cut++] = q[j - 1].v, CUT[n_cut++] = q[j].v;
   }
-  return !opaque || n_cut;
+  return 1;
 }
 
 static int prim(GLenum m) { static const uint8_t P[7] = { GU_POINTS, GU_LINES, GU_LINE_STRIP, GU_LINE_STRIP, GU_TRIANGLES, GU_TRIANGLE_STRIP, GU_TRIANGLE_FAN }; return P[m > 6 ? 4 : m]; }
@@ -504,8 +537,9 @@ void be_draw(GLenum mode, int first, int count, const uint16_t *idx, glc_buf *eb
   const float *k = glc_pack;
   const int soft = glc_soft && b->cutout && !GLC.blend;
   glc_pack = NULL, glc_soft = 0;
-  if (k && v && v->mem && ebo) {
-    const int cut = b->kind == WORLD && mode == GL_TRIANGLES ? guard(b->u[U_MVP], k, v->mem, a->stride, ip, count, !GLC.blend && !soft) : 0;
+  if (k && v && v->mem) {
+    const uint8_t *at = (const uint8_t *)v->mem + first * a->stride;
+    const int cut = b->kind == WORLD && k[12] ? guard(b->u[U_MVP], k, at, mode == GL_TRIANGLE_STRIP, count, !GLC.blend && !soft) : 0;
     if (cut < 0) return;
     if (soft) sceGuEnable(GU_BLEND), sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0), sceGuAlphaFunc(GU_GEQUAL, 16, 255), GLC.dirty |= D_BLEND | D_PROG;
     ScePspFMatrix4 M = { { k[0] * PACK_1, 0, 0, 0 }, { 0, k[1] * PACK_1, 0, 0 }, { 0, 0, k[2] * PACK_1, 0 }, { 0, 0, 0, 1 } };
@@ -513,25 +547,28 @@ void be_draw(GLenum mode, int first, int count, const uint16_t *idx, glc_buf *eb
     sceGuSetMatrix(GU_MODEL, &M), from(k + 3);
     sceGuTexScale(k[6] * PACK_1 * tex_su, k[7] * PACK_1 * tex_sv);
     sceGuTexOffset((k[8] + (o ? o[0] : 0)) * tex_su, (k[9] + (o ? o[1] : 0)) * tex_sv);
-    const int form = GU_TEXTURE_16BIT | (k[10] ? GU_COLOR_4444 : GU_COLOR_5650) | (a->stride == 16 ? GU_NORMAL_8BIT : 0) | GU_VERTEX_16BIT | GU_INDEX_16BIT | GU_TRANSFORM_3D;
+    const int form = GU_TEXTURE_16BIT | (k[10] ? GU_COLOR_4444 : GU_COLOR_5650) | (a->stride == 16 ? GU_NORMAL_8BIT : 0) | GU_VERTEX_16BIT | GU_TRANSFORM_3D;
     if (cut) {
-      const int whole = !GLC.blend && !soft;
-      if (whole) sceGuDrawArray(GU_TRIANGLES, form, count, ip, v->mem);
+      const int strip = mode == GL_TRIANGLE_STRIP, step = strip ? 1 : 3;
+      for (int i = 0; i < n_run; ++i) {
+        const int from = RUN[i].at * GLC_PART * step, n = RUN[i].n * GLC_PART * step + 2 * strip;
+        room(0), sceGuDrawArray(prim(mode), form, n < count - from ? n : count - from, NULL, at + from * a->stride);
+      }
       if (!n_keep && !n_cut) return;
       const uint32_t kb = (uint32_t)(n_keep * 2 + 3) & ~3u;
       uint8_t *l = room(kb + (uint32_t)n_cut * sizeof(vtx)); /* (in one piece: a second one may start the list again) */
       if (!l) return;
       memcpy(l, KEEP, (size_t)n_keep * 2), memcpy(l + kb, CUT, (size_t)n_cut * sizeof(vtx));
       GLC.dirty |= D_PROG;
-      if (n_keep) sceGuDrawArray(GU_TRIANGLES, form, n_keep, l, v->mem);
+      if (n_keep) sceGuDrawArray(GU_TRIANGLES, form | GU_INDEX_16BIT, n_keep, l, at);
       if (!n_cut) return;
       static const ScePspFMatrix4 ONE = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
       sceGuSetMatrix(GU_MODEL, &ONE), sceGuTexScale(tex_su, tex_sv), sceGuTexOffset(o ? o[0] * tex_su : 0, o ? o[1] * tex_sv : 0);
       sceGuDrawArray(GU_TRIANGLES, type, n_cut, NULL, l + kb);
       return;
     }
-    sceGuDrawArray(prim(mode), form, count, ip, v->mem);
-    if (b->kind == LIT && b->prog == 1 && shine(b)) sceGuDrawArray(prim(mode), form, count, ip, v->mem), sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 1);
+    sceGuDrawArray(prim(mode), form, count, NULL, at);
+    if (b->kind == LIT && b->prog == 1 && shine(b)) sceGuDrawArray(prim(mode), form, count, NULL, at), sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 1);
     GLC.dirty |= D_PROG; /* (the next may not be packed) */
     return;
   }
@@ -592,7 +629,7 @@ int glc_create(int w, int h) {
   return 0;
 }
 void glc_present(void) {
-  sceGuFinish(), sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
+  finish();
   /* a frame of a little over 1/60 s came at 1/60 and 1/30 in turns, a stutter: once 7 of 32 are late each is held for 1/30, until
    * about 90 would do in 1/60 (a held one has two steps of physics in it, some 1.5 ms more) */
   static uint32_t late, shown, since;

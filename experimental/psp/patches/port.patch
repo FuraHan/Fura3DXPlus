@@ -1,6 +1,6 @@
 diff -ruN -x phys_rc.c a/anm.c b/anm.c
---- a/anm.c	2026-12-21 23:16:40.403127924 +0800
-+++ b/anm.c	2026-12-23 19:30:04.696328013 +0800
+--- a/anm.c	2026-12-24 20:23:08.097905665 +0800
++++ b/anm.c	2026-12-25 13:32:44.277655858 +0800
 @@ -25,6 +25,11 @@
  typedef struct {
    char name[48];
@@ -210,18 +210,27 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
    free(px);
    return A.tex[i];
  }
-@@ -309,6 +403,10 @@
+@@ -308,9 +402,18 @@
+ 
  void anm_trim(void) {
    A.clock++;
-   if (A.clock % 60) return;
 +#ifdef FURA_PSP
++  if (A.clock % 30) return;
++  uint32_t plat_mem_free(void);
++  const unsigned keep = plat_mem_free() < 4u << 20 ? 30 : 180; /* (a ghost battle's start: the screens before it go before its own come) */
 +  for (uint32_t i = 0; i < A.nanims; ++i)
 +    if (A.anims[i].frames && A.clock - A.anims[i].used > 180) free(A.anims[i].frames), free(A.anims[i].recs), A.anims[i].frames = NULL, A.anims[i].recs = NULL;
++#else
+   if (A.clock % 60) return;
++  const unsigned keep = 180;
 +#endif
    for (uint32_t i = 0; i < A.nsprites; ++i)
-     if (A.tex[i] && A.clock - A.used[i] > 180) {
+-    if (A.tex[i] && A.clock - A.used[i] > 180) {
++    if (A.tex[i] && A.clock - A.used[i] > keep) {
        glDeleteTextures(1, &A.tex[i]);
-@@ -323,6 +421,9 @@
+       A.tex[i] = 0;
+     }
+@@ -323,6 +426,9 @@
  }
  
  void anm_preload(int anim) {
@@ -231,7 +240,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
    if (anim < 0 || (uint32_t)anim >= A.nanims) return;
    const anm_anim *an = &A.anims[anim];
    for (uint32_t i = 0; i < an->nrecs; ++i)
-@@ -361,6 +462,12 @@
+@@ -361,6 +467,12 @@
    if (anim < 0 || (uint32_t)anim >= A.nanims) return 0;
    const anm_anim *an = &A.anims[anim];
    int n = 0;
@@ -244,7 +253,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
    for (uint32_t i = 0; i < an->nrecs; ++i) {
      int s = an->recs[i].sprite, seen = s >= (int)A.nsprites;
      for (int k = 0; k < n && !seen; ++k) seen = out[k] == s;
-@@ -369,6 +476,11 @@
+@@ -369,6 +481,11 @@
    return n;
  }
  
@@ -256,7 +265,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
  int anm_sprite_id(int sprite) { return sprite >= 0 && (uint32_t)sprite < A.nsprites ? A.ids[sprite] : -1; }
  
  int anm_find(const char *name) {
-@@ -386,9 +498,15 @@
+@@ -386,9 +503,15 @@
  }
  
  int anm_sprite(int arcade_id) {
@@ -275,7 +284,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
  }
  
  void anm_draw(int anim, int frame, float alpha) { anm_draw_ex(anim, frame, alpha, 0, 0, 0, 0); }
-@@ -515,10 +633,15 @@
+@@ -515,10 +638,15 @@
  
  int anm_frame_marks(int anim, int frame, int sprite, int *at, int max) {
    if (anim < 0 || (uint32_t)anim >= A.nanims || sprite < 0) return 0;
@@ -292,7 +301,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
    int n = 0;
    for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++r)
      if (same_sprite(r->sprite, sprite) && n < max) at[n++] = (int)k;
-@@ -527,7 +650,12 @@
+@@ -527,7 +655,12 @@
  
  int anm_frame_records(int anim, int frame) {
    if (anim < 0 || (uint32_t)anim >= A.nanims) return 0;
@@ -305,7 +314,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
    if (frame < 0) frame = 0;
    if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
    return (int)an->frames[frame][1];
-@@ -536,7 +664,12 @@
+@@ -536,7 +669,12 @@
  void anm_draw_xy(int anim, int frame, float alpha, float dx, float dy, float sx, float sy, const anm_swap *swap,
                   int nswap) {
    if (anim < 0 || (uint32_t)anim >= A.nanims) return;
@@ -318,7 +327,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
    if (frame < 0) frame = 0;
    if ((uint32_t)frame >= an->nframes) frame = (int)an->nframes - 1;
    use_prog();
-@@ -551,7 +684,7 @@
+@@ -551,7 +689,7 @@
    glEnableVertexAttribArray(0);
    glEnableVertexAttribArray(1);
    glDisableVertexAttribArray(2);
@@ -327,7 +336,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
    int blend = 0, plain = dx == 0.0f && dy == 0.0f && sx == 1.0f && sy == 1.0f;
    for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++r) {
      if (WIN.to >= 0 && ((int)k < WIN.from || (int)k >= WIN.to)) continue;
-@@ -611,10 +744,15 @@
+@@ -611,10 +749,15 @@
  
  int anm_sprite_rect_at(int anim, int frame, int sprite, int nth, float r[4], float *alpha) {
    if (anim < 0 || (uint32_t)anim >= A.nanims || sprite < 0 || (uint32_t)sprite >= A.nsprites) return 0;
@@ -344,7 +353,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
    for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++rec) {
      if (!same_sprite(rec->sprite, sprite) || nth-- > 0) continue;
      *alpha = rec->mul[3] / 256.0f;
-@@ -633,10 +771,15 @@
+@@ -633,10 +776,15 @@
  
  int anm_sprite_xf(int anim, int frame, int sprite, float xf[6], float mul[4], float add[4]) {
    if (anim < 0 || (uint32_t)anim >= A.nanims || sprite < 0) return 0;
@@ -361,7 +370,7 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
    for (uint32_t k = 0; k < an->frames[frame][1]; ++k, ++rec) {
      if (!same_sprite(rec->sprite, sprite)) continue;
      const float v[6] = { rec->x, rec->y, rec->a, rec->b, rec->c, rec->d };
-@@ -649,10 +792,15 @@
+@@ -649,10 +797,15 @@
  
  float anm_sprite_alpha(int anim, int frame, int sprite) {
    if (anim < 0 || (uint32_t)anim >= A.nanims || sprite < 0) return 0.0f;
@@ -379,9 +388,9 @@ diff -ruN -x phys_rc.c a/anm.c b/anm.c
      if (same_sprite(rec->sprite, sprite)) return rec->mul[3] / 256.0f;
    return 0.0f;
 diff -ruN -x phys_rc.c a/app.c b/app.c
---- a/app.c	2026-12-23 14:28:40.650221740 +0800
-+++ b/app.c	2026-12-23 19:28:32.918851946 +0800
-@@ -3014,20 +3014,20 @@
+--- a/app.c	2026-12-25 12:17:52.279789759 +0800
++++ b/app.c	2026-12-25 13:07:52.265401831 +0800
+@@ -3023,20 +3023,20 @@
    int zone = tz ? fgetc(tz) == '1' : 0;
    if (tz) fclose(tz);
    G.extras_city = -1;
@@ -405,7 +414,7 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
      zone = !zone;
      G.error[0] = 0;
    }
-@@ -3062,6 +3062,7 @@
+@@ -3071,6 +3071,7 @@
    if (car_init(data_dir, G.error, sizeof G.error) != 0) return -1;
    hud_init(&G.hud, screen_w, screen_h);
    if (hud_load(data_dir) != 0) fprintf(stderr, "hud.bin missing, gauges off\n");
@@ -413,7 +422,7 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
    if (snd_init(data_dir) != 0) fprintf(stderr, "some sound files are missing\n");
    /* GroundRange, ShortBuildRange, LongBuildRange from c1_daytime.lua (ground a little
     * further than the arcade's 4000 so the road ahead never pops in) */
-@@ -3088,6 +3089,9 @@
+@@ -3097,6 +3098,9 @@
      G.rp.range[WPK_SHORT] = 12000.0f;
      G.rp.range[WPK_LONG] = 18000.0f;
    }
@@ -423,7 +432,7 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
    memcpy(G.range_base, G.rp.range, sizeof G.range_base); /* (DRAW DISTANCE scales these at a race's start) */
    G.view_far = 20000.0f;
    if (anm_load(data_dir) != 0) {
-@@ -4609,6 +4613,15 @@
+@@ -4712,6 +4716,15 @@
  
  /* The rivals of the race whose first rival is RIVALDB row `first`: it and the rows after it
   * of the same select and race (clEffStoryType: up to 3 in a race). */
@@ -439,7 +448,29 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
  static int rival_rows(int first, int rows[RACE_ROWS]) {
    int n = 0;
    if (first == TEN_FIRST) { /* the 10-in-a-row level's (CharacterSet10) */
-@@ -4703,9 +4716,16 @@
+@@ -4774,6 +4787,21 @@
+  * end (the attract loop and the boot logos included) the cars on screen and the maker on
+  * show come before the course (`first` of them), so that the car select finds them in; in
+  * the car select the other models come before warming the course too. */
++#ifdef FURA_PSP
++/* (the car select: the car in front, which alone is waited for, and the one on each side. All of a maker's, up to 12, took a real PSP 45 s and drew at 12 fps) */
++static void ring_near(menu_scene *s) {
++  const int n = s->n, at = G.menu.sel;
++  if (n > 3 && CARDB_NCARS[G.menu.maker] <= MENU_MAX_CARS) { /* (a page of more has the nearest first already) */
++    const menu_car near[3] = { s->cars[at % n], s->cars[(at + 1) % n], s->cars[(at + n - 1) % n] };
++    memcpy(s->cars, near, sizeof near);
++  } else if (n <= 3 && at > 0 && at < n) {
++    const menu_car front = s->cars[at];
++    s->cars[at] = s->cars[0], s->cars[0] = front;
++  }
++  if (n > 3) s->n = 3;
++  s->need = 1;
++}
++#endif
+ static void load_wants_now(const menu_scene *shown, load_wants *w) {
+   unsigned char listed[NPACKS] = { 0 };
+   w->n = 0;
+@@ -4806,9 +4834,16 @@
    int rows[RACE_ROWS], n_rival = chosen >= 0 ? rival_rows(G.rival, rows) : 0;
    int rival_paint[RACE_ROWS], rival[RACE_ROWS];
    for (int i = 0; i < n_rival; ++i) {
@@ -457,7 +488,19 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
    int race_cars = w->n - before;
    /* the phone: only the maker on show, each car in its first paint */
    int reach = G.phone ? 0 : G.low_memory ? 1 : CARDB_MAKERS / 2, first = 0;
-@@ -4725,6 +4745,14 @@
+@@ -4819,7 +4854,11 @@
+     const int n = CARDB_NCARS[CARDB_HIDDEN], at = screen == MENU_MAKER ? (G.menu.maker == CARDB_HIDDEN ? G.menu.car : CARDB_DEVILZ) : screen == MENU_CAR ? sel : G.menu.car;
+     /* (after a memory warning the near ones' first paints, and none once the car is chosen) */
+     for (int all = 0; all < (G.low_memory ? screen <= MENU_COLOR : G.phone ? 1 : 2); ++all)
++#ifdef FURA_PSP
++      for (int d = 0; d <= (screen == MENU_CAR); ++d) {
++#else
+       for (int d = 0; d <= (G.low_memory || G.phone ? 6 : n / 2); ++d) {
++#endif
+         for (int sign = 1; sign >= -1; sign -= 2) {
+           const cardb_car *c = &CARDB_CARS[CARDB_HIDDEN][((at + sign * d) % n + n) % n];
+           for (int j = 0; j < (all ? c->ncolors : 1); ++j) WANT(c->colors[j].pack);
+@@ -4828,6 +4867,14 @@
        }
      reach = -1;
    }
@@ -472,7 +515,7 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
    for (int d = 0; d <= reach; ++d) {
      for (int sign = 1; sign >= -1; sign -= 2) {
        int maker = ((on_show + sign * d) % CARDB_MAKERS + CARDB_MAKERS) % CARDB_MAKERS;
-@@ -4877,7 +4905,7 @@
+@@ -5001,7 +5048,7 @@
    if (G.menu.ending == 2 && G.rival >= 0) rows[0] = rows[1] = G.rival, n_rival = 2;
    for (int i = 0; i < n_rival; ++i) {
      int paint, rival = rival_look(rows[i], &paint);
@@ -481,7 +524,7 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
    }
    for (int i = 0; G.dressed && i < G.n_rival; ++i) want[G.rival_pack[i]] = 1;
    if (keep_near && G.phone && G.menu.maker != CARDB_HIDDEN) /* (w asks for the phone's first paints alone) */
-@@ -4908,7 +4936,7 @@
+@@ -5032,7 +5079,7 @@
    int rows[RACE_ROWS], n_rival = rival_rows(G.rival, rows);
    for (int i = 0; i < n_rival; ++i) {
      int paint, rival = rival_look(rows[i], &paint);
@@ -490,7 +533,17 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
    }
    for (int i = 0; G.dressed && i < G.n_rival; ++i) keep[G.rival_pack[i]] = 1;
    for (int i = 0; w && i < w->n_paints; ++i) keep[w->paints[i]] = 1;
-@@ -7917,7 +7945,7 @@
+@@ -5081,6 +5128,9 @@
+   glBindFramebuffer(GL_FRAMEBUFFER, load_fb(0));
+   glFinish(); /* the menu's own frame */
+   double t0 = now_ms();
++#ifdef FURA_PSP /* (a real PSP's menu frame alone, 45 ms, is past any budget: one small step a frame then, or four a second) */
++  budget = t0 - frame_start + (G.load_hurry ? 80.0 : 16.0);
++#endif
+   /* LOAD_MIN_MS, so loading always moves on: in a frame with time left, or one already late (a slow GPU's menu frame, which glFinish waited for) once a
+    * quarter second, not in every one, while nothing waits for it. And a step is not begun when the slowest of the last few would not fit in what is left:
+    * on a laptop's Intel graphics over Direct3D 11 one took 30 to 50 ms, and two or three in a frame made the 100 ms ones (issue 153). */
+@@ -8076,7 +8126,7 @@
      fprintf(stderr, "no map of city %d zone %d, back to Tokyo's morning\n", city, G.menu.zone);
      G.menu.zone = 0;
      G.menu.zones = 1;
@@ -499,7 +552,7 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
    }
    if (G.track_old.n_batch || G.track_old.n_tex) wpk_free_step(&G.track_old, TRACK_FREE_STEP);
    /* the race waits on its title page till all it draws is in GL and first-drawn (a cold part
-@@ -7948,6 +7976,7 @@
+@@ -8107,6 +8157,7 @@
    int all_in = start_in && hud_in && car_pack(chosen->pack) && paint_ready(chosen->pack, chosen->paint);
    int rows[RACE_ROWS], n_rival = rival_rows(G.rival, rows);
    for (int i = 0; i < n_rival; ++i) {
@@ -507,7 +560,7 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
      int paint, rival = rival_look(rows[i], &paint);
      all_in = all_in && (rival < 0 || (car_pack(rival) && paint_ready(rival, paint)));
    }
-@@ -8301,10 +8330,11 @@
+@@ -8462,10 +8513,11 @@
        /* the 10-in-a-row: all the level's rivals' models now (one on the road, a new one each
         * round: CSeq::Exec), their tyres for its CRivalSetting::GetSettingPt */
        car_rival tv[CAR_TEN_RIVALS];
@@ -520,7 +573,17 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
          int base_paint, base = rival_base(rows[i], &base_paint);
          tv[i].type = (unsigned)rival_type(rows[i]);
          tv[i].character = rows[i] - TEN_ROW(0);
-@@ -9350,7 +9380,7 @@
+@@ -8785,6 +8837,9 @@
+   const double mp2 = now_ms();
+   menu_scene scene;
+   int has3d = menu_scene3d(&G.menu, &scene);
++#ifdef FURA_PSP
++  if (has3d && G.menu.screen == MENU_CAR) ring_near(&scene);
++#endif
+   menu_aero_sync(has3d ? &scene : NULL);
+   wheel_sync(has3d ? &scene : NULL);
+   get_wheel_model(has3d ? scene.get_wheel : 0);
+@@ -9524,7 +9579,7 @@
    if (city != G.track_city || G.local_zone != G.track_zone) {
      if (track_open(city, G.local_zone) != 0) {
        G.local_zone = 0;
@@ -529,7 +592,7 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
      }
    }
    while (G.track_old.n_batch || G.track_old.n_tex) wpk_free_step(&G.track_old, 1u << 30);
-@@ -9602,7 +9632,7 @@
+@@ -9778,7 +9833,7 @@
        G.local_zone = tmode == 2 ? (rand() & 1) : tmode;
        if (track_open(car_course_city(G.local_course), G.local_zone) != 0) {
          G.local_zone = 0;
@@ -538,7 +601,7 @@ diff -ruN -x phys_rc.c a/app.c b/app.c
        }
        local_enter_tune();
      }
-@@ -11300,6 +11330,15 @@
+@@ -11518,6 +11573,15 @@
    car_race *race = &G.car.race;
    /* the 10-in-a-row's rival of the round */
    if (G.n_ten && race->ten_rival >= 0 && race->ten_rival < G.n_ten && G.ten_pack[race->ten_rival] >= 0) {
@@ -567,8 +630,8 @@ diff -ruN -x phys_rc.c a/gl.h b/gl.h
  #include <GLES2/gl2.h>
  #include <GLES2/gl2ext.h>
 diff -ruN -x phys_rc.c a/hud.c b/hud.c
---- a/hud.c	2026-12-21 23:16:40.404378420 +0800
-+++ b/hud.c	2026-12-22 15:46:09.936462239 +0800
+--- a/hud.c	2026-12-24 20:53:44.997202357 +0800
++++ b/hud.c	2026-12-24 20:43:47.635796761 +0800
 @@ -1272,7 +1272,7 @@
    static const char *const FILE_NAME[CAR_CITIES] = { "navi.bin", "navi_oosaka.bin", "navi_hakone.bin", "navi_nagoya.bin",
                                                       "navi_fukuoka.bin" };
@@ -578,10 +641,23 @@ diff -ruN -x phys_rc.c a/hud.c b/hud.c
    now = city;
    if (NAVI.vbo) glDeleteBuffers(1, &NAVI.vbo);
    if (NAVI.ibo) glDeleteBuffers(1, &NAVI.ibo);
+diff -ruN -x phys_rc.c a/menu.c b/menu.c
+--- a/menu.c	2026-12-25 12:06:14.724633277 +0800
++++ b/menu.c	2026-12-25 13:07:52.269104887 +0800
+@@ -737,6 +737,9 @@
+   }
+   if (m->lock || m->from >= 0 || (!in->dx && in->select < 0 && !in->ok)) return 0;
+   /* NOW LOADING: the cars on show are not in yet; no other until they are */
++#ifdef FURA_PSP /* (on past a car still loading: seconds each) */
++  if (m->loading && m->screen == MENU_CAR && in->dx) {} else
++#endif
+   if (m->loading && m->screen != MENU_MAKER) return 0;
+   /* the item to be on: a step either way, an item chosen outright, or (OK) the selected one */
+   int to = in->dx ? m->sel + in->dx : in->select >= 0 ? in->select : m->sel;
 diff -ruN -x phys_rc.c a/menu.h b/menu.h
---- a/menu.h	2026-12-23 14:33:24.115160137 +0800
-+++ b/menu.h	2026-12-23 14:38:57.091269733 +0800
-@@ -861,7 +861,11 @@
+--- a/menu.h	2026-12-25 11:55:17.669542921 +0800
++++ b/menu.h	2026-12-25 13:07:52.270963589 +0800
+@@ -867,7 +867,11 @@
  /* BUMPER CAMERA FOV: the arcade's, or this many degrees from the top of the view to the bottom */
  #define MENU_ROOF_FOVS 9
  static const float MENU_ROOF_FOV[MENU_ROOF_FOVS] = { 0.0f, 50.0f, 55.0f, 60.0f, 65.0f, 70.0f, 75.0f, 80.0f, 90.0f };
@@ -612,9 +688,20 @@ diff -ruN -x phys_rc.c a/phys/rc_runtime.h b/phys/rc_runtime.h
  
  extern uint8_t *rc_mem;
 diff -ruN -x phys_rc.c a/render.c b/render.c
---- a/render.c	2026-12-23 14:28:40.652544433 +0800
-+++ b/render.c	2026-12-23 18:36:26.548018172 +0800
-@@ -511,6 +511,8 @@
+--- a/render.c	2026-12-24 20:53:45.000011764 +0800
++++ b/render.c	2026-12-25 13:25:32.159751196 +0800
+@@ -480,6 +480,10 @@
+   uint32_t vtx_off, vtx_count, idx_off, idx_count;
+ } wpk_batch_rec;
+ 
++#define WPK_STRIP (1u << 31) /* in idx_count, PSP data only: the indices are one strip (consoledata.py strips) */
++#ifdef FURA_PSP
++static uint32_t n_parts(uint32_t n, int strip) { return n < 3 ? 0 : ((strip ? n - 2 : n / 3) + GLC_PART - 1) / GLC_PART; }
++#endif
+ /* a buffer pool's vertices at most: its indices stay 16-bit */
+ #define POOL_VERTS 65536u
+ 
+@@ -511,6 +515,8 @@
  #endif
  #ifdef WMMT_VK
    return vkgl_program(vs, fs, attribs, n_attribs); /* (made ahead as SPIR-V: tools/vkglsl.py) */
@@ -623,7 +710,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
  #elif defined(WMMT_DK)
    return dkgl_program(vs, fs, attribs, n_attribs); /* (made ahead as Maxwell .dksh: tools/vkglsl.py dksh) */
  #else
-@@ -973,7 +975,11 @@
+@@ -973,7 +979,11 @@
   * under its bridges, 0.1 to 0.3 below them, flickered as the depth buffer lost the difference). A matrix, not glPolygonOffset: the Vulkan
   * layer has none, and a depth offset's world size grows with the square of the distance. */
  #define TEX_DECAL 2
@@ -635,7 +722,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
  
  static int road_texture(const char *name) {
    static const char *const words[] = { "asph", "line", "roadtile" };
-@@ -1004,7 +1010,11 @@
+@@ -1004,7 +1014,11 @@
    }
    s->path = strdup(path);
    s->lit = v3;
@@ -647,7 +734,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
    s->rec_size = v3 ? 28 : 20;
    s->n_tex = h.n_tex;
    s->n_chunk = h.n_chunk;
-@@ -1053,9 +1063,16 @@
+@@ -1053,9 +1067,16 @@
    }
    uint32_t verts = 0;
    int pool_gloss = 0;
@@ -664,7 +751,21 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
      if (!s->n_pools || verts + r->vtx_count > POOL_VERTS || gloss != pool_gloss) {
        s->n_pools++;
        verts = 0;
-@@ -1073,7 +1090,11 @@
+@@ -1063,8 +1084,13 @@
+     }
+     wpk_pool *pl = &s->pools[s->n_pools - 1];
+     s->batches[i].pool = s->n_pools - 1;
++#ifdef FURA_PSP
++    const uint32_t n = r->idx_count & ~WPK_STRIP; /* (laid out in the indices' order, and no indices: batches_up) */
++    pl->vbytes += n * s->stride + (v3 ? 0 : n_parts(n, r->idx_count >> 31) * (uint32_t)sizeof(glc_part));
++#else
+     pl->vbytes += r->vtx_count * s->stride;
+     pl->ibytes += r->idx_count * 2;
++#endif
+     if (gloss) pl->nbytes += r->vtx_count * 8;
+     verts += r->vtx_count;
+   }
+@@ -1073,7 +1099,11 @@
    const wpk_tex *tex = s->tex_tbl;
    s->driver_tex = s->lit ? wpk_find_texture(s, "body04") : -1;
    for (uint32_t i = 0; s->tex_wet && !v3 && i < h.n_tex; ++i)
@@ -677,7 +778,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
    for (uint32_t i = 0; i < h.n_tex; ++i) {
      const char *n = tex[i].name;
      if (n[0] != 'p' || n[1] < '0' || n[1] > '9') continue;
-@@ -1100,6 +1121,42 @@
+@@ -1100,6 +1130,61 @@
  }
  
  
@@ -695,7 +796,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
 +  }
 +  for (int a = 0; a < 3; ++a) q[a] = fmaxf((b->hi[a] - b->lo[a]) * 0.5f, 1e-4f), q[3 + a] = (b->hi[a] + b->lo[a]) * 0.5f;
 +  for (int a = 0; a < 2; ++a) q[6 + a] = fmaxf(uv[2 + a] - uv[a], 1e-4f), q[8 + a] = uv[a];
-+  q[10] = (float)see;
++  q[10] = (float)see, q[11] = (q[0] + q[1] + q[2]) * (2 / 65000.0f), q[12] = 0;
 +  for (uint32_t i = 0; i < n; ++i) {
 +    float f[5];
 +    uint8_t c[4];
@@ -715,12 +816,31 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
 +  }
 +  return (size_t)n * to;
 +}
++/* part p of the batch whose packed vertices v are laid out by ix */
++static glc_part wpk_part(const uint8_t *v, const uint16_t *ix, const wpk_batch *b, uint32_t p) {
++  const uint32_t at = p * GLC_PART * (b->strip ? 1 : 3), end = at + (b->strip ? GLC_PART + 2 : GLC_PART * 3), n = (end < b->count ? end : b->count) - at;
++  float x[GLC_PART * 3][3], lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f }, r = 0, e = 0;
++  glc_part o = { { 0, 0, 0 }, 0, 0, 0 };
++  for (uint32_t i = 0; i < n; ++i)
++    for (int a = 0; a < 3; ++a) x[i][a] = ((const int16_t *)(v + ix[at + i] * 12 + 6))[a] * b->pack[a] / 32767.0f, lo[a] = fminf(lo[a], x[i][a]), hi[a] = fmaxf(hi[a], x[i][a]);
++  for (int a = 0; a < 3; ++a) o.mid[a] = (int16_t)((lo[a] + hi[a]) * 0.5f / b->pack[a] * 32767.0f);
++#define FAR(a, b) ((a)[0] - (b)[0]) * ((a)[0] - (b)[0]) + ((a)[1] - (b)[1]) * ((a)[1] - (b)[1]) + ((a)[2] - (b)[2]) * ((a)[2] - (b)[2])
++  for (int a = 0; a < 3; ++a) lo[a] = (float)o.mid[a] * b->pack[a] / 32767.0f;
++  for (uint32_t i = 0; i < n; ++i) r = fmaxf(r, FAR(x[i], lo));
++  for (uint32_t i = 0; i + 2 < n; i += b->strip ? 1 : 3) {
++    const uint16_t *t = ix + at + i;
++    if (t[0] != t[1] && t[1] != t[2] && t[2] != t[0]) e = fmaxf(e, fmaxf(FAR(x[i], x[i + 1]), fmaxf(FAR(x[i + 1], x[i + 2]), FAR(x[i + 2], x[i])))); /* (else a strip's join) */
++  }
++#undef FAR
++  o.r = (uint16_t)(sqrtf(r) / b->pack[11] + 2), o.edge = (uint16_t)(sqrtf(e) / b->pack[11] + 2);
++  return o;
++}
 +#endif
 +
  /* The 16-bit formats' channels (pack.py encode16): bits from the top, red first. */
  static const uint8_t TEX_BITS[3][4] = { { 5, 6, 5, 0 }, { 4, 4, 4, 4 }, { 5, 5, 5, 1 } };
  
-@@ -1167,7 +1224,8 @@
+@@ -1167,7 +1252,8 @@
  /* ASTC textures (a pack made for Android, tools/stage: wpk fmt WPK_ASTC + 2 * block + alpha,
   * block 0 4x4, 1 6x6, 2 8x8): each level's blocks of 16 bytes, from the base down to 1 x 1
   * (the base alone for a texture not a power of two), handed to GL as they are */
@@ -730,7 +850,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
  static size_t astc_upload(wpk_scene *s, uint32_t i) {
    const wpk_tex *t = (const wpk_tex *)s->tex_tbl + i;
    int pot = is_pot(t->w) && is_pot(t->h), k = (int)(t->fmt - WPK_ASTC) / 2, b = ASTC[k].b;
-@@ -1180,7 +1238,7 @@
+@@ -1180,7 +1266,7 @@
    glBindTexture(GL_TEXTURE_2D, s->loaded[i]);
    size_t at = 0;
    for (int w = t->w, h = t->h, level = 0;; ++level) {
@@ -739,7 +859,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
      if (at + n > t->size) {
        fprintf(stderr, "%s: texture %u: ASTC levels short\n", s->path, i);
        break;
-@@ -1251,11 +1309,14 @@
+@@ -1251,11 +1337,14 @@
    return t->size;
  }
  
@@ -756,7 +876,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
    if (t->fmt == WPK_RGBA8) return rgba8_upload(s, i);
    int pot = is_pot(t->w) && is_pot(t->h);
    /* the levels after the base take a third of its size (all but its size, one side 1 wide) */
-@@ -1297,6 +1358,15 @@
+@@ -1297,6 +1386,15 @@
    s->tex_warm[i] = 0;
    return t->size;
  }
@@ -772,7 +892,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
  
  int wpk_find_texture(const wpk_scene *s, const char *name) {
    const wpk_tex *t = s->tex_tbl;
-@@ -1316,6 +1386,99 @@
+@@ -1316,6 +1414,141 @@
    return i >= 0 && (uint32_t)i < s->n_tex && s->tex_tbl && ((const wpk_tex *)s->tex_tbl)[i].size > 0;
  }
  
@@ -789,10 +909,19 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
 +    wpk_batch *b = &s->batches[s->next_batch];
 +    b->tex = r->tex;
 +    b->flags = r->flags;
++#ifdef FURA_PSP
++    b->count = r->idx_count & ~WPK_STRIP, b->strip = r->idx_count >> 31;
++#else
 +    b->count = r->idx_count;
++#endif
 +    b->cutout = r->tex != 0xFFFF && r->tex < s->n_tex && s->tex_alpha[r->tex];
-+    size_t vbytes = (size_t)r->vtx_count * stride, ibytes = (size_t)r->idx_count * 2;
++    size_t vbytes = (size_t)r->vtx_count * stride, ibytes = (size_t)b->count * 2;
++#ifdef FURA_PSP
++    const size_t packed = (size_t)r->vtx_count * s->stride;
++    uint8_t *v = scratch(s, vbytes > packed + ibytes ? vbytes : packed + ibytes);
++#else
 +    uint8_t *v = scratch(s, vbytes > ibytes ? vbytes : ibytes);
++#endif
 +    if (!v || pk_read(s, v, vbytes, r->vtx_off) != 0) {
 +      fprintf(stderr, "%s: batch %u unreadable\n", s->path, s->next_batch);
 +      b->count = 0;
@@ -825,12 +954,45 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
 +      glGenBuffers(1, &pl->vbo);
 +      glBindBuffer(GL_ARRAY_BUFFER, pl->vbo);
 +      glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)pl->vbytes, NULL, GL_STATIC_DRAW);
++#ifndef FURA_PSP
 +      glGenBuffers(1, &pl->ibo);
 +      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, pl->ibo);
 +      glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)pl->ibytes, NULL, GL_STATIC_DRAW);
++#endif
 +    }
 +#ifdef FURA_PSP
-+    vbytes = wpk_pack(v, r->vtx_count, stride, s->stride, b);
++    /* The GE reads vertices that lie one after another 4 to 6 times faster than through indices (measured on consoles by PSPBench: 20 and 5
++     * million a second): they go up in the indices' order, those of several triangles more than once */
++    wpk_pack(v, r->vtx_count, stride, s->stride, b);
++    const uint16_t *ix = (const uint16_t *)(v + packed);
++    if (pk_read(s, v + packed, ibytes, r->idx_off) != 0) {
++      fprintf(stderr, "%s: batch %u unreadable\n", s->path, s->next_batch);
++      b->count = 0;
++      done++;
++      continue;
++    }
++    b->ioff = pl->vfill / s->stride;
++    glBindBuffer(GL_ARRAY_BUFFER, pl->vbo);
++    for (uint32_t k = 0; k < b->count;) {
++      uint8_t some[512 * 16];
++      uint32_t n = 0;
++      for (; n < 512 && k < b->count; ++n, ++k) memcpy(some + n * s->stride, v + (size_t)(ix[k] < r->vtx_count ? ix[k] : 0) * s->stride, s->stride);
++      glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)pl->vfill, (GLsizeiptr)(n * s->stride), some);
++      pl->vfill += n * s->stride;
++    }
++    if (!s->lit) {
++      const uint32_t parts = n_parts(b->count, b->strip);
++      for (uint32_t k = 0; k < r->idx_count && k < b->count; ++k) if (ix[k] >= r->vtx_count) b->count = 0; /* (a damaged file) */
++      for (uint32_t k = 0; k < parts && b->count;) {
++        glc_part some[64];
++        uint32_t n = 0;
++        for (; n < 64 && k < parts; ++n, ++k) some[n] = wpk_part(v, ix, b, k);
++        glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)(pl->vfill + (k - n) * sizeof *some), (GLsizeiptr)(n * sizeof *some), some);
++      }
++      pl->vfill += parts * (uint32_t)sizeof(glc_part), b->pack[12] = (float)b->count;
++    }
++    done += (size_t)b->count * s->stride;
++    continue;
 +#endif
 +    uint32_t base = pl->vfill / s->stride;
 +    glBindBuffer(GL_ARRAY_BUFFER, pl->vbo);
@@ -872,7 +1034,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
  uint32_t wpk_texture_over(wpk_scene *s, int i, const uint8_t *over, int ow, int oh, const uint8_t *rgb) {
    if (i < 0 || (uint32_t)i >= s->n_tex || !s->path) return 0;
    const wpk_tex *t = (const wpk_tex *)s->tex_tbl + i;
-@@ -1405,87 +1568,14 @@
+@@ -1405,87 +1638,14 @@
      done += n ? n : 1;
    }
    if (s->ao_file && s->next_tex >= s->n_tex && done < budget) done += ao_upload(s);
@@ -967,7 +1129,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
    if (s->next_cube < s->n_cube || s->next_tex < s->n_tex || s->next_batch < s->n_batch) return 0;
    /* everything (but the paints left for later) now lives in GL */
    free(s->batch_tbl);
-@@ -2265,6 +2355,9 @@
+@@ -2265,6 +2425,9 @@
  }
  
  int render_blur_begin(float amount, int w, int h) {
@@ -977,7 +1139,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
    if (amount <= 0.0f && blur.sharp <= 0.0f && !hq.on) return 0;
    blur.out_w = w, blur.out_h = h;
    if (hq.on && hq.scale < 1.0f) { /* (even sizes: the half size ones exact) */
-@@ -2871,6 +2964,50 @@
+@@ -2873,6 +3036,50 @@
    p->draws = q.draws, p->triangles = q.triangles, p->new_chunks = q.new_chunks;
  }
  
@@ -1028,7 +1190,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
  void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, const float *eye_local,
                int pass, render_params *p) {
    const scene_prog *pr = &progs[pass == WPK_CUTOUT];
-@@ -3040,6 +3177,9 @@
+@@ -3060,6 +3267,9 @@
        }
      }
      if (!s->warm[c]) {
@@ -1038,51 +1200,64 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
        s->warm[c] = 1;
        p->new_chunks++;
      }
-@@ -3164,10 +3304,16 @@
+@@ -3184,11 +3394,21 @@
          glDepthMask(GL_TRUE);
        } else if (glass2) {
          glUniform1f(glass_lp->side, 1.0f);
 +#ifdef FURA_PSP
 +        glc_pack = b->pack;
-+#endif
++        glDrawArrays(b->strip ? GL_TRIANGLE_STRIP : GL_TRIANGLES, (GLint)b->ioff, (GLsizei)b->count);
++#else
          glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
++#endif
          glUniform1f(glass_lp->side, -1.0f);
          p->draws++;
        }
 +#ifdef FURA_PSP
 +      glc_pack = b->pack, glc_soft = decal && !core;
-+#endif
++      glDrawArrays(b->strip ? GL_TRIANGLE_STRIP : GL_TRIANGLES, (GLint)b->ioff, (GLsizei)b->count);
++#else
        glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
++#endif
        if (one_glass) glDepthMask(GL_FALSE);
        if (decal) glUniformMatrix4fv(cur->mvp, 1, GL_FALSE, cur_mvp);
-@@ -3368,6 +3514,9 @@
+       if (b->tex != 0xFFFF) s->tex_warm[b->tex] = 1;
+@@ -3388,7 +3608,12 @@
        const wpk_batch *b = &s->batches[i];
        if (!b->count) continue;
        bind_batch(s, b, &bound);
 +#ifdef FURA_PSP
 +      glc_pack = b->pack;
-+#endif
++      glDrawArrays(b->strip ? GL_TRIANGLE_STRIP : GL_TRIANGLES, (GLint)b->ioff, (GLsizei)b->count);
++#else
        glDrawElements(GL_TRIANGLES, (GLsizei)b->count, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
++#endif
      }
    }
-@@ -3464,10 +3613,16 @@
+ }
+@@ -3484,11 +3709,21 @@
    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, (const void *)0);
    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, (const void *)12);
    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, (const void *)20);
 +#ifdef FURA_PSP
 +  glc_pack = b->pack;
-+#endif
++  glDrawArrays(GL_TRIANGLES, (GLint)b->ioff, b->count < 3 ? (GLsizei)b->count : 3);
++#else
    glDrawElements(GL_TRIANGLES, b->count < 3 ? (GLsizei)b->count : 3, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
++#endif
    if (b->gloss != 0xFFFF && !s->tex_warm[b->gloss]) {
      /* a gloss batch: its gloss texture as well, and its cube with a program that samples one */
      glBindTexture(GL_TEXTURE_2D, s->textures[b->gloss]);
 +#ifdef FURA_PSP
 +    glc_pack = b->pack;
-+#endif
++    glDrawArrays(GL_TRIANGLES, (GLint)b->ioff, b->count < 3 ? (GLsizei)b->count : 3);
++#else
      glDrawElements(GL_TRIANGLES, b->count < 3 ? (GLsizei)b->count : 3, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)b->ioff);
++#endif
      s->tex_warm[b->gloss] = 1;
    }
-@@ -3504,6 +3659,13 @@
+   if (b->cube != 0xFFFF && !s->cube_warm[b->cube]) {
+@@ -3524,6 +3759,13 @@
   * each, into the pixel the scissor leaves */
  static int warm_batches(wpk_scene *s, const float *eye_local, float margin, int budget, const render_params *p) {
    int warmed = 0;
@@ -1096,7 +1271,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
    if (!s->warm || !s->n_chunk || s->next_batch < s->n_batch) return 0; /* not loaded (or still streaming in: its batches' buffers not all made) */
    glEnable(GL_SCISSOR_TEST);
    glScissor(0, 0, 1, 1);
-@@ -3525,6 +3687,13 @@
+@@ -3545,6 +3787,13 @@
      }
      if (s->warm_chunk < 0) break;
      const wpk_chunk *ch = &s->chunks[s->warm_chunk];
@@ -1110,7 +1285,7 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
      if (s->warm_batch < ch->first + ch->n) {
        const wpk_batch *b = &s->batches[s->warm_batch++];
        warm_draw(s, b, b->tex == 0xFFFF ? white_tex : s->textures[b->tex], b->tex);
-@@ -3553,6 +3722,9 @@
+@@ -3573,6 +3822,9 @@
  }
  
  int wpk_cold_near(const wpk_scene *s, const float *eye, float margin, const render_params *p) {
@@ -1121,19 +1296,20 @@ diff -ruN -x phys_rc.c a/render.c b/render.c
    for (uint32_t c = 0; s->warm && c < s->n_chunk; ++c)
      cold += !s->warm[c] && (!p || chunk_in_reach(&s->chunks[c], eye, margin, p));
 diff -ruN -x phys_rc.c a/render.h b/render.h
---- a/render.h	2026-12-21 21:44:44.255343926 +0800
-+++ b/render.h	2026-12-22 15:59:48.441516285 +0800
-@@ -20,6 +20,9 @@
+--- a/render.h	2026-12-24 20:53:45.000111464 +0800
++++ b/render.h	2026-12-25 13:16:11.401982013 +0800
+@@ -20,6 +20,10 @@
     * (0xFFFF none) */
    uint16_t gloss, cube;
    float lo[3], hi[3]; /* its vertices' box */
 +#ifdef FURA_PSP
-+  float pack[11]; /* (wpk_pack) */
++  float pack[13]; /* (wpk_pack, wpk_parts) */
++  uint8_t strip; /* its vertices are one strip, not a list (and ioff: the first of them in the pool) */
 +#endif
  } wpk_batch;
  
  /* the lit scenes' programs (the cars): the arcade's fixed-function lighting for the parts
-@@ -165,6 +168,10 @@
+@@ -168,6 +172,10 @@
    unsigned char *ao_file;
    size_t ao_size;
    uint32_t *ao_tex, n_ao;

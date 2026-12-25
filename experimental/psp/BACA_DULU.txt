@@ -1,9 +1,10 @@
 FURA3DXPLUS MICRO UNTUK PSP
 ===========================
 
-Versi ini masih percobaan. Di emulator PPSSPP sudah jalan, tetapi versi
-folder ini belum pernah dicoba di PSP asli. Kalau ada masalah, lihat bagian
-"Kalau ada masalah" di bawah.
+Versi ini masih percobaan. Di emulator PPSSPP semuanya sudah jalan. Di PSP Go
+asli versi sebelumnya bisa balapan, tetapi lambat (sekitar 5 sampai 15 fps).
+Versi ini menggambar dengan cara yang lebih cepat, tetapi belum dicoba di PSP
+asli. Kalau ada masalah, lihat bagian "Kalau ada masalah" di bawah.
 
 
 YANG DIBUTUHKAN
@@ -24,6 +25,9 @@ CARA PASANG
    Jangan ganti nama folder data.
 4. Lepaskan USB, lalu buka Game > Memory Stick (PSP Go: atau System Storage)
    dan jalankan Fura3DXPlus Micro.
+
+Sudah punya versi lama? Hapus dulu EBOOT.PBP dan folder data yang lama, lalu
+ekstrak zip ini. Jangan hapus folder save.
 
 Setelah dibuka, layar biru muncul beberapa detik. Itu normal, tunggu saja.
 
