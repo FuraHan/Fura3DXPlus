@@ -12,6 +12,7 @@ Each AI driver controls a **real recompiled `CMachine` physics instance** (not a
    - `car_read_road()`: where the car is, and the **300 m ahead** in samples of 10 m: left wall, right wall, bend, and what stands between the walls (bridge piers, toll gates). See §3.1.
    - `car_read_traffic_road()`: every traffic car's place, size and real speed. The speed is measured from how far the car came since the last step, because the stored one is wrong while it is being pushed.
    - The rivals' places are added to the same list (`src/app.c`).
+   - The car's own speed is **not** `c->speed` alone, see §2.
 2. **Decide** (`ai_step()`, `src/ai.c`)
    - The lane it would like: its own on a free road, the leader's side at a split, or the one its attack or defence asks for (§3.3).
    - The **path**: the cheapest way through the road ahead that stays near that lane (§3.2).
@@ -34,6 +35,7 @@ The car was measured instead, on itself and on the arcade's ghosts. `src/ai.c` h
 So `wheel()` works backwards: the sideways force the path needs 0.16 s from now, the slide that gives this force, the turn of the nose that gives this slide, the wheel for that turn.
 
 - **The same limit sets the speed.** From a left bend into a right one the nose has to swing across, which takes longer the faster the car goes. `line_speeds()` slows down for it. Without that, ACE went into the walls on Hakone.
+- **The arcade's speed is the speed along the nose.** In a slide the car really goes up to a sixth faster: `hypotf(c->speed, c->phys.lat)`. That is the speed `ai_step()` uses, for the rivals too. With `c->speed` alone a driver comes out of a hard bend with up to 30 % less side force than it needs, and most of them hit the same wall.
 - **Bends ahead** come from the arcade's own heading function (`road_phi_ahead()`). The direction stored in the road sections is up to 4° off.
 
 ---
@@ -45,8 +47,7 @@ Every race, `ai_reset()` draws for each driver:
 | | Range | Effect |
 |---|---|---|
 | `wild` | by level | Cool (0) to wild (1): how much it goes for other racers (§3.3) |
-| `rough` | by level | Smooth (0) to rough (1): how late it sees traffic, how it runs wide in bends, how hard it brakes |
-| `pace` | ±1.5 % | Top speed |
+| `rough` | by level | Smooth (0) to rough (1): how late it sees traffic, how lazily it holds its line, how it runs wide in bends, how hard it brakes |
 | `pref_lane` | -0.82 to 0.82 | Its lane on a free road, different for each seat, so they do not drive in one line |
 
 `wild` and `rough` are the arcade's four-quadrant driving style: contact with rivals on one axis, walls and traffic on the other. `ai_style_name()` names the quadrant for the log.
@@ -63,6 +64,7 @@ The walls, splits and bends come from the arcade's own course data, through `CSe
 | `+0x14`, `+0x18` | left wall, right wall, as `sx` (mm, + = right) |
 
 - **Why it matters:** before a split the road often widens and closes again within 40 m. A driver that knows the walls only beside itself follows the wide part into the barrier. Almost every area has such places.
+- **A wall juts out at a section, not between two.** `read_road_ahead()` therefore takes the nearer section's own wall as well as the value in between. Without it a driver sees such a corner from some places only.
 - **Piers and toll gates** are not in the walls. `SAreaData + 0xb0` points to records of `0x10` bytes (polygon, first odometer, last odometer, 0), up to a null polygon. A polygon has up to 8 corners (x, z) and their number at `+0x40`. There are 26 in the whole game, in 7 areas. The Ginza bridge is the place to test.
 - **Not walls:** the tables at `SAreaData + 0x48` and `+0x50` are the painted zebra. Cars drive over it.
 - The zero of `sx` moves less than 0.6 m from an area to the next, so one coordinate holds across a junction.
@@ -71,8 +73,8 @@ The walls, splits and bends come from the arcade's own course data, through `CSe
 
 `plan_path()` looks at the road again every 3 to 15 frames, by level. It lays a grid over the road ahead (14 rows, 65 columns of 0.6 m) and finds the cheapest way through it by dynamic programming. What costs:
 
-- **Walls and piers:** more than any car, so a car is hit rather than a wall. Checked one step early and one late, with a soft comfort margin on top.
-- **Traffic** where it will be when the driver gets there, from 0.7 s before contact.
+- **Walls and piers:** more than any car, so a car is hit rather than a wall. Checked one step early and one late, with a soft comfort margin on top. In a slide the tail needs more room, and keeps it until the nose is round again (`tail[]`).
+- **Traffic** where it will be when the driver gets there, from 0.7 s before contact. The driver counts with the speed it will have by then: just after a crash it soon goes faster than now, and a gap that looks too short is not.
 - **Other racers** the same way, at about a third of the price.
 - **Going across faster than the car can**, and leaving the wanted lane or the last path.
 
@@ -86,32 +88,50 @@ The walls, splits and bends come from the arcade's own course data, through `CSe
 
 | | What happens | Who |
 |---|---|---|
-| **Attack** | A racer ahead within reach (12 to 44 m) counts as slower than it is, so the path pulls out on the better side and stays there. Covered: the other side once, then a pause | All. A wild one from further back and for longer; the second side from HARD on |
-| **No way past** | Lifts and stays 2 to 3 m behind, or stays on the gas and rams | Cool / wild |
+| **Attack** | A racer ahead within reach (24 to 44 m) counts as slower than it is, so the path pulls out on the better side and stays there. Covered: the other side once, then a pause | All. A wild one from further back and for longer; the second side from HARD on |
+| **No way past** | Stays on the gas and pushes; only the coolest come off it right at the bumper | All / `wild` under 0.25 |
 | **Side by side** | Keeps its lane, or leans on the other, sooner when a wall or a traffic car is there to squeeze it into | `wild` under 0.5 / over |
 | **Defence** | Keeps its line; covers the side once; goes on mirroring the racer behind and takes the inside before a bend | `wild` under 0.35 / up to 0.65 / over |
 
 ### 3.4 Pushing and Getting Off a Wall
 
-- **Pushing a traffic car:** decided by contact with its bumper, at any speed. After 0.2 to 0.6 s the driver falls back, a gap opens, and the path goes round.
+- **Pushing a traffic car:** decided by contact with its bumper, at any speed. After 0.2 to 0.6 s the driver falls back, a gap opens, and the path goes round. Alongside of a car is not behind it: the driver goes on past.
+- **Misjudging a car's place** counts only while closing in fast. Next to a car that is as slow, nobody misjudges it.
 - **Stuck:** no progress along the road. The driver backs off the wall or goes round the pier, and keeps to the side it chose until it is past.
 
 ### 3.5 The Levels
 
-Every level sees walls, splits and bends in full. The pace is set against the recorded ghosts of real players that come with 3DX+ (`ghosts.bin`).
+**Everybody drives flat out.** Every level keeps the pedal down about 95 % of the time, and brakes only where ACE does: tight bends, no way past a traffic car, getting off a wall. There is no top speed per level. What sets the levels apart is the car (§4) and the mistakes.
 
 | | EASY | NORMAL | HARD | EXPERT | ACE |
 |---|---|---|---|---|---|
-| Pace, against the middle ghost | 83 % | 89 % | 94 % | 98 % | 104 % |
-| Average on C1, all 4 starts (km/h) | 225 | 241 | 252 | 265 | 276 |
+| Side force it can hold in a bend (m/s²) | 33 | 36 | 39 | 41 | 42.6 |
+| Side force it goes in with | 34 | 38 | 38 | 38 | 38 |
+| Goes into a bend too fast by (`blunder`, times `rough`²) | 4.5 | 3 | 2 | 2 | 3 |
 | `wild` (cool 0, wild 1) | 0 to 0.35 | 0.15 to 0.5 | 0.35 to 0.75 | 0.5 to 0.9 | 0.7 to 1 |
 | `rough` (smooth 0, rough 1) | 0.6 to 1 | 0.4 to 0.8 | 0.25 to 0.6 | 0.1 to 0.4 | 0 to 0.2 |
 | Notices traffic ahead | 0.75 s | 1.2 s | 2.1 s | 2.6 s | 3.0 s |
-| Misjudges a car's place by up to | 1.8 m | 1.3 m | 0.8 m | 0.35 m | 0 |
+| Misjudges a car's place by up to | 1.8 m | 1.8 m | 1.8 m | 1.4 m | 0 |
 | Looks again every (frames) | 15 | 11 | 8 | 5 | 3 |
 | Backs off a traffic car after | 0.6 s | 0.5 s | 0.4 s | 0.3 s | 0.2 s |
 
-The best tenth of the ghosts is at 103 %; on C1 the middle ghost drives 269 km/h, the best tenth 275. The table is `PROFILES` in [`src/ai.c`](../../src/ai.c): top speed and `side_g` (how hard it goes round bends) set the pace.
+The table is `PROFILES` in [`src/ai.c`](../../src/ai.c).
+
+**Making a level weaker or stronger:** change `misjudge_mm`, or its tune (`UNDER` in `ai_pick_car()`). Measured on HARD over all 22 starts:
+
+| Change | Pace |
+|---|---|
+| `misjudge_mm` 800 to 1300 / 1700 | -0.7 % / -1.3 % |
+| `hands` 39 to 33, or `blunder` 2 to 6 | -0.1 %, but twice the wall hits |
+| `rough` + 0.35, a four times lazier line, or half as many looks at the road | none |
+| One tune point less | about -0.5 % |
+
+So only traffic costs real time: one more hit in 10 km is 0.8 %. The other numbers are what a driver looks like. Do not lower `side_g` or `brake_g` much: the driver then lifts and brakes where nobody would, and it feels like cruising.
+
+### 3.6 VERSUS BOOST
+
+- **`ARCADE`** is the arcade's own help for the car behind (`car_set_go_all_out(0)`), for humans in split-screen too. On top of it, a CPU below ACE makes fewer mistakes when it is far behind the player (none from 80 m on, and it sees traffic up to three times earlier) and more when it is far ahead (up to five times as many from 120 m on). It never lifts for this. The number is `slack`; the app sets `behind_m` before each step.
+- **`OFF`** switches both off.
 
 **RANDOM** (`AI_RANDOM`, `ai_level()`): one of the five, drawn at the start and again for NEW RACE. RESTART keeps it. No screen shows it.
 
@@ -134,17 +154,21 @@ The best tenth of the ghosts is at 103 %; on C1 the middle ghost drives 269 km/h
 
 The power steps: `14` = 680 HP, `15` 700, `16` 720, `17` 740, `18` 760, `19` 780, `20` 800, `21` 810, `22` 815, `23` 820, `24` 825 (the maximum).
 
-### Difficulty-Scaled Accuracy (Symmetric Overshoot OR Undershoot)
+### How Much Tuning
 
-| Difficulty | Local Match Total Pts | NPC VS Total Pts | Accuracy Around Course Ideal |
+34 points are a full tune. In NPC Versus the lower levels are tuned after **your** car, so a young garage car gets rivals it can race. The tune is set when you leave the tuning page, and RESTART keeps it.
+
+| Level | NPC Versus | Local Multi | Power off the course's best |
 |---|---|---|---|
-| **ACE** | `34` (exact Full Tune) | `34` | `±0` (exact course HP meta) |
-| **EXPERT** | `33..34` | `31..34` | `±1` power step |
-| **HARD** | `31..34` | `26..32` | `±2` power steps |
-| **NORMAL** | `29..33` | `18..26` | `±3` power steps |
-| **EASY** | `28..31` | `8..16` | `±5` power steps (can over-power C1 or under-power Wangan) |
+| **EASY** | yours - 8 | 28 to 31 | up to 5 steps, either way |
+| **NORMAL** | yours - 3 | 29 to 33 | up to 3 |
+| **HARD** | same as yours | 31 to 34 | up to 2 |
+| **EXPERT** | 34 | 33 or 34 | up to 1 |
+| **ACE** | 34 | 34 | 0 |
 
-In Local Match (`local_match = 1`), power is always floored at `pw >= 14` (`680 HP`, matching original arcade Full Tune).
+- NPC Versus halves the last column, and scales the course's best power down with the points.
+- Local Multi has at least 14 power (`680 HP`, as the arcade's full tune).
+- With a stock car, EASY, NORMAL and HARD are all near stock. Only their mistakes set them apart.
 
 ---
 
@@ -154,7 +178,7 @@ In Local Match (`local_match = 1`), power is always floored at `pw >= 14` (`680 
 - Opens `MENU_NPC_VS` (`draw_optlist`) to choose:
   - `RIVALS`: `1`, `2`, or `3` CPU opponents
   - `RIVAL 1 LEVEL` to `RIVAL 3 LEVEL`, one row for each: `EASY` to `ACE`, or `RANDOM`
-  - `VERSUS BOOST`: `OFF` / `ARCADE`
+  - `VERSUS BOOST`: `OFF` / `ARCADE` (§3.6)
   - `DISTANCE`: `3..50 km`
   - `TIME`: `MORNING` / `NIGHT` / `RANDOM`
 - Runs full-screen using the player's saved garage car (aero, wheels, tune, custom meter) and the native arcade Versus HUD (`hud_set_vs`), powered by the exact same `SIM_SLOTS[0..n-1]` loopback link as Local Multi (`G.local_npc_mode = 1`, `G.local_full_1p = 1`).
@@ -179,13 +203,13 @@ In Local Match (`local_match = 1`), power is always floored at `pw >= 14` (`680 
 
 ## 7. Tests
 
-**The driver alone**, made-up roads, no game data: a wall that closes, a pier, an S-bend, traffic, every lane blocked, passing and blocking another racer, no way past, two side by side at a wall, `RANDOM`. `SHOW=1` lists the cases.
+**The driver alone**, made-up roads, no game data: flat out on a straight and in a fast bend, a wall that closes, a pier, an S-bend, traffic, every lane blocked, passing and blocking another racer, no way past, two side by side at a wall, the tunes, `RANDOM`. `SHOW=1` lists the cases.
 
 ```bash
 gcc -O1 -Isrc test/ai_path_test.c -lm -o /tmp/ai_path_test && /tmp/ai_path_test
 ```
 
-**A race of four CPUs** (no boost), faster than the clock:
+**A race of four CPUs** (no boost unless `MT3DX_BENCH_BOOST=1`), faster than the clock:
 
 ```bash
 cp -r output/save /tmp/test_ai_save      # never the real save
@@ -199,23 +223,36 @@ grep -E "ai_bench|bad address" /tmp/ai.log | tail -4
 Send the log to a file, not a pipe: into a pipe the game writes nothing and uses `log.txt` in the save folder instead.
 
 - `MT3DX_BENCH_LEVELS`: the four levels, 0 EASY to 4 ACE. `MT3DX_BENCH_RAMP`: the start, 0 to 21 (the table in §4). `MT3DX_BENCH_SEED`: the same drivers again. `MT3DX_BENCH_FAST=n`: `n` steps a picture; the run ends when all are in, or after `MT3DX_BENCH_SECS` of race. `MT3DX_LOCAL_TEST=4:npc_race` does the same with the cars of NPC Versus.
-- In the `ai_bench` line: `barrier` hits on a wall, `hits` on traffic, `rivals` on another racer, `push` the longest / the whole time against a traffic car's bumper, `esc` times it had to free itself, `rank`; `pass` overtakes, `block` defences, `lean` and `touch` contact with racers, `rbrake` seconds on the brake behind one (always 0), `rough` and `wild` the style drawn.
+- `MT3DX_BENCH_ME=<level>[:<tune>]` with `4:npc_race` and `MT3DX_BENCH_LEVELS`: a CPU in your seat, with that many points of tuning. It shows how far the levels finish from "you".
+- In the `ai_bench` line: `barrier` hits on a wall, `hits` on traffic, `rivals` on another racer, `push` the longest / the whole time against a traffic car's bumper, `esc` times it had to free itself, `rank`; `pass` overtakes, `block` defences, `lean` and `touch` contact with racers, `rbrake` seconds on the brake behind one (always 0), `rough` and `wild` the style drawn, `gas` the share of the race at full throttle (%), `tune` power + handling.
 
-**Results** (2026-12-25), all 22 starts, two line-ups, 120 s each:
+**Results** (2026-12-25). Four CPUs with the tunes of Local Multi, all 22 starts, 120 s each, boost off, 44 to 88 drives a level:
 
 | | EASY | NORMAL | HARD | EXPERT | ACE |
 |---|---|---|---|---|---|
-| Pace, against the middle ghost | 82.8 % | 88.8 % | 94.4 % | 98.2 % | 103.8 % |
-| Wall hits per 10 km | 1.6 | 0.7 | 0.1 | 0.2 | 0.85 |
-| Traffic hits per 10 km | 2.0 | 0.65 | 0.3 | 0.05 | 0.05 |
+| Pace, against the middle ghost | 95.5 % | 98 % | 100 % | 101 % | 102.5 % |
+| At full throttle | 95 % | 95 % | 95 % | 95 % | 95 % |
+| Wall hits per 10 km | 4.1 | 1.0 | 0.6 | 0.2 | 0.3 |
+| Traffic hits per 10 km | 3.6 | 2.0 | 1.8 | 1.1 | 0.1 |
 
-- ACE touches walls more than HARD because it drives at the limit. The ghosts of real players lose speed suddenly 2 to 5 times per 10 km on city courses.
-- ACE is above the best ghosts on one Wangan start (`6`: 318 against 304 km/h) and a little below them on `2` and `9`.
-- In a race of four ACEs: about 9 blocks, 9 leans and 1 overtake in two minutes.
-- Nobody stood still, the longest push of a traffic car was 1.6 s, nobody braked behind another racer.
-- In NPC Versus, whose lower levels have weaker cars, the pace is 0 to 7 % lower (4 starts).
+NPC Versus, 5 km, with an ACE-level CPU in the player's seat (a very good player): metres behind it at the end, and races lost to it out of 16.
+
+| Player's tune, boost | EASY | NORMAL | HARD | EXPERT | ACE |
+|---|---|---|---|---|---|
+| 34, `ARCADE` | 116 (16) | 59 (14) | 69 (14) | 35 (12) | -12 (9) |
+| 34, `OFF` | 485 (16) | 259 (16) | 174 (15) | 109 (11) | 39 (11) |
+| 20, `ARCADE` | 62 (16) | 32 (15) | 22 (13) | | |
+| 8, `ARCADE` | 50 (16) | 21 (15) | 17 (13) | | |
+
+- **Against a beginner** (an EASY-level CPU in the player's seat, full tune, `ARCADE`): EASY finishes level with it and wins 6 of 16. NORMAL is 100 m ahead, HARD 128 m.
+- **They stay in sight:** in 20 km races with `ARCADE` (8 of them, full tune, one rival each at EASY, NORMAL and HARD) the nearest rival was within 100 m of the player 98 % of the time, each of the three within 150 m 82 to 86 %.
+- One race says little: a single traffic hit costs about 100 m. Compare 16 or more.
+- With `ARCADE`, the levels finish close together. `OFF` shows the difference.
+- On Hakone everybody is at full throttle less (77 to 85 %).
+- Nobody stood still or crawled (no car under 40 km/h at any 5 s mark); the longest push of a traffic car was 1.7 s.
 - Cost on a PC: about 10 to 17 µs per CPU and step. Not measured on a Switch.
 
+**Running many races at once:** each needs about 400 MB of graphics memory, up to 700 MB while it loads. On a 4 GB card start no more than nine; with more, some crash in the driver at their start.
 ---
 
 ## 8. Reference Files in Fura3DXPlus
@@ -224,7 +261,7 @@ Send the log to a file, not a pipe: into a pipe the game writes nothing and uses
 |---|---|
 | [`src/ai.h`](../../src/ai.h), [`src/ai.c`](../../src/ai.c) | Path search, steering, tactics, styles, levels (`PROFILES`), power per start (`IDEAL_PW`), `ai_pick_car()` |
 | [`src/car.h`](../../src/car.h), [`src/car.c`](../../src/car.c) | `car_read_road()`, `car_read_traffic_road()`, `car_set_ai_pilot()` |
-| [`src/app.c`](../../src/app.c) | `NPC VERSUS` launch, `ai_step()` loop, `MT3DX_AI_LOG` & `MT3DX_BENCH_RAMP` benchmark hooks |
+| [`src/app.c`](../../src/app.c) | `NPC VERSUS` launch, `ai_step()` loop, `npc_tunes()`, `MT3DX_AI_LOG` & `MT3DX_BENCH_*` benchmark hooks |
 | [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c) | `MENU_VS_NPC` disc & `MENU_NPC_VS` setup screen |
 | [`test/ai_path_test.c`](../../test/ai_path_test.c) | The driver's test, without game data |
 | [`tools/ghostpace.py`](../../tools/ghostpace.py) | Pace, bend speeds and tunes of the 3DX+ ghosts, and the levels against them |

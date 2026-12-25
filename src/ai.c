@@ -4,13 +4,14 @@
 #include <string.h>
 
 typedef struct {
-  float speed_cap_mps;   /* the fastest it goes on a straight (m/s) */
   float side_g;          /* the side force it takes a bend at (m/s^2; the car gives 46 at the most, fast real drivers use 35 to 45) */
+  float hands;           /* the side force it can hold the car at; less than it goes in with: it runs wide */
+  float blunder;         /* into a bend faster than it means to: by up to this share, times its roughness */
   float brake_g;         /* how hard, so how late, it brakes for a bend or a car (m/s^2; the brakes give about 15) */
   float traffic_margin;  /* extra lateral clearance around traffic (mm) */
   float wall_margin_mm;  /* the car's middle to a wall, at least (mm; half a car is 940), more in a slide */
   float see_s;           /* traffic is noticed this long before it would be reached (s) */
-  float misjudge_mm;     /* how far off it may take a traffic car's place across the road (mm) */
+  float misjudge_mm;     /* how far off it may take a traffic car's place across the road (mm): the one mistake that costs real time, 0.8 % of the pace a hit in 10 km */
   float push_s;          /* against a bumper this long: back off (s) */
   int react_frames;      /* frames between two looks at the road ahead (60 Hz) */
   float dodge_lat_mps;   /* the fastest it moves across the road (m/s) */
@@ -18,13 +19,12 @@ typedef struct {
   float wild[2];         /* ... cool (0) to wild (1): the other racers */
 } ai_profile;
 
-/* Average pace of the middle 3DX+ ghost (tools/ghostpace.py): 0.83, 0.89, 0.94, 0.98; ACE 1.04, the pace of the best tenth. */
 static const ai_profile PROFILES[AI_DIFF_COUNT] = {
-  /* EASY   */ {  67.0f, 18.0f,  8.5f, 500.0f, 1750.0f, 0.75f, 1800.0f, 0.6f, 15, 6.2f, { 0.60f, 1.00f }, { 0.00f, 0.35f } },
-  /* NORMAL */ {  72.0f, 19.8f, 10.0f, 500.0f, 1650.0f, 1.2f, 1300.0f, 0.5f, 11, 7.0f, { 0.40f, 0.80f }, { 0.15f, 0.50f } },
-  /* HARD   */ {  78.0f, 21.8f, 11.5f, 500.0f, 1550.0f, 2.1f,  800.0f, 0.4f,  8, 7.8f, { 0.25f, 0.60f }, { 0.35f, 0.75f } },
-  /* EXPERT */ {  82.0f, 23.8f, 13.0f, 450.0f, 1450.0f, 2.6f,  350.0f, 0.3f,  5, 8.6f, { 0.10f, 0.40f }, { 0.50f, 0.90f } },
-  /* ACE    */ {  92.0f, 38.0f, 14.5f, 400.0f, 1350.0f, 3.0f,    0.0f, 0.2f,  3, 9.4f, { 0.00f, 0.20f }, { 0.70f, 1.00f } },
+  /* EASY   */ { 34.0f, 33.0f, 4.5f, 12.5f, 500.0f, 1750.0f, 0.75f, 1800.0f, 0.6f, 15, 6.2f, { 0.60f, 1.00f }, { 0.00f, 0.35f } },
+  /* NORMAL */ { 38.0f, 36.0f, 3.0f, 14.5f, 500.0f, 1650.0f, 1.2f, 1800.0f, 0.5f, 11, 7.0f, { 0.40f, 0.80f }, { 0.15f, 0.50f } },
+  /* HARD   */ { 38.0f, 39.0f, 2.0f, 14.5f, 500.0f, 1550.0f, 2.1f, 1800.0f, 0.4f,  8, 7.8f, { 0.25f, 0.60f }, { 0.35f, 0.75f } },
+  /* EXPERT */ { 38.0f, 41.0f, 2.0f, 14.5f, 450.0f, 1450.0f, 2.6f, 1400.0f, 0.3f,  5, 8.6f, { 0.10f, 0.40f }, { 0.50f, 0.90f } },
+  /* ACE    */ { 38.0f, 42.6f, 3.0f, 14.5f, 400.0f, 1350.0f, 3.0f,    0.0f, 0.2f,  3, 9.4f, { 0.00f, 0.20f }, { 0.70f, 1.00f } },
 };
 
 static const char *const DIFF_NAMES[AI_DIFF_COUNT] = {
@@ -53,7 +53,7 @@ static unsigned xorshift(unsigned *s) {
 
 #define MY_HALF_W 940.0f /* mm */
 #define MY_LEN 4600.0f
-
+#define TOP_V 120.0f /* m/s: more than any car does, the pedal stays down */
 
 static float clampf(float v, float lo, float hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -67,16 +67,14 @@ int ai_level(int setting, unsigned *rng) {
   return setting == AI_RANDOM ? (int)(xorshift(rng) % AI_DIFF_COUNT) : setting;
 }
 
-void ai_reset(ai_slot *a, int seat, int difficulty, int boost_on, unsigned seed) {
+void ai_reset(ai_slot *a, int seat, int difficulty, unsigned seed) {
   memset(a, 0, sizeof *a);
   a->seat = seat;
   a->diff = difficulty < 0 ? 0 : difficulty >= AI_DIFF_COUNT ? AI_DIFF_COUNT - 1 : difficulty;
-  a->boost_on = boost_on != 0;
   a->rng = seed ^ (unsigned)(seat * 2654435761u + 0x9E3779B9u);
   /* Mix extra steps so consecutive seeds produce distinct bot personalities */
   xorshift(&a->rng);
   xorshift(&a->rng);
-  a->pace = 0.985f + 0.03f * rand01(&a->rng);
   /* Stagger preferred open-highway lanes across seats so cars fan out instead of forming a conga line */
   static const float SEAT_LANE[4] = { -0.55f, 0.55f, -0.15f, 0.25f };
   a->pref_lane = clampf(SEAT_LANE[seat & 3] + (rand01(&a->rng) - 0.5f) * 0.55f, -0.82f, 0.82f);
@@ -86,11 +84,11 @@ void ai_reset(ai_slot *a, int seat, int difficulty, int boost_on, unsigned seed)
   a->over = 1.0f;
 }
 
-/* a car's rear bumper to our nose, m, when it is in our way (else 99) */
+/* a car's rear bumper to our nose, m, when it is in our way (else 99; one we are alongside of is not: we go on past it) */
 static float bumper_gap(const car_ai_obs *o, float odo, float sx, float extra_mm) {
-  float dz = (o->odo - odo) * 0.001f;
-  if (dz < 0.0f || fabsf(o->sx - sx) > MY_HALF_W + o->half_w_mm + extra_mm) return 99.0f;
-  return fmaxf(dz - 0.5f * (o->len_mm + MY_LEN) * 0.001f, 0.0f);
+  const float gap = ((o->odo - odo) - 0.5f * (o->len_mm + MY_LEN)) * 0.001f;
+  if (gap < -1.2f || fabsf(o->sx - sx) > MY_HALF_W + o->half_w_mm + extra_mm) return 99.0f;
+  return fmaxf(gap, 0.0f);
 }
 
 /* counters for the ai_bench log: what each sudden loss of speed was against, and how long traffic is pushed */
@@ -328,7 +326,7 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
   static float cost[ROWS + 1][COLS];
   static signed char from[ROWS + 1][COLS];
   static signed char hit[ROWS + 1][COLS];
-  float row_t[ROWS + 1], acc_l[ROWS + 1], acc_r[ROWS + 1], k[ROWS + 1], lo_m[ROWS + 1], hi_m[ROWS + 1], goal[ROWS + 1], kx[ROWS + 1], vmax[ROWS + 1], way[ROWS + 1];
+  float row_t[ROWS + 1], acc_l[ROWS + 1], acc_r[ROWS + 1], k[ROWS + 1], lo_m[ROWS + 1], hi_m[ROWS + 1], goal[ROWS + 1], kx[ROWS + 1], vmax[ROWS + 1], way[ROWS + 1], tail[ROWS + 1];
   const float step = clampf(v * 0.25f, 7.0f, 20.0f), mid_c = (float)(COLS / 2), x0 = a->next_x, sx = 1000.0f * x0, slope = clampf(a->next_lat / fmaxf(v, 10.0f), -0.5f, 0.5f);
   const float d0 = v * LAG_S; /* (the plan starts where the car is by the time it can do something else) */
   const float lat_max = fminf(pr->dodge_lat_mps * (0.90f + 0.20f * a->wild), fmaxf(0.32f * v, 1.5f));
@@ -339,6 +337,7 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
   const float had_d = (odo - a->path_odo) * 0.001f + d0;
 
   /* the line on an empty road */
+  const float back = 1000.0f * HALF_LEN * fminf(TURN, TURN_V / fmaxf(v, 10.0f)) * step / fmaxf(v, 10.0f);
   float k_sum = 0.0f;
   for (int r = 0; r <= ROWS; ++r) {
     const float d = d0 + step * (float)r, t = step * (float)r / fmaxf(v, 10.0f);
@@ -346,6 +345,7 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
     const float wide = 1000.0f * HALF_LEN * slide_for(fminf(v * v * fabsf(k[r]), side_g)); /* (sideways it needs more room) */
     corridor(road, d - 0.5f * step, d + 0.5f * step, wall_mm + wide, &lo_m[r], &hi_m[r]);
     lo_m[r] *= 0.001f, hi_m[r] *= 0.001f;
+    tail[r] = fmaxf(wide, r ? tail[r - 1] - back : 1000.0f * HALF_LEN * fabsf(road->nose)); /* (out of a bend it hangs out until the nose is round again) */
     k_sum += k[r];
     const float hold = v * v * k_sum / (float)(r + 1), sharp = fmaxf(0.9f * side_g, 15.0f); /* (what the bend itself takes of what it can do) */
     acc_l[r] = fmaxf(sharp - hold, 6.0f), acc_r[r] = fmaxf(sharp + hold, 6.0f);
@@ -357,10 +357,12 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
   line_speeds(k, goal, step, slope, side_g * a->over, brake_g, top, kx, vmax);
 
   row_t[0] = LAG_S;
+  float go = v; /* (slow after a crash or behind a car, it is soon faster than now: measured, 8 m/s^2 up to 40 m/s, none at 88) */
   for (int j = 0; j < COLS; ++j) cost[0][j] = j == COLS / 2 ? 0.0f : 1e9f, hit[0][j] = -1;
   for (int r = 1; r <= ROWS; ++r) {
     const float d = d0 + step * (float)r;
-    const float dt = step / clampf(vmax[r], 8.0f, fmaxf(v, 12.0f));
+    go = sqrtf(go * go + 2.0f * step * clampf(0.165f * (88.0f - go), 0.0f, 8.0f));
+    const float dt = step / clampf(vmax[r], 8.0f, fmaxf(go, 12.0f));
     row_t[r] = row_t[r - 1] + dt;
     float lo, hi;
     corridor(road, d - step, d + step, TOUCH_MM, &lo, &hi); /* (it takes the whole step to get across: be there one step early, leave one late) */
@@ -378,8 +380,8 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
       const float x = sx + ((float)j - mid_c) * COL_MM;
       float c = 1.0f * fabsf(x - want) * 0.001f;
       if (had) c += (0.25f + 0.35f * (1.0f - a->rough)) * fminf(fabsf(x - keep_x) * 0.001f, 3.0f);
-      if (x < lo) c += WALL_COST + (lo - x) * 0.1f;
-      else if (x > hi) c += WALL_COST + (x - hi) * 0.1f;
+      if (x < lo + tail[r]) c += WALL_COST + (lo + tail[r] - x) * 0.1f;
+      else if (x > hi - tail[r]) c += WALL_COST + (x - hi + tail[r]) * 0.1f;
       else {
         const float edge = fminf(x - lo, hi - x);
         if (edge < soft) c += SOFT_COST * (1.0f - edge / soft) * (1.0f - edge / soft);
@@ -392,7 +394,7 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
       if (!island(road, n, d - step, d + step, TOUCH_MM, &lo, &hi)) continue;
       for (int j = 0; j < COLS; ++j) {
         const float x = sx + ((float)j - mid_c) * COL_MM, deep = fminf(x - lo, hi - x);
-        if (deep > 0.0f) cost[r][j] += WALL_COST + 0.1f * deep;
+        if (deep > -tail[r]) cost[r][j] += WALL_COST + 0.1f * (deep + tail[r]);
         else if (deep > -soft) cost[r][j] += SOFT_COST * (1.0f + deep / soft) * (1.0f + deep / soft);
       }
     }
@@ -402,7 +404,7 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
       const float near = meet(a, &obs[i], odo, v, d, step, row_t, r);
       if (near >= 1e8f) continue;
       const float now = near > 0.0f ? 0.6f : 1.0f; /* (out of its lane well before: a pass put off is a pass too late) */
-      const float ox = obs[i].sx + (rival ? 0.0f : a->misjudge), body = MY_HALF_W + obs[i].half_w_mm + 120.0f;
+      const float ox = obs[i].sx + (rival ? 0.0f : a->misjudge * clampf((v - obs[i].speed_mps) / 15.0f, 0.0f, 1.0f)), body = MY_HALF_W + obs[i].half_w_mm + 120.0f;
       const float wide = body + (rival ? 350.0f - 200.0f * a->wild : margin);
       for (int j = 0; j < COLS; ++j) {
         const float lat = fabsf(sx + ((float)j - mid_c) * COL_MM - ox);
@@ -441,8 +443,8 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
     float lo, hi;
     if (hit[r][j] >= 0) {
       const car_ai_obs *o = &obs[(int)hit[r][j]];
-      a->block_gap = fmaxf((o->odo - odo) * 0.001f - 0.5f * (o->len_mm + MY_LEN) * 0.001f, 0.0f);
-      a->block_v = o->speed_mps;
+      const float gap = ((o->odo - odo) - 0.5f * (o->len_mm + MY_LEN)) * 0.001f;
+      if (gap > -1.2f) a->block_gap = fmaxf(gap, 0.0f), a->block_v = o->speed_mps; /* (alongside of it already: on past it) */
     }
     corridor(road, d - step, d + step, TOUCH_MM, &lo, &hi);
     int tight = x < lo - COL_MM || x > hi + COL_MM;
@@ -458,7 +460,7 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
       if (!seen(a, &obs[i], odo, v) || meet(a, &obs[i], odo, v, d, step, row_t, r) > 0.0f) continue;
       const int rival = obs[i].kind == 1;
       if (rival && obs[i].seat + 1 == a->foe) a->plan_side = x > obs[i].sx ? 1 : -1; /* (the nearest row there is wins) */
-      const float ox = obs[i].sx + (rival ? 0.0f : a->misjudge), body = MY_HALF_W + obs[i].half_w_mm + 120.0f, wide = body + (rival ? 350.0f - 200.0f * a->wild : margin);
+      const float ox = obs[i].sx + (rival ? 0.0f : a->misjudge * clampf((v - obs[i].speed_mps) / 15.0f, 0.0f, 1.0f)), body = MY_HALF_W + obs[i].half_w_mm + 120.0f, wide = body + (rival ? 350.0f - 200.0f * a->wild : margin);
       if (fabsf(x - ox) < 0.7f * body) continue; /* (through it: no side) */
       if (x > ox) lo_m[r] = fmaxf(lo_m[r], fminf(xm, 0.001f * (ox + wide)));
       else hi_m[r] = fminf(hi_m[r], fmaxf(xm, 0.001f * (ox - wide)));
@@ -501,12 +503,12 @@ static void tactics(ai_slot *a, const ai_profile *pr, const car_road_info *road,
     else if (dz > 0.0f && (!ahead || o->odo < ahead->odo)) ahead = o;
     else if (dz < 0.0f && (!behind || o->odo > behind->odo)) behind = o;
   }
-  const float reach = 12.0f + 4.0f * (float)a->diff + 16.0f * a->wild, wait = 260.0f - 170.0f * a->wild;
+  const float reach = 24.0f + (float)a->diff + 16.0f * a->wild, wait = fminf(260.0f - 170.0f * a->wild, 150.0f);
   if (a->foe_cd > 0) a->foe_cd--;
   if (a->foe) {
     const float dz = foe ? (foe->odo - odo) * 0.001f : 99.0f;
     if (dz < -5.0f) a->foe = 0; /* (past) */
-    else if (dz > reach + 15.0f || (++a->foe_t > 200 + (int)(220.0f * a->wild) && dz > 3.0f)) a->foe = 0, a->foe_cd = (int)wait;
+    else if (dz > reach + 15.0f || (++a->foe_t > 200 + (int)(220.0f * fmaxf(a->wild, 0.45f)) && dz > 3.0f)) a->foe = 0, a->foe_cd = (int)wait;
   } else if (ahead && a->foe_cd <= 0 && (ahead->odo - odo) * 0.001f < reach && ahead->speed_mps < v + 6.0f) {
     a->foe = ahead->seat + 1, a->foe_t = a->foe_side = a->foe_turned = 0;
   }
@@ -551,7 +553,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
     return;
   }
   const float odo = road->odo, sx = road->sx;
-  const float v = c->speed > 0.0f ? c->speed : 0.0f; /* m/s */
+  const float shown = fmaxf(c->speed, 0.0f), v = shown > 0.0f ? hypotf(shown, c->phys.lat) : 0.0f; /* m/s: the arcade's speed is along the nose, in a slide the car goes up to a sixth faster */
 
   /* before GO the arcade steers */
   if (c->race.play_state != 2 || c->race.countdown > 0.0f) {
@@ -563,10 +565,10 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   const int over = c->race.over;
   if (!over) {
     a->ticks++;
-    a->speed_sum += v;
-    if (v > a->speed_peak) a->speed_peak = v;
+    a->speed_sum += shown;
+    if (shown > a->speed_peak) a->speed_peak = shown;
     if (c->effect.spark > 0.1f) a->wall_ticks++;
-    telemetry(a, v, odo, sx, obs, n_obs);
+    telemetry(a, shown, odo, sx, obs, n_obs);
     /* Steering stability telemetry (mean |steer| and left/right reversal count) */
     a->steer_abs_sum += fabsf(c->steer);
     if (fabsf(c->steer) > 0.025f) {
@@ -579,7 +581,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   const float moved = (sx - a->last_sx) * 0.06f; /* m/s across */
   a->last_sx = sx;
   if (fabsf(moved) < 35.0f) a->lat_mps += (moved - a->lat_mps) * 0.7f;
-  a->slide = road->nose + a->lat_mps / fmaxf(v, 10.0f);
+  a->slide = road->nose + (a->lat_mps + 2.0f * road->nose_rate * clampf(0.1f * (40.0f - v), 0.0f, 1.0f)) / fmaxf(v, 10.0f); /* (slow, it is its rear wheels, 2 m back, that go where it points) */
   /* where it is LAG_S from now, going round as it does and a little as it was told to */
   const float ahead = v * LAG_S, now = 0.7f * force_of(a->slide) + 0.3f * a->force;
   const float k0 = bend(road, 0.0f, 0.0f, ahead + 0.1f), k1 = bend(road, ahead, ahead + 0.1f, 0.0f);
@@ -591,13 +593,13 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   float lo, hi;
   corridor(road, 0.0f, fmaxf(60.0f, v * 2.0f), wall, &lo, &hi);
   const float mid = 0.5f * (lo + hi), half = 0.5f * (hi - lo);
-  float lane_x = mid + a->pref_lane * half, lane_w = 0.004f;
+  float lane_x = mid + a->pref_lane * half, lane_w = 0.004f + 0.03f * a->slack * fmaxf(a->rough - 0.2f, 0.0f);
 
   /* the traffic in our own lane: whether we already push it */
   float gap = 99.0f, gap_v = 0.0f;
   for (int i = 0; i < n_obs; ++i) {
     if (obs[i].kind != 0) continue;
-    const float g = bumper_gap(&obs[i], odo, sx, 0.0f);
+    const float g = bumper_gap(&obs[i], odo, sx, -300.0f); /* (the path keeps clear of more than a car's real width) */
     if (g < gap) gap = g, gap_v = obs[i].speed_mps;
   }
 
@@ -625,12 +627,15 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
     tactics(a, pr, road, obs, n_obs, v, odo, sx, mid, half, &lane_x, &lane_w);
   }
 
-  /* ---- the way through ---- */
-  a->see_s = pr->see_s * (1.1f - 0.3f * a->rough);
+  /* ---- the way through ----
+   * VERSUS BOOST: far behind the player it makes fewer mistakes, far ahead more */
+  const float off = fmaxf(fabsf(a->behind_m) - 20.0f, 0.0f);
+  a->slack = a->diff == AI_ACE ? 1.0f : a->behind_m > 0.0f ? fmaxf(1.0f - off / 60.0f, 0.0f) : fminf(1.0f + off / 25.0f, 5.0f);
+  a->see_s = fminf(pr->see_s * (1.1f - 0.3f * a->rough) / fmaxf(a->slack, 0.3f), 3.3f);
   if (--a->misjudge_t <= 0) { /* (a wrong guess lasts a while: it is an error, not a tremble) */
     a->misjudge_t = 70 + (int)(60.0f * rand01(&a->rng));
-    a->misjudge = (rand01(&a->rng) * 2.0f - 1.0f) * pr->misjudge_mm;
-    a->over = 1.0f + 3.0f * a->rough * a->rough * rand01(&a->rng) * rand01(&a->rng); /* (into a bend faster than it can steer: it runs wide) */
+    a->misjudge = (rand01(&a->rng) * 2.0f - 1.0f) * pr->misjudge_mm * a->slack;
+    a->over = 1.0f + pr->blunder * a->slack * a->rough * a->rough * rand01(&a->rng) * rand01(&a->rng); /* (into a bend faster than it can steer: it runs wide) */
   }
   float along = (odo - a->path_odo) * 0.001f + ahead;
   if (a->path_ok && (along < -1.0f || along > a->path_step * 6.0f || fabsf(path_at(a, along, NULL, NULL) - a->next_x) > 2.5f)) a->path_ok = a->react_timer = 0; /* (knocked off it) */
@@ -638,7 +643,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
     float lane[ROWS + 1];
     for (int r = 0; r <= ROWS; ++r) lane[r] = lane_x;
     a->react_timer = pr->react_frames;
-    plan_path(a, pr, road, obs, n_obs, v, odo, wall, pr->side_g, pr->brake_g, pr->speed_cap_mps * a->pace, lane, lane_w);
+    plan_path(a, pr, road, obs, n_obs, v, odo, wall, pr->side_g, pr->brake_g, TOP_V, lane, lane_w);
     along = 0.0f;
     if (a->foe && a->plan_side && a->plan_side != a->foe_side) { /* (the side it goes for; the other one now: the first was covered) */
       if (!a->foe_side || (a->diff >= AI_HARD && !a->foe_turned)) a->foe_turned = a->foe_side != 0, a->foe_side = a->plan_side;
@@ -670,7 +675,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
       }
     if (!round && a->escape_side) a->escape_side = a->escape_frames = 0; /* (past it) */
   }
-  in->steer = round ? 0.9f * (float)round : wheel(a, road, v, along, 1.12f * pr->side_g);
+  in->steer = round ? 0.9f * (float)round : wheel(a, road, v, along, pr->hands);
 
   /* ---- the pedals ---- */
   float target_v = fminf(path_v(a, along), path_v(a, along + 0.1f * v)); /* (the brakes take a moment to bite) */
@@ -687,13 +692,14 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   if (dv >= -0.6f) in->throttle = 1.0f;
   else if (dv < -1.4f && (a->force * a->slide >= 0.0f || fabsf(a->slide) < 0.1f)) /* (on the brakes its nose does not come round from one slide to the other) */
     in->brake = clampf((-dv - 1.0f) * (0.35f + 0.5f * a->rough), 0.0f, over ? 0.45f : 1.0f);
-  /* right behind another racer with no way past: a cool one lifts and stays 2 to 3 m off, a wild one stays on it */
+  /* right behind another racer with no way past: they push, but the coolest, which come off the gas at its bumper */
   for (int i = 0; i < n_obs; ++i) {
     if (obs[i].kind != 1 || obs[i].seat == a->seat) continue;
     const float g = bumper_gap(&obs[i], odo, sx, -150.0f), closing = v - obs[i].speed_mps;
     if (g < 15.0f && in->brake > 0.0f && a->block_gap > 1e8f && a->tight_m > 1e8f && a->back_off <= 0 && !over && path_v(a, along) >= v) a->rival_brake++;
-    if (a->wild < 0.6f && g < 2.5f + 0.4f * fmaxf(closing, 0.0f) && closing > -0.5f) in->throttle = 0.0f;
+    if (a->wild < 0.25f && g < 0.5f + 0.2f * fmaxf(closing, 0.0f) && closing > -0.5f) in->throttle = 0.0f;
   }
+  if (!over) a->gas_ticks += in->throttle >= 1.0f;
 }
 
 /* The power step the fastest fully tuned 3DX+ ghosts of each start drive (ghosts.bin, tools/ghostpace.py prints them), one of the two at random.
@@ -707,7 +713,7 @@ static const unsigned char IDEAL_PW[22][2] = {
   { 17, 18 }, { 18, 18 }, { 16, 18 }, { 20, 20 },                           /* Fukuoka */
 };
 
-void ai_pick_car(int seat, int diff, int ramp, int local_match, unsigned *rng,
+void ai_pick_car(int seat, int diff, int ramp, int base, unsigned *rng,
                  unsigned long long *used_mask,
                  int *out_maker, int *out_car, int *out_color,
                  int *out_power, int *out_handling) {
@@ -728,45 +734,22 @@ void ai_pick_car(int seat, int diff, int ramp, int local_match, unsigned *rng,
   const cardb_car *car = &CARDB_CARS[mk][ci];
   int col = car->ncolors > 0 ? (int)(xorshift(rng) % (unsigned)car->ncolors) : 0;
 
-  /* Difficulty-scaled tuning accuracy around the start's best power (over or under):
-   * - ACE:    exactly that
-   * - EXPERT: ±1 step around course meta
-   * - HARD:   ±2 steps over/under course meta
-   * - NORMAL: ±3 steps over/under course meta
-   * - EASY:   ±5 steps over/under course meta (loose — can over-power C1 or under-power Wangan!)
-   * In Local Match (local_match=1), enforces 680 HP floor (pw >= 14, like original Full Tune). */
-  int ideal_pw = IDEAL_PW[ramp >= 0 && ramp < 22 ? ramp : 0][xorshift(rng) & 1u]; /* (-1: before the road is chosen; rolled again then) */
-
-  int tot_min, tot_max, err_range;
-  if (local_match) {
-    if (diff <= AI_EASY)        { tot_min = 28; tot_max = 31; err_range = 5; }
-    else if (diff == AI_NORMAL) { tot_min = 29; tot_max = 33; err_range = 3; }
-    else if (diff == AI_HARD)   { tot_min = 31; tot_max = 34; err_range = 2; }
-    else if (diff == AI_EXPERT) { tot_min = 33; tot_max = 34; err_range = 1; }
-    else                        { tot_min = 34; tot_max = 34; err_range = 0; }
-  } else {
-    if (diff <= AI_EASY)        { tot_min =  8; tot_max = 16; err_range = 5; }
-    else if (diff == AI_NORMAL) { tot_min = 18; tot_max = 26; err_range = 3; }
-    else if (diff == AI_HARD)   { tot_min = 26; tot_max = 32; err_range = 2; }
-    else if (diff == AI_EXPERT) { tot_min = 31; tot_max = 34; err_range = 1; }
-    else                        { tot_min = 34; tot_max = 34; err_range = 0; }
-  }
-
-  int span = tot_max - tot_min;
-  int total = tot_min + (span > 0 ? (int)(xorshift(rng) % (unsigned)(span + 1)) : 0);
-  /* Scale ideal_pw proportionally when total < 34 (low-tier NPC VS), then apply symmetric ±err_range */
-  int scaled_pw = total >= 33 ? ideal_pw : (int)lroundf((float)ideal_pw * ((float)total / 34.0f));
-  int err = err_range > 0 ? ((int)(xorshift(rng) % (unsigned)(2 * err_range + 1)) - err_range) : 0;
-  int pw = scaled_pw + err;
-  int min_pw = local_match ? 14 : 0;
-  int max_pw = total < 24 ? total : 24;
-  if (max_pw < min_pw) max_pw = min_pw;
-  if (pw < min_pw) pw = min_pw;
-  if (pw > max_pw) pw = max_pw;
-  int hd = total - pw;
-  if (hd < 0) hd = 0;
-  if (hd > 24) hd = 24;
-  if (pw + hd > 34) hd = 34 - pw;
+  /* The tune. Local Multi (base -1): near a full one, 680 HP at least as the arcade's versus. NPC Versus: after the player's (base, power + handling):
+   * the lower levels under it, EXPERT and ACE full. The power goes by the start's best, a lower level's a few steps off it either way. */
+  static const signed char LOCAL[AI_DIFF_COUNT][2] = { { 28, 31 }, { 29, 33 }, { 31, 34 }, { 33, 34 }, { 34, 34 } }, UNDER[AI_HARD + 1] = { 8, 3, 0 }, OFF[AI_DIFF_COUNT] = { 5, 3, 2, 1, 0 };
+  const int d = diff < 0 ? 0 : diff >= AI_DIFF_COUNT ? AI_DIFF_COUNT - 1 : diff, npc = base >= 0;
+  const int ideal = IDEAL_PW[ramp >= 0 && ramp < 22 ? ramp : 0][xorshift(rng) & 1u]; /* (-1: before the road is chosen; rolled again then) */
+  int total = LOCAL[d][0] + (int)(xorshift(rng) % (unsigned)(LOCAL[d][1] - LOCAL[d][0] + 1)), off = OFF[d];
+  if (npc) total = d > AI_HARD ? CAR_TUNE_TOTAL : base - UNDER[d], off /= 2;
+  if (total < 0) total = 0;
+  if (total > CAR_TUNE_TOTAL) total = CAR_TUNE_TOTAL;
+  int pw = (int)lroundf((float)ideal * (float)total / (float)CAR_TUNE_TOTAL) + (int)(xorshift(rng) % (unsigned)(2 * off + 1)) - off;
+  if (total - pw > CAR_TUNE_MAX) pw = total - CAR_TUNE_MAX;
+  if (!npc && pw < 14) pw = 14;
+  if (pw < 0) pw = 0;
+  if (pw > CAR_TUNE_MAX) pw = CAR_TUNE_MAX;
+  if (pw > total) pw = total;
+  const int hd = total - pw;
 
   *out_maker = mk;
   *out_car = ci;

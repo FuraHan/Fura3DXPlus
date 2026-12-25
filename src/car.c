@@ -4401,8 +4401,9 @@ static void read_road_ahead(car_road_info *out) {
     at.odo = u * MF(s) + t * MF(s + 0x28u);
     at.x = u * MF(s + 4u) + t * MF(s + 0x2cu), at.z = u * MF(s + 8u) + t * MF(s + 0x30u);
     at.rx = u * MF(s + 0xcu) + t * MF(s + 0x34u), at.rz = u * MF(s + 0x10u) + t * MF(s + 0x38u);
-    out->lo[i] = u * MF(s + 0x14u) + t * MF(s + 0x3cu);
-    out->hi[i] = u * MF(s + 0x18u) + t * MF(s + 0x40u);
+    const uint32_t near = t < 0.5f ? s : s + 0x28u; /* (a wall juts out at a section, not between two: that one's own too, or a car sees it from some places only) */
+    out->lo[i] = fmaxf(u * MF(s + 0x14u) + t * MF(s + 0x3cu), MF(near + 0x14u));
+    out->hi[i] = fminf(u * MF(s + 0x18u) + t * MF(s + 0x40u), MF(near + 0x18u));
     out->k[i] = 0.0f;
     read_islands(out, i, M32(info), &at);
     if (i > 0) { /* (the sections' own directions to the right are up to 4 degrees off what the car meets) */
@@ -4469,13 +4470,12 @@ int car_read_traffic_road(car_ai_obs *out, int max_out) {
     else P.traffic_mps[i] += (mv - P.traffic_mps[i]) * 0.3f;
     P.traffic_odo[i] = odo;
     spd = P.traffic_mps[i];
-    int mdl = P.traffic_model[i];
-    int big = (mdl == 1 || mdl == 2 || mdl >= 5); /* trucks / vans / buses are wider & longer */
+    const int mdl = P.traffic_model[i], big = mdl == CAR_TRAFFIC_KZH100G || mdl == CAR_TRAFFIC_TRUCK; /* (their outlines, 8 corners at +0xb4: 4.3 x 1.6 m, 4.7 x 1.8, 6.6 x 2.4, 3.4 x 1.4) */
     out[n].odo = odo;
     out[n].sx = sx;
     out[n].speed_mps = spd;
     out[n].half_w_mm = big ? 1250.0f : 1020.0f;
-    out[n].len_mm = big ? 7800.0f : 5000.0f;
+    out[n].len_mm = big ? 6300.0f : 5000.0f; /* (from its middle to where our nose touches it, less half of ours, twice) */
     out[n].kind = 0;
     out[n].seat = -1;
     n++;

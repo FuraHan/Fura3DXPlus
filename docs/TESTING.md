@@ -77,6 +77,8 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_LOCAL_TEST=4:cpu_bench` with `MT3DX_AI_LOG=1` | a race of four CPU drivers, an `ai_bench` line each every 5 s; what is in it: [`AI_NPC.md`](features/AI_NPC.md) §7 |
 | `MT3DX_BENCH_LEVELS=a,b,c,d` | their levels, 0 EASY to 4 ACE (else EASY, NORMAL, HARD, ACE); with `4:npc_race` too, whose first seat is yours |
 | `MT3DX_LOCAL_TEST=4:watch` | the same four in a watched race (SPECTATE), at the clock's speed |
+| `MT3DX_BENCH_BOOST=0\|1` | VERSUS BOOST of that race (else off in `cpu_bench` and `watch`, on in the others) |
+| `MT3DX_BENCH_ME=<level>[:<tune>]` | with `4:npc_race` and `MT3DX_BENCH_LEVELS`: a CPU driver in your seat, with that tune (power + handling, 0 to 34) |
 | `MT3DX_WATCH=<car>[:<mode>]` | what the Free Cam follows from the race's frame 300 on: the car (0 is 1P) and the camera (0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside). With `4:watch`, or `4:npc_race` and `MT3DX_FREECAM` |
 | `MT3DX_LOCAL_HUMANS=n` | with `MT3DX_LOCAL_TEST=4:setup`: HUMAN PLAYERS on that page (0 to 4) |
 | `MT3DX_BENCH_RAMP=n` `MT3DX_BENCH_KM=n` `MT3DX_BENCH_SEED=n` | that race: its start (0 to 21), its length, the same drivers again |
@@ -339,21 +341,24 @@ After updating the data (`setup.py --mode data`: the cars and the extras).
 
 ### CPU drivers (`v1.5.0`)
 
-NPC Versus, VERSUS BOOST off, 20 km or more, so that the race crosses splits.
+NPC Versus, 20 km or more, so that the race crosses splits. VERSUS BOOST off, unless the step says otherwise.
 
 | # | Platform | Step | Expected |
 |---|---|---|---|
 | AI1 | All | 3 rivals, HARD, C1; stay behind the pack and watch the splits | They all go to the leader's side in time; none drives into the barrier |
-| AI2 | All | The same on Hakone (up and down) and Nagoya | They brake before the hairpins and hold their line through narrow places; a light touch of a wall now and then, no stop |
-| AI3 | All | One race with rivals at EASY, NORMAL, HARD; one with HARD, EXPERT, ACE; a car tuned for the course | Five clearly different paces. EASY notices traffic late, clips it and runs wide; ACE is about as fast as the best ghosts |
-| AI4 | All | Drive in front of an ACE at its pace, in the middle of the road, then hold one side | It does not brake behind you: it pulls out, tries the other side when you cover it, and pushes when there is no way past. An EASY one stays 2 to 3 m behind |
+| AI2 | All | The same on Hakone (up and down), Nagoya and Osaka | They brake before the hairpins and hold their line through narrow places. HARD and up touch a wall now and then, EASY and NORMAL more often; not all of them at the same place |
+| AI3 | All | One race with rivals at EASY, NORMAL, HARD; one with HARD, EXPERT, ACE; a fully tuned car | All of them drive flat out on straights and in fast bends. The lower the level, the more often it clips traffic and runs wide. Each level is a clear step: HARD and EXPERT can be beaten, ACE is as strong as before |
+| AI4 | All | Drive in front of an ACE at its pace, in the middle of the road, then hold one side. The same with an EASY | Neither brakes behind you. ACE pulls out, tries the other side when you cover it, and pushes when there is no way past. EASY tries too, less cleverly |
 | AI5 | All | Come up behind an ACE and try to pass; then drive beside it near a wall | It moves in front of you and takes the inside of the bend; beside you it leans on you. EASY does neither |
 | AI6 | All | Ram a CPU car into a wall at speed | It is thrown off, loses speed as you would, and drives on |
-| AI7 | All | Watch a CPU that ends up behind a traffic car; lead the race and choose a side at a split | It falls back within a second or so and goes round; the rivals go to your side |
+| AI7 | All | Watch a CPU that ends up behind or beside a traffic car; lead the race and choose a side at a split | It falls back within a second or so, goes round and is back at full speed, no crawling beside the car; the rivals go to your side |
 | AI8 | All | Local Multi, 2 humans and 2 CPUs: `3P CPU LEVEL` EASY, `4P CPU LEVEL` ACE; then both RANDOM, race, RESTART, NEW RACE | Two paces in one race. RANDOM: no screen tells the level; RESTART keeps it, NEW RACE draws again |
 | AI9 | All | Free Cam, scene running, AUTO: CPU, for two minutes in traffic | Smooth, no swerving, no crash |
 | AI10 | **HW** Switch handheld, Android | Local Multi with 3 CPU seats, FPS COUNTER on | The same frame rate as in `v1.4.2` |
-| AI11 | Two machines | LAN versus with the AI driver on one, to the results | It races to the end; both show the same places |
+| AI11 | Two machines | LAN versus with the AI driver on the one that joins, to the results | It pulls out to pass the host as any other rival; it races to the end; both show the same places |
+| AI12 | All | EASY, NORMAL and HARD rivals, 5 km, `VERSUS BOOST: ARCADE`: once with a stock or young garage car, once with a full tune | Both times a race: they stay in sight, and EASY can be beaten. The rivals' HP follows your car's |
+| AI13 | All | The same race with `VERSUS BOOST: OFF`; then Local Multi with 2 humans, ARCADE and OFF | OFF: the gaps grow, and a car far behind gets no extra speed, a human's too. ARCADE: the car behind catches up |
+| AI14 | Two machines | Host a LAN game with the rule `TRAFFIC` off and race it. Leave it, then start an NPC Versus race without closing the game | There is traffic in the NPC Versus race |
 
 ### Spectator (`v1.5.0`)
 

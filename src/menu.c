@@ -3594,7 +3594,7 @@ static int local_setup_rows(menu_state *m, orow r[16]) {
   r[n++] = (orow){ "HUMAN PLAYERS", "HOW MANY SEATS ARE HUMAN. REMAINING SEATS ARE CONTROLLED BY CPU RACERS", OK_STEP, &m->local_humans, max_h, HUM };
   for (int p = m->local_humans; p < max_h; ++p)
     r[n++] = (orow){ CPU[p], "HOW WELL THIS CPU DRIVES AND TUNES. RANDOM PICKS A LEVEL FOR EVERY RACE AND TELLS NOBODY", OK_STEP, &m->local_ai_diff[p], 5, CPU_LEVEL };
-  r[n++] = (orow){ "VERSUS BOOST", "ARCADE KEEPS BATTLES CLOSE WITH GENTLE CATCH-UP. OFF IS PURE RAW PACE", OK_STEP, &m->local_ai_boost, 1, BST };
+  r[n++] = (orow){ "VERSUS BOOST", "ARCADE GIVES THE CAR BEHIND THE ARCADE'S OWN BOOST. OFF IS PURE RAW PACE", OK_STEP, &m->local_ai_boost, 1, BST };
   r[n++] = (orow){ "VIEW MODE", m->local_humans ? "SPLIT ALL SHOWS CPU SCREENS TOO. AUTO USES FULL-SCREEN WHEN 1 HUMAN PLAYS" : "SPLIT ALL SHOWS EVERY CPU. SPECTATE: ONE FULL SCREEN, FOLLOW ANY CAR WITH THE FREE CAM'S CAMERAS",
                     OK_STEP, &m->local_cpu_view, 1, VW[m->local_humans > 0] };
   r[n++] = (orow){ "SCREEN LAYOUT", "STANDARD FACES ONE SIDE. TABLETOP FACES OPPOSITE ENDS (2P VERTICAL, 3P/4P 180 DEG)", OK_STEP, &m->local_tabletop, 1, LAY };
@@ -4108,8 +4108,8 @@ static int npc_vs_rows(menu_state *m, orow r[8]) {
   int n = 0;
   r[n++] = (orow){ "RIVALS", "NUMBER OF CPU OPPONENTS TO BATTLE IN FULL-SCREEN VERSUS, IN RANDOM STANDARD CARS", OK_STEP, &m->npc_rivals, 2, RV };
   for (int p = 1; p <= m->npc_rivals + 1; ++p)
-    r[n++] = (orow){ LV[p], "HOW WELL IT DRIVES AND TUNES (EASY LIGHT, EXPERT AND ACE FULL TUNE). RANDOM PICKS A LEVEL FOR EVERY RACE AND TELLS NOBODY", OK_STEP, &m->npc_diff[p], 5, CPU_LEVEL };
-  r[n++] = (orow){ "VERSUS BOOST", "ARCADE KEEPS BATTLES CLOSE WITH GENTLE CATCH-UP. OFF IS PURE RAW PACE", OK_STEP, &m->npc_boost, 1, BST };
+    r[n++] = (orow){ LV[p], "EASY TO HARD ARE TUNED AFTER YOUR CAR, EXPERT AND ACE FULLY. RANDOM NEVER TELLS ITS LEVEL", OK_STEP, &m->npc_diff[p], 5, CPU_LEVEL };
+  r[n++] = (orow){ "VERSUS BOOST", "ARCADE GIVES THE CAR BEHIND THE ARCADE'S OWN BOOST. OFF IS PURE RAW PACE", OK_STEP, &m->npc_boost, 1, BST };
   r[n++] = (orow){ "DISTANCE", "LENGTH OF THE NPC VERSUS BATTLE (UP TO 50 KM)", OK_STEP, &m->npc_km, 7, KM };
   r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR RANDOM TIME OF DAY FOR THE RACE", OK_STEP, &m->npc_time, 2, TM };
   r[n++] = (orow){ "START NPC VERSUS", "PICK YOUR DRIVING AREA AND BATTLE WITH YOUR GARAGE CAR", OK_ACT, &NPC_START_ID };

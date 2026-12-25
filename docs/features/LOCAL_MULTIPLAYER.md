@@ -65,7 +65,7 @@ In the original arcade cabinet, each seat runs its own i386 `CMachine` physics i
    - `PLAYERS`: `2P`, `3P`, `4P`
    - `HUMAN PLAYERS`: `0..PLAYERS` (remaining seats become Tactical AI; `0` = all CPU, to watch)
    - `1P CPU LEVEL` to `4P CPU LEVEL` (`v1.5.0`), one row for each CPU seat: `EASY`, `NORMAL`, `HARD`, `EXPERT`, `ACE`, `RANDOM` (one of the five, shown nowhere; drawn again for `NEW RACE`, kept for `RESTART`)
-   - `VERSUS BOOST`: `OFF` (pure pace) / `ARCADE` (trailing catch-up)
+   - `VERSUS BOOST`: `OFF` (pure pace) / `ARCADE` (the arcade's own help for the car behind, for humans too; CPUs: [`AI_NPC.md`](AI_NPC.md) §3.6)
    - `VIEW MODE`: `SPLIT ALL` / `AUTO (1P FULL)`, with `0` humans `SPLIT ALL` / `SPECTATE`
    - `DISTANCE`: `3 km`, `5 km`, `10 km`, `15 km`, `30 km`, `50 km`
    - `TIME`: `MORNING`, `NIGHT`, `RANDOM`

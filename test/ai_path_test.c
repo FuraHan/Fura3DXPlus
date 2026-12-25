@@ -43,7 +43,7 @@ static result drive(world w, int diff, float sx, float v, float secs) {
   result r = { 0 };
   float odo = 0.0f, lat = 0.0f, nose = 0.0f, rate = 0.0f, force = 0.0f, asked[3] = { 0 };
   memset(&c, 0, sizeof c);
-  ai_reset(&a, 0, diff, 0, 7u + (unsigned)diff);
+  ai_reset(&a, 0, diff, 7u + (unsigned)diff);
   if (w.wild > 0.0f) a.wild = w.wild;
   c.race.play_state = 2, c.race.jct_state = w.jct, c.race.remain = 9000.0f;
   a.last_sx = sx * M;
@@ -55,14 +55,15 @@ static result drive(world w, int diff, float sx, float v, float secs) {
     look(&w, odo, sx, &road);
     road.nose = nose, road.nose_rate = rate;
     for (int i = 0; i < w.n; ++i) obs[i] = (car_ai_obs){ w.car[i].odo * M, w.car[i].sx * M, w.car[i].v, w.car[i].half * M, w.car[i].len * M, w.car[i].rival, w.car[i].rival ? 1 : -1 };
-    c.speed = v;
+    const float slip = nose + lat / fmaxf(v, 10.0f);
+    c.speed = v * cosf(slip), c.phys.lat = v * sinf(slip); /* (the arcade's speed is along the nose) */
     ai_step(&a, &c, &road, obs, w.n, &in);
     /* the car: the nose TURN_S after the wheel, the slide's force 3 frames and LAG_S after that */
     const float k = k_at(&w, odo), most = fminf(TURN, TURN_V / fmaxf(v, 10.0f));
     rate += (-in.steer * most - rate) / (60.0f * TURN_S);
     nose += (rate - v * k) / 60.0f;
     force += (asked[f % 3] - force) / 7.0f;
-    asked[f % 3] = force_of(nose + lat / fmaxf(v, 10.0f));
+    asked[f % 3] = force_of(nose + (lat + 2.0f * rate * clampf(0.1f * (40.0f - v), 0.0f, 1.0f)) / fmaxf(v, 10.0f));
     lat += (v * v * k - force) / 60.0f;
     v = fmaxf(0.0f, v + (in.brake > 0.0f ? -0.25f * in.brake : in.throttle > 0.0f ? 0.07f * in.throttle : -0.05f));
     sx += lat / 60.0f, odo += v / 60.0f;
@@ -76,8 +77,7 @@ static result drive(world w, int diff, float sx, float v, float secs) {
       if (dz > 0.0f) r.gap = fminf(r.gap, dz - near);
       if (fabsf(dz) >= near || fabsf(dx) >= wide) continue;
       r.hit++;
-      if (!w.car[i].rival) continue;
-      if (near - fabsf(dz) < wide - fabsf(dx)) { if (dz > 0.0f) odo = w.car[i].odo - near, v = fminf(v, w.car[i].v); } /* (a racer is as heavy: it stops there) */
+      if (near - fabsf(dz) < wide - fabsf(dx)) { if (dz > 0.0f) odo = w.car[i].odo - near, v = fminf(v, w.car[i].v); } /* (it stops there) */
       else sx = w.car[i].sx - copysignf(wide, dx), lat = 0.0f;
     }
   }
@@ -96,19 +96,24 @@ static void check(int ok, const char *what, int diff, result r) {
 int main(void) {
   for (int d = 0; d < AI_DIFF_COUNT; ++d) {
     result r, q;
+    /* nobody spares the gas: a straight, and a bend the fast ones take flat */
+    r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f }, d, 0, 70, 10);
+    check(!r.wall && r.a.gas_ticks >= r.a.ticks - 2, "flat out on a straight", d, r);
+    r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f, .s_from = 150, .s_len = 200, .s_k = 0.003f }, d, 0, 70, 8);
+    check(!r.wall && r.a.gas_ticks > r.a.ticks * 9 / 10, "flat out in a fast bend", d, r);
     /* the road opens at a split and closes behind it again */
     r = drive((world){ .lo = -6, .hi = 6, .wide_from = -50, .wide_to = 220, .wide_hi = 11.5f, .isl_from = 1e9f }, d, 9.5f, 70, 6);
     check(!r.wall && r.odo > 350, "closing wall", d, r);
     r = drive((world){ .lo = -6.5f, .hi = 6.5f, .isl_from = 300, .isl_to = 370, .isl_half = 0.6f }, d, 0, 70, 8);
     check(!r.wall && r.odo > 450, "pillar", d, r);
     r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f, .s_from = 250, .s_len = 90, .s_k = 0.011f }, d, 0, 65, 10);
-    check((!r.wall || d <= AI_NORMAL) && r.odo > 450, "S-bend", d, r); /* (EASY and NORMAL may run wide) */
+    check((!r.wall || d < AI_ACE) && r.odo > 450, "S-bend", d, r); /* (it takes all the grip there is: below ACE they may run wide) */
     r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f, .n = 1, .car = { { 200, 0, 28, 5, 1.02f } } }, d, 0, 75, 8);
     check(!r.wall && r.gap > 1e8f && (!r.hit || d == AI_EASY), "one car in the way", d, r); /* (EASY may touch: it misjudges a gap) */
     r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f, .n = 4, .car = { { 250, -4.6f, 28, 5, 1.02f }, { 250, -1.6f, 28, 5, 1.02f }, { 250, 1.6f, 28, 5, 1.02f }, { 250, 4.6f, 28, 5, 1.02f } } }, d, 0, 75, 14);
-    check(!r.wall && (d <= AI_NORMAL ? r.brake > 30 : !r.hit && r.v < 40), "every lane blocked", d, r); /* (these two think they see a gap) */
+    check((!r.wall || d == AI_EASY) && (d <= AI_NORMAL ? r.brake > 20 : (!r.hit || d == AI_HARD) && r.v < 40), "every lane blocked", d, r); /* (EASY and NORMAL think they see a gap, HARD sees too late that there is none) */
     r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f, .n = 1, .car = { { 5.0f, 0, 60, 5, 1.02f } } }, d, 0, 60, 5);
-    check(!r.wall && (r.gap > 1e8f || r.gap > 2.0f), "off a pushed car", d, r);
+    check((!r.wall || d <= AI_HARD) && r.gap > 2.0f, "off a pushed car", d, r);
     /* the vote at a split: the leader is on the left, 60 m ahead */
     r = drive((world){ .lo = -8, .hi = 8, .isl_from = 1e9f, .jct = 1, .n = 1, .car = { { 60, -5, 75, 5, 0.94f, 1 } } }, d, 4, 70, 4);
     check(!r.wall && r.sx < -1.5f, "the leader's side", d, r);
@@ -124,6 +129,18 @@ int main(void) {
     r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f, .n = 1, .car = { { 0, 3.6f, 60, 4.6f, 0.94f, 1 } } }, d, 1, 60, 1.5f);
     check(!r.wall && (d == AI_ACE ? r.a.leans && r.sx > 1.5f : d == AI_EASY ? !r.a.leans && !r.hit : 1), "side by side at a wall", d, r); /* (ACE squeezes it, EASY keeps its lane) */
   }
+  /* NPC Versus: tuned after the player; Local Multi: near a full tune */
+  for (int base = 0; base <= CAR_TUNE_TOTAL; ++base)
+    for (int d = 0; d < AI_DIFF_COUNT; ++d)
+      for (unsigned k = 1; k <= 40; ++k) {
+        unsigned rng = k * 7919u;
+        int mk, ci, col, pw, hd;
+        const int want = d > AI_HARD ? CAR_TUNE_TOTAL : base - (d == AI_EASY ? 8 : d == AI_NORMAL ? 3 : 0);
+        ai_pick_car(1, d, (int)(k % 22), base, &rng, NULL, &mk, &ci, &col, &pw, &hd);
+        if (pw + hd != (want < 0 ? 0 : want) || pw < 0 || hd < 0 || pw > CAR_TUNE_MAX || hd > CAR_TUNE_MAX) bad++, printf("FAILED tune, %s after %d: %d+%d\n", ai_diff_name(d), base, pw, hd);
+        ai_pick_car(1, d, (int)(k % 22), -1, &rng, NULL, &mk, &ci, &col, &pw, &hd);
+        if (pw < 14 || pw > CAR_TUNE_MAX || hd < 0 || hd > CAR_TUNE_MAX || pw + hd < 28 || pw + hd > CAR_TUNE_TOTAL) bad++, printf("FAILED Local Multi tune, %s: %d+%d\n", ai_diff_name(d), pw, hd);
+      }
   int seen_level[AI_DIFF_COUNT] = { 0 };
   for (unsigned s = 1766600000u; s < 1766600000u + 500u; ++s) { unsigned rng = s; seen_level[ai_level(AI_RANDOM, &rng)]++; } /* (seeded with the time) */
   for (int d = 0; d < AI_DIFF_COUNT; ++d) {

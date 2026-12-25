@@ -9,13 +9,18 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ### CPU drivers
 NPC Versus, the CPU seats of Local Multi, the Free Cam's `AUTO: CPU` and the AI driver of LAN versus ([`AI_NPC.md`](docs/features/AI_NPC.md)).
-- **As fast as real players:** measured against the recorded ghosts of 3DX+, ACE drives like the best of them, EASY 17 % slower than the middle one. The five levels are clearly apart now. They still drive a real car, so a ram throws them off.
+- **As fast as real players:** ACE drives like the best recorded ghosts of 3DX+. It still drives a real car, so a ram throws it off.
+- **Every level drives flat out**, as people do. The lower ones make more mistakes instead: they misjudge traffic and clip it, see it late, run wide in bends. Each level is a clear step.
+- **Rivals tuned after your car** in NPC Versus: EASY clearly under your tune, NORMAL a little, HARD the same, EXPERT and ACE fully tuned.
+- **`VERSUS BOOST: OFF` is really off:** the arcade's own help for the car behind was always on before, in split-screen too. With `ARCADE`, CPUs also make fewer mistakes when they are far behind you, and more when they are far ahead.
+- **LAN versus:** the AI driver of a machine that joined no longer overlooks the host.
+- **Traffic is back** in NPC Versus and Local Multi after an online game with `TRAFFIC` off. That rule used to stay set.
 - **Attack:** they no longer brake behind you. They pull out, try the other side when you cover it, and push when there is no way past.
 - **Defence:** good drivers block, take the inside before a bend, and lean on a car beside them.
 - **Style:** each driver is cool or wild with rivals, smooth or rough with traffic and walls. Beginners are cool and rough, ACE is wild and smooth.
-- **They see the road ahead:** walls, splits, bridge piers, toll gates and traffic. The pack goes to the leader's side at a split instead of into the barrier, and nobody pushes a traffic car for long.
+- **They see the road ahead:** walls, splits, bridge piers, toll gates and traffic. The pack goes to the leader's side at a split instead of into the barrier. Nobody pushes a traffic car for long, or crawls beside one after touching it.
 - **A level for each CPU**, in Local Multi and NPC Versus, and **RANDOM**, which nobody is told.
-- **Tuning** as the fastest 3DX+ ghosts have it on each course.
+- **Power and handling** split as the fastest 3DX+ ghosts have it on each course.
 
 ### Spectator mode
 Local Multi with no human player: `VIEW MODE: SPECTATE` ([`CAMERA_MODES.md`](docs/features/CAMERA_MODES.md)).

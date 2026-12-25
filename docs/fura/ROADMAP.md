@@ -122,9 +122,9 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 ### Phase 4 (`v1.5.0`) — CPU Drivers With Real Pace, Spectator
 
 - [x] **Path search** over the 300 m ahead (`src/ai.c`, `src/car.c`): walls, splits, piers, traffic where it will be ([`AI_NPC.md`](../features/AI_NPC.md)).
-- [x] **Pace of the 3DX+ ghosts**, five levels clearly apart; attack and defence; the four-quadrant driving style; a level for each CPU, and RANDOM.
+- [x] **Pace of the 3DX+ ghosts**, every level flat out, the lower ones with weaker cars and more mistakes; attack and defence; the four-quadrant driving style; a level for each CPU, and RANDOM.
 - [x] **Spectator mode** for a race of CPUs, with a car to choose ([`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6).
-- [ ] Checklists AI1-AI11 and SP1-SP8 in [`TESTING.md`](../TESTING.md), Switch and Android included.
+- [ ] Checklists AI1-AI14 and SP1-SP8 in [`TESTING.md`](../TESTING.md), Switch and Android included.
 - **Later:** CPU rivals on DLC maps and tracks (they have no arcade road data), and for story, 10 outrun and Open Roam.
 
 ---

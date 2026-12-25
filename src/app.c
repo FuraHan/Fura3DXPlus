@@ -3548,7 +3548,7 @@ static void ai_drive(ai_slot *slot, car_input *out) {
         obs[n_obs].half_w_mm = 940.0f;
         obs[n_obs].len_mm = 4600.0f;
         obs[n_obs].kind = 1;
-        obs[n_obs].seat = 1 + k;
+        obs[n_obs].seat = G.vs_race ? G.rival_pcb[k] : 1 + k; /* (a versus driver's own is its machine's) */
         n_obs++;
       }
     }
@@ -8150,7 +8150,7 @@ static void menu_frame(float dt, double frame_start) {
       menu_local_init_seat(&G.local_menu[p], p, G.local_n);
       if (G.local_cpu[p]) {
         int mk, ci, col, pw, hd;
-        ai_pick_car(p, G.local_cpu_diff[p], -1, 1, &rng, &used, &mk, &ci, &col, &pw, &hd);
+        ai_pick_car(p, G.local_cpu_diff[p], -1, -1, &rng, &used, &mk, &ci, &col, &pw, &hd);
         G.local_menu[p].maker = mk;
         G.local_menu[p].car = ci;
         G.local_menu[p].color = col;
@@ -8620,7 +8620,7 @@ static void menu_frame(float dt, double frame_start) {
       effects_reset();
       if (G.vs_race && G.menu.vs.ai_driver > 0) {
         int aid = G.menu.vs.ai_driver - 1;
-        ai_reset(&G.vs_ai, G.vs_go.pcb, aid, 0, G.vs_go.seed ^ G.vs_id);
+        ai_reset(&G.vs_ai, G.vs_go.pcb, aid, G.vs_go.seed ^ G.vs_id);
         fprintf(stderr, "versus: AI driver enabled (%s, pcb %d)\n", ai_diff_name(aid), G.vs_go.pcb);
       }
       G.vs_prog_t = 0;
@@ -9480,6 +9480,15 @@ static void local_enter_map(void) {
   }
 }
 
+/* NPC Versus: the rivals' tunes after the player's, once that one is decided */
+static void npc_tunes(int base) {
+  unsigned rng = (unsigned)time(NULL) ^ 0x7F4A7C15u;
+  for (int p = 1; p < G.local_n; ++p) {
+    int mk, ci, col;
+    ai_pick_car(p, G.local_cpu_diff[p], G.local_ramp, base, &rng, NULL, &mk, &ci, &col, &G.local_power[p], &G.local_handling[p]);
+  }
+}
+
 static void local_enter_tune(void) {
   G.local_phase = 3;
   int any_human = 0;
@@ -9491,7 +9500,7 @@ static void local_enter_tune(void) {
     if (G.local_cpu[p]) {
       /* Compute difficulty-ranged & course-aware power/handling while keeping chosen car/color */
       int dmk, dci, dcol, pw, hd;
-      ai_pick_car(p, G.local_cpu_diff[p], G.local_ramp, !G.local_npc_mode, &rng, NULL, &dmk, &dci, &dcol, &pw, &hd);
+      ai_pick_car(p, G.local_cpu_diff[p], G.local_ramp, G.local_npc_mode ? 0 : -1, &rng, NULL, &dmk, &dci, &dcol, &pw, &hd);
       G.local_power[p] = pw;
       G.local_handling[p] = hd;
       /* Populate menu_state tune arrays so MENU_SETTING displays the CPU's exact Power/Handling bars & HP! */
@@ -9546,7 +9555,7 @@ static void local_race_start(void) {
     if (G.local_cpu[p]) {
       pw = G.local_power[p];
       hd = G.local_handling[p];
-      ai_reset(&G.local_ai[p], p, G.local_cpu_diff[p], G.local_ai_boost, seed + (unsigned)p * 97u);
+      ai_reset(&G.local_ai[p], p, G.local_cpu_diff[p], seed + (unsigned)p * 97u);
     } else {
       menu_tune(m, &pw, &hd);
       G.local_power[p] = pw;
@@ -9617,7 +9626,9 @@ static void local_race_start(void) {
     car_set_ten(0, 0, NULL, 0);
     car_set_rivals(NULL, 0);
     car_set_ta_traffic(0);
+    car_set_vs_traffic(1, 0); /* (not the last online game's rule) */
     car_set_timer_off(!G.menu.timer_on);
+    car_set_go_all_out(!G.local_ai_boost); /* (VERSUS BOOST: the arcade's own help for the car behind) */
     car_set_versus(p, others, no, G.local_ramp, (float)G.local_km, seed, &io);
     if (car_start(&G.local_car[p], G.local_course, G.local_cpu[p] ? 0 : G.local_menu[p].manual, &specs[p]) != 0) {
       fprintf(stderr, "local mp: slot %d failed to start course %d\n", p, G.local_course);
@@ -9792,6 +9803,11 @@ static void local_menu_frame(float dt, double frame_start) {
       int all_tuned = 1;
       for (int p = 0; p < G.local_n; ++p) all_tuned &= G.local_menu[p].vs.tuned != 0;
       if (all_tuned || G.local_menu[0].vs.tune_timer == 0) {
+        if (G.local_npc_mode) {
+          int pw, hd;
+          menu_tune(&G.local_menu[0], &pw, &hd);
+          npc_tunes(pw + hd);
+        }
         local_race_start();
         return;
       }
@@ -10050,7 +10066,7 @@ static void local_race_frame(float dt) {
           if (G.local_cpu[p]) {
             int mk, ci, col, pw, hd;
             G.local_cpu_diff[p] = ai_level(G.menu.local_ai_diff[p], &rng);
-            ai_pick_car(p, G.local_cpu_diff[p], -1, 1, &rng, &used, &mk, &ci, &col, &pw, &hd);
+            ai_pick_car(p, G.local_cpu_diff[p], -1, -1, &rng, &used, &mk, &ci, &col, &pw, &hd);
             G.local_menu[p].maker = mk; G.local_menu[p].car = ci; G.local_menu[p].color = col;
             G.local_menu[p].manual = 0;
             G.local_power[p] = pw; G.local_handling[p] = hd;
@@ -10228,7 +10244,7 @@ static void local_race_frame(float dt) {
         if (roads[q].valid && n_obs < CAR_AI_MAX_OBS) {
           obs[n_obs].odo = roads[q].odo;
           obs[n_obs].sx = roads[q].sx;
-          obs[n_obs].speed_mps = G.local_car[q].speed > 0.0f ? G.local_car[q].speed : 0.0f;
+          obs[n_obs].speed_mps = G.local_car[q].speed > 0.0f ? hypotf(G.local_car[q].speed, G.local_car[q].phys.lat) : 0.0f; /* (the way it goes: ai_step) */
           obs[n_obs].half_w_mm = 940.0f;
           obs[n_obs].len_mm = 4600.0f;
           obs[n_obs].kind = 1;
@@ -10257,8 +10273,13 @@ static void local_race_frame(float dt) {
         ai_slot *slot = fc_cpu ? &G.fc_ai : &G.local_ai[p];
         if (fc_cpu && G.fc_ai_diff != freecam_cpu_diff()) {
           G.fc_ai_diff = freecam_cpu_diff();
-          ai_reset(&G.fc_ai, 0, G.fc_ai_diff, G.local_ai_boost, (unsigned)time(NULL) ^ 0xFC0A1u);
+          ai_reset(&G.fc_ai, 0, G.fc_ai_diff, (unsigned)time(NULL) ^ 0xFC0A1u);
           G.fc_gas = 0.0f;
+        }
+        slot->behind_m = 0.0f;
+        for (int q = 0; G.local_ai_boost && q < G.local_n; ++q) { /* (the nearest player) */
+          const float m = G.local_car[p].race.remain - G.local_car[q].race.remain;
+          if (q != p && (!G.local_cpu[q] || (G.local_npc_mode && q == 0)) && (slot->behind_m == 0.0f || fabsf(m) < fabsf(slot->behind_m))) slot->behind_m = m;
         }
         ai_step(slot, &G.local_car[p], &roads[p], obs, n_obs, &in);
         if (fc_cpu) { /* (the gas eased, as in a race of one's own) */
@@ -10306,7 +10327,7 @@ static void local_race_frame(float dt) {
     if (getenv("MT3DX_AI_LOG") && G.race_frames > 0 && (bench_end || G.race_frames % 300 == 0)) {
       for (int p = 0; p < G.local_n; ++p)
         if (G.local_cpu[p] && G.local_ai[p].ticks > 0)
-          fprintf(stderr, "ai_bench t=%ds seat=%dP diff=%s style=%s avg=%.1f peak=%.1f cur=%.1f rem=%.0fm rank=%d barrier=%d hits=%d rivals=%d push=%.1f/%.1fs wall=%d esc=%d st=%.3f revs=%d pass=%d block=%d lean=%d touch=%d rbrake=%.1fs rough=%.2f wild=%.2f\n",
+          fprintf(stderr, "ai_bench t=%ds seat=%dP diff=%s style=%s avg=%.1f peak=%.1f cur=%.1f rem=%.0fm rank=%d barrier=%d hits=%d rivals=%d push=%.1f/%.1fs wall=%d esc=%d st=%.3f revs=%d pass=%d block=%d lean=%d touch=%d rbrake=%.1fs rough=%.2f wild=%.2f gas=%.1f tune=%d+%d\n",
                   G.race_frames / 60, p + 1, ai_diff_name(G.local_ai[p].diff), ai_style_name(&G.local_ai[p]),
                   (double)(G.local_ai[p].speed_sum / (float)G.local_ai[p].ticks) * 3.6,
                   (double)G.local_ai[p].speed_peak * 3.6,
@@ -10316,7 +10337,8 @@ static void local_race_frame(float dt) {
                   (double)G.local_ai[p].push_max / 60.0, (double)G.local_ai[p].push_total / 60.0, G.local_ai[p].wall_ticks, G.local_ai[p].escape_count,
                   (double)(G.local_ai[p].steer_abs_sum / (float)G.local_ai[p].ticks), G.local_ai[p].steer_revs,
                   G.local_ai[p].passes, G.local_ai[p].blocks, G.local_ai[p].leans, G.local_ai[p].touches, (double)G.local_ai[p].rival_brake / 60.0,
-                  (double)G.local_ai[p].rough, (double)G.local_ai[p].wild);
+                  (double)G.local_ai[p].rough, (double)G.local_ai[p].wild,
+                  100.0 * G.local_ai[p].gas_ticks / G.local_ai[p].ticks, G.local_power[p], G.local_handling[p]);
     }
     if (bench_end) exit(0);
     /* Local Match / NPC Versus race sound cues (countdown 3-2-1-GO, timer ticks, TIME EXTEND, route signs) */
@@ -10704,7 +10726,7 @@ static void local_test_check(void) {
     G.local_n = bench ? 4 : n;
     G.local_npc_mode = npc;
     G.local_full_1p = npc || !strcmp(mode, "watch");
-    G.local_ai_boost = bench ? 0 : 1;
+    G.local_ai_boost = getenv("MT3DX_BENCH_BOOST") ? atoi(getenv("MT3DX_BENCH_BOOST")) : !bench;
     unsigned rng = 0x12345678u;
     unsigned long long used = 0;
     int ramp = getenv("MT3DX_BENCH_RAMP") ? atoi(getenv("MT3DX_BENCH_RAMP")) : 0;
@@ -10714,8 +10736,10 @@ static void local_test_check(void) {
     G.local_zone = 0;
     int BDIFF[4] = { AI_EASY, AI_NORMAL, AI_HARD, AI_ACE };
     if (getenv("MT3DX_BENCH_LEVELS")) sscanf(getenv("MT3DX_BENCH_LEVELS"), "%d,%d,%d,%d", &BDIFF[0], &BDIFF[1], &BDIFF[2], &BDIFF[3]); /* 0 EASY .. 4 ACE */
+    int me = -1, base = 34; /* MT3DX_BENCH_ME=<level>[:<tune>]: NPC Versus with a CPU driver in the player's place, its tune (power + handling, 0 .. 34) */
+    if (npc && getenv("MT3DX_BENCH_ME")) sscanf(getenv("MT3DX_BENCH_ME"), "%d:%d", &me, &base), BDIFF[0] = me;
     for (int p = 0; p < G.local_n; ++p) {
-      G.local_cpu[p] = bench ? 1 : (p > 0 ? 1 : 0);
+      G.local_cpu[p] = bench || p > 0 || me >= 0;
       G.local_cpu_diff[p] = bench || getenv("MT3DX_BENCH_LEVELS") ? BDIFF[p] : AI_HARD;
       if (npc && p == 0) {
         G.local_menu[0] = G.menu;
@@ -10726,7 +10750,7 @@ static void local_test_check(void) {
       }
       if (G.local_cpu[p]) {
         int mk, ci, col, pw, hd;
-        ai_pick_car(p, G.local_cpu_diff[p], G.local_ramp, !npc, &rng, &used, &mk, &ci, &col, &pw, &hd);
+        ai_pick_car(p, npc && !p ? AI_HARD : G.local_cpu_diff[p], G.local_ramp, npc ? base : -1, &rng, &used, &mk, &ci, &col, &pw, &hd); /* (HARD: tuned as the player) */
         G.local_menu[p].maker = mk; G.local_menu[p].car = ci; G.local_menu[p].color = col;
         G.local_power[p] = pw; G.local_handling[p] = hd;
       } else if (!npc) {
@@ -10794,7 +10818,7 @@ static void bench_launch_scenario(int full_1p, int ramp) {
     G.local_cpu_diff[p] = BDIFF[p];
     menu_local_init_seat(&G.local_menu[p], p, 4);
     int mk, ci, col, pw, hd;
-    ai_pick_car(p, G.local_cpu_diff[p], G.local_ramp, 1, &rng, &used, &mk, &ci, &col, &pw, &hd);
+    ai_pick_car(p, G.local_cpu_diff[p], G.local_ramp, -1, &rng, &used, &mk, &ci, &col, &pw, &hd);
     G.local_menu[p].maker = mk; G.local_menu[p].car = ci; G.local_menu[p].color = col;
     G.local_power[p] = pw; G.local_handling[p] = hd;
   }
@@ -11377,7 +11401,7 @@ static void app_frame_body(float dt) {
       car_input ai_in;
       if (G.fc_ai_diff != freecam_cpu_diff()) {
         G.fc_ai_diff = freecam_cpu_diff();
-        ai_reset(&G.fc_ai, 0, G.fc_ai_diff, 0, (unsigned)time(NULL) ^ 0xFC0A1u);
+        ai_reset(&G.fc_ai, 0, G.fc_ai_diff, (unsigned)time(NULL) ^ 0xFC0A1u);
         G.fc_gas = 0.0f;
       }
       ai_drive(&G.fc_ai, &ai_in);
