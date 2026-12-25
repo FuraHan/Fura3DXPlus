@@ -94,7 +94,7 @@ static void shot_check(double t) {
   if (!s || !*s || t < atof(s)) return;
   char path[320];
   snprintf(path, sizeof path, "%s/shots", ROOT), mkdir(path, 0777);
-  snprintf(path, sizeof path, "%s/shots/shot_%03d.ppm", ROOT, atoi(s));
+  snprintf(path, sizeof path, "%s/shots/shot_%05.1f.ppm", ROOT, atof(s));
   s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL;
   int ok = shot_save(path);
   fprintf(stderr, "shot %s at %.1f s (screen %d)%s\n", path, t, app_screen(), ok ? "" : " FAILED");
@@ -161,8 +161,8 @@ static void stats(double t, double frame, double cpu) {
   if (frame > worst) worst = frame;
   if (t - from >= 5) {
 #ifdef FURA_PSP
-    extern uint32_t gu_wait;
-    fprintf(stderr, "ge wait %.1f ms a frame\n", gu_wait / 1e3 / n), gu_wait = 0;
+    extern uint32_t gu_wait, stream_missed, stream_waited;
+    fprintf(stderr, "ge wait %.1f ms a frame, map pieces in view not there yet %u, waited for %u\n", gu_wait / 1e3 / n, (unsigned)stream_missed, (unsigned)stream_waited), gu_wait = stream_missed = stream_waited = 0;
 #endif
     if (rc_heap_next - RC_HEAP_BASE) fprintf(stderr, "physics heap %u KB\n", (unsigned)(rc_heap_next - RC_HEAP_BASE) >> 10);
     fprintf(stderr, "[%6.1f] screen %d  frame %.1f ms (cpu %.1f, worst %.1f, uneven %d of %d)  draws %u  tris %u  tex %u KB  buf %u KB  main free %u KB\n", t, app_screen(), sum / n * 1e3, csum / n * 1e3, worst * 1e3, uneven, n,
@@ -203,9 +203,6 @@ int main(int argc, char **argv) {
   if (getenv("HOLD_KB")) for (int i = atoi(getenv("HOLD_KB")) / 256; i > 0; --i) malloc(256 << 10); /* (a test: a real PSP has less than PPSSPP) */
 #endif
   if (glc_create(PLAT_W, PLAT_H_)) { fprintf(stderr, "no video\n"); plat_exit(); return 1; }
-#ifdef FURA_PSP
-  rc_mem = calloc(1, RC_MEM_SIZE); /* (in one piece while there is one) */
-#endif
   fprintf(stderr, "video up, main free %u KB\n", (unsigned)(plat_mem_free() >> 10));
   glClearColor(0.1f, 0.2f, 0.5f, 1), glClear(GL_COLOR_BUFFER_BIT), glc_present();
 

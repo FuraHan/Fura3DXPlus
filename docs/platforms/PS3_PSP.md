@@ -1,6 +1,6 @@
 # PlayStation 3 and PSP ports
 
-**Status:** experimental (`v1.4.1`). Every mode was run by script in the RPCS3 and PPSSPP emulators. On a real PS3 `v1.4.1` starts and races, but the road and walls flicker between wrong textures; a fix is in the source, not yet confirmed on a console. On a real PSP it races, at about 5 to 10 fps in 10 outrun and 10 to 15 fps in Time Attack (2026-12-25). Use the folder version (Install): the `v1.4.1` ISO got too little memory from the firmware, with white boxes in the menus and a crash at the race. A faster way of drawing is in the source since, not yet measured on a console.
+**Status:** experimental (`v1.4.1`). Every mode was run by script in the RPCS3 and PPSSPP emulators. On a real PS3 `v1.4.1` starts and races, but the road and walls flicker between wrong textures; a fix is in the source, not yet confirmed on a console. On a real PSP it races, at about 5 to 10 fps in 10 outrun and 10 to 15 fps in Time Attack (2026-12-25). Use the folder version (Install): the `v1.4.1` ISO got too little memory from the firmware, with white boxes in the menus and a crash at the race. The source since is about three times as fast by estimate (about 30 fps on most courses), not yet run on a console.
 
 | | PS3 | PSP |
 |---|---|---|

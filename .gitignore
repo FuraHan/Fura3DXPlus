@@ -134,6 +134,10 @@ ADMIN-KEY*
 !/experimental/psp/pspshim.h
 !/experimental/psp/memtrace.c
 !/experimental/psp/prof.c
+!/experimental/psp/sample.c
+!/experimental/psp/rc*.[ch]
+!/experimental/psp/*.py
+!/experimental/psp/*.sh
 !/experimental/psp/patches/
 !/experimental/web/
 /experimental/web/*

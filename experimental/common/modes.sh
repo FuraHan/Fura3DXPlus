@@ -9,9 +9,9 @@ for t in "$@"; do
   case $n in
     story_win)  a=("MT3DX_SCRIPT=${M}${ST}0:@OK+;" MT3DX_STORY_KM=1 MT3DX_STORY_WIN=1 $DRIVE MT3DX_SHOT=32,45,60,72,85) Q=90;;
     story_lose) a=("MT3DX_SCRIPT=${M}${ST}0:@OK+;" MT3DX_STORY_KM=1 MT3DX_STORY_WIN=0 $DRIVE MT3DX_SHOT=32,45,60,72,85) Q=90;;
-    free)       a=("MT3DX_SCRIPT=${M}10:@DOWN;0:@OK+" $DRIVE MT3DX_KMLOG=1 MT3DX_SHOT=20,45,60,70);;
-    openroam)   a=("MT3DX_SCRIPT=${M}10:@UP;0:@OK+" $DRIVE MT3DX_KMLOG=1 MT3DX_SHOT=20,45,60,70);;
-    freeback)   a=("MT3DX_SCRIPT=${M}10:@DOWN;38:@BACK;10:@LEFT;10:@LEFT;10:@LEFT;0:@OK+" $DRIVE MT3DX_KMLOG=1 MT3DX_SHOT=20,45,60,70);; # (free drive left on its area select, then a race: its goal must not be free drive's 999 km)
+    free)       a=("MT3DX_SCRIPT=${M}10:@DOWN;10:@OK;0:@OK+" $DRIVE MT3DX_KMLOG=1 MT3DX_SHOT=20,45,60,70);;
+    openroam)   a=("MT3DX_SCRIPT=${M}10:@UP;10:@OK;0:@OK+" $DRIVE MT3DX_KMLOG=1 MT3DX_SHOT=20,45,60,70);;
+    freeback)   a=("MT3DX_SCRIPT=${M}10:@DOWN;10:@OK;38:@BACK;10:@LEFT;10:@LEFT;10:@LEFT;0:@OK+" $DRIVE MT3DX_KMLOG=1 MT3DX_SHOT=20,45,60,70);; # (free drive left on its area select, then a race: its goal must not be free drive's 999 km)
     ghost)      a=("MT3DX_SCRIPT=${M}${GH}0:@OK+" $DRIVE MT3DX_SHOT=32,45,60,72);;
     ten)        a=("MT3DX_SCRIPT=${M}${TE}0:@OK+" $DRIVE MT3DX_SHOT=32,45,60,72);;
     tenfast)    a=("MT3DX_SCRIPT=${M}${TE}0:@OK+" MT3DX_AUTODRIVE=1 WMMT_PILOT=1 MT3DX_SHOT=$(seq -s, 20 6 74));; # (flat out: rivals are beaten)

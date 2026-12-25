@@ -355,7 +355,7 @@ int glc_trace_n, glc_only;
 static int trace(GLenum mode, int n, uint32_t at) {
   static int init, want, lo, hi = 1 << 30, at_only = -1;
   if (!init) init = 1, want = getenv("GLC_TRACE") ? atoi(getenv("GLC_TRACE")) : 0;
-  if (glc_only != at_only && getenv("GLC_ONLY")) { /* (glc_only counts the screenshots; the first is whole) */
+  if (glc_only != at_only) { /* (glc_only counts the screenshots; the first is whole) */
     const char *s = getenv("GLC_ONLY");
     at_only = glc_only, lo = 0, hi = 1 << 30;
     for (int i = 1; i < at_only && s; ++i) s = strchr(s, ',') ? strchr(s, ',') + 1 : NULL;

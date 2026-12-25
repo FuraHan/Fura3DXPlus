@@ -22,7 +22,7 @@
 static uint8_t *SHOT; /* (from the start on, when there will be any: no such piece is left in a race; not to be freed) */
 #define TEX_MAX 256 /* the most a side keeps: the GE's own limit is 512 */
 static uint32_t *LIST; /* the frame's commands and the CPU's vertices; sent when full and at the frame's end */
-static int DRAWN;      /* which of the two buffers was finished last */
+static int DRAWN;      /* which of the three buffers is drawn into (the depth is behind them: 1.95 of the 2 MB) */
 
 /* ---- programs ---- */
 enum { SKIP, WORLD, LIT, SPRITE };
@@ -35,6 +35,7 @@ int be_program(glc_prog *p) {
   if (!b) return 0;
   int other = 0;
   for (int i = 0; i < p->n; ++i) {
+    p->u[i].be_v = 0; /* (a change of it is told: be_draw) */
     for (int k = 0; k < U_N; ++k) if (!strcmp(p->u[i].name, NAMES[k])) b->u[k] = p->u[i].v;
     other |= !strcmp(p->u[i].name, "uTexel") || !strcmp(p->u[i].name, "uStep") || !strcmp(p->u[i].name, "uDy");
     other |= p->u[i].type == -1 && !b->u[U_MVP];
@@ -76,10 +77,22 @@ static uint32_t level_bytes(const glc_tex *t, int l) {
   return ((uint32_t)(row(t, l) * h) * (uint32_t)bits(m) / 8 + 15) & ~15u;
 }
 static uint32_t level_at(const glc_tex *t, int l) { uint32_t n = 0; for (int i = 0; i < l; ++i) n += level_bytes(t, i); return n; }
+/* what the GE was last told, so a draw says only what is new (280 draws a frame, each told all of it: a third of the frame). -1: not known */
+static struct {
+  const glc_tex *t; /* &UNKNOWN: not known */
+  uint32_t rev;
+  int alpha, fog, lit, ortho, model, view, clip; /* model, view: 1: as recipe leaves them, 0: a packed batch's */
+  float fogv[2], mvp[16], light[22];
+} HAS;
+static const glc_tex UNKNOWN;
+static void forget(void) { HAS.t = &UNKNOWN, HAS.alpha = HAS.fog = HAS.lit = HAS.ortho = HAS.clip = -1, HAS.model = HAS.view = 0; }
 static uint32_t NOTHING[4]; /* a texture of a drawn picture: none is made here, and what shows it is not drawn */
+#define TOLD 192 /* behind a texture's pixels: what the GE is told of it, a list of its own (texture()) */
+#define TOLD_OF(t) ((uint32_t *)((uint8_t *)(t)->be.mem + (t)->be.size))
 uint32_t plat_mem_free(void);
 extern int glc_spare; /* render.c */
 void be_tex_alloc(glc_tex *t) {
+  HAS.t = &UNKNOWN;
   if (t->rt || t->cube || (t->w == SW && t->h == SH)) { t->be.mem = NOTHING; return; }
   int drop = 0, pot = !(t->w & (t->w - 1)) && !(t->h & (t->h - 1));
   while ((t->w > t->h ? t->w : t->h) >> drop > TEX_MAX && (!dxt(t) || pot)) ++drop;
@@ -87,8 +100,8 @@ void be_tex_alloc(glc_tex *t) {
   int lw = lg2((t->w + (1 << drop) - 1) >> drop), lh = lg2((t->h + (1 << drop) - 1) >> drop);
   t->be.pitch = (uint32_t)drop, t->be.aux = (uint32_t)(psm(t) | lw << 8 | lh << 12);
   uint32_t n = pot && t->min != GL_LINEAR && t->min != GL_NEAREST ? level_at(t, (lw > lh ? lw : lh) + 1) : level_bytes(t, 0);
-  t->be.mem = memalign(16, n), t->be.size = t->be.mem ? n : 0;
-  if (t->be.mem) memset(t->be.mem, 0, n);
+  t->be.mem = memalign(16, n + TOLD), t->be.size = t->be.mem ? n : 0;
+  if (t->be.mem) memset(t->be.mem, 0, n + TOLD);
 }
 /* A real GE draws while the CPU goes on (PPSSPP draws in step): what this frame has drawn is waited for before memory it may read is freed or written */
 static int BUSY; /* something was drawn since the GE was last waited for */
@@ -101,7 +114,7 @@ static void finish(void) {
 }
 static void kick(void) { finish(), start(); }
 static void settle(void) { if (BUSY) kick(); }
-void be_tex_free(glc_tex *t) { if (t->be.mem && t->be.mem != NOTHING) settle(); if (t->be.mem != NOTHING) free(t->be.mem); t->be.mem = NULL; }
+void be_tex_free(glc_tex *t) { HAS.t = &UNKNOWN; if (t->be.mem && t->be.mem != NOTHING) settle(); if (t->be.mem != NOTHING) free(t->be.mem); t->be.mem = NULL; }
 
 /* a pixel of GL's as the GE has it (red in the low bits) */
 static uint32_t pixel(const uint8_t *s, int x, GLenum fmt, GLenum type) {
@@ -152,9 +165,9 @@ static void put(glc_tex *t, int l, int drop, int x, int y, int w, int h, GLenum 
 }
 void be_tex_level(glc_tex *t, int face, int level, int w, int h, GLenum fmt, GLenum type, const void *px, uint32_t bytes) {
   int drop = (int)t->be.pitch, l = level - drop;
-  (void)face;
+  (void)face, HAS.t = &UNKNOWN;
   if (t->be.mem == NOTHING || (l > 0 && level_at(t, l) + level_bytes(t, l) > t->be.size)) return; /* (no room was made for its levels: be_tex_alloc) */
-  settle();
+  settle(), TOLD_OF(t)[0] = 0;
   if (dxt(t)) { /* the blocks' halves the other way round */
     if (l < 0) return;
     uint32_t *o = (uint32_t *)((uint8_t *)t->be.mem + level_at(t, l));
@@ -174,6 +187,7 @@ void be_tex_level(glc_tex *t, int face, int level, int w, int h, GLenum fmt, GLe
 }
 void be_tex_sub(glc_tex *t, int x, int y, int w, int h, GLenum fmt, GLenum type, const void *px) {
   if (dxt(t) || t->be.mem == NOTHING) return;
+  HAS.t = &UNKNOWN;
   settle();
   put(t, 0, (int)t->be.pitch, x, y, w, h, fmt, type, px);
   sceKernelDcacheWritebackRange(t->be.mem, t->be.size);
@@ -199,7 +213,7 @@ static void *room(uint32_t n) { /* memory in the list, for this draw */
     if (n + 8192 > LIST_BYTES) return NULL;
     kick();
   }
-  return sceGuGetMemory((int)n);
+  return n ? sceGuGetMemory((int)n) : NULL; /* (it tells the GE with a system call) */
 }
 
 static int blend_f(GLenum f, uint32_t *fix) {
@@ -250,10 +264,14 @@ static void flush_state(void) {
 static void texture(const glc_tex *t, float *su, float *sv) {
   *su = *sv = 1;
   if (!t || !t->be.mem) { sceGuDisable(GU_TEXTURE_2D); return; }
+  *su = (float)t->w / (float)(1 << ((t->be.aux >> 8 & 15) + t->be.pitch)), *sv = (float)t->h / (float)(1 << ((t->be.aux >> 12 & 15) + t->be.pitch));
+  sceGuEnable(GU_TEXTURE_2D);
+  uint32_t *told = TOLD_OF(t);
+  if (told[0] == t->rev + 1) { sceGuCallList(told + 1); return; }
+  const int from = sceGuCheckList();
   static uint32_t clut[2][256] __attribute__((aligned(16)));
   if (!clut[0][255]) { for (uint32_t i = 0; i < 256; ++i) clut[0][i] = 0xff000000u | i * 0x10101u, clut[1][i] = 0xffffffu | i << 24; sceKernelDcacheWritebackRange(clut, sizeof clut); }
   int m = t->be.aux & 255, lw = t->be.aux >> 8 & 15, lh = t->be.aux >> 12 & 15, drop = (int)t->be.pitch, have = t->levels - 1 - drop, mips = have > 0 && t->min != GL_LINEAR && t->min != GL_NEAREST ? have > 7 ? 7 : have : 0;
-  sceGuEnable(GU_TEXTURE_2D);
   if (m == GU_PSM_T8) sceGuClutMode(GU_PSM_8888, 0, 255, 0), sceGuClutLoad(32, clut[t->fmt == GL_ALPHA]);
   if (t->be.size == level_bytes(t, 0)) mips = 0;
   while (mips && (1 << lw >> mips < 1 || 1 << lh >> mips < 1)) --mips;
@@ -261,7 +279,11 @@ static void texture(const glc_tex *t, float *su, float *sv) {
   for (int l = 0; l <= mips; ++l) sceGuTexImage(l, 1 << lw >> l, 1 << lh >> l, row(t, l), (uint8_t *)t->be.mem + level_at(t, l));
   sceGuTexFilter(mips ? GU_LINEAR_MIPMAP_NEAREST : t->min == GL_NEAREST ? GU_NEAREST : GU_LINEAR, t->mag == GL_NEAREST ? GU_NEAREST : GU_LINEAR);
   sceGuTexWrap(t->ws == GL_REPEAT ? GU_REPEAT : GU_CLAMP, t->wt == GL_REPEAT ? GU_REPEAT : GU_CLAMP);
-  *su = (float)t->w / (float)(1 << (lw + drop)), *sv = (float)t->h / (float)(1 << (lh + drop));
+  const int n = (sceGuCheckList() - from) / 4;
+  if (n <= 0 || n > TOLD / 4 - 2) return;
+  memcpy(told + 1, (const uint32_t *)((uintptr_t)LIST | 0x40000000) + from / 4, (size_t)n * 4);
+  told[n + 1] = 0x0b000000, told[0] = t->rev + 1; /* (its end: back to the frame's list) */
+  sceKernelDcacheWritebackRange(told, TOLD);
 }
 
 /* the one matrix GL has, as the GE's view (axes as the eye has them: its fog wants the depth) and projection.
@@ -326,6 +348,18 @@ static vtx *gather(const prog *b, int lo, int hi, float *org) { /* org: what the
   if (!o) return NULL;
   org[0] = org[1] = org[2] = 0;
   if (b->kind != SPRITE && a[0].on) attr(&a[0], lo, org, 3);
+  if (b->u[U_PROJ] && a[0].on && a[0].type == GL_FLOAT && a[0].size == 2 && !a[0].buf && a[1].type == GL_FLOAT && !a[1].buf && (!a[2].on || (a[2].type == GL_UNSIGNED_BYTE && !a[2].buf))) { /* the HUD's */
+    const float *m = b->u[U_PROJ], none_uv[2] = { GLC.cur[1][0], GLC.cur[1][1] };
+    const uint32_t all = a[2].on ? 0 : rgba(mul ? mul : GLC.cur[2]);
+    if (!m[3] && !m[7] && m[15] == 1) {
+      for (int i = lo; i < hi; ++i, ++q) {
+        const float *p = (const float *)(a[0].ptr + i * a[0].stride), *t = a[1].on ? (const float *)(a[1].ptr + i * a[1].stride) : none_uv;
+        q->u = t[0], q->v = t[1], q->c = a[2].on ? *(const uint32_t *)(a[2].ptr + i * a[2].stride) : all;
+        q->x = m[0] * p[0] + m[4] * p[1] + m[12], q->y = m[1] * p[0] + m[5] * p[1] + m[13], q->z = 0;
+      }
+      return o;
+    }
+  }
   for (int i = lo; i < hi; ++i, ++q) {
     float p[4] = { 0, 0, 0, 1 }, uv[2] = { GLC.cur[1][0], GLC.cur[1][1] }, c[4] = { GLC.cur[2][0], GLC.cur[2][1], GLC.cur[2][2], GLC.cur[2][3] };
     if (a[0].on) attr(&a[0], i, p, 3);
@@ -348,48 +382,52 @@ static vtx *gather(const prog *b, int lo, int hi, float *org) { /* org: what the
 #define PACK_1 (32768 / 32767.0f)
 static int none; /* its texture is a drawn picture's */
 static float tex_su, tex_sv; /* the texture's part of its power of two sides */
-static void recipe(const prog *b) {
-  float su, sv;
-  int unit = 0;
-  for (int i = 0; i < GLC.prog->n; ++i) if (GLC.prog->u[i].v == b->u[U_TEX]) unit = (int)GLC.prog->u[i].v[0] & (GLC_UNITS - 1);
-  const glc_tex *t = b->flat ? NULL : glc_texture(GLC.tex[unit]);
+static const ScePspFMatrix4 ONE = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
+/* packed: be_draw sets the model matrix, the view's place and the texture's scale itself */
+static void recipe(const prog *b, int packed) {
+  const glc_tex *t = b->flat ? NULL : glc_texture(GLC.tex[b->u[U_TEX] ? (int)b->u[U_TEX][0] & (GLC_UNITS - 1) : 0]);
   none = t && t->be.mem == NOTHING;
-  texture(none ? NULL : t, &su, &sv);
-  static const ScePspFMatrix4 ONE = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
-  sceGuSetMatrix(GU_MODEL, &ONE);
-  tex_su = su, tex_sv = sv;
-  sceGuTexScale(su, sv);
-  const float *o = b->u[U_OFF];
-  sceGuTexOffset(o ? o[0] * su : 0, o ? o[1] * sv : 0);
-  float ref = b->u[U_REF] ? *b->u[U_REF] : b->u[U_CUT] ? *b->u[U_CUT] : 0.5f;
-  if (b->cutout) sceGuEnable(GU_ALPHA_TEST), sceGuAlphaFunc(b->fringe ? GU_LESS : GU_GEQUAL, (int)(ref * 255), 255);
-  else sceGuDisable(GU_ALPHA_TEST);
-  if (b->kind == SPRITE) { /* its colours: a plain factor, over 1 is lost */
-    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-    sceGuDisable(GU_FOG), sceGuDisable(GU_LIGHTING), sceGuDisable(GU_CLIP_PLANES), identity();
-    return;
+  if (none) t = NULL;
+  if (t != HAS.t || (t && t->rev != HAS.rev)) texture(t, &tex_su, &tex_sv), HAS.t = t, HAS.rev = t ? t->rev : 0;
+  if (!packed) {
+    if (!HAS.model) sceGuSetMatrix(GU_MODEL, &ONE), HAS.model = 1;
+    const float *o = b->u[U_OFF];
+    sceGuTexScale(tex_su, tex_sv), sceGuTexOffset(o ? o[0] * tex_su : 0, o ? o[1] * tex_sv : 0);
   }
-  sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
-  sceGuEnable(GU_CLIP_PLANES);
-  matrices(b->u[U_MVP]);
-  if (b->u[U_FOG] && b->u[U_FOGC] && b->prog == 0) sceGuEnable(GU_FOG), sceGuFog(b->u[U_FOG][1], b->u[U_FOG][0], rgb(b->u[U_FOGC], 1));
-  else sceGuDisable(GU_FOG);
-  if (b->kind == LIT) {
-    sceGuEnable(GU_LIGHTING), sceGuColorMaterial(b->prog == 2 ? 0 : GU_AMBIENT | GU_DIFFUSE);
-    if (b->prog == 2) sceGuMaterial(GU_AMBIENT | GU_DIFFUSE, ~0u);
-    sceGuAmbient(rgb(b->u[U_AMB], 1) | 0xff000000u);
-    for (int i = 0; i < 3; ++i) {
-      ScePspFVector3 d;
-      memcpy(&d, b->u[U_L0 + i], 12);
-      sceGuEnable(GU_LIGHT0 + i), sceGuLight(i, GU_DIRECTIONAL, GU_DIFFUSE, &d), sceGuLightColor(i, GU_DIFFUSE, rgb(b->u[U_D0 + i], 1)), sceGuLightColor(i, GU_AMBIENT, 0);
-    }
-  } else sceGuDisable(GU_LIGHTING);
+  const float ref = b->u[U_REF] ? *b->u[U_REF] : b->u[U_CUT] ? *b->u[U_CUT] : 0.5f;
+  const int alpha = b->cutout ? 1 | b->fringe << 1 | (int)(ref * 255) << 2 : 0;
+  if (alpha != HAS.alpha) {
+    HAS.alpha = alpha;
+    if (b->cutout) sceGuEnable(GU_ALPHA_TEST), sceGuAlphaFunc(b->fringe ? GU_LESS : GU_GEQUAL, (int)(ref * 255), 255);
+    else sceGuDisable(GU_ALPHA_TEST);
+  }
+  const int world = b->kind != SPRITE; /* (a sprite's colours: a plain factor, over 1 is lost) */
+  if (HAS.clip != world) HAS.clip = world, onoff(GU_CLIP_PLANES, world);
+  if (!world) { if (HAS.ortho != 1) identity(), HAS.ortho = 1; }
+  else if (HAS.ortho || memcmp(HAS.mvp, b->u[U_MVP], 64)) memcpy(HAS.mvp, b->u[U_MVP], 64), matrices(HAS.mvp), HAS.ortho = 0, HAS.view = 1;
+  else if (!packed && !HAS.view) from(O), HAS.view = 1;
+  if (world && b->u[U_FOG] && b->u[U_FOGC] && b->prog == 0) {
+    const float *f = b->u[U_FOG];
+    const int c = (int)rgb(b->u[U_FOGC], 1);
+    if (HAS.fog != c || HAS.fogv[0] != f[0] || HAS.fogv[1] != f[1]) sceGuEnable(GU_FOG), sceGuFog(f[1], f[0], (unsigned)c), HAS.fog = c, HAS.fogv[0] = f[0], HAS.fogv[1] = f[1];
+  } else if (HAS.fog != -2) sceGuDisable(GU_FOG), HAS.fog = -2;
+  if (b->kind != LIT) { if (HAS.lit) sceGuDisable(GU_LIGHTING), HAS.lit = 0; return; }
+  float l[22] = { (float)b->prog };
+  for (int i = 0; i < 3; ++i) memcpy(l + 1 + 3 * i, b->u[U_L0 + i], 12), memcpy(l + 10 + 3 * i, b->u[U_D0 + i], 12);
+  memcpy(l + 19, b->u[U_AMB], 12);
+  if (HAS.lit == 1 && !memcmp(l, HAS.light, sizeof l)) return;
+  HAS.lit = 1, memcpy(HAS.light, l, sizeof l);
+  sceGuEnable(GU_LIGHTING), sceGuColorMaterial(b->prog == 2 ? 0 : GU_AMBIENT | GU_DIFFUSE);
+  if (b->prog == 2) sceGuMaterial(GU_AMBIENT | GU_DIFFUSE, ~0u);
+  sceGuAmbient(rgb(b->u[U_AMB], 1) | 0xff000000u);
+  for (int i = 0; i < 3; ++i) {
+    ScePspFVector3 d;
+    memcpy(&d, b->u[U_L0 + i], 12);
+    sceGuEnable(GU_LIGHT0 + i), sceGuLight(i, GU_DIRECTIONAL, GU_DIFFUSE, &d), sceGuLightColor(i, GU_DIFFUSE, rgb(b->u[U_D0 + i], 1)), sceGuLightColor(i, GU_AMBIENT, 0);
+  }
 }
 
-static const glc_tex *unit_of(const float *u) {
-  for (int i = 0; u && i < GLC.prog->n; ++i) if (GLC.prog->u[i].v == u) return glc_texture(GLC.tex[(int)u[0] & (GLC_UNITS - 1)]);
-  return NULL;
-}
+static const glc_tex *unit_of(const float *u) { return u ? glc_texture(GLC.tex[(int)u[0] & (GLC_UNITS - 1)]) : NULL; }
 /* the paint's reflection, for a second draw of the same: car.cg's sphere map, its axes the eye's x and y in lights 2 and 3 */
 static int shine(const prog *b) {
   const float *m = b->u[U_MV];
@@ -408,7 +446,7 @@ static int shine(const prog *b) {
   sceGuAmbient(rgb(b->u[U_AMB], k) | 0xff000000u);
   sceGuEnable(GU_BLEND), sceGuBlendFunc(GU_ADD, GU_FIX, GU_FIX, 0xffffff, 0xffffff);
   sceGuDepthFunc(GU_LEQUAL), sceGuDepthMask(GU_TRUE), sceGuDisable(GU_FOG), sceGuDisable(GU_ALPHA_TEST);
-  GLC.dirty |= D_PROG | D_BLEND | D_DEPTH;
+  GLC.dirty |= D_PROG | D_BLEND | D_DEPTH, forget();
   return 1;
 }
 
@@ -429,14 +467,18 @@ static uint32_t color16(uint32_t c, int is4444) {
   if (is4444) return (c & 15) * 17 | (c >> 4 & 15) * 17 << 8 | (c >> 8 & 15) * 17 << 16 | (c >> 12) * 17u << 24;
   return (c & 31) * 255 / 31 | (c >> 5 & 63) * 255 / 63 << 8 | (c >> 11) * 255 / 31 << 16 | 0xff000000u;
 }
-typedef struct { vtx v; float d[5]; } cutv; /* d: how far inside each plane: the near one, the right, left, top and bottom edges */
+/* a corner of what is cut, as the vector unit takes it: a vtx, then how far inside each plane: the top edge; the near one, the right, left and bottom edges */
+typedef struct { vtx v; float d4, none; float d[4]; } __attribute__((aligned(16))) cutv;
+#define INSIDE(c, e) ((e) < 4 ? (c)->d[e] : (c)->d4)
 static void between(cutv *o, const cutv *a, const cutv *b, float t) {
-  const float *p = &a->v.u, *q = &b->v.u;
-  float *r = &o->v.u;
-  for (int i = 0; i < 6; ++i) if (i != 2) r[i] = p[i] + (q[i] - p[i]) * t; /* (2: the colour) */
-  o->v.c = 0;
-  for (int s = 0; s < 32; s += 8) { float x = (float)(a->v.c >> s & 255), y = (float)(b->v.c >> s & 255); o->v.c |= (uint32_t)(x + (y - x) * t + 0.5f) << s; }
-  for (int i = 0; i < 5; ++i) o->d[i] = a->d[i] + (b->d[i] - a->d[i]) * t;
+  __asm__ volatile(
+    "lv.q C400, 0(%1)\n lv.q C410, 16(%1)\n lv.q C420, 32(%1)\n lv.q C500, 0(%2)\n lv.q C510, 16(%2)\n lv.q C520, 32(%2)\n mtv %3, S430\n"
+    "vuc2ifs.s C600, S402\n vi2f.q C600, C600, 23\n vuc2ifs.s C610, S502\n vi2f.q C610, C610, 23\n" /* (the colours) */
+    "vsub.q C500, C500, C400\n vsub.q C510, C510, C410\n vsub.q C520, C520, C420\n vsub.q C610, C610, C600\n"
+    "vscl.q C500, C500, S430\n vscl.q C510, C510, S430\n vscl.q C520, C520, S430\n vscl.q C610, C610, S430\n"
+    "vadd.q C400, C400, C500\n vadd.q C410, C410, C510\n vadd.q C420, C420, C520\n vadd.q C600, C600, C610\n"
+    "vf2in.q C600, C600, 23\n vi2uc.q S402, C600\n sv.q C400, 0(%0)\n sv.q C410, 16(%0)\n sv.q C420, 32(%0)\n"
+    : : "r"(o), "r"(a), "r"(b), "r"(t) : "memory");
 }
 static int guard(const float *m, const float *k, const uint8_t *v, int strip, int count, int opaque) {
   enum { stride = 12 };
@@ -453,8 +495,6 @@ static int guard(const float *m, const float *k, const uint8_t *v, int strip, in
   float deep = fmaxf((fabsf(r[0][3]) + reach[0]) / gx, (fabsf(r[1][3]) + reach[1]) / gy);
   deep = fmaxf(deep, 40.0f); /* (4 m: beyond any near plane here) */
   if (w0 > deep || (int)k[12] != count) return 0;
-  static struct { int i; float w; } C[4]; /* the last corners seen (a strip's) */
-  for (int i = 0; i < 4; ++i) C[i].i = -1;
   const float wx = r[3][0], wy = r[3][1], wz = r[3][2], wo = r[3][3];
   n_keep = n_cut = n_run = 0;
   /* A triangle in view is within its longest edge e of a place |x| <= w: its corners have |x| <= w + nx e and a depth of w - nw e or more, inside
@@ -464,87 +504,142 @@ static int guard(const float *m, const float *k, const uint8_t *v, int strip, in
   const float edges = fmaxf((nx + gx * nw) / (gx - 1), (ny + gy * nw) / (gy - 1));
   const glc_part *part = (const glc_part *)(v + count * stride);
   const int step = strip ? 1 : 3, parts = ((strip ? count - 2 : count / 3) + GLC_PART - 1) / GLC_PART;
+  /* The vector unit's: what a packed place (1, x, y, z) is inside of, as numbers below 0 where it is not: cutv's five planes, the view's five, `deep`.
+   * M500, C600: the same of a part's four sides, its ball's middle and radius (x, y, z, r); C610, C620, C630: its furthest and nearest depth */
+#define ROW(a, X, b, W) { (a) * r[X][3] + (b) * wo, (a) * r[X][0] + (b) * wx, (a) * r[X][1] + (b) * wy, (a) * r[X][2] + (b) * wz }
+#define SIDE(a, X, n) { wx + (a) * r[X][0], wy + (a) * r[X][1], wz + (a) * r[X][2], 2 * (nw + n) }
+  float __attribute__((aligned(16))) plane[12][4] = { ROW(1, 2, 1, 3), ROW(-1, 0, gx, 3), ROW(1, 0, gx, 3), ROW(-1, 1, gy, 3),
+    ROW(1, 1, gy, 3), ROW(0, 0, 1, 3), ROW(-1, 0, 1, 3), ROW(1, 0, 1, 3), ROW(-1, 1, 1, 3), ROW(1, 1, 1, 3), ROW(0, 0, 1, 3) };
+  float __attribute__((aligned(16))) ball[8][4] = { SIDE(-1, 0, nx), SIDE(1, 0, nx), SIDE(-1, 1, ny), SIDE(1, 1, ny),
+    { wo - r[0][3], wo + r[0][3], wo - r[1][3], wo + r[1][3] }, { wx, wy, wz, 2 * nw }, { wx, wy, wz, -2 * nw }, { wo, wo } };
+  /* how far those first five planes reach into a ball of radius 1 */
+  const float __attribute__((aligned(16))) touch[8] = { 2 * (LEN(2) * k[11] + nw), 2 * (gx * nw + nx), 2 * (gx * nw + nx), 2 * (gy * nw + ny), 2 * (gy * nw + ny) };
+  enum { SIGNS = (int)0x80808080, OUT = SIGNS | 1 << 6, BEYOND = OUT | 1 << 14 | 1 << 22 | 1 << 30 | 1 << 5 | 1 << 13, NEAR = 1 << 21 };
+  __asm__ volatile(
+    "lv.q C100, 0(%0)\n lv.q C110, 16(%0)\n lv.q C120, 32(%0)\n lv.q C130, 48(%0)\n lv.q C200, 64(%0)\n lv.q C210, 80(%0)\n lv.q C220, 96(%0)\n lv.q C230, 112(%0)\n"
+    "lv.q C300, 128(%0)\n lv.q C310, 144(%0)\n vzero.q C330\n" : : "r"(plane), "m"(plane));
+  int again = 1; /* (`between` has taken the parts' registers) */
   for (int g = 0; g < parts; ++g, ++part) {
-    const float a = part->mid[0], b = part->mid[1], c = part->mid[2], R = part->r, W = wx * a + wy * b + wz * c + wo, hi = W + nw * R, lo = W - nw * R;
-    if (hi <= 0 || fabsf(r[0][0] * a + r[0][1] * b + r[0][2] * c + r[0][3]) - nx * R > hi || fabsf(r[1][0] * a + r[1][1] * b + r[1][2] * c + r[1][3]) - ny * R > hi) continue;
-    deep = fminf(most, fmaxf(40.0f, edges * (float)part->edge));
-    const int whole = lo > deep || opaque || n_keep + GLC_PART * 3 > KEEP_MAX;
+    if (again) again = 0, ({ __asm__ volatile("lv.q C500, 0(%0)\n lv.q C510, 16(%0)\n lv.q C520, 32(%0)\n lv.q C530, 48(%0)\n lv.q C600, 64(%0)\n lv.q C610, 80(%0)\n lv.q C620, 96(%0)\n lv.q C630, 112(%0)\n" : : "r"(ball), "m"(ball)); });
+    int off, hi;
+    float lo;
+    __asm__ volatile(
+      "lv.s S700, 0(%3)\n lv.s S701, 4(%3)\n vs2i.p C710, C700\n vi2f.q C710, C710, 16\n vtfm4.q C720, M500, C710\n vadd.q C720, C720, C600\n"
+      "vdot.q S730, C610, C710\n vdot.q S731, C620, C710\n vadd.p C730, C730, C630\n vi2c.q S732, C720\n mfv %0, S732\n mfv %1, S730\n mfv %2, S731\n"
+      : "=r"(off), "=r"(hi), "=r"(lo) : "r"(part), "m"(*part));
+    if (hi <= 0 || off & SIGNS) continue;
+    deep = edges * (float)part->edge;
+    if (deep < 40) deep = 40;
+    if (deep > most) deep = most;
+    int near = lo <= deep;
+    if (near) { /* wholly inside them: there is nothing to cut */
+      int a, b;
+      __asm__ volatile(
+        "lv.q C400, 0(%2)\n lv.s S410, 16(%2)\n vone.s S010\n vmov.t C011, C710\n vtfm4.q C020, M100, C010\n vdot.q S030, C200, C010\n"
+        "vscl.q C400, C400, S713\n vmul.s S410, S410, S713\n vsub.q C020, C020, C400\n vsub.s S030, S030, S410\n vi2c.q S000, C020\n mfv %0, S000\n mfv %1, S030\n"
+        : "=r"(a), "=r"(b) : "r"(touch), "m"(touch));
+      near = a & SIGNS || b < 0;
+    }
+    const int whole = !near || opaque || n_keep + GLC_PART * 3 > KEEP_MAX;
     if (whole) {
       if (n_run && (RUN[n_run - 1].at + RUN[n_run - 1].n == g || n_run == RUN_MAX)) RUN[n_run - 1].n = (uint16_t)(g + 1 - RUN[n_run - 1].at);
       else RUN[n_run].at = (uint16_t)g, RUN[n_run++].n = 1;
     }
-    if (lo > deep) continue;
-    for (int i = g * GLC_PART * step, end = i + GLC_PART * step; i < end && i + 2 < count; i += step) {
-      const int turn = strip & i, ip[3] = { i + turn, i + 1 - turn, i + 2 };
-      float w[3];
-      for (int j = 0; j < 3; ++j) {
-        const int n = ip[j], h = n & 3;
-        if (C[h].i != n) {
-          const int16_t *p = (const int16_t *)(v + n * stride + stride - 6);
-          C[h].i = n, C[h].w = wx * (float)p[0] + wy * (float)p[1] + wz * (float)p[2] + wo;
-        }
-        w[j] = C[h].w;
-      }
-      if (w[0] > deep && w[1] > deep && w[2] > deep) { good: if (!whole) KEEP[n_keep++] = (uint16_t)ip[0], KEEP[n_keep++] = (uint16_t)ip[1], KEEP[n_keep++] = (uint16_t)ip[2]; continue; }
-      if (w[0] <= 0 && w[1] <= 0 && w[2] <= 0) continue;
-      cutv a[2][9], *q = a[0], *o = a[1];
-      int n = 3, any = 0, all = ~0;
-      for (int j = 0; j < 3; ++j) {
-        const int16_t *p = (const int16_t *)(v + ip[j] * stride + stride - 6);
-        const float X = r[0][0] * p[0] + r[0][1] * p[1] + r[0][2] * p[2] + r[0][3], Y = r[1][0] * p[0] + r[1][1] * p[1] + r[1][2] * p[2] + r[1][3], Z = r[2][0] * p[0] + r[2][1] * p[1] + r[2][2] * p[2] + r[2][3], W = w[j];
-        q[j].d[0] = Z + W, q[j].d[1] = gx * W - X, q[j].d[2] = gx * W + X, q[j].d[3] = gy * W - Y, q[j].d[4] = gy * W + Y;
-        int c = 0;
-        for (int e = 0; e < 5; ++e) c |= (q[j].d[e] < 0) << e;
-        any |= c, all &= c | (X > W) << 5 | (X < -W) << 6 | (Y > W) << 7 | (Y < -W) << 8;
-      }
-      if (all) continue; /* (wholly beyond one edge) */
-      if (!any) goto good;
+    if (!near) continue;
+    /* each corner of the part once: its signs, 12 in a word */
+    static int S[GLC_PART * 3];
+    const int i0 = g * GLC_PART * step, most_v = strip ? GLC_PART + 2 : GLC_PART * 3, nv = count - i0 < most_v ? count - i0 : most_v;
+    plane[10][0] = wo - deep;
+    __asm__ volatile("lv.q C320, 160(%0)\n" : : "r"(plane), "m"(plane));
+    const uint8_t *at = v + i0 * stride;
+    for (int i = 0; i < nv; ++i, at += stride) {
+      int a, b, c;
+      __asm__ volatile( /* (colour and x, y and z: 1, x, y, z) */
+        "lv.s S000, 4(%3)\n lv.s S001, 8(%3)\n vs2i.p C010, C000\n vi2f.q C010, C010, 16\n vone.s S010\n"
+        "vtfm4.q C020, M100, C010\n vtfm4.q C030, M200, C010\n vi2c.q S000, C020\n vi2c.q S001, C030\n vtfm4.q C020, M300, C010\n vi2c.q S002, C020\n"
+        "mfv %0, S000\n mfv %1, S001\n mfv %2, S002\n" : "=r"(a), "=r"(b), "=r"(c) : "r"(at), "m"(*(const uint8_t(*)[stride])at));
+      S[i] = (a & SIGNS) | (int)((unsigned)(b & SIGNS) >> 1) | (int)((unsigned)(c & SIGNS) >> 2);
+    }
+    for (int i = 0; i + 2 < nv; i += step) {
+      const int any = S[i] | S[i + 1] | S[i + 2];
+      if (S[i] & S[i + 1] & S[i + 2] & BEYOND) continue; /* (wholly beyond one edge) */
+      const int turn = strip & i, ip[3] = { i0 + i + turn, i0 + i + 1 - turn, i0 + i + 2 };
+      if (!(any & OUT) || !(any & NEAR)) { if (!whole) KEEP[n_keep++] = (uint16_t)ip[0], KEEP[n_keep++] = (uint16_t)ip[1], KEEP[n_keep++] = (uint16_t)ip[2]; continue; }
+      static cutv pool[3 + 2 * 5];
+      cutv *a[2][9], **q = a[0], **o = a[1];
+      int n = 3, used = 3;
       for (int j = 0; j < 3; ++j) {
         const uint8_t *b = v + ip[j] * stride;
         const int16_t *t = (const int16_t *)b, *p = (const int16_t *)(b + stride - 6);
-        q[j].v = (vtx){ (float)t[0] * s * k[6] + k[8], (float)t[1] * s * k[7] + k[9], color16((uint16_t)t[2], k[10] != 0), (float)p[0] * s * k[0], (float)p[1] * s * k[1], (float)p[2] * s * k[2] };
+        cutv *z = q[j] = &pool[j];
+        z->v = (vtx){ (float)t[0] * s * k[6] + k[8], (float)t[1] * s * k[7] + k[9], color16((uint16_t)t[2], k[10] != 0), (float)p[0] * s * k[0], (float)p[1] * s * k[1], (float)p[2] * s * k[2] };
+        __asm__ volatile(
+          "lv.s S000, 4(%1)\n lv.s S001, 8(%1)\n vs2i.p C010, C000\n vi2f.q C010, C010, 16\n vone.s S010\n vtfm4.q C020, M100, C010\n vdot.q S000, C200, C010\n sv.q C020, 32(%0)\n sv.s S000, 24(%0)\n"
+          : : "r"(z), "r"(b) : "memory");
       }
+      static const int BIT[5] = { 1 << 7, 1 << 15, 1 << 23, 1 << 31, 1 << 6 };
       for (int e = 0; e < 5 && n; ++e) {
-        if (!(any >> e & 1)) continue;
+        if (!(any & BIT[e])) continue;
         int c = 0;
         for (int j = 0; j < n; ++j) {
-          const cutv *x = &q[j], *y = &q[j + 1 < n ? j + 1 : 0];
-          if (x->d[e] >= 0) o[c++] = *x;
-          if ((x->d[e] >= 0) != (y->d[e] >= 0)) between(&o[c++], x, y, x->d[e] / (x->d[e] - y->d[e]));
+          cutv *x = q[j], *y = q[j + 1 < n ? j + 1 : 0];
+          const float dx = INSIDE(x, e), dy = INSIDE(y, e);
+          if (dx >= 0) o[c++] = x;
+          if ((dx >= 0) != (dy >= 0)) between(&pool[used], x, y, dx / (dx - dy)), o[c++] = &pool[used++], again = 1;
         }
-        cutv *z = q; q = o, o = z, n = c;
+        cutv **z = q; q = o, o = z, n = c;
       }
-      for (int j = 2; j < n && n_cut + 3 <= CUT_MAX; ++j) CUT[n_cut++] = q[0].v, CUT[n_cut++] = q[j - 1].v, CUT[n_cut++] = q[j].v;
+      for (int j = 2; j < n && n_cut + 3 <= CUT_MAX; ++j) CUT[n_cut++] = q[0]->v, CUT[n_cut++] = q[j - 1]->v, CUT[n_cut++] = q[j]->v;
     }
   }
   return 1;
 }
 
+/* wpk_draw: is all of a packed batch out of view? (the test guard starts with, before anything is set for it) */
+int glc_out(const float *m, const float *k) {
+  float at[4], reach[4];
+  for (int c = 0; c < 4; ++c) {
+    at[c] = m[12 + c], reach[c] = 0;
+    for (int i = 0; i < 3; ++i) at[c] += m[4 * i + c] * k[3 + i], reach[c] += fabsf(m[4 * i + c] * k[i]);
+  }
+  const float w = at[3] + reach[3];
+  return w <= 0 || fabsf(at[0]) - reach[0] > w || fabsf(at[1]) - reach[1] > w;
+}
+/* sceGuDrawArray tells the GE of each draw with a system call: here only one of 8 is, the rest wait in the list for it */
+static void draw(int p, int form, int n, const void *idx, const void *v) {
+  static int turn;
+  if (!(++turn & 7)) { sceGuDrawArray(p, form, n, idx, v); return; }
+  sceGuSendCommandi(18, form);
+  if (idx) sceGuSendCommandi(16, (int)((uintptr_t)idx >> 8 & 0xf0000)), sceGuSendCommandi(2, (int)((uintptr_t)idx & 0xffffff));
+  sceGuSendCommandi(16, (int)((uintptr_t)v >> 8 & 0xf0000)), sceGuSendCommandi(1, (int)((uintptr_t)v & 0xffffff));
+  sceGuSendCommandi(4, p << 16 | n);
+}
 static int prim(GLenum m) { static const uint8_t P[7] = { GU_POINTS, GU_LINES, GU_LINE_STRIP, GU_LINE_STRIP, GU_TRIANGLES, GU_TRIANGLE_STRIP, GU_TRIANGLE_FAN }; return P[m > 6 ? 4 : m]; }
 void be_draw(GLenum mode, int first, int count, const uint16_t *idx, glc_buf *ebo, uint32_t idx_off) {
   const prog *b = GLC.prog->be;
-  if (b->kind == SKIP || GLC.fb) return;
-  room(0);
-  BUSY = 1;
-  if (GLC.dirty & (D_ALL & ~(D_PROG | D_TEX | D_ATTR))) flush_state();
-  if (GLC.dirty & (D_PROG | D_TEX) || GLC.prog->vdirty || GLC.prog->fdirty) recipe(b), GLC.prog->vdirty = GLC.prog->fdirty = 0;
-  GLC.dirty = 0;
-  if (none) { glc_pack = NULL, glc_soft = 0; return; }
-  const uint16_t *ip = idx ? idx : ebo ? (const uint16_t *)((const uint8_t *)ebo->mem + idx_off) : NULL;
-  const glc_attr *a = &GLC.vao->a[0];
-  glc_buf *v = a->buf ? glc_buffer(a->buf) : NULL;
-  int type = GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D;
   const float *k = glc_pack;
   const int soft = glc_soft && b->cutout && !GLC.blend;
   glc_pack = NULL, glc_soft = 0;
-  if (k && v && v->mem) {
-    const uint8_t *at = (const uint8_t *)v->mem + first * a->stride;
-    const int cut = b->kind == WORLD && k[12] ? guard(b->u[U_MVP], k, at, mode == GL_TRIANGLE_STRIP, count, !GLC.blend && !soft) : 0;
-    if (cut < 0) return;
-    if (soft) sceGuEnable(GU_BLEND), sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0), sceGuAlphaFunc(GU_GEQUAL, 16, 255), GLC.dirty |= D_BLEND | D_PROG;
+  if (b->kind == SKIP || GLC.fb) return;
+  const glc_attr *a = &GLC.vao->a[0];
+  glc_buf *v = a->buf ? glc_buffer(a->buf) : NULL;
+  if (!v || !v->mem) k = NULL;
+  const uint8_t *at = k ? (const uint8_t *)v->mem + first * a->stride : NULL;
+  const int cut = k && b->kind == WORLD && k[12] ? guard(b->u[U_MVP], k, at, mode == GL_TRIANGLE_STRIP, count, !GLC.blend && !soft) : 0;
+  if (cut < 0) return;
+  room(0);
+  BUSY = 1;
+  if (GLC.dirty & (D_ALL & ~(D_PROG | D_TEX | D_ATTR))) flush_state();
+  if (!k || GLC.dirty & (D_PROG | D_TEX) || GLC.prog->vdirty || GLC.prog->fdirty) recipe(b, k != NULL), GLC.prog->vdirty = GLC.prog->fdirty = 0;
+  GLC.dirty = 0;
+  if (none) return;
+  const uint16_t *ip = idx ? idx : ebo ? (const uint16_t *)((const uint8_t *)ebo->mem + idx_off) : NULL;
+  int type = GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF | GU_TRANSFORM_3D;
+  if (k) {
+    if (soft) sceGuEnable(GU_BLEND), sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0), sceGuAlphaFunc(GU_GEQUAL, 16, 255), GLC.dirty |= D_BLEND | D_PROG, HAS.alpha = -1;
     ScePspFMatrix4 M = { { k[0] * PACK_1, 0, 0, 0 }, { 0, k[1] * PACK_1, 0, 0 }, { 0, 0, k[2] * PACK_1, 0 }, { 0, 0, 0, 1 } };
     const float *o = b->u[U_OFF];
-    sceGuSetMatrix(GU_MODEL, &M), from(k + 3);
+    sceGuSetMatrix(GU_MODEL, &M), from(k + 3), HAS.model = HAS.view = 0;
     sceGuTexScale(k[6] * PACK_1 * tex_su, k[7] * PACK_1 * tex_sv);
     sceGuTexOffset((k[8] + (o ? o[0] : 0)) * tex_su, (k[9] + (o ? o[1] : 0)) * tex_sv);
     const int form = GU_TEXTURE_16BIT | (k[10] ? GU_COLOR_4444 : GU_COLOR_5650) | (a->stride == 16 ? GU_NORMAL_8BIT : 0) | GU_VERTEX_16BIT | GU_TRANSFORM_3D;
@@ -552,24 +647,21 @@ void be_draw(GLenum mode, int first, int count, const uint16_t *idx, glc_buf *eb
       const int strip = mode == GL_TRIANGLE_STRIP, step = strip ? 1 : 3;
       for (int i = 0; i < n_run; ++i) {
         const int from = RUN[i].at * GLC_PART * step, n = RUN[i].n * GLC_PART * step + 2 * strip;
-        room(0), sceGuDrawArray(prim(mode), form, n < count - from ? n : count - from, NULL, at + from * a->stride);
+        room(0), draw(prim(mode), form, n < count - from ? n : count - from, NULL, at + from * a->stride);
       }
       if (!n_keep && !n_cut) return;
       const uint32_t kb = (uint32_t)(n_keep * 2 + 3) & ~3u;
       uint8_t *l = room(kb + (uint32_t)n_cut * sizeof(vtx)); /* (in one piece: a second one may start the list again) */
       if (!l) return;
       memcpy(l, KEEP, (size_t)n_keep * 2), memcpy(l + kb, CUT, (size_t)n_cut * sizeof(vtx));
-      GLC.dirty |= D_PROG;
-      if (n_keep) sceGuDrawArray(GU_TRIANGLES, form | GU_INDEX_16BIT, n_keep, l, at);
+      if (n_keep) draw(GU_TRIANGLES, form | GU_INDEX_16BIT, n_keep, l, at);
       if (!n_cut) return;
-      static const ScePspFMatrix4 ONE = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
       sceGuSetMatrix(GU_MODEL, &ONE), sceGuTexScale(tex_su, tex_sv), sceGuTexOffset(o ? o[0] * tex_su : 0, o ? o[1] * tex_sv : 0);
-      sceGuDrawArray(GU_TRIANGLES, type, n_cut, NULL, l + kb);
+      draw(GU_TRIANGLES, type, n_cut, NULL, l + kb);
       return;
     }
-    sceGuDrawArray(prim(mode), form, count, NULL, at);
-    if (b->kind == LIT && b->prog == 1 && shine(b)) sceGuDrawArray(prim(mode), form, count, NULL, at), sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 1);
-    GLC.dirty |= D_PROG; /* (the next may not be packed) */
+    draw(prim(mode), form, count, NULL, at);
+    if (b->kind == LIT && b->prog == 1 && shine(b)) draw(prim(mode), form, count, NULL, at), sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 1);
     return;
   }
   if (v && v->mem && ebo && a->on && a->size == 3 && a->stride == 24 && a[1].buf == a->buf && a[2].buf == a->buf && (b->kind != SPRITE || b->u[U_PROJ])) {
@@ -582,8 +674,8 @@ void be_draw(GLenum mode, int first, int count, const uint16_t *idx, glc_buf *eb
       }
       sceKernelDcacheWritebackRange(v->mem, v->size);
     }
-    if (b->kind == SPRITE) matrices(b->u[U_PROJ]), sceGuEnable(GU_CLIP_PLANES), GLC.dirty |= D_PROG;
-    sceGuDrawArray(prim(mode), type | GU_INDEX_16BIT, count, ip, (const uint8_t *)v->mem + (uintptr_t)a->ptr);
+    if (b->kind == SPRITE) matrices(b->u[U_PROJ]), sceGuEnable(GU_CLIP_PLANES), GLC.dirty |= D_PROG, HAS.ortho = HAS.clip = -1;
+    draw(prim(mode), type | GU_INDEX_16BIT, count, ip, (const uint8_t *)v->mem + (uintptr_t)a->ptr);
     return;
   }
   int lo = first, hi = first + count;
@@ -591,12 +683,12 @@ void be_draw(GLenum mode, int first, int count, const uint16_t *idx, glc_buf *eb
   float org[3];
   vtx *q = gather(b, lo, hi, org);
   if (!q) return;
-  if (b->kind != SPRITE) from(org), GLC.dirty |= D_PROG;
-  if (!ip) { sceGuDrawArray(prim(mode), type, count, NULL, q); return; }
+  if (b->kind != SPRITE) from(org), HAS.view = 0;
+  if (!ip) { draw(prim(mode), type, count, NULL, q); return; }
   uint16_t *n = room((uint32_t)(count * 2 + 3) & ~3u);
   if (!n) return;
   for (int i = 0; i < count; ++i) n[i] = (uint16_t)(ip[i] - lo);
-  sceGuDrawArray(prim(mode), type | GU_INDEX_16BIT, count, n, q);
+  draw(prim(mode), type | GU_INDEX_16BIT, count, n, q);
 }
 void be_clear(GLbitfield m) {
   if (GLC.fb) return;
@@ -613,18 +705,19 @@ void be_finish(void) {}
 int glc_create(int w, int h) {
   (void)w, (void)h;
   if (getenv("MT3DX_SHOT")) SHOT = malloc(SW * SH * 4);
-  LIST = memalign(16, LIST_BYTES);
+  LIST = memalign(64, LIST_BYTES); /* (whole lines of the cache: a neighbour's, written back late, would land on it) */
   if (!LIST) return -1;
   sceKernelDcacheWritebackInvalidateRange(LIST, LIST_BYTES); /* (written past the cache from here on: no old line may land on it) */
   sceGuInit();
   start();
-  sceGuDrawBuffer(GU_PSM_8888, (void *)0, 512), sceGuDispBuffer(SW, SH, (void *)FB_BYTES, 512), sceGuDepthBuffer((void *)(FB_BYTES * 2), 512);
+  sceGuDrawBuffer(GU_PSM_8888, (void *)0, 512), sceGuDispBuffer(SW, SH, (void *)FB_BYTES, 512), sceGuDepthBuffer((void *)(FB_BYTES * 3), 512);
   sceGuDepthRange(0, 65535), sceGuEnable(GU_SCISSOR_TEST), sceGuShadeModel(GU_SMOOTH);
   ScePspFMatrix4 I = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } };
   sceGuSetMatrix(GU_MODEL, &I), sceGuSetMatrix(GU_TEXTURE, &I);
   sceGuFinish(), sceGuSync(GU_SYNC_FINISH, GU_SYNC_WHAT_DONE);
   sceGuDisplay(GU_TRUE);
   start();
+  sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA), forget();
   GLC.view[2] = SW, GLC.view[3] = SH, GLC.dirty = D_ALL;
   return 0;
 }
@@ -639,19 +732,21 @@ void glc_present(void) {
   quick = work < 16600 ? quick + 1 : quick > 8 ? quick - 8 : 0;
   if (!half && __builtin_popcount(late) >= 7) half = 1, quick = 0;
   else if (half && quick >= 90) half = 0, late = 0;
-  do sceDisplayWaitVblankStart(); while (half && sceDisplayGetVcount() - shown < 2);
+  /* Three buffers: this one is shown from the next refresh on, and the next is drawn meanwhile into the one that was shown before the last. Only when
+   * that refresh has not come yet (the last one is still waiting for it) must it be waited for: with two each frame waited, some 8 ms */
+  while (sceDisplayGetVcount() - shown < (half ? 2u : 1u)) sceDisplayWaitVblankStart();
+  sceDisplaySetFrameBuf((uint8_t *)sceGeEdramGetAddr() + DRAWN * FB_BYTES, 512, PSP_DISPLAY_PIXEL_FORMAT_8888, PSP_DISPLAY_SETBUF_NEXTFRAME);
   shown = sceDisplayGetVcount(), since = sceKernelGetSystemTimeLow();
-  DRAWN = sceGuSwapBuffers() ? 0 : 1; /* (it says which one is drawn into next) */
+  DRAWN = (DRAWN + 1) % 3;
   start();
-  GLC.dirty = D_ALL;
+  sceGuDrawBuffer(GU_PSM_8888, (void *)(DRAWN * FB_BYTES), 512);
+  GLC.dirty = D_ALL, forget();
 }
 void *glc_shot(int *w, int *h) { /* (sceDmac: PPSSPP hands the GPU's picture back for it) */
   static uint8_t t[512 * 4 * 16] __attribute__((aligned(64)));
   uint8_t *p = SHOT;
-  void *shown;
-  int bw, f;
+  const uint8_t *shown = (uint8_t *)sceGeEdramGetAddr() + (DRAWN + 2) % 3 * FB_BYTES; /* (the last one finished) */
   *w = SW, *h = SH;
-  sceDisplayGetFrameBuf(&shown, &bw, &f, PSP_DISPLAY_SETBUF_IMMEDIATE);
   for (int y = 0; p && y < SH; ++y) {
     if (!(y & 15)) sceKernelDcacheWritebackInvalidateRange(t, sizeof t), sceDmacMemcpy(t, (const void *)(((uintptr_t)shown | 0x40000000) + (uintptr_t)y * 2048), sizeof t);
     memcpy(p + (SH - 1 - y) * SW * 4, t + (y & 15) * 2048, SW * 4);

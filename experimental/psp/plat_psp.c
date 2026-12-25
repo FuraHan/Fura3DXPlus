@@ -51,6 +51,8 @@ static void check_memory(void) {
     if (QUIT || d.Buttons & PSP_CTRL_CIRCLE) sceKernelExitGame();
   }
 }
+/* each thread for itself: they start with traps on, and PPSSPP has none. The arcade code divides by zero and counts on the result */
+void plat_fpu(void) { pspFpuSetEnable(0), pspFpuSetFS(1); }
 int plat_init(const char *self, char *root, char *data, int cap) {
   if (self && !strncmp(self, "disc0:", 6)) { /* (the ISO, read-only: the saves go to a folder of their own) */
     snprintf(root, (size_t)cap, "ms0:/Fura3DXPlus"), mkdir(root, 0777);
@@ -66,8 +68,7 @@ int plat_init(const char *self, char *root, char *data, int cap) {
   SceUID t = sceKernelCreateThread("callbacks", callbacks, 0x11, 0x1000, 0, NULL);
   if (t >= 0) sceKernelStartThread(t, 0, NULL);
   scePowerSetClockFrequency(333, 333, 166);
-  pspFpuSetEnable(0); /* no traps: the arcade code divides by zero and counts on the result */
-  pspFpuSetFS(1);
+  plat_fpu();
   sceCtrlSetSamplingCycle(0), sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
   check_memory();
   return 0;
@@ -109,14 +110,16 @@ void plat_pad(int port, uint8_t *h, float *ax) {
 static void (*MIX)(short *, int);
 static int audio_thread(SceSize n, void *a) {
   (void)n, (void)a;
+  plat_fpu();
   enum { N = 1024 };
   static short b[2][N * 2] __attribute__((aligned(64)));
   int ch = sceAudioChReserve(PSP_AUDIO_NEXT_CHANNEL, N, PSP_AUDIO_FORMAT_STEREO);
   if (ch < 0) return 0;
   for (int k = 0;; k ^= 1) MIX(b[k], N), sceAudioOutputPannedBlocking(ch, PSP_AUDIO_VOLUME_MAX, PSP_AUDIO_VOLUME_MAX, b[k]);
 }
+SceUID sample_audio; /* (sample.c) */
 int plat_audio(void (*mix)(short *, int)) {
   MIX = mix;
-  SceUID t = sceKernelCreateThread("audio", audio_thread, 0x12, 0x10000, PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU, NULL);
+  SceUID t = sample_audio = sceKernelCreateThread("audio", audio_thread, 0x12, 0x10000, PSP_THREAD_ATTR_USER | PSP_THREAD_ATTR_VFPU, NULL);
   return t < 0 || sceKernelStartThread(t, 0, NULL) < 0 ? -1 : 0;
 }

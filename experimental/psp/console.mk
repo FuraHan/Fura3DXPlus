@@ -4,8 +4,8 @@ K = $(PSPDEV)/psp/sdk
 G = $(HOME)/.config/ppsspp/PSP/GAME/Fura3DXPlus
 CC = psp-gcc
 OPT = -O2
-ARCH = -G0 -Umips -Wno-incompatible-pointer-types -fsigned-char -DFURA_PSP -D_PSP_FW_VERSION=600 -Icommon/inc -include psp/pspshim.h -I$(PSPDEV)/psp/include -I$(K)/include
-PO = $(B)/gugl.o $(B)/plat_psp.o
+ARCH = -G0 -Umips -Wno-incompatible-pointer-types -fsigned-char -DFURA_PSP -D_PSP_FW_VERSION=600 -Icommon/inc -include psp/pspshim.h -Ipsp -I$(PSPDEV)/psp/include -I$(K)/include
+PO = $(B)/gugl.o $(B)/plat_psp.o $(B)/rcfast_mem.o
 ifdef MEMTRACE # (then rm psp/build/main.o to turn it off again)
 PO += $(B)/memtrace.o
 DEFS += -DMEMTRACE
@@ -16,19 +16,25 @@ PO += $(B)/prof.o
 DEFS += -DPROF
 WRAP += $(foreach f,__muldf3 __adddf3 __subdf3 __divdf3 sin cos tan atan atan2 pow sqrt exp log floor fmod acos asin __extendsfdf2 __truncdfsf2 car_update wpk_draw hud_draw be_draw snd_mix bgm_mix render_shadows glc_present,-Wl,--wrap=$(f))
 endif
+ifdef SAMPLE # (with PROF=1 and a folder of its own, B=psp/build-sample: psp/sample.c)
+PO += $(B)/sample.o
+DEFS += -DSAMPLE
+$(filter-out %/phys_rc.o %/rcfast_mem.o %/sound.o %/bgm_ogg.o %/main.o %/plat_psp.o %/prof.o %/sample.o %/rc_runtime.o,$(SRC:%=$(B)/%.o) $(PO)) $(B)/glcore.o: ARCH += -finstrument-functions -finstrument-functions-exclude-function-list=bake,job_,wpk_pack,wpk_part,read_at,z_read,nearest # (the loader thread's)
+endif
 all: $(B)/EBOOT.PBP
 $(B)/phys_rc.o: $(S)/phys/phys_rc.c
 	$(CC) $(CFLAGS) -O1 -g0 -c $< -o $@
 $(B)/rc_runtime.o: $(S)/phys/rc_runtime.c
 	$(CC) $(CFLAGS) -c $< -o $@
-$(S)/phys/phys_rc.c: ../src/phys/phys_rc.c
-	cp -p $< $@
+$(S)/phys/phys_rc.c: ../src/phys/phys_rc.c psp/rcfast.py
+	$(PYTHON) psp/rcfast.py $< $@ 2>&1 | grep -v "fell off end" # (the same results in a third of the code: psp/rctest.sh)
+$(B)/phys_rc.o: psp/rcfast.h
 $(B)/PARAM.SFO: psp/console.mk
 	mksfoex -d MEMSIZE=1 'Fura3DXPlus Micro' $@
 $(B)/ICON0.PNG: common/icon.py
 	$(PYTHON) $< 144 80 $@ MICRO
 $(B)/EBOOT.PBP: $(O) $(B)/PARAM.SFO $(B)/ICON0.PNG
-	$(CC) -o $(B)/game.elf $(WRAP) $(O) -Wl,--wrap=rename -Wl,--gc-sections -Wl,-Map,$(B)/game.map -specs=$(K)/lib/prxspecs -Wl,-q,-T$(K)/lib/linkfile.prx -Wl,-zmax-page-size=128 -L$(PSPDEV)/psp/lib -L$(K)/lib $(K)/lib/prxexports.o -lpspdebug -lpspgu -lpspge -lpspdisplay -lpspctrl -lpspaudio -lpsppower -lpspfpu -lpspdmac -lpsprtc -lm
+	$(CC) -o $(B)/game.elf $(WRAP) $(O) -Wl,--wrap=rename -Wl,--gc-sections -Wl,-Map,$(B)/game.map -specs=$(K)/lib/prxspecs -Wl,-q,-T$(K)/lib/linkfile.prx -Wl,-zmax-page-size=128 -L$(PSPDEV)/psp/lib -L$(K)/lib $(K)/lib/prxexports.o -lpspdebug -lpspgu -lpspge -lpspdisplay -lpspctrl -lpspaudio -lpspmp3 -lpsputility -lpsppower -lpspfpu -lpspdmac -lpsprtc -lm
 	psp-fixup-imports $(B)/game.elf
 	psp-prxgen $(B)/game.elf $(B)/game.prx
 	pack-pbp $@ $(B)/PARAM.SFO $(B)/ICON0.PNG NULL NULL NULL NULL $(B)/game.prx NULL

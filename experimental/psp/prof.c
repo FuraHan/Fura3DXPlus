@@ -23,10 +23,21 @@ P(SHADOW, void, render_shadows, (const wpk_scene *const *s, const mat4 *m, int k
 P(PRESENT, void, glc_present, (void), ())
 void prof_doubles(uint32_t f);
 void prof_frame(int last) {
+  static uint32_t was[PARTS], long_us[PARTS], long_n[PARTS], n_was[PARTS], since, longest; /* the longest frame's parts: what a stop was */
+  const uint32_t t = now(), took = since ? t - since : 0;
+  if (took > longest) { longest = took; for (int i = 0; i < PARTS; ++i) long_us[i] = us[i] - was[i], long_n[i] = n[i] - n_was[i]; }
+  memcpy(was, us, sizeof was), memcpy(n_was, n, sizeof n_was), since = t;
   ++frames;
   if (!last) return;
+  fprintf(stderr, "longest %.1f ms:", longest / 1e3);
+  for (int i = 0; i < PARTS; ++i) fprintf(stderr, "  %s %.1f (%u)", NAME[i], long_us[i] / 1e3, (unsigned)long_n[i]);
+  fprintf(stderr, "\n"), longest = 0, memset(was, 0, sizeof was), memset(n_was, 0, sizeof n_was);
   fprintf(stderr, "prof (ms a frame, calls):");
   for (int i = 0; i < PARTS; ++i) fprintf(stderr, "  %s %.1f (%.1f)", NAME[i], us[i] / 1000.0 / frames, (double)n[i] / frames), us[i] = n[i] = 0;
+#ifdef SAMPLE
+  void sample_out(uint32_t);
+  sample_out(frames);
+#endif
   prof_doubles(frames);
   extern uint32_t gu_gathered;
   fprintf(stderr, "  gathered %.0f vertices\n", (double)gu_gathered / frames), frames = 0, gu_gathered = 0;

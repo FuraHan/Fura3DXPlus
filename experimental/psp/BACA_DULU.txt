@@ -2,16 +2,18 @@ FURA3DXPLUS MICRO UNTUK PSP
 ===========================
 
 Versi ini masih percobaan. Di emulator PPSSPP semuanya sudah jalan. Di PSP Go
-asli versi sebelumnya bisa balapan, tetapi lambat (sekitar 5 sampai 15 fps).
-Versi ini menggambar dengan cara yang lebih cepat, tetapi belum dicoba di PSP
-asli. Kalau ada masalah, lihat bagian "Kalau ada masalah" di bawah.
+asli versi sebelumnya bisa balapan, tetapi lambat (sekitar 10 fps). Versi ini
+jauh lebih cepat: menurut hitungan di emulator sekitar 30 fps di kebanyakan
+jalur, tetapi belum dicoba di PSP asli. Papan panah dan tembok yang muncul
+melintang di jalan juga sudah diperbaiki. Kalau ada masalah, lihat bagian
+"Kalau ada masalah" di bawah.
 
 
 YANG DIBUTUHKAN
 - PSP-2000, PSP-3000, PSP Go, atau PSP Street (E1000).
   PSP-1000 TIDAK BISA: memorinya tidak cukup.
 - Custom firmware (CFW), misalnya ARK-4 atau PRO.
-- Ruang kosong sekitar 1 GB di memory stick (PSP Go: boleh di memori internal).
+- Ruang kosong sekitar 1,1 GB di memory stick (PSP Go: boleh di memori internal).
 
 
 CARA PASANG
@@ -27,7 +29,7 @@ CARA PASANG
    dan jalankan Fura3DXPlus Micro.
 
 Sudah punya versi lama? Hapus dulu EBOOT.PBP dan folder data yang lama, lalu
-ekstrak zip ini. Jangan hapus folder save.
+ekstrak zip ini. (Data-nya juga baru: EBOOT dan data harus dari zip yang sama.) Jangan hapus folder save.
 
 Setelah dibuka, layar biru muncul beberapa detik. Itu normal, tunggu saja.
 

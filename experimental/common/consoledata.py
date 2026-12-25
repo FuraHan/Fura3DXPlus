@@ -2,7 +2,7 @@
 """The converted data folder made into a console's: consoledata.py ps3|psp [--check] [--only REGEX]
 
   ps3  big-endian, the textures full size as DXT (from output/data)
-  psp  little-endian as it is, the textures at most 256 a side as DXT, no reflections (their cubes and normals)
+  psp  little-endian as it is, the textures at most 256 a side as DXT, no reflections (their cubes and normals), the songs as MP3 too
 
 Reads output/data (ps3: menu.bin and meters.bin from output/mini/data: the same pictures, zlib-packed; psp: all of it from
 output/mini/data, so no buildings and no night maps: the day's under the night sky), writes <console>/data.
@@ -447,8 +447,16 @@ def vpk(d, rel):
     return b"".join(out + [w4(d, at, 2 * np_), d[at + 8 * np_:]])
 
 
+def mp3(d, rel):
+    """a song for the PSP's own MP3 decoder: no tags, then "FURA" and its samples (bgm_ogg.c), so it can turn without a gap"""
+    pcm = subprocess.run(["ffmpeg", "-v", "error", "-i", "-", "-f", "s16le", "-ac", "2", "-ar", "44100", "-"], input=d, stdout=subprocess.PIPE, check=True).stdout
+    b = subprocess.run(["ffmpeg", "-v", "error", "-f", "s16le", "-ac", "2", "-ar", "44100", "-i", "-", "-c:a", "libmp3lame", "-b:a", "96k", "-write_xing", "0", "-id3v2_version", "0", "-f", "mp3", "-"], input=pcm, stdout=subprocess.PIPE, check=True).stdout
+    return b + b"FURA" + struct.pack("<I", len(pcm) // 4)
+
+
 def kind(rel):
     if rel.endswith(".wpk"): return wpk
+    if rel.endswith(".mp3"): return mp3
     if CONSOLE == "psp": return psp_menu if rel in ("menu.bin", "menu_extra.bin") else None
     if rel in ("menu.bin", "menu_extra.bin"): return menu
     if rel == "meters.bin": return meters
@@ -465,6 +473,7 @@ SPLIT = ['split/%s%s.wpk' % (c, n) for c in CITIES for n in ('', '_night')]  # (
 
 def source(rel):
     if rel in SPLIT: rel = rel[6:]
+    if rel.endswith(".mp3"): return os.path.join(R, "output/data", rel[:-3] + "ogg")
     m = os.path.join(R, "output/mini/data", rel)
     return m if CONSOLE == "psp" or rel in ("menu.bin", "menu_extra.bin", "meters.bin") and os.path.exists(m) else os.path.join(R, "output/data", rel)
 
@@ -502,6 +511,9 @@ def main():
     src, out = os.path.join(R, "output/data"), os.path.join(E, o.console, "data")
     rels = sorted(os.path.relpath(os.path.join(b, f), src) for b, _, fs in os.walk(src) for f in fs)
     if CONSOLE == "ps3": rels += SPLIT
+    if CONSOLE == "psp":  # (without them the game plays the Oggs, slower)
+        if "libmp3lame" in subprocess.run(["ffmpeg", "-v", "error", "-encoders"], stdout=subprocess.PIPE, text=True).stdout: rels += [r[:-3] + "mp3" for r in rels if re.match(r"sound/bgm/.*\.ogg$", r)]
+        else: print("this ffmpeg makes no MP3s: the music will cost the PSP's game a sixth of its time")
     rels = [r for r in rels if not SKIP.match(r) and os.path.exists(source(r))]
     if not o.only:  # what an earlier run made and the source has not any more
         for b, _, fs in os.walk(out):
