@@ -68,6 +68,7 @@ __pycache__/
 /.super3dx/
 
 # what the setup makes next to the sources: the finished games hold the game's data, so they must never be committed
+# (/Fura3DXPlus-*/ also covers the PS3, PSP and web ports, cloned into this root: repositories of their own)
 /Super3DXPlus-*/
 /Super3DXPlus-*.old/
 /Super3DXPlus-*.apk
@@ -97,56 +98,5 @@ ADMIN-KEY*
 /HANDOVER.md
 /docs/fura/SESSION_LOG.md
 
-# experiments are local only, but for the PS3 / PSP ports' (docs/platforms/PS3_PSP.md) and the web version's (experimental/web/README.md) own sources: named one by one, the rest there is game data and builds
-/experimental/*
-!/experimental/README.md
-!/experimental/Makefile
-!/experimental/common/
-/experimental/common/*
-!/experimental/common/*.[ch]
-!/experimental/common/*.py
-!/experimental/common/*.sh
-/experimental/common/ps3self.sh
-!/experimental/common/inc/
-!/experimental/common/loopinc/
-!/experimental/ps3/
-/experimental/ps3/*
-!/experimental/ps3/BACA_DULU.txt
-!/experimental/ps3/console.mk
-!/experimental/ps3/rsxgl.c
-!/experimental/ps3/plat_ps3.c
-!/experimental/ps3/shaders.S
-!/experimental/ps3/blit.?cg
-!/experimental/ps3/glsl2cg.py
-!/experimental/ps3/mkpatched.py
-!/experimental/ps3/sfb.py
-!/experimental/ps3/rpcs3.sh
-!/experimental/ps3/inc/
-!/experimental/ps3/patches/
-!/experimental/ps3/shaders/
-/experimental/ps3/shaders/*
-!/experimental/ps3/shaders/shaders.bin
-!/experimental/psp/
-/experimental/psp/*
-!/experimental/psp/BACA_DULU.txt
-!/experimental/psp/console.mk
-!/experimental/psp/gugl.c
-!/experimental/psp/plat_psp.c
-!/experimental/psp/pspshim.h
-!/experimental/psp/memtrace.c
-!/experimental/psp/prof.c
-!/experimental/psp/sample.c
-!/experimental/psp/rc*.[ch]
-!/experimental/psp/*.py
-!/experimental/psp/*.sh
-!/experimental/psp/patches/
-!/experimental/web/
-/experimental/web/*
-!/experimental/web/Makefile
-!/experimental/web/README.md
-!/experimental/web/index.html
-!/experimental/web/*.c
-!/experimental/web/*.js
-!/experimental/web/*.mjs
-!/experimental/web/*.py
-!/experimental/web/*.sh
+# experiments are local only
+/experimental/

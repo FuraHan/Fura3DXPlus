@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified cross-platform setup & builder for Fura3DXPlus (Linux / Windows / macOS / Nintendo Switch / Android; PS3 / PSP on Linux).
+"""Unified cross-platform setup & builder for Fura3DXPlus (Linux / Windows / macOS / Nintendo Switch / Android).
 
 Produces ONE shared converted game data folder (`output/data/`) and per-platform binaries
 (`output/linux/`, `output/windows/`, `output/macos/`, `output/switch/Fura3DXPlus/`, `output/android/`)
@@ -14,7 +14,7 @@ Direct CLI usage:
     python3 setup.py --mode data [ARCADE_DUMP] [--gemballa JP_DUMP|none] [--full] [--no-media]
     python3 setup.py --mode build --platforms linux,switch,android [--embed|--no-embed] [-O -O2] [-j 8] [-y]
     python3 setup.py --mode both [ARCADE_DUMP] --platforms linux,switch,android [--gemballa JP_DUMP|none]
-    python3 setup.py --mode build --edition mini|micro --platforms android,ps3,psp    (PS3: Mini, Micro; PSP: Micro)
+    python3 setup.py --mode build --edition mini|micro --platforms android
     python3 setup.py --mode tools [--platforms windows,switch,android] [-y]
 """
 import argparse
@@ -64,11 +64,6 @@ def available_platforms():
     if hp == "windows":
         return ["windows", "switch", "android"]
     return ["macos", "switch", "android"]
-
-
-def small_platforms(lite=False):
-    """what Mini (lite: Micro) is built for: the PS3 / PSP ports have no other edition, and build on Linux only"""
-    return ["android"] + ((["ps3", "psp"] if lite else ["ps3"]) if host_platform() == "linux" else [])
 
 
 def data_status():
@@ -239,14 +234,6 @@ def ensure_platform_tools(targets, auto_yes=False):
                 if not jdk:
                     say("[android] Missing JDK (javac + keytool) — set JAVA_HOME or install OpenJDK 17+.")
                 ok = False
-        elif t in ("ps3", "psp"):
-            missing = B.console_missing(t) if hp == "linux" else ["a Linux host"]
-            if missing:
-                say("[%s] Missing: %s" % (t, ", ".join(missing)))
-                say("  How to install them: docs/platforms/PS3_PSP.md, Build.")
-                ok = False
-            else:
-                say("[%s] Toolchain + ISO tool: found" % t)
     return ok
 
 
@@ -354,13 +341,10 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
 
     mini = mini_args is not None  # Mini / Micro: mini_args are tools/mini.py's options
     ed = ("Micro" if lite else "Mini") if mini else "Lite" if lite else "Full"
-    allowed = small_platforms(lite) if mini else ["linux", "windows", "macos", "switch", "android"]
+    allowed = ["android"] if mini else ["linux", "windows", "macos", "switch", "android"]
     wrong = [t for t in targets if t not in allowed]
     if wrong:
-        say("\n[ERROR] %s is not built for %s here (it is for: %s). PS3: Mini or Micro, PSP: Micro, both on Linux." % (ed, ", ".join(wrong), ", ".join(allowed)))
-        return 1
-    if "psp" in targets and mini_args[mini_args.index("--scenery") + 1] != "none":
-        say("\n[ERROR] The PSP has no memory for city buildings: use --scenery none.")
+        say("\n[ERROR] %s is not built for %s here (it is for: %s)." % (ed, ", ".join(wrong), ", ".join(allowed)))
         return 1
     say("\n--- Step: Build Platform Outputs [%s] (%s) ---" % (ed, ", ".join(targets)))
     total_steps = len(targets) + 1
@@ -382,8 +366,6 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
             B.switch_build(icon_arg, lite=lite)
         elif t == "android":
             B.android_build(embed=embed, icon_arg=icon_arg, novk=novk, lite=lite, abi=abi, mini=mini)
-        elif t in ("ps3", "psp"):
-            B.console_build(t, lite=lite, jobs=jobs)
         else:
             B.build_exe(t, None, opt, jobs, lite=lite)
             B.package(t, lite=lite)
@@ -402,10 +384,6 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
             for ab in (("arm64", "armv7") if abi == "all" else (abi,)):
                 nm = bin_base + ("" if ab == "arm64" else "-" + ab)
                 say("  android     : %s" % os.path.join(base_out, "android", (nm + ".apk") if embed else (nm + "-noembed.apk")))
-        elif t in ("ps3", "psp"):
-            say("  %-11s : %s  (holds the game's data: do not share it)" % (t, os.path.join(base_out, t, bin_base + ".iso")))
-            if t == "psp":
-                say("                for a real PSP: %s.zip, not the ISO" % bin_base)
         else:
             say("  %-11s : %s" % (t, os.path.join(base_out, t)))
     say("============================================================")
@@ -532,7 +510,7 @@ def interactive_main(args):
 
 def parse_platforms_arg(raw, avail=None):
     avail = avail or available_platforms()
-    valid = ("linux", "windows", "macos", "switch", "android", "ps3", "psp")
+    valid = ("linux", "windows", "macos", "switch", "android")
     if not raw or raw.lower() == "host":
         return [host_platform()]
     if raw.lower() == "all":
@@ -576,7 +554,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("arcade", nargs="?", help="Optional path to WMMT 3DX+ arcade dump folder (with main and data/)")
     ap.add_argument("--mode", choices=["data", "build", "both", "tools"], help="Non-interactive action mode")
-    ap.add_argument("--edition", choices=["full", "lite", "mini", "micro"], default="full", help="Edition to build: full (all features), lite (100%% vanilla Super3DX+ + platform/net fixes), mini / micro (Android, PS3, PSP: full / lite with smaller data)")
+    ap.add_argument("--edition", choices=["full", "lite", "mini", "micro"], default="full", help="Edition to build: full (all features), lite (100%% vanilla Super3DX+ + platform/net fixes), mini / micro (Android: full / lite with smaller data)")
     ap.add_argument("--scenery", choices=["none", "half", "full"], default="none", help="Mini / Micro: city scenery, none = no buildings (tools/mini.py)")
     ap.add_argument("--cars", choices=["half", "full"], default="half", help="Mini / Micro: car and wheel textures")
     ap.add_argument("--roads", choices=["half", "full"], default="half", help="Mini / Micro: road, wall and 32-bit city textures at half size")
@@ -585,7 +563,7 @@ def main():
     ap.add_argument("--ghosts", type=int, default=20, help="Mini / Micro: Ghost Battle starters kept per area (0: all)")
     ap.add_argument("--bgm-kbps", type=int, default=64, help="Mini / Micro: music bitrate (0: as it is)")
     ap.add_argument("--lite", action="store_true", help="Alias for --edition lite")
-    ap.add_argument("--platforms", default="host", help="Comma-separated targets: host, linux, windows, macos, switch, android, all; mini / micro: android, ps3, psp (micro only), all")
+    ap.add_argument("--platforms", default="host", help="Comma-separated targets: host, linux, windows, macos, switch, android, all; mini / micro: android")
     ap.add_argument("--embed", action="store_true", help="Android: embed output/data/ inside standalone APK (default)")
     ap.add_argument("--no-embed", action="store_true", help="Android: lightweight APK without embedded data (push via adb)")
     ap.add_argument("--novk", action="store_true", help="Android: OpenGL ES (3, or 2 on older GPUs) instead of Vulkan")
@@ -605,7 +583,7 @@ def main():
                      "--movies" if args.movies else "--no-movies", "--night" if args.night else "--no-night"]
         if args.platforms == "host":
             args.platforms = "android"
-    avail = small_platforms(is_lite) if mini_args else None
+    avail = ["android"] if mini_args else None
 
     try:
         if not args.mode:

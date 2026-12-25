@@ -27,9 +27,8 @@ How each Fura3DXPlus feature works, written so that other Super3DX+ forks can po
 | [`SWITCH.md`](platforms/SWITCH.md) | Nintendo Switch 1: build, install, controls, custom icon, and the fixes Horizon OS needs (`clkrst`, `nxport.h`, `--wrap`) |
 | [`DEKO3D_SWITCH.md`](platforms/DEKO3D_SWITCH.md) | The Switch `deko3d` renderer (`dkgl`): precompiled shaders, graphics memory, measurements on a real console |
 | [`ANDROID.md`](platforms/ANDROID.md) | The Android APK (Vulkan or OpenGL ES, data inside or separate), tabletop split-screen, touch controls and `TOUCH GAS: AUTO`, 4 gamepads |
-| [`PS3_PSP.md`](platforms/PS3_PSP.md) | PlayStation 3 and PSP (experimental): what works, build, install |
 
-The web version has its guide beside its source: [`experimental/web/README.md`](../experimental/web/README.md).
+The PlayStation 3, PSP and browser versions have repositories of their own, guides included: [Fura3DXPlus-PS3](https://github.com/FuraHan/Fura3DXPlus-PS3), [Fura3DXPlus-PSP](https://github.com/FuraHan/Fura3DXPlus-PSP), [Fura3DXPlus-Web](https://github.com/FuraHan/Fura3DXPlus-Web).
 
 ## Development (`dev/` and `fura/`)
 

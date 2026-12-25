@@ -1,1 +1,0 @@
-void main(float2 uv : TEXCOORD0, uniform sampler2D t : TEXUNIT0, out float4 c : COLOR) { c = float4(tex2D(t, uv).rgb, 1); }

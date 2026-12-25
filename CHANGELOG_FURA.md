@@ -24,6 +24,10 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **The start rolls:** once the area is decided, the names of its starts flick past and stop on the one you race from.
 - **Fixed:** in NPC Versus' full-screen menus taps did nothing, so the course could not be chosen by touch or mouse.
 
+### PlayStation 3, PSP and web have their own repositories
+- [Fura3DXPlus-PS3](https://github.com/FuraHan/Fura3DXPlus-PS3), [Fura3DXPlus-PSP](https://github.com/FuraHan/Fura3DXPlus-PSP) and [Fura3DXPlus-Web](https://github.com/FuraHan/Fura3DXPlus-Web), with their source, guides and tests. Clone one into the root of this repository to build it.
+- The Setup GUI and `setup.py` no longer build PS3 and PSP. Mini and Micro are for Android.
+
 ### PSP (experimental)
 - **Faster:** about 30 frames a second on most courses, about 26 in the busiest parts of the Wangan and Yokohane lines (it was about 10). Measured in an emulator slowed down to a PSP Go's speed, not on a console yet.
 - **No more stops** of half a second while the road ahead loads.
@@ -82,14 +86,14 @@ Everything in [`CHANGELOG.md`](CHANGELOG.md) under 1.3.2, in Full and Lite. Vers
 
 ### Web version (experimental, sources only, added after the `v1.4.2` tag)
 - **The Full edition in a browser**, on a PC or a phone: every offline mode, from your own data, kept on the device.
-- **Versus** for 2 to 4 players of the same web host. How to build, host and connect: [`experimental/web/README.md`](experimental/web/README.md).
+- **Versus** for 2 to 4 players of the same web host. How to build, host and connect: [Fura3DXPlus-Web](https://github.com/FuraHan/Fura3DXPlus-Web).
 
 ---
 
 ## v1.4.1 (2026-12-24)
 
 ### PlayStation 3 and PSP ports (experimental)
-- **PS3:** Micro and Mini. **PSP:** Micro (64 MB models). As an ISO or a program, built from your own data: [`docs/platforms/PS3_PSP.md`](docs/platforms/PS3_PSP.md).
+- **PS3:** Micro and Mini. **PSP:** Micro (64 MB models). As an ISO or a program, built from your own data: [Fura3DXPlus-PS3](https://github.com/FuraHan/Fura3DXPlus-PS3), [Fura3DXPlus-PSP](https://github.com/FuraHan/Fura3DXPlus-PSP).
 - **Tested in RPCS3 and PPSSPP only**, not on a real console. No LAN or online.
 - Other platforms: the same game as `v1.4.0`.
 

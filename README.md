@@ -17,8 +17,8 @@ An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, ma
 | Linux, Windows, macOS | OpenGL / GLES2 | Keyboard, several gamepads, or a wheel with force feedback |
 | Nintendo Switch 1 | `deko3d` (Mesa as a fallback build) | 60 FPS alone and in 4-player split-screen, HD Rumble for each player |
 | Android | Vulkan (OpenGL ES as a fallback) | One APK with the game data inside, touch controls, up to 4 gamepads. A separate APK covers 32-bit phones and TV boxes |
-| PlayStation 3, PSP (experimental) | RSX / GU | Micro and Mini on PS3, Micro on PSP, from your own data. On a real PSP a race runs at 5 to 15 fps; PS3 waits for a test on a console: [`PS3_PSP.md`](docs/platforms/PS3_PSP.md) |
-| Web browser (experimental) | WebGL 2 | Full, on a PC or a phone, from your own data kept on the device; versus for 2 to 4 players of the same host: [`experimental/web/`](experimental/web/README.md) |
+| PlayStation 3, PSP (experimental) | RSX / GU | Micro and Mini on PS3, Micro on PSP, from your own data. On a real PSP a race runs at 5 to 15 fps; PS3 waits for a test on a console: [Fura3DXPlus-PS3](https://github.com/FuraHan/Fura3DXPlus-PS3), [Fura3DXPlus-PSP](https://github.com/FuraHan/Fura3DXPlus-PSP) |
+| Web browser (experimental) | WebGL 2 | Full, on a PC or a phone, from your own data kept on the device; versus for 2 to 4 players of the same host: [Fura3DXPlus-Web](https://github.com/FuraHan/Fura3DXPlus-Web) |
 
 ## Features
 

@@ -55,7 +55,6 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 
 ## Still to test
 
-- [ ] PS3 on a real console.
 - [ ] `v1.4.2`: W1-W9 in [`TESTING.md`](../TESTING.md) on Switch and Android.
 - [ ] `v1.5.0`: AI1-AI14 and SP1-SP8 in [`TESTING.md`](../TESTING.md), also on Switch and Android.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
@@ -79,8 +78,8 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | `v1.3.4` | Super3DX+ 1.3.0: hosting online without an open port | [`CROSSPLATFORM_NET.md`](../features/CROSSPLATFORM_NET.md) §7 |
 | `v1.3.5` | DLC Kit; a live minimap, sky and fog for tracks | [`DLC_KIT.md`](../features/DLC_KIT.md) |
 | `v1.4.0` | Mini and Micro (data 3.2 GB to 507 MB), a small APK with a data zip | [`EDITIONS.md`](../features/EDITIONS.md) |
-| `v1.4.1` | PS3 (Micro, Mini) and PSP (Micro), experimental. The PSP races on a real console, at 5 to 15 fps | [`PS3_PSP.md`](../platforms/PS3_PSP.md) |
-| `v1.4.2` | Super3DX+ 1.3.2; first fixes from real PS3 and PSP consoles; the web version, experimental. Its versus works over LAN | [`experimental/web/`](../../experimental/web/README.md) |
+| `v1.4.1` | PS3 (Micro, Mini) and PSP (Micro), experimental. The PSP races on a real console, at 5 to 15 fps | [Fura3DXPlus-PS3](https://github.com/FuraHan/Fura3DXPlus-PS3), [Fura3DXPlus-PSP](https://github.com/FuraHan/Fura3DXPlus-PSP) |
+| `v1.4.2` | Super3DX+ 1.3.2; first fixes from real PS3 and PSP consoles; the web version, experimental. Its versus works over LAN | [Fura3DXPlus-Web](https://github.com/FuraHan/Fura3DXPlus-Web) |
 | `v1.5.0` | CPU drivers as fast as the 3DX+ ghosts, with attack, defence, styles and a level each | [`AI_NPC.md`](../features/AI_NPC.md) |
 | | Spectator mode | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6 |
 

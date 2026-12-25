@@ -32,7 +32,7 @@ output/                           (gitignored)
 | Open the menu (or the Setup GUI, once it is built) | `./setup.sh`, `setup.bat` or `python3 setup.py` |
 | Convert or update `output/data/` | `python3 setup.py --mode data <arcade_dump> [--gemballa <jp_dump>]` |
 | Build platforms from the data already there | `python3 setup.py --mode build --platforms linux,switch,android` |
-| Build Mini or Micro, also as PS3 / PSP ISOs (Linux; [`PS3_PSP.md`](PS3_PSP.md)) | `python3 setup.py --mode build --edition micro --platforms android,ps3,psp` |
+| Build Mini or Micro (Android) | `python3 setup.py --mode build --edition micro --platforms android` |
 | Convert and build | `python3 setup.py --mode both <arcade_dump> --platforms linux,switch` |
 | Download or check the build tools | `python3 setup.py --mode tools [--platforms windows,switch,android]` |
 | Set or reset the Switch icon | `python3 setup.py --icon <image.png\|jpg\|webp\|default>` |

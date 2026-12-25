@@ -51,7 +51,7 @@ impl Edition {
         }
     }
 
-    /// Mini and Micro: Android, PS3 and PSP, built with the smaller copy of the data
+    /// Mini and Micro: Android only, built with the smaller copy of the data
     fn small(self) -> bool {
         matches!(self, Edition::Mini | Edition::Micro)
     }
@@ -96,8 +96,6 @@ struct WorkspaceStatus {
     macos_built: bool,
     switch_built: bool,
     android_built: bool,
-    ps3_built: bool,
-    psp_built: bool,
     has_custom_icon: bool,
 }
 
@@ -126,8 +124,6 @@ struct SetupApp {
     plat_macos: bool,
     plat_switch: bool,
     plat_android: bool,
-    plat_ps3: bool,
-    plat_psp: bool,
 
     // Platform-specific options
     switch_custom_icon: bool,
@@ -272,8 +268,6 @@ fn scan_status(root: &Path, edition: Edition) -> WorkspaceStatus {
     let and_dir = base.join("android");
     st.android_built = and_dir.join(format!("{bin}.apk")).is_file()
         || and_dir.join(format!("{bin}-noembed.apk")).is_file();
-    st.ps3_built = base.join("ps3").join(format!("{bin}.iso")).is_file();
-    st.psp_built = base.join("psp").join(format!("{bin}.iso")).is_file();
     st.has_custom_icon = out.join("switch/custom_icon.jpg").is_file();
     st
 }
@@ -348,8 +342,6 @@ impl SetupApp {
             plat_macos: cfg!(target_os = "macos"),
             plat_switch: false,
             plat_android: false,
-            plat_ps3: false,
-            plat_psp: false,
             switch_custom_icon,
             switch_icon_path: String::new(),
             android_embed: true,
@@ -383,25 +375,11 @@ impl SetupApp {
         }
     }
 
-    /// the PSP port is Micro only; it has no memory for city buildings
-    fn builds_psp(&self) -> bool {
-        cfg!(target_os = "linux") && self.edition == Edition::Micro && self.plat_psp
-    }
-
     fn selected_platforms(&self) -> Vec<&'static str> {
-        let mut v = Vec::new();
         if self.edition.small() {
-            if self.plat_android {
-                v.push("android");
-            }
-            if cfg!(target_os = "linux") && self.plat_ps3 {
-                v.push("ps3");
-            }
-            if self.builds_psp() {
-                v.push("psp");
-            }
-            return v;
+            return vec!["android"];
         }
+        let mut v = Vec::new();
         if cfg!(target_os = "linux") && self.plat_linux {
             v.push("linux");
         }
@@ -481,7 +459,7 @@ impl SetupApp {
         }
 
         if (mode == "build" || mode == "both") && self.edition.small() {
-            args.extend(["--scenery".into(), if self.builds_psp() { "none" } else { self.mini_scenery }.into()]);
+            args.extend(["--scenery".into(), self.mini_scenery.into()]);
             args.extend(["--cars".into(), if self.mini_half_cars { "half" } else { "full" }.into()]);
             args.extend(["--bgm-kbps".into(), self.mini_kbps.to_string()]);
             args.extend(["--roads".into(), if self.mini_soft_roads { "half" } else { "full" }.into()]);
@@ -794,8 +772,8 @@ impl eframe::App for SetupApp {
                             self.edition = Edition::Lite;
                         }
                         for (ed, text, tip) in [
-                            (Edition::Mini, "  MINI  ", "Android, PS3: Full with a smaller copy of the data, for old phones and TV boxes"),
-                            (Edition::Micro, "  MICRO  ", "Android, PS3, PSP: Lite with a smaller copy of the data"),
+                            (Edition::Mini, "  MINI  ", "Android: Full with a smaller copy of the data, for old phones and TV boxes"),
+                            (Edition::Micro, "  MICRO  ", "Android: Lite with a smaller copy of the data"),
                         ] {
                             let sel = self.edition == ed;
                             let label = RichText::new(text).strong().color(if sel { GREEN } else { TEXT_MAIN });
@@ -805,9 +783,6 @@ impl eframe::App for SetupApp {
                         }
                     });
                     if self.edition != prev {
-                        if self.edition.small() && self.selected_platforms().is_empty() {
-                            self.plat_android = true;
-                        }
                         self.refresh_status();
                     }
                 });
@@ -940,8 +915,6 @@ impl eframe::App for SetupApp {
                                         self.plat_macos = false;
                                         self.plat_switch = false;
                                         self.plat_android = false;
-                                        self.plat_ps3 = false;
-                                        self.plat_psp = false;
                                     }
                                     if ui.small_button("All").clicked() {
                                         self.plat_linux = cfg!(target_os = "linux");
@@ -949,10 +922,8 @@ impl eframe::App for SetupApp {
                                         self.plat_macos = cfg!(target_os = "macos");
                                         self.plat_switch = true;
                                         self.plat_android = true;
-                                        self.plat_ps3 = true;
-                                        self.plat_psp = true;
                                     }
-                                    if !self.edition.small() && ui.small_button("This OS").clicked() {
+                                    if ui.small_button("This OS").clicked() {
                                         self.plat_linux = cfg!(target_os = "linux");
                                         self.plat_windows = cfg!(target_os = "windows");
                                         self.plat_macos = cfg!(target_os = "macos");
@@ -966,42 +937,12 @@ impl eframe::App for SetupApp {
                         ui.add_space(8.0);
                         ui.add_enabled_ui(!self.running, |ui| {
                             if self.edition.small() {
-                                ui.horizontal(|ui| {
-                                    ui.checkbox(&mut self.plat_android, RichText::new("Android (arm64-v8a APK)").strong());
-                                    if self.status.android_built {
-                                        pill(ui, "Built", GREEN);
-                                    }
-                                    ui.add_space(16.0);
-                                    if cfg!(target_os = "linux") {
-                                        ui.checkbox(&mut self.plat_ps3, RichText::new("PlayStation 3 (ISO)").strong())
-                                            .on_hover_text("Experimental. Custom firmware or HEN, or RPCS3. Needs ps3dev: docs/platforms/PS3_PSP.md");
-                                        if self.status.ps3_built {
-                                            pill(ui, "Built", GREEN);
-                                        }
-                                        ui.add_space(16.0);
-                                        if self.edition == Edition::Micro {
-                                            ui.checkbox(&mut self.plat_psp, RichText::new("PSP (ISO)").strong())
-                                                .on_hover_text("Experimental. PSP-2000 or later with custom firmware, or PPSSPP. Needs pspdev: docs/platforms/PS3_PSP.md");
-                                            if self.status.psp_built {
-                                                pill(ui, "Built", GREEN);
-                                            }
-                                        } else {
-                                            ui.label(RichText::new("PSP: Micro only").color(TEXT_MUTED).size(12.0));
-                                        }
-                                    } else {
-                                        ui.label(RichText::new("PS3 / PSP build on Linux only").color(TEXT_MUTED).size(12.0));
-                                    }
-                                });
-                                ui.label(RichText::new("The data copy is made from output/data (no reconversion).").color(TEXT_MUTED).size(12.0));
+                                ui.label(RichText::new("Android only. The data copy is made from output/data (no reconversion).").color(TEXT_MUTED).size(12.0));
                                 ui.horizontal(|ui| {
                                     ui.label(RichText::new("City scenery:").color(CYAN).strong());
-                                    if self.builds_psp() {
-                                        ui.label("No buildings (the PSP has no memory for them)");
-                                    } else {
-                                        ui.radio_value(&mut self.mini_scenery, "full", "Full size");
-                                        ui.radio_value(&mut self.mini_scenery, "half", "Half size");
-                                        ui.radio_value(&mut self.mini_scenery, "none", "No buildings");
-                                    }
+                                    ui.radio_value(&mut self.mini_scenery, "full", "Full size");
+                                    ui.radio_value(&mut self.mini_scenery, "half", "Half size");
+                                    ui.radio_value(&mut self.mini_scenery, "none", "No buildings");
                                 });
                                 ui.horizontal(|ui| {
                                     ui.label(RichText::new("Music:").color(CYAN).strong());
@@ -1106,7 +1047,7 @@ impl eframe::App for SetupApp {
                             }
 
                             // Context-sensitive Android options
-                            if self.plat_android {
+                            if self.plat_android || self.edition.small() {
                                 ui.add_space(4.0);
                                 ui.separator();
                                 ui.horizontal(|ui| {

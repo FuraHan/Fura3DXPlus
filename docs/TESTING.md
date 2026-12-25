@@ -311,40 +311,6 @@ After updating the data (`setup.py --mode data`: the cars and the extras).
 | W7 | All, Gemballa data | Gemballa: the gull wing part (dress-up level 46) | The doors swing open on the change screen, shut once fitted |
 | W8 | **HW** Switch, Android | Go through the car select quickly | Cars look right (lighting too), no longer stops than in `v1.4.1` |
 | W9 | All | DIRECT CONNECT: the keyboard | A dash key beside back space |
-
-### PlayStation 3 and PSP (`v1.4.1`)
-
-| # | Platform | Step | Expected output |
-|---|---|---|---|
-| CO1 | PS3 (custom firmware / HEN), RPCS3 | Start the ISO, note the time to the title | It starts; the title shows, the pad works |
-| CO2 | PSP-2000 or later, PPSSPP | Start the ISO | Blue for a few seconds (3 s in PPSSPP), then the title |
-| CO9 | Real PSP-2000 or later, best a PSP Go | Unpack `Fura3DXPlus-Micro.zip` on the stick or the Go's own storage, start it from Game, go through the menus, race in Tokyo and one Ghost Battle | No memory message; every picture in the menus, no white boxes; both races run. `log.txt` beside `EBOOT.PBP` has `main free` 30720 KB or more in its first line |
-| CO10 | Real PSP, extra memory off in the firmware | Start the ISO | `Not enough memory` with the free MB; X goes on, O quits |
-| CO11 | Real PSP | New car: choose Nissan, wait, go right five times, back left once, OK; the same on the `?` page; then choose a colour and a name, and race in that car | The car in front shows within a few seconds, the ones beside it after it; left and right work while `NOW LOADING` shows; no car is left out, no crash |
-| CO12 | Real PSP | Unpack the speed test (`output/lite/psp/speedtest/README.txt`), run Time Attack and 10 outrun, keep both `log.txt` | Each drives by itself, quits after 3 minutes; the five-second lines show `frame`, `ge wait` and `prof` |
-| CO13 | Real PSP | Pause a race, CONTINUE, pause, RESTART, pause, EXIT; go through the menus | The race shows darkened behind the pause box; RESTART fades to black, EXIT to white; menus fade in and out |
-| CO14 | Real PSP | Install the new zip (delete the old `EBOOT.PBP` and `data` first), race Time Attack on C1, then on Yokohane and the Wangan line, keep `log.txt` | About 30 frames a second on C1, a little less in the busiest parts of the other two; no stops as the road goes on, no missing road or walls; the five-second lines show `frame`, `ge wait` and the map pieces not there yet |
-| CO15 | Real PSP | Yokohane line upward, look at 14.7, 14.6 and 13.1 km to go | The yellow arrow boards stand beside the road; no board or wall across it |
-| CO16 | Real PSP | Listen in the menus and through a whole song in a race; pause and go on; put the PSP to sleep and wake it | Music without gaps, also where a song starts over; if `log.txt` says `bgm: ... the music by the main processor`, note it (the game goes on with the Ogg songs) |
-| CO3 | Both | Race once, leave the game, start it again | The save and the time are kept |
-| CO4 | Both | Drive a whole course in each city | No shaking, no road edge sinking, no black areas; sound all the way |
-| CO5 | PS3 Mini | Local Multi with two to four real pads | Every pad drives its own car, START pauses |
-| CO6 | Both | OPTIONS, INFORMATION | the release's version |
-| CO7 | Real PS3 and PSP (the emulators cannot show it) | Story race and a Time Attack in Tokyo, a minute each; film the screen | Road, walls and trees keep their own textures, nothing flickers; the speed is as smooth as before |
-| CO8 | Linux with `~/ps3dev` and `~/pspdev` | Setup GUI: MICRO, tick PlayStation 3 and PSP, press build; then MINI with PlayStation 3 | City scenery is locked to none while PSP is ticked; the ISOs are in `output/lite/ps3`, `output/lite/psp` and `output/ps3`, each with a `Built` badge, and start |
-| WEB1 | Browser on PC (`experimental/web/README.md`; `python3 serve.py`) | Open `http://localhost:23872/`, press Pick the data zip (then again in another browser with Pick the data folder) | A bar runs to the end, then Play; the next visit goes straight to Play |
-| WEB2 | The same | Pick a zip that is not game data; close the tab in the middle of an import, open it, pick the data again | A clear message; the import goes on where it stopped |
-| WEB3 | The same | A Time Attack to the results, with a pad, then the keyboard | Smooth, no crackling sound, the pad rumbles; P pauses |
-| WEB4 | The same | OPTIONS, WINDOW MODE to fullscreen; reload the page, press Play, press any key | Fullscreen both times; Esc leaves it |
-| WEB5 | The same | SAVE DATA: export; clear the site's data in the browser (or use another browser), import the game data, then the save file | The file lands in the downloads; cars and times are back after the restart |
-| WEB6 | The same | Free Cam: take a photo | The photo is downloaded |
-| WEB7 | Firefox / Zen | WEB1 and WEB3 | The same; note anything slower than in Chromium |
-| WEB8 | Browser on PC | Drive for 20 minutes through different cities | No crash, no growing stutter |
-| WEB9 | Android phone on the same Wi-Fi, Chrome (`README.md`, From a phone) | `serve.py --lan --data build/packed.zip`; scan the QR code, pass the warning, Download the game data, lock the phone halfway once | The page opens, the download goes on where it stopped (press Download again if it asks), then Play |
-| WEB10 | The same | Play: Time Attack with the touch controls for a few minutes | Fullscreen, landscape, the screen stays on; note the fps (DEBUG OPTIONS), heat, sound |
-| WEB11 | Phone and PC on the same host | One: LAN, HOST A GAME. The other: LAN, tap the game; race to the results; swap who hosts | Both see each other's car move smoothly and get the same places |
-| WEB12 | The same | In a race, switch the phone's Wi-Fi off for 2 s and on again; then switch to another app for 10 s | The first: the race goes on. The second: the phone's car leaves the race |
-| WEB13 | PC and phone, data already there | Reload the page, press Play, wait; then press once | The title after 2 s or so on a PC (note the phone's), no maker logos; one press opens the menu |
 | WIN1 | Linux / Windows, browser | Put the game window on half the screen (taller than 4:3), click a few menu buttons, drive, then make it wide again | The 4:3 picture sits in the middle with black above and below, clicks hit what is under the mouse; wide again it fills the window. The game no longer changes the size itself |
 
 ### CPU drivers (`v1.5.0`)
