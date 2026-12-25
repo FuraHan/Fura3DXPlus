@@ -58,6 +58,7 @@
 /modules/
 
 # caches and editors
+/.codegraph/
 __pycache__/
 *.pyc
 .vscode/

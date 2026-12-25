@@ -1,39 +1,33 @@
-# Optimization Audit (Build Time & Runtime)
+# Build and runtime speed
 
-**Status legend:** **Implemented & Verified** · **Theoretical / Planned** (feasible, needs work and/or hardware testing) · **Not worthwhile (with proof)**
-
-Audit date: 2026-12-18 (after `v1.3.1`). Numbers were measured on a 16-thread Linux desktop unless noted. The Switch runtime figures come from [`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md).
-
----
+What was done to make builds and the game faster, what is planned, and what was measured and is not worth doing. First written on 2026-12-18 (after `v1.3.1`). Numbers are from a Linux PC with 16 threads unless it says otherwise; the Switch's are from [`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md).
 
 ## Summary
 
-| # | Item | Area | Status | Gain |
+| # | What | Where | State | Gain |
 |---|---|---|---|---|
-| B1 | Parallel `make -j` for Switch | Build | **Implemented & Verified** | Header-touch rebuild 28 s → **14 s** |
-| B2 | Real header dependency tracking (`-MMD`) in `build.py exe` | Build | **Implemented & Verified** | Touching `collide.h`: 42 → **3** files recompiled (8 s → 5 s) |
-| B3 | Incremental, parallel Android native build | Build | **Implemented & Verified** | APK build 17 s → **7 s** cold, **2 s** with nothing changed |
-| R1 | Narrower deko3d barriers in per-frame `glCopyTexSubImage2D` | Switch GPU | **Implemented, off by default** (`lean_barriers.txt`), awaiting hardware A/B | Removes 2 full GPU pipeline drains per copy, every frame |
-| R2 | Batched barrier after texture uploads | Switch load time | **Implemented, off by default** (`lean_barriers.txt`), awaiting hardware A/B | ~6k → 1 full barrier when loading a large DLC map |
-| R3 | Background loader thread on Switch | Switch load hitches | **Theoretical / Planned** | Fewer hitches when entering races / maps |
-| R4 | Pre-warm menu sprites of the next screen | Menu hitches | **Theoretical / Planned** | Removes the first-frame zlib decode on screen entry |
-| A1 | GLES 2 context fallback + armv7 / Android TV APK | Android low-end | **Implemented** (builds verified, device untested) | Runs on 32-bit phones, TV boxes, ES 2-only GPUs with VAO ext |
-| A2 | No-VAO render path | Android ES 2 | **Theoretical / Planned** | Covers the last ES 2 drivers without `OES_vertex_array_object` |
-| N1 | Caching per-frame `getenv()` | CPU | **Not worthwhile** | ~2 µs per frame |
-| N2 | Parallel physics sims in 4P split-screen | CPU | **Not worthwhile now** | < 2 ms per frame, already locked 60 FPS |
-| N3 | HUD text batching, chunk culling, DLC scan I/O | CPU | Already done | — |
-
----
+| B1 | `make -j` for Switch | Build | Done | A rebuild after a header change: 28 s to 14 s |
+| B2 | `build.py exe` knows which headers a file uses (`-MMD`) | Build | Done | After a change to `collide.h`: 3 files instead of 42 (5 s instead of 8 s) |
+| B3 | Android builds only what changed, in parallel | Build | Done | An APK takes 7 s instead of 17 s, and 2 s with nothing changed |
+| R1 | Lighter barriers for the `glCopyTexSubImage2D` of every frame | Switch GPU | Built in, off by default (`lean_barriers.txt`). Needs a comparison on a console | 2 full GPU waits less for each copy |
+| R2 | One barrier for many texture uploads | Switch loading | Done, always on | About 6k full barriers to 1 on a large DLC map |
+| R3 | Loading on a second thread | Switch loading | Planned | Fewer hitches on the way into a race or map |
+| R4 | Decode the next screen's pictures early | Menus | Planned | No decoding in a screen's first frame |
+| A1 | OpenGL ES 2 as a fallback, 32-bit and Android TV APK | Android | Builds, not tested on a device | Runs on 32-bit phones, TV boxes and ES 2 GPUs with vertex array objects |
+| A2 | Drawing without vertex array objects | Android ES 2 | Planned | The last ES 2 drivers, without `OES_vertex_array_object` |
+| N1 | Remember `getenv()` results | CPU | Not worth it | About 2 µs a frame |
+| N2 | Physics of 4 players on several threads | CPU | Not worth it now | Under 2 ms a frame, and 60 FPS is there already |
+| N3 | Batched HUD text, culled map pieces, DLC scan | CPU | Was fine already | |
 
 ## Build time
 
-### B1 — Parallel Switch `make` (Implemented & Verified)
+### B1. Parallel `make` for Switch (done)
 - **Problem:** `switch_build()` in [`build.py`](../../build.py) ran `make` without `-j`, so every `-O3` object compiled one after another.
-- **Change:** `make -j<cpu_count>` on both the Linux and MSYS2 paths. The libnx `switch_rules` already generate `.d` dependency files, so only affected files rebuild.
-- **Verify:** `touch src/collide.h && time python3 build.py switch` → 28 s before, 14 s after. The `.nro` is staged to `output/switch/Fura3DXPlus/`.
+- **Change:** `make -j<cpu_count>`, on Linux and in MSYS2. The libnx `switch_rules` already write `.d` files, so only the files concerned are built again.
+- **Verify:** `touch src/collide.h && time python3 build.py switch` took 28 s before and takes 14 s now. The `.nro` goes to `output/switch/Fura3DXPlus/`.
 
-### B2 — Header dependencies for desktop builds (Implemented & Verified)
-- **Problem:** `build_exe()` marked **every** object stale when any header in `src/`, `src/phys/` or `platform/sdl2/` was newer than it, zlib included.
+### B2. Header dependencies for PC builds (done)
+- **Problem:** `build_exe()` rebuilt every object when any header in `src/`, `src/phys/` or `platform/sdl2/` was newer than it, zlib included.
 - **Change:**
   - C sources compile with `-MMD -MF <obj>.d`. An object is rebuilt only when it is missing, older than its source, or older than a header its `.d` lists (`depfile_deps()`).
   - Objects without a `.d` fall back to the old rule. zlib objects compare only against `third_party/zlib/*.h`.
@@ -47,59 +41,48 @@ Audit date: 2026-12-18 (after `v1.3.1`). Numbers were measured on a 16-thread Li
 
   - A second run compiles 0 files.
   - Lite (`--lite`) behaves the same way: touching `dlc.h` recompiles 2 files.
-- **Limit:** wall time after a header change is bounded by the single largest file: `menu.c` takes 5.5 s and `app.c` 4.0 s. Splitting `menu.c` (14.8k lines) into several translation units would cut this further. It is a mechanical refactor, possible but invasive, and deferred.
+- **Limit:** the largest file sets the time after a header change: `menu.c` takes 5.5 s and `app.c` 4.0 s. Splitting `menu.c` (14.8k lines then) would help. It is simple work but touches a lot, so it was put off.
 
-### B3 — Android native objects (Implemented & Verified)
-- **Problem:** [`platform/android/build_apk.py`](../../platform/android/build_apk.py) compiled all game sources in **one** clang call. That is single-threaded and recompiles everything on every APK build.
+### B3. Android objects (done)
+- **Problem:** [`platform/android/build_apk.py`](../../platform/android/build_apk.py) compiled all game sources in one clang call: on one thread, and everything again for every APK.
 - **Change:**
-  - One object per source in `build/android[-lite]/obj/game/`, compiled in parallel (thread pool, one worker per CPU) with `-MMD` staleness, then one link step.
-  - A `cflags.txt` key forces a full rebuild when flags change, for example `--novk`.
+  - One object per source in `build/android[-lite]/obj/game/`, compiled in parallel (one worker for each CPU) with `-MMD`, then linked once.
+  - `cflags.txt` holds the flags. When they change, for example with `--novk`, everything is built again.
   - `phys_rc.o` handling is unchanged.
-- **Verify:** `python3 build.py android --no-embed` twice → 27/27 files (7 s), then 0/27 (2 s). After `touch src/collide.h`, 3/27. Lite: 24/24 files.
+- **Verify:** `python3 build.py android --no-embed` twice: 27/27 files (7 s), then 0/27 (2 s). After `touch src/collide.h`, 3/27. Lite: 24/24 files.
 
----
+## Runtime
 
-## Runtime (needs Switch hardware testing)
+### R1. Barriers of the copies in every frame, in `dkgl` (built in, off by default)
 
-### R1 — Per-frame copy barriers in `dkgl` (Implemented, off by default)
-- **Evidence:** `dkgl_glCopyTexSubImage2D` ([`platform/switch/dkgl.c`](../../platform/switch/dkgl.c)) issues `DkBarrier_Full` **before and after** the blit.
-- **Who calls it:** it runs every frame from the reflection copy (`src/render.c`, `glCopyTexSubImage2D(... w, h)`) and the side-strip copy (`src/app.c`, two 1-pixel columns).
-- **Why it costs:** a full barrier waits for all prior GPU work, so each copy serializes the frame.
-- **Proposal:**
-  - Before the blit, `DkBarrier_Fragments` (the render target is finished).
-  - After it, `DkBarrier_Primitives` with `DkInvalidateFlags_Image`, so later draws see the new texels.
-- **Risk:** these full barriers were added as part of the white-texture fix, which is still unverified on hardware (`HANDOVER.md`, local). Narrow them only after that fix is confirmed, and compare a `DEBUG_BENCH` run (`build.py switch --debug`, `tools/compare_switch_perf.py`) before and after.
+- **What was found:** `dkgl_glCopyTexSubImage2D` ([`platform/switch/dkgl.c`](../../platform/switch/dkgl.c)) uses `DkBarrier_Full` before and after the copy. It runs in every frame, for the reflections (`src/render.c`, `glCopyTexSubImage2D(... w, h)`) and the side strips (`src/app.c`, two columns of 1 pixel).
+- **Why it costs time:** a full barrier waits until the GPU has done everything before it.
+- **The change:** `DkBarrier_Fragments` before the copy (the picture is finished), `DkBarrier_Primitives` with `DkInvalidateFlags_Image` after it (what is drawn next sees the new pixels).
+- **To try it:** put an empty `lean_barriers.txt` beside the `.nro`; `main_switch.c` calls `dkgl_set_lean_barriers()`. Without the file the full barriers stay. Steps: [`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md) §5.
+- **Risk:** the full barriers came in with the fix for white textures. Compare a `DEBUG_BENCH` run before and after (`build.py switch --debug`, `tools/compare_switch_perf.py`), look for white textures, and make it the default only if all is clean.
 
-### R2 — Upload barriers (Implemented, always on)
-- **Evidence:** the texture upload path (the buffer-to-image copy used for uploads) ends with `DkBarrier_Full` plus an image, descriptor and L2 invalidate. The big test map has ~6k textures, so that is ~6k pipeline drains during loading.
-- **Proposal:** record a `pending_upload` flag and emit **one** barrier in `sync_state_before_draw()`, before the next draw or blit that may read a texture.
-- **Verify:** load time of a large `.F3DLC` map, and no white textures.
-- **Now always on (2026-12-19):** the full barrier after each upload (every mip level of every texture) hung the GPU when a big test map streamed in: about 1250 drains plus L2 flushes in one command list, then the system closed the game with no deko3d error. One texture a frame worked. `upload_barrier()` now always defers; `lean_barriers.txt` only switches R1.
+### R2. One barrier for texture uploads (done, always on)
 
-**R1 status** (R2 is always on, see above): implemented behind a runtime toggle, so it can be A/B tested on hardware without a rebuild:
-- Put an empty `lean_barriers.txt` next to the `.nro`. `dkgl_set_lean_barriers()` is called from `main_switch.c`.
-- How the toggle works: the copy uses Fragments/Primitives barriers.
-- With the file absent, the copy keeps the old full barriers.
-- Steps: [`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md) §5. Make it the default only after a clean A/B.
+- **What was found:** every upload (the copy from a buffer to an image) ended with a `DkBarrier_Full` and flushed the image, descriptor and L2 caches. The big test map has about 6k textures.
+- **The change:** `upload_barrier()` only notes that a barrier is due (`upload_pending`). One is sent before the next draw or copy that may read a texture.
+- **Why it is always on (2026-12-19):** with a barrier after every upload, for every mip level, the GPU hung while a big test map streamed in: about 1250 waits and L2 flushes in one command list. The system then closed the game, without a `deko3d` error. One texture a frame worked. `lean_barriers.txt` no longer has anything to do with it.
 
-### R3 — Switch background loader (Theoretical / Planned)
-- **Evidence:** Android (`platform/android/main_android.c`, `loader()` → `app_loader()`) and macOS load cars and tracks on a second thread. The Switch frontend never starts one, so all loading happens on the main thread.
+### R3. Loading on a second thread on Switch (planned)
+- **What was found:** Android (`platform/android/main_android.c`, `loader()` and `app_loader()`) and macOS load cars and tracks on a second thread. The Switch frontend never starts one, so all loading happens on the main thread.
 - **Why it is possible:** the Switch exposes 3 application cores. `dkgl` is not thread-safe, but uploads can be split from work that touches no GL:
   - a worker thread does file reads, zlib decompression and mip generation (`mip_down`);
   - it queues finished images to the main thread;
   - the main thread uploads them between frames.
 - **Verify:** the `slow frames` and `hitch` counters of a `DEBUG_BENCH` run while entering races.
 
-### R4 — Menu sprite pre-warm (Theoretical / Planned)
-- **Evidence:** `texture()` in [`src/anm.c`](../../src/anm.c) reads and zlib-decodes a sprite on its first draw. The first frame of a newly entered screen can therefore decode many sprites.
+### R4. The next screen's pictures early (planned)
+- **What was found:** `texture()` in [`src/anm.c`](../../src/anm.c) reads and zlib-decodes a sprite on its first draw. The first frame of a newly entered screen can therefore decode many sprites.
 - **Proposal:** when `go()` changes screen, decode that screen's sprites ahead of time, within a per-frame time budget.
 
----
-
-## Per-build runtime notes
+## Notes for each platform
 
 ### PC (Linux / Windows)
-- **Measured:** a race on Linux costs **1.1–1.3 ms CPU per frame** (physics + game + GL submission) at a vsync-locked 60 FPS. The desktop build is not CPU-bound, and no runtime change is worth its risk there.
+- **Measured:** a race on Linux takes 1.1 to 1.3 ms of CPU time a frame (physics, game and GL calls) at 60 FPS. No change to the program is worth its risk here.
 - **Hot call counts** (`gprof`, about a 1-minute race; time samples are useless because the game runs off the profiled main thread):
   - `box_distance` ~7.5M (chunk culling)
   - `put_tri` ~2.5M
@@ -107,10 +90,10 @@ Audit date: 2026-12-18 (after `v1.3.1`). Numbers were measured on a 16-thread Li
   - `texture()` ~1.1M
   - `stb_vorbis` decode on the BGM thread.
 
-  All of them are already cheap per call. None of them is a frame-time problem on PC.
-- **Known issue (not an optimization):** on Linux with the NVIDIA driver, quitting *after a race* can segfault inside `libEGL_nvidia` during SDL teardown. Quitting from the menus is clean.
-  - Tried: `glFinish` + releasing the context, or deleting it before `SDL_Quit`. Both only moved the crash.
-  - It happens after saves are written, so no data is lost. Left as is.
+  Each call is cheap. None of them slows a frame down on PC.
+- **A known crash:** on Linux with the NVIDIA driver, quitting after a race can segfault inside `libEGL_nvidia` during SDL teardown. Quitting from the menus is clean.
+  - `glFinish` and releasing the context, or deleting it before `SDL_Quit`, only moved the crash.
+  - The saves are written by then, so nothing is lost. It was left as it is.
 - **Windows** uses the same `src/` code and flags (MinGW `-O2`), so the same numbers are expected.
 
 ### Android
@@ -118,36 +101,33 @@ Audit date: 2026-12-18 (after `v1.3.1`). Numbers were measured on a 16-thread Li
 - **armv7** (`Fura3DXPlus-armv7.apk`, `--abi armv7`): GLES only.
   - `phys_rc.c` gets `-fno-vectorize -fno-slp-vectorize`, because 32-bit NEON flushes denormals and would break arcade-exact physics.
   - The rest of the engine keeps NEON.
-- **Low-end GPUs** (A1): `egl_init()` falls back from ES 3 to **ES 2**, and from MSAA 4x to none.
+- **Low-end GPUs** (A1): `egl_init()` falls back from ES 3 to ES 2, and from MSAA 4x to none.
   - `render_init()` accepts either `OES_vertex_array_object` or the ES 3 core VAO entry points.
-  - A2 (no-VAO path) is the remaining gap. Details are in [`ANDROID.md`](../platforms/ANDROID.md) §7.
+  - A2 is what is left to do. More: [`ANDROID.md`](../platforms/ANDROID.md) §7.
 - **Android TV:** the same APKs, through the leanback launcher with a banner. The remote maps OK to A and Menu to START. On devices without a touchscreen, the touch controls are hidden automatically.
 
 ### Switch
-- **Measured** ([`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md)): draw ~1.7 ms + physics ~2.7 ms, locked at 60 FPS (4P: 60.0 / 59.8 1% low).
-- **What remains:** load-time hitches (R2, R3) and GPU pipeline drains (R1). R1 is ready to A/B test with `lean_barriers.txt`; R2 is always on.
+- **Measured** ([`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md)): drawing about 1.7 ms, physics about 2.7 ms, 60 FPS (4 players: 60.0, 1% low 59.8).
+- **What is left:** hitches while loading (R3), and the GPU waits of R1, ready to try with `lean_barriers.txt`.
 
----
+## Not worth doing, with the numbers
 
-## Not worthwhile (with proof)
-
-### N1 — Caching `getenv()` in the frame loop
+### N1. Remembering `getenv()` in the frame loop
 - About 35 `getenv()` calls run in `app_frame_body()` (`src/app.c`), roughly 20 of them uncached.
-- A missing-variable `getenv()` costs **~50 ns** on this desktop: measured over 1,000,000 calls with 109 environment variables.
-- 35 × 50 ns ≈ **2 µs per frame**, which is 0.01 % of a 16.7 ms frame. The Switch environment is nearly empty, so it is cheaper there.
-- Caching them would add code for no measurable gain.
+- A missing-variable `getenv()` takes about 50 ns on this PC (1,000,000 calls, 109 variables set).
+- 35 × 50 ns is about 2 µs, 0.01 % of a 16.7 ms frame. On Switch hardly any variables are set, so it is even less.
 
-### N2 — Running 4P physics sims on parallel threads
+### N2. The physics of 4 players on several threads
 - **Possible:**
   - Each sim already has its own memory image: `rc_ctx` and `rc_mem` are swapped in [`src/phys/rc_runtime.c`](../../src/phys/rc_runtime.c).
   - Making `rc_mem`, `rc_cpu` and `rc_fst` thread-local would let the sims run on different cores.
 - **Cost:**
   - Switch builds use `-mtp=soft`, so the thread pointer is read through a function call. Every inlined `VA()` memory access in the 18 MB `phys_rc.c` would pay for it, unless the recompiler (`tools/recomp`) loads the context into a local once per function.
   - The `car.c` statics that "collide across sims" (`car_multi_sim()`) would also have to become per-sim.
-- **Gain:** measured `phys_ms` in 4P is **1.6–2.6 ms** on Switch, and 4P already holds **60.0 FPS with a 59.8 FPS 1% low** ([`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md)). At most ~2 ms would be saved per frame that is not CPU-bound.
-- **Revisit** only if Big Lobby (8–10 cars, [`ROADMAP.md`](../fura/ROADMAP.md) Phase 6) makes physics the bottleneck.
+- **Gain:** `phys_ms` with 4 players is 1.6 to 2.6 ms on Switch, and the game holds 60.0 FPS (1% low 59.8; [`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md)). It would save 2 ms at most, in a frame that has time to spare.
+- **Look at it again** only if the physics is too slow for the Big Lobby (8 to 10 cars, `v1.6.0` in the [`ROADMAP.md`](../fura/ROADMAP.md)).
 
-### N3 — Already optimal
+### N3. Fine as it is
 - **HUD text:** `hud_ui_text` batches quads and flushes once (`ui_flush`).
 - **Map chunks:** culled by distance and frustum in `src/render.c` (`box_distance` / `box_outside`).
 - **DLC scan:** `dlc_scan()` runs only when entering the DLC Manager or on RESCAN, never per frame.

@@ -1,59 +1,50 @@
-# Nintendo Switch `deko3d` Graphics Backend (`dkgl`)
+# The Switch renderer (`deko3d`, `dkgl`)
 
-> **Status: Implemented & Hardware-Verified (Default Switch Backend as of v1.0.0)** — Replaces Mesa OpenGL ES 2.0 (`nouveau`) as the default Nintendo Switch renderer (`USE_DEKO3D ?= 1`), with Mesa preserved as a compile-time developer fallback (`USE_DEKO3D=0` / `python3 build.py switch --mesa`).
+**Status:** works and measured on a real Switch. It has been the default since `v1.1.0` (`USE_DEKO3D ?= 1`). The older Mesa renderer (OpenGL ES 2.0, `nouveau`) can still be built for development (`USE_DEKO3D=0`, `python3 build.py switch --mesa`).
 
----
+## 1. Measured: Mesa against `deko3d`
 
-## 1. Real Nintendo Switch Hardware Benchmarks (Mesa vs. `deko3d`)
+On a real Switch, handheld at `1280×720`, 25 s for each scene after 120 frames of warm-up, `Fura3DXPlus-debug.nro` against `Fura3DXPlus-dk-debug.nro`:
 
-Measured on real Nintendo Switch hardware (handheld `1280×720`, 25 s per scenario with 120-frame warmup excluded, using `Fura3DXPlus-debug.nro` vs. `Fura3DXPlus-dk-debug.nro`):
-
-| Metric | 1P C1 Inbound (`1p_c1_ai`) — Mesa | 1P C1 Inbound (`1p_c1_ai`) — **`deko3d`** | 4P Split-Screen (`4p_wangan_split`) — Mesa | 4P Split-Screen (`4p_wangan_split`) — **`deko3d`** |
+| | 1P, C1 inbound (`1p_c1_ai`), Mesa | `deko3d` | 4P, Wangan (`4p_wangan_split`), Mesa | `deko3d` |
 |---|---|---|---|---|
-| **Avg FPS** | `60.0 FPS` | **`60.0 FPS`** | `30.0 – 42.5 FPS` | **`60.0 FPS` (Locked!)** |
-| **1% Low FPS** | `49.2 – 50.5 FPS` | **`59.7 FPS`** (+9.2 FPS) | `26.5 – 35.1 FPS` | **`59.8 FPS`** (+24.7–33.3 FPS!) |
-| **Draw / GL CPU (`draw_ms`)** | `13.00 – 13.20 ms` | **`1.69 – 1.72 ms`** (**7.7× faster**) | `19.56 – 28.51 ms` | **`5.93 – 6.34 ms`** (**3.1×–4.5× faster**) |
-| **Physics CPU (`phys_ms`)** | `2.43 – 2.60 ms` | `2.72 – 2.77 ms` | `2.83 – 3.66 ms` | `1.63 – 2.56 ms` |
-| **GPU Swap (`swap_ms`)** | `0.34 – 0.36 ms` | `11.98 – 12.06 ms` (VSync wait) | `0.36 – 0.38 ms` | `7.59 – 8.94 ms` (VSync wait) |
-| **Slow Frames (`> 17.5 ms`)** | `33–34` (`2.4–2.5%`) | **`0–1` (`0.0–0.1%`)** | `631–944` (`100.0%`) | **`0–2` (`0.0–0.1%`)** |
-| **Severe Hitches (`> 25 ms`)** | `1` | **`0`** | `98–630` (`10–99.8%`) | **`0`** |
-| **Odd Physics Steps** | `0` | **`0`** | `388–631` | **`0`** |
-| **NRO Binary Size** | `15.0 MB` | **`9.9 MB`** (**-5.1 MB / -34%**) | `15.0 MB` | **`9.9 MB`** |
+| Average FPS | 60.0 | 60.0 | 30.0 to 42.5 | 60.0 |
+| 1% low FPS | 49.2 to 50.5 | 59.7 | 26.5 to 35.1 | 59.8 |
+| Drawing on the CPU (`draw_ms`) | 13.00 to 13.20 ms | 1.69 to 1.72 ms (7.7× faster) | 19.56 to 28.51 ms | 5.93 to 6.34 ms (3.1 to 4.5× faster) |
+| Physics (`phys_ms`) | 2.43 to 2.60 ms | 2.72 to 2.77 ms | 2.83 to 3.66 ms | 1.63 to 2.56 ms |
+| Swap (`swap_ms`) | 0.34 to 0.36 ms | 11.98 to 12.06 ms (waits for the screen) | 0.36 to 0.38 ms | 7.59 to 8.94 ms (waits for the screen) |
+| Slow frames (over 17.5 ms) | 33 to 34 (2.4 to 2.5%) | 0 to 1 (0.0 to 0.1%) | 631 to 944 (100.0%) | 0 to 2 (0.0 to 0.1%) |
+| Hitches (over 25 ms) | 1 | 0 | 98 to 630 (10 to 99.8%) | 0 |
+| Odd physics steps | 0 | 0 | 388 to 631 | 0 |
+| Size of the NRO | 15.0 MB | 9.9 MB (34% smaller) | 15.0 MB | 9.9 MB |
 
-### Key Takeaway
-Under Mesa GLES2, **83%–89% of CPU frame time** was spent translating OpenGL ES 2.0 draw calls inside Mesa `nouveau` on Cortex-A57, starving 4P Split-Screen down to 30–42 FPS while the GPU itself was nearly idle. Switching to native Maxwell `deko3d` cuts CPU draw overhead by **3.1×–7.7×**, delivering **locked 60.0 FPS (59.8 FPS 1% low, zero hitches, zero odd physics steps)** even in 4-player split-screen!
+With Mesa, 83 to 89% of the CPU's frame time went into turning OpenGL calls into GPU commands (`nouveau`, on the Cortex-A57), while the GPU was nearly idle. `deko3d` takes the same drawing down to between a third and an eighth of that, so 4 players run at 60 FPS too.
 
----
+## 2. What is different
 
-## 2. All Architectural & Behavioral Differences (Mesa vs. `deko3d`)
-
-| Area | Legacy Mesa GLES2 (`-DWMMT_EGL`) | Native `deko3d` (`-DWMMT_DK`, Default) |
+| Area | Mesa (`-DWMMT_EGL`) | `deko3d` (`-DWMMT_DK`, default) |
 |---|---|---|
-| **Graphics Stack** | `libEGL` + `libGLESv2` + `libglapi` + `libdrm_nouveau` via SDL2/EGL (`~10 MB` static libs) | [`platform/switch/dkgl.c`](../../platform/switch/dkgl.c) + `libdeko3d.a` (`55 KB`) + dead-code EGL stubs so Mesa is completely omitted |
-| **Shader Compilation** | Runtime GLSL ES 1.0 compilation on Switch CPU (causes first-draw stutters) | All **51** shader programs precompiled ahead-of-time via [`tools/vkglsl.py`](../../tools/vkglsl.py) `dksh` + `uam` into `platform/switch/dkgl_dksh.c` (`99.6 KB`, 8-byte aligned) |
-| **Window / Swapchain** | `SDL_INIT_VIDEO` + `SDL_CreateWindow(SDL_WINDOW_OPENGL)` + `SDL_GL_SwapWindow()` | Skips `SDL_INIT_VIDEO` / `SDL_CreateWindow`; `dkgl` owns `nwindowGetDefault()` directly via `dkSwapchainCreate` (double-buffered `RGBA8_Unorm` + `Z24S8`) |
-| **Coordinate & Depth Space** | Native OpenGL | `DkDeviceFlags_OriginLowerLeft \| DkDeviceFlags_DepthMinusOneToOne` — preserves OpenGL bottom-left origin, winding, and `[-1, 1]` clip depth with **zero** Y-flip or shader remaps |
-| **RGB565 Textures** | Handled by Mesa | Maxwell `DkImageFormat_RGB565_Unorm` has inverted R/B bit order vs. `GL_UNSIGNED_SHORT_5_6_5`; `dkgl.c` applies a zero-cost hardware `DkImageSwizzle` (`Blue, Green, Red, One`) |
-| **Texture / Buffer Memory** | Managed by Mesa | Sub-allocated from GPU-cached `DkMemBlock` slabs (`16 MiB` buffer slabs, `32 MiB` image slabs) + fence-guarded per-frame command (`2 MiB`), UBO (`4 MiB`), and transient vertex/staging (`24 MiB`) rings |
-| **Offscreen FBOs & Renderbuffers** | Mesa FBOs | `dkCmdBufBindRenderTarget` + `DkBarrier_Fragments \| DkInvalidateFlags_Image` supporting both texture (`color_tex`) and renderbuffer (`color_rbo`, including `GL_RGB565`) color attachments + `Z24S8` |
-| **Docked ↔ Handheld Resize** | `SDL_WINDOWEVENT_SIZE_CHANGED` | Polls `appletGetOperationMode()` (`1280×720` ↔ `1920×1080`) → `dkgl_resize()` + `app_resize()` |
-| **System Applets (`swkbd` / Grip Order)** | EGL context | Calls `dkgl_wait_idle()` before `swkbdShow` / `hidLaShowControllerSupport` so the GPU is quiescent |
-| **Black-Level Post-Pass (`lv_present`)** | Optional GLSL FBO blit in `main_switch.c` | Bypassed under `WMMT_DK` (renders directly to swapchain with zero extra FBO copy) |
-| **Attract Movie (`movie.c`)** | Runtime GLSL shader | Runtime `glCreateShader` calls are stubbed under `WMMT_DK` (gameplay/menus/garage/races unaffected) |
+| Libraries | `libEGL`, `libGLESv2`, `libglapi`, `libdrm_nouveau` through SDL2 (about 10 MB) | [`platform/switch/dkgl.c`](../../platform/switch/dkgl.c) and `libdeko3d.a` (55 KB), with empty EGL functions so that no Mesa code is linked |
+| Shaders | Compiled on the Switch, which stutters the first time something is drawn | All 54 programs are compiled ahead by [`tools/vkglsl.py`](../../tools/vkglsl.py) `dksh` and `uam` into `platform/switch/dkgl_dksh.c` (105 KB, 8-byte aligned) |
+| Window | `SDL_INIT_VIDEO`, `SDL_CreateWindow(SDL_WINDOW_OPENGL)`, `SDL_GL_SwapWindow()` | None of `SDL_INIT_VIDEO` / `SDL_CreateWindow`. `dkgl` takes `nwindowGetDefault()` with `dkSwapchainCreate` (two buffers, `RGBA8_Unorm` and `Z24S8`) |
+| Coordinates and depth | OpenGL's | `DkDeviceFlags_OriginLowerLeft \| DkDeviceFlags_DepthMinusOneToOne` keeps OpenGL's lower left origin, winding and `[-1, 1]` depth, so no shader changes |
+| RGB565 textures | Mesa sees to it | `DkImageFormat_RGB565_Unorm` has red and blue the other way round from `GL_UNSIGNED_SHORT_5_6_5`. A `DkImageSwizzle` (`Blue, Green, Red, One`) puts it right in hardware |
+| Texture and buffer memory | Mesa's | Parts of large `DkMemBlock` slabs (`16 MiB` for buffers, `32 MiB` for images), and a ring for each frame, guarded by a fence: commands (`2 MiB`), uniforms (`4 MiB`), vertices and uploads (`24 MiB`) |
+| Drawing off screen | Mesa's framebuffers | `dkCmdBufBindRenderTarget` with `DkBarrier_Fragments \| DkInvalidateFlags_Image`. The colour goes to a texture (`color_tex`) or a renderbuffer (`color_rbo`, also `GL_RGB565`), depth to `Z24S8` |
+| Docking | `SDL_WINDOWEVENT_SIZE_CHANGED` | Asks `appletGetOperationMode()` (`1280×720` or `1920×1080`), then `dkgl_resize()` and `app_resize()` |
+| System screens (`swkbd`, controller order) | The EGL context | `dkgl_wait_idle()` before `swkbdShow` and `hidLaShowControllerSupport`, so that the GPU is at rest |
+| Black level pass (`lv_present`) | An optional shader pass in `main_switch.c` | Left out under `WMMT_DK`; the picture goes straight to the screen |
+| Attract movie (`movie.c`) | A shader compiled at run time | `glCreateShader` does nothing under `WMMT_DK`, so there is no movie. The game itself does not need it |
 
----
+## 3. Why Mesa can still be built
 
-## 3. Should Mesa Be Kept as a Compile-Time Option?
+It is for developers (`USE_DEKO3D=0` / `--mesa`), not a second release:
 
-**Decision: Yes — keep Mesa as a compile-time developer fallback (`USE_DEKO3D=0` / `--mesa`), NOT as a second shipped release binary.**
+- **It costs little.** `src/` is written for GLES2 anyway, for PC and Android. Only about 40 lines of `#ifdef WMMT_DK` in [`main_switch.c`](../../platform/switch/main_switch.c) and the [`Makefile`](../../platform/switch/Makefile) are for the choice.
+- **It shows whose bug it is.** With a new shader, a `--mesa` build tells you whether the shader is wrong, or `dkgl.c`, or a missing entry in `tools/vkprogs/`.
+- **Players don't carry it.** `Fura3DXPlus.nro` links `libdeko3d.a` only (9.9 MB).
 
-- **Near-zero maintenance cost:** All shared engine code (`src/`) already maintains GLES2 for Linux, Windows, macOS, and Android. The Switch Mesa fallback is only ~40 lines of `#ifdef WMMT_DK` in [`platform/switch/main_switch.c`](../../platform/switch/main_switch.c) and [`platform/switch/Makefile`](../../platform/switch/Makefile).
-- **Reference oracle for new shaders & features:** When adding future shaders (e.g., Custom Cars, Custom Routes, Power-Up 3D pickups), building `--mesa` provides an instant Switch visual reference to distinguish game-shader bugs from `dkgl.c` / missing `tools/vkprogs/` shader entries.
-- **Zero cost to release users:** The default `Fura3DXPlus.nro` links only `libdeko3d.a` (`9.9 MB`) with zero Mesa code included.
-
----
-
-## 4. Build & Benchmark Commands
+## 4. Build and measure
 
 ```bash
 # Default Switch release build (native deko3d, ~9.9 MB, Title ID 0100F4A03D000000):
@@ -70,21 +61,16 @@ python3 build.py switch --mesa --debug
 python3 tools/compare_switch_perf.py bench_mesa.csv bench_deko3d.csv
 ```
 
-> **Note for adding new shaders:** Any new `gl_compile_program()` shader added to `src/` must have its dump added to `tools/vkprogs/` so `tools/vkglsl.py dksh` precompiles it into `platform/switch/dkgl_dksh.c` (and `tools/vkglsl.py table` precompiles it for Android Vulkan).
+> **A new shader:** add the dump of every new `gl_compile_program()` shader to `tools/vkprogs/`. `tools/vkglsl.py dksh` then compiles it into `platform/switch/dkgl_dksh.c`, and `tools/vkglsl.py table` compiles it for Vulkan on Android.
 
----
+## 5. The `lean_barriers.txt` test
 
-## 5. Lean Barriers A/B Toggle (`lean_barriers.txt`)
+**Status:** built in, off by default, waiting for a comparison on a real Switch.
 
-**Status:** **Implemented, off by default**. Awaiting a hardware A/B test.
-
-- **Turn it on:** put an empty `lean_barriers.txt` beside the `.nro` (`sdmc:/switch/Fura3DXPlus/`) or in its `save/` folder. Delete the file to go back. `log.txt` says `dkgl: lean barriers ON` or `off`.
-- **What it changes** (`platform/switch/dkgl.c`, `dkgl_set_lean_barriers()`):
-  - Texture uploads (`glTexImage2D`, `glTexSubImage2D`, `glCompressedTexImage2D`) mark **one** pending full barrier. It is flushed once before the next draw, copy, blit, mipmap generation or read-back, instead of a full GPU drain after every upload.
-  - `glCopyTexSubImage2D` (every frame: the reflections and the side strips) waits for `DkBarrier_Fragments` before the blit and `DkBarrier_Primitives` after it, instead of two `DkBarrier_Full` drains.
+- **Turn it on:** put an empty `lean_barriers.txt` beside the `.nro` (`sdmc:/switch/Fura3DXPlus/`) or in its `save/` folder. Delete it to go back. `log.txt` says `dkgl: lean barriers ON` or `off`.
+- **What it changes** (`dkgl_set_lean_barriers()` in `platform/switch/dkgl.c`): `glCopyTexSubImage2D`, which runs every frame for the reflections and the side strips, waits with `DkBarrier_Fragments` before the copy and `DkBarrier_Primitives` after it, instead of `DkBarrier_Full` both times.
+- **What it no longer changes:** texture uploads (`glTexImage2D`, `glTexSubImage2D`, `glCompressedTexImage2D`). Since 2026-12-19 they always share one full barrier before the next draw, copy or read-back, because one for each upload hung the GPU on big maps ([`OPTIMIZATION.md`](../dev/OPTIMIZATION.md), R2).
 - **How to compare:**
-  - Run the `--debug` benchmark build twice, without and with the file, then compare the CSVs with `tools/compare_switch_perf.py`.
-  - Also compare the load time of a large `.F3DLC` map.
-  - Check for regressions: white textures, missing reflections, flicker.
-  - If it is clean, it can become the default. See [`OPTIMIZATION.md`](../dev/OPTIMIZATION.md) R1 and R2.
-
+  - Run the `--debug` build twice, without and with the file, and compare the CSVs with `tools/compare_switch_perf.py`.
+  - Look for white textures, missing reflections and flicker.
+  - If all is well it can become the default ([`OPTIMIZATION.md`](../dev/OPTIMIZATION.md), R1).

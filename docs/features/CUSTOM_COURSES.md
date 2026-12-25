@@ -2,7 +2,7 @@
 
 **Status:** Tier A and Tier B **Implemented**, verified on Linux (headless). **Not yet tested on Switch and Android** (see the checklist in [`../TESTING.md`](../TESTING.md), section C). Full edition only: Lite has no DLC.
 
-A *course* is a `.F3DLC` pack with `"type": "course"` and `"capabilities": ["course"]`. It is listed under **time attack > course select > `DLC COURSES (n)`** (UP or a tap; TAB is the traffic key there), on a carousel that is the `DLC MAPS` one ([`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md)) with a different list. Two kinds exist.
+A *course* is a `.F3DLC` pack with `"type": "course"` and `"capabilities": ["course"]`. It is listed under **time attack > course select > `DLC COURSES (n)`** (UP lights it, OK opens it; or a tap), on a carousel that is the `DLC MAPS` one ([`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md)) with a different list. Two kinds exist.
 
 | | Tier A: custom route | Tier B: scratch-built track |
 |---|---|---|

@@ -58,7 +58,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_FAKE_AMD=1` | (Windows) act as if the card were an AMD one: the player starts again on ANGLE, and the new log (the old one is `log-prev.txt`) says "ANGLE chosen automatically". No effect now: every card starts on ANGLE, and one asked onto the driver's own OpenGL ES is not checked |
 | `MT3DX_NOREADY=1` | a `MT3DX_VSAUTO=join` player does not click READY |
 | `MT3DX_CALLTEST=km` | show the "Remaining km" callout (3 or 5) at a race's start and again every 4 s |
-| `MT3DX_DRAG=<s>:<x>,<y>,<x2>,<y2>;...` | a left-button drag (a swipe) from one place to the other at those seconds, in window pixels (a hidden window is 1600x1200): the long option lists scroll by it |
+| `MT3DX_DRAG=<s>:<x>,<y>,<x2>,<y2>[,<ms>];...` | a left-button drag (a swipe) from one place to the other at those seconds, in window pixels (a hidden window is 1600x1200, or `--size`), taking that many ms (else all in one frame): lists scroll by it, card strips step |
 | `MT3DX_AUTODRIVE=1` `MT3DX_AUTODRIVE_KMH=n` | hold the accelerator in a race (below n km/h) |
 | `WMMT_PILOT=1` `WMMT_PILOT_BIAS=x` `WMMT_PILOT_LOG=1` | the arcade's own pilot steers (with `MT3DX_AUTODRIVE`); BIAS adds a steady steering offset (about -0.05 or 0.05) to hug a lane and clear the centre dividers; LOG prints the pilot's numbers every 2 s |
 | `MT3DX_FR_MAP=<map>[,<spawn>[,<night>]]` | with `MT3DX_GOTO=60` (Open Free Roam), launch that map once: 0..4 the stock cities, 5.. the DLC maps in the DLC MAPS order; spawn is the pack's spawn index |
@@ -80,6 +80,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_BENCH_BOOST=0\|1` | VERSUS BOOST of that race (else off in `cpu_bench` and `watch`, on in the others) |
 | `MT3DX_BENCH_ME=<level>[:<tune>]` | with `4:npc_race` and `MT3DX_BENCH_LEVELS`: a CPU driver in your seat, with that tune (power + handling, 0 to 34) |
 | `MT3DX_WATCH=<car>[:<mode>]` | what the Free Cam follows from the race's frame 300 on: the car (0 is 1P) and the camera (0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside). With `4:watch`, or `4:npc_race` and `MT3DX_FREECAM` |
+| `MT3DX_LOCAL_PICK=0\|1` | with `MT3DX_LOCAL_TEST`: `COURSE` and `CPU CARS` / `RIVAL CARS` both on CHOOSE (1) or RANDOM (0). `4:npc_setup` opens NPC Versus' page. 1P's keys in these menus: `56:@K13` and so on (`docs/INPUT.md`) |
 | `MT3DX_LOCAL_HUMANS=n` | with `MT3DX_LOCAL_TEST=4:setup`: HUMAN PLAYERS on that page (0 to 4) |
 | `MT3DX_BENCH_RAMP=n` `MT3DX_BENCH_KM=n` `MT3DX_BENCH_SEED=n` | that race: its start (0 to 21), its length, the same drivers again |
 | `MT3DX_BENCH_FAST=n` `MT3DX_BENCH_SECS=n` | n steps a picture, so faster than the clock (60 works); it ends when every car is in, or after that many seconds of race |
@@ -243,7 +244,7 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 | V2 | PC | In the car viewer, right-drag and turn the mouse wheel | The car turns / moves and zooms |
 | V3 | Switch, Android | In the car viewer, drag and tap the buttons | Every button answers touch; the pad / remote reaches all of them |
 | V4 | All | OPTIONS > GRAPHICS and GAMEPLAY, move to the last row; on touch, swipe the list | The list scrolls; every row is reachable; the scroll bar and arrows show |
-| V5 | All | Local Multi setup, Lab and Free Roam setup: move to the last row | The list scrolls to it; a tap picks the row shown |
+| V5 | All | Local Multi setup, Lab and Free Roam setup: move to the last row | The list scrolls to it; a tap picks the row shown; one more DOWN lights START / LAUNCH |
 | V6 | All | GRAPHICS > RACE WHEELS off and on, then race | The arcade's wheels, or the detailed ones |
 | V7 | 2 devices | In a lobby, the host opens a player's `...` menu: MAKE HOST, then KICK | The host moves and the lobby stays; the kicked player leaves; ping shows on each row |
 | V8 | PC | `./card-import.sh` with a YACardEmu card, on a copy of `output/save/` | The car appears in the chosen save slot |
@@ -255,9 +256,9 @@ Use the pad only: no touch, mouse or keyboard.
 
 | # | Platform | Step | Expected output |
 |---|---|---|---|
-| PC1 | All (Full) | Game mode select: look at the pills, press UP, then BACK, then DOWN | Small arrows on `OPEN ROAM` (up) and `FREE DRIVE` (down); each opens its area select; BACK returns to the game mode select |
-| PC2 | All (Full) | OPEN ROAM's area select: press UP | `DLC MAPS` opens; UP / DOWN change `SPAWN`, the view button the time |
-| PC3 | All (Full) | Time attack's course select with a DLC course installed: UP, then UP again on a Tier A route | `DLC COURSES` opens; `TRAFFIC` turns ON and OFF |
+| PC1 | All (Full) | Game mode select: look at the pills, press UP, then BACK, then DOWN | Small arrows on `OPEN ROAM` (up) and `FREE DRIVE` (down). Each press only lights the pill; OK opens its area select; BACK there returns to the game mode select |
+| PC2 | All (Full) | OPEN ROAM's area select: press UP, then OK | `DLC MAPS` lights, then opens. There DOWN lights `SPAWN`, the view button lights `TIME`, OK changes the lit one |
+| PC3 | All (Full) | Time attack's course select with a DLC course installed: UP, OK, then DOWN and OK on a Tier A route | `DLC COURSES` lights, then opens; `TRAFFIC` lights, then turns ON and OFF |
 | PC4 | All (Full) | OPTIONS > DLC MANAGER: LEFT / RIGHT, then OK on a pack | The filter tab changes; the pack turns ON / OFF |
 | PC5 | Switch, Android | Free Cam from the pause menu: hold ZL, press ZR; then the same in a replay | `CPU LEVEL` changes once a press; the replay starts FROM THE START once and plays on |
 | PC6 | Android, Switch handheld (touch HUD) | TOUCH LAYOUT: OK, LEFT twice, OK, UP, a direction | `DONE` lights, then `+`; the size grows; UP goes back to moving the group |
@@ -322,6 +323,9 @@ After updating the data (`setup.py --mode data`: the cars and the extras).
 | CO11 | Real PSP | New car: choose Nissan, wait, go right five times, back left once, OK; the same on the `?` page; then choose a colour and a name, and race in that car | The car in front shows within a few seconds, the ones beside it after it; left and right work while `NOW LOADING` shows; no car is left out, no crash |
 | CO12 | Real PSP | Unpack the speed test (`output/lite/psp/speedtest/README.txt`), run Time Attack and 10 outrun, keep both `log.txt` | Each drives by itself, quits after 3 minutes; the five-second lines show `frame`, `ge wait` and `prof` |
 | CO13 | Real PSP | Pause a race, CONTINUE, pause, RESTART, pause, EXIT; go through the menus | The race shows darkened behind the pause box; RESTART fades to black, EXIT to white; menus fade in and out |
+| CO14 | Real PSP | Install the new zip (delete the old `EBOOT.PBP` and `data` first), race Time Attack on C1, then on Yokohane and the Wangan line, keep `log.txt` | About 30 frames a second on C1, a little less in the busiest parts of the other two; no stops as the road goes on, no missing road or walls; the five-second lines show `frame`, `ge wait` and the map pieces not there yet |
+| CO15 | Real PSP | Yokohane line upward, look at 14.7, 14.6 and 13.1 km to go | The yellow arrow boards stand beside the road; no board or wall across it |
+| CO16 | Real PSP | Listen in the menus and through a whole song in a race; pause and go on; put the PSP to sleep and wake it | Music without gaps, also where a song starts over; if `log.txt` says `bgm: ... the music by the main processor`, note it (the game goes on with the Ogg songs) |
 | CO3 | Both | Race once, leave the game, start it again | The save and the time are kept |
 | CO4 | Both | Drive a whole course in each city | No shaking, no road edge sinking, no black areas; sound all the way |
 | CO5 | PS3 Mini | Local Multi with two to four real pads | Every pad drives its own car, START pauses |
@@ -340,6 +344,7 @@ After updating the data (`setup.py --mode data`: the cars and the extras).
 | WEB10 | The same | Play: Time Attack with the touch controls for a few minutes | Fullscreen, landscape, the screen stays on; note the fps (DEBUG OPTIONS), heat, sound |
 | WEB11 | Phone and PC on the same host | One: LAN, HOST A GAME. The other: LAN, tap the game; race to the results; swap who hosts | Both see each other's car move smoothly and get the same places |
 | WEB12 | The same | In a race, switch the phone's Wi-Fi off for 2 s and on again; then switch to another app for 10 s | The first: the race goes on. The second: the phone's car leaves the race |
+| WEB13 | PC and phone, data already there | Reload the page, press Play, wait; then press once | The title after 2 s or so on a PC (note the phone's), no maker logos; one press opens the menu |
 | WIN1 | Linux / Windows, browser | Put the game window on half the screen (taller than 4:3), click a few menu buttons, drive, then make it wide again | The 4:3 picture sits in the middle with black above and below, clicks hit what is under the mouse; wide again it fills the window. The game no longer changes the size itself |
 
 ### CPU drivers (`v1.5.0`)
@@ -377,3 +382,31 @@ LOCAL MULTI, `PLAYERS: 4P`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`, 10 km.
 | SP6 | All | Watch to the end | It goes on until the last car is in, then asks for RESTART, NEW RACE or EXIT |
 | SP7 | All | NPC Versus with 3 rivals: pause, FREE CAM, scene running, change the car, EXIT, CONTINUE | The rivals can be followed; afterwards you drive your own car with your own camera and sound |
 | SP8 | All | Time attack: pause, FREE CAM | As before: no `CAR` pill, D-pad left / right rolls |
+
+### Menus: scrolling, highlight first, bigger rows (after `v1.5.0`)
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| UX1 | **HW** Android | LOCAL MULTI's setup page | Rows are large enough to read and press; six show at a time, the rest by scrolling; `START` stays in the bottom bar |
+| UX2 | **HW** Android, Switch handheld | Drag that list slowly, then flick it, then touch it while it glides | It follows the finger exactly, glides on after a flick and stops where the finger lands, also between two rows. It never jumps by a row |
+| UX3 | PC | The same list with the mouse wheel, and by dragging the scroll bar | It scrolls; the selected row does not change |
+| UX4 | All, pad | Game mode select: DOWN, DOWN, DOWN; then the view button | `FREE DRIVE` lights, then `OPEN ROAM`, then the discs again; the view button lights `FREE DRIVE`. Nothing opens until OK |
+| UX5 | All, pad | OPEN ROAM's area select and Time Attack's course select: the view button, then OK twice, then LEFT until the cards move | `TRAFFIC` lights and does not change; each OK flips it; then the cards have the pad again |
+| UX6 | All, pad | A long list: UP on the first row; then hold DOWN | It goes to the last row or `START`; the held key stops at the end |
+| UX7 | Touch | Press a row or a pill, slide off it, let go | It lights while the finger is on it; nothing happens |
+| UX8 | Touch | Swipe sideways on the course, area, car, garage, DLC map and mode screens, slowly and quickly | One card for each card's width, one for a quick swipe; a swipe never picks a card |
+| UX9 | Touch | Local Multi with 2 humans on one screen: both swipe their car select at once | Each view follows its own finger |
+| UX10 | All | LOCAL MULTI: 4P, 1 human, `CPU CARS: CHOOSE`, `VIEW MODE: SPLIT ALL`; choose your car, then the CPUs' | After your gearbox the frame of 2P gets thicker; maker, car, colour, then 3P, then 4P; no gearbox question for them. The race has those cars |
+| UX11 | All | The same: BACK on 3P's maker select, then BACK three times | 2P's colour opens again, then its car, its maker, then your gearbox |
+| UX12 | All | NPC VERSUS, 3 rivals, `RIVAL CARS: CHOOSE`; choose with the pad, then again by touch | Full screen with a badge `RIVAL 1` to `RIVAL 3`; the race has those cars. Tapping the area cards works too |
+| UX13 | All | Finish that race: RESTART, then NEW RACE | RESTART keeps the cars; NEW RACE asks for them again |
+| UX14 | All | `COURSE: CHOOSE`, the C1 area | The names of C1's four starts flick past with a tick each, slow down and stop with the select sound; the race starts there |
+| UX15 | All | `COURSE: RANDOM`; then an Osaka or Nagoya race | No vote, straight to the roll; with one start the plate just shows |
+| UX16 | All | `HUMAN PLAYERS: 0`, `COURSE: CHOOSE` | 1P chooses the area in the first view; left alone, the game chooses after 20 s |
+| UX17 | Two machines | LAN versus, and FREE DRIVE | As before: no roll |
+| UX18 | All | Give a CPU a Special Vehicle and race it, 5 km | It races to the end. Not tested so far: note how it drives |
+| UX19 | All | LOCAL MULTI: press `START` (once by pad, once by touch or mouse), then BACK | The setup page opens with the first row selected; `START` is dark again, not orange. The same for NPC VERSUS, and `LAUNCH` in the Lab |
+| UX20 | All | Single Player, BACK in the garage; then LOCAL MULTI, `NPC VERSUS`, BACK in the garage, BACK | The three discs with Single Player lit; then Local Multi with `NPC VERSUS` selected; then the three discs with Local Multi lit |
+| UX21 | All | LOCAL MULTI, 2 humans, `COURSE: CHOOSE`: 1P votes, then BACK twice | The vote is taken back; the second BACK opens both players' colours again with the cars they had. With `CPU CARS: CHOOSE` it opens the last CPU's colour instead |
+| UX22 | All | Select 10 OUTRUN, open `FREE DRIVE`, BACK; Lab with `FREE DRIVE`, `LAUNCH`, choose a car, BACK on the areas | 10 OUTRUN is still selected; the second one returns to the Lab |
+| UX23 | All | Race a DLC map, pause, EXIT; the same with a DLC course; then BACK | The DLC list it was started from; BACK then goes to the areas or the courses |

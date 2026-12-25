@@ -1,40 +1,34 @@
-# Cross-Platform DLC System (`.F3DLC`)
+# DLC packs (`.F3DLC`)
 
-**Status:** Implemented & Verified (`v1.1.0`, format renamed to `.F3DLC` in `v1.2.1`) — Linux, Windows, macOS, Nintendo Switch (`deko3d`), and Android (`arm64-v8a`).
+**Status:** works (`v1.1.0`; the format has been called `.F3DLC` since `v1.2.1`) on Linux, Windows, macOS, Nintendo Switch and Android (`arm64-v8a`). Full edition only.
 
----
+## 1. Where packs live
 
-## 1. Overview & Directory Layout
+The loader (`src/dlc.h`, `src/dlc.c`) reads music, map and course packs. Players can switch a pack off or remove it in the game. Car and story packs are on the [roadmap](../fura/ROADMAP.md).
 
-Fura3DXPlus includes a built-in, toggleable, uninstallable DLC package loader (`src/dlc.h`, `src/dlc.c`) designed as the foundation for modular content packs (BGM packs today; custom cars, stories, routes, and party rulesets on the [Roadmap](../fura/ROADMAP.md)).
+| Platform | DLC folder (`<data_dir>/../dlc/`) |
+|---|---|
+| PC (Linux, Windows, macOS) | `output/dlc/` |
+| Nintendo Switch | `sdmc:/switch/Fura3DXPlus/dlc/` |
+| Android | `<app_files>/dlc/` |
+| Anywhere else | set the `MT3DX_DLC_DIR` environment variable |
 
-- **DLC Directory:** `<data_dir>/../dlc/`
-  - **PC (Linux / Windows / macOS):** `output/dlc/`
-  - **Nintendo Switch:** `sdmc:/switch/Fura3DXPlus/dlc/`
-  - **Android:** `<app_files>/dlc/`
-  - **Override:** `MT3DX_DLC_DIR` environment variable
-- **Supported Formats:**
-  1. **Unpacked pack folders:** `<dlc_root>/<pack_id>/manifest.json` (auto-detected on boot and on `RESCAN`).
-  2. **Drop-in `.F3DLC` (ZIP) archives:** Auto-extracted via `zlib` (`extract_fura_zip()`) into `<dlc_root>/<pack_id>/` on scan (matched case-insensitively for `.F3DLC` / `.f3dlc`).
+A pack comes in one of two forms:
 
----
+1. **A folder:** `<dlc_root>/<pack_id>/manifest.json`. The game finds it when it starts and on `RESCAN`.
+2. **A `.F3DLC` file (a ZIP):** drop it in the DLC folder. The next scan unpacks it into `<dlc_root>/<pack_id>/` with `zlib` (`extract_fura_zip()`). Upper and lower case both work (`.F3DLC`, `.f3dlc`).
 
-## 2. In-Game DLC Manager (`OPTIONS → DLC MANAGER` / `MENU_DLC`)
+## 2. The DLC Manager (`OPTIONS > DLC MANAGER`, `MENU_DLC`)
 
-- **Filter tabs (`ALL` / `BGM` / `MAPS` / `COURSES`):** `LEFT` / `RIGHT`, or a tap.
-- **Enable / Disable (`ON` / `OFF`):** `OK` toggles an installed pack without deleting it; state persists in `<save_dir>/dlc_state.cfg`.
-- **Rescan (`RESCAN`):** Extracts any newly dropped `.F3DLC` archives and reloads the pack registry live.
-- **Uninstall:** Press `VIEW` twice to confirm safe recursive removal of an installed pack.
-- **PC Native File Picker (`IMPORT .F3DLC FILE`):**
-  - Registered via platform capability flag `app_dlc_pick_row(1)` in [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c).
-  - Opens the OS file dialog (`zenity` / `kdialog` on Linux, `GetOpenFileNameA` on Windows, `osascript` on macOS) filtered to `*.F3DLC;*.f3dlc;*.zip`.
-  - Cleanly omitted on console targets like Nintendo Switch.
+- **Tabs** (`ALL`, `BGM`, `MAPS`, `COURSES`): `LEFT` / `RIGHT`, or a tap.
+- **On and off:** `OK` switches a pack `ON` or `OFF` and leaves its files alone. The choice is kept in `<save_dir>/dlc_state.cfg`.
+- **`RESCAN`:** unpacks new `.F3DLC` files and reads the packs again, without a restart.
+- **Uninstall:** press `VIEW` twice. This deletes the pack's folder.
+- **`IMPORT .F3DLC FILE`** (PC only): opens the system's file dialog, filtered to `*.F3DLC;*.f3dlc;*.zip`. That is `zenity` or `kdialog` on Linux, `GetOpenFileNameA` on Windows and `osascript` on macOS. A frontend asks for this row with `app_dlc_pick_row(1)`, as [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) does; Switch does not, so the row is not there.
 
----
+## 3. `manifest.json`
 
-## 3. `manifest.json` Format
-
-Every pack contains a root `manifest.json`:
+Every pack has one at its root:
 
 ```json
 {
@@ -52,18 +46,17 @@ Every pack contains a root `manifest.json`:
 }
 ```
 
-Currently implemented pack types:
-- **`"type": "bgm"`** — Multi-track or single-track BGM packs integrated into **Meter & BGM → BGM sound source** (see [`CUSTOM_BGM.md`](CUSTOM_BGM.md)).
+| `type` | What it is | Guide |
+|---|---|---|
+| `"bgm"` | Music, one track or many, chosen under **Meter & BGM > BGM sound source** | [`CUSTOM_BGM.md`](CUSTOM_BGM.md) |
+| `"map"` | An open-world map | [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md) |
+| `"course"` | A route on a stock city (Tier A) or a track of its own (Tier B) | [`CUSTOM_COURSES.md`](CUSTOM_COURSES.md) |
 
----
+## 4. Files
 
-## 4. Reference Files
-
-| File | Role |
+| File | What it does |
 |---|---|
-| [`src/dlc.h`](../../src/dlc.h), [`src/dlc.c`](../../src/dlc.c) | `.F3DLC` ZIP extraction (`zlib`), `manifest.json` parser, pack registry, `dlc_state.cfg` persistence, safe uninstall |
-| [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c) | `MENU_DLC` (`DLC MANAGER` screen), `dlc_pick_row` / `dlc_pick_req` capability hook |
-| [`src/app.c`](../../src/app.c) | Boot-time DLC scan, import status reporting, capability plumbing |
-| [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) | Desktop native `.F3DLC` file picker (`zenity` / `kdialog` / `GetOpenFileNameA` / `osascript`) |
-
-DLC courses (`type: "course"`, Tier A routes and Tier B tracks): see [`CUSTOM_COURSES.md`](CUSTOM_COURSES.md).
+| [`src/dlc.h`](../../src/dlc.h), [`src/dlc.c`](../../src/dlc.c) | Unpacks ZIPs, reads `manifest.json`, lists the packs, saves `dlc_state.cfg`, uninstalls |
+| [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c) | The `MENU_DLC` screen, and the file picker's hook (`dlc_pick_row`, `dlc_pick_req`) |
+| [`src/app.c`](../../src/app.c) | Scans at the start, reports how an import went, passes the platform's flags on |
+| [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) | The file dialog on PC |

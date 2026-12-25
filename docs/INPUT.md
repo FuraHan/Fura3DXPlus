@@ -45,7 +45,8 @@ The pointer's hit tests (`tap_dir`, `st_tap`, `on_card`, `have_on`, `tg_*_hit`, 
 from the adapter.
 
 The test player drives the same actions by name: `MT3DX_SCRIPT="25:@LEFT;25:@OK+;..."` (`@LEFT @RIGHT @UP @DOWN @OK @BACK @VIEW @PAUSE`, @PAUSE the race's pause key;
-a step waits for its screen, `+` repeats it until the screen changes, screen `0` is any menu screen until the race).
+a step waits for its screen, `+` repeats it until the screen changes, screen `0` is any menu screen until the race). A pill takes two steps, one to light it and
+`@OK`. `@K<code>` presses a keyboard key by its SDL code as 1P, in the local modes' menus and races too (`@K13` Enter, `@K0x40000052` Up).
 
 ## What the controls do, screen by screen
 
@@ -61,14 +62,14 @@ a step waits for its screen, `+` repeats it until the screen changes, screen `0`
 | Card settings (METER / BGM) | the choice | the row | DONE | | back (to the card check) |
 | Card check | | up: car customization (dress-up) | go on | METER / BGM | back |
 | Save-this-car | YES / NO | | decide | | back |
-| Game mode, mode, course, story level / rival, 10 out run | the selection | story level: the chapters page | decide | course: traffic on / off; story level: UNLOCK ALL CHAPTERS | back |
+| Game mode, mode, course, story level / rival, 10 out run | the selection | the bottom bar's pills (FREE DRIVE, TRAFFIC and others); story level: the chapters page | decide, press the lit pill | game mode: lights FREE DRIVE; course: lights TRAFFIC; story level: UNLOCK ALL CHAPTERS | back |
 | Story tuning | power / handling | | decide | | |
 | Time zone and music | morning / night | | decide | the next music | back |
 | Garage | the car shown | | take it | the bin (twice) | back |
 | Dress-up (kind, maker, aero, part, wheel, vinyl) | the place | | decide | wheel, vinyl: the next colour | back |
 | Title (YES / NO) | the card | | decide | | |
 | Versus lobby | the button | the button (the keypad: a row) | press it | | back |
-| Versus area vote | the card | | vote | | |
+| Versus area vote | the card | | vote | | Local Multi and NPC Versus: takes the vote back, then the cars (1P) |
 | OPTION | the row's value (the switches: left ON, right OFF) | the row | flips a switch; TOUCH LAYOUT | | back |
 | Key layout | moves the group | moves the group | done | next group | done |
 | Pause menu | YES / NO | | decide | | resume |

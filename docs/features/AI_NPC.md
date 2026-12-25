@@ -139,6 +139,8 @@ So only traffic costs real time: one more hit in 10 km is 0.8 %. The other numbe
 
 ## 4. Cars and Tuning
 
+With `CPU CARS` / `RIVAL CARS: CHOOSE` you choose the cars ([`LOCAL_MULTIPLAYER.md`](LOCAL_MULTIPLAYER.md) §3), Special Vehicles included, and only the tune below is the game's.
+
 `ai_pick_car()` in [`src/ai.c`](../../src/ai.c) picks random **standard** cars only (no `CARDB_HIDDEN` ones, no car twice) and tunes each to the power the fastest fully tuned **3DX+ ghosts** drive on that start. `tools/ghostpace.py` prints those tunes; the table is `IDEAL_PW`. Two values: one of them, at random.
 
 | Start (`MT3DX_BENCH_RAMP`) | Power (HP) |
@@ -178,11 +180,13 @@ The power steps: `14` = 680 HP, `15` 700, `16` 720, `17` 740, `18` 760, `19` 780
 - Opens `MENU_NPC_VS` (`draw_optlist`) to choose:
   - `RIVALS`: `1`, `2`, or `3` CPU opponents
   - `RIVAL 1 LEVEL` to `RIVAL 3 LEVEL`, one row for each: `EASY` to `ACE`, or `RANDOM`
+  - `COURSE`: `CHOOSE` (the area cards) or `RANDOM`. Either way the start rolls past before the tuning
+  - `RIVAL CARS`: `RANDOM`, or `CHOOSE`: maker, car and colour for `RIVAL 1`, then the next. BACK opens the one before, on the first rival it returns to this page
   - `VERSUS BOOST`: `OFF` / `ARCADE` (§3.6)
   - `DISTANCE`: `3..50 km`
   - `TIME`: `MORNING` / `NIGHT` / `RANDOM`
 - Runs full-screen using the player's saved garage car (aero, wheels, tune, custom meter) and the native arcade Versus HUD (`hud_set_vs`), powered by the exact same `SIM_SLOTS[0..n-1]` loopback link as Local Multi (`G.local_npc_mode = 1`, `G.local_full_1p = 1`).
-- `RESTART` races the same rivals again. `NEW RACE` draws new cars, and new levels for `RANDOM`.
+- `RESTART` races the same rivals again. `NEW RACE` draws new cars (or asks for them again with `CHOOSE`), and new levels for `RANDOM`.
 - The Free Cam can follow any of the cars ([`CAMERA_MODES.md`](CAMERA_MODES.md) §6).
 
 ---

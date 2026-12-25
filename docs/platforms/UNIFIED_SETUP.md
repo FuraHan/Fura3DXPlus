@@ -1,16 +1,14 @@
-# Unified Cross-Platform Setup & Shared `output/` Layout
+# Setup and the shared `output/` folder
 
-**Status:** Implemented & Verified — Linux, Windows, macOS, Nintendo Switch, and Android.
+**Status:** works for Linux, Windows, macOS, Nintendo Switch and Android.
 
----
+## 1. One data folder for every platform
 
-## 1. Shared `output/` Layout (Zero Data Duplication)
-
-Stock Super3DX+ builds often duplicate the ~3 GB converted `data/` directory into the repo root, Linux output, and Switch output separately. Fura3DXPlus consolidates everything under a single gitignored `output/` tree driven by one cross-platform entry point:
+The converted game data is about 3 GB. Super3DX+'s own builds often keep a copy for each platform; here every platform uses the one in `output/data/`. The whole `output/` folder is left out of git.
 
 ```text
 output/                           (gitignored)
-├── data/                         SINGLE shared converted game data (never duplicated!)
+├── data/                         the converted game data, shared by all
 │   ├── build-info.json           tracks region (Export/JPN) + Gemballa state
 │   ├── menu.bin, menu_extra.bin, phys.img, cars/, sound/, ...
 ├── save/                         shared desktop save folder
@@ -27,37 +25,31 @@ output/                           (gitignored)
         └── Fura3DXPlus.nro       staged NRO (copy alongside output/data/ to SD card)
 ```
 
----
+## 2. Commands
 
-## 2. Entry Points (`setup.py`, `setup.sh`, `setup.bat`)
-
-| Usage | Command |
+| To do this | Run |
 |---|---|
-| Interactive menu (Linux / macOS / Windows) | `./setup.sh`, `setup.bat`, or `python3 setup.py` |
-| Convert / update shared `output/data/` only | `python3 setup.py --mode data <arcade_dump> [--gemballa <jp_dump>]` |
-| Rebuild platform binaries reusing `output/data/` | `python3 setup.py --mode build --platforms linux,switch,android` |
-| Mini / Micro, also as PS3 / PSP ISOs (Linux; [`PS3_PSP.md`](PS3_PSP.md)) | `python3 setup.py --mode build --edition micro --platforms android,ps3,psp` |
-| Do both data + build | `python3 setup.py --mode both <arcade_dump> --platforms linux,switch` |
-| Download / verify portable toolchains only | `python3 setup.py --mode tools [--platforms windows,switch,android]` |
-| Set or reset custom Switch icon | `python3 setup.py --icon <image.png\|jpg\|webp\|default>` |
+| Open the menu (or the Setup GUI, once it is built) | `./setup.sh`, `setup.bat` or `python3 setup.py` |
+| Convert or update `output/data/` | `python3 setup.py --mode data <arcade_dump> [--gemballa <jp_dump>]` |
+| Build platforms from the data already there | `python3 setup.py --mode build --platforms linux,switch,android` |
+| Build Mini or Micro, also as PS3 / PSP ISOs (Linux; [`PS3_PSP.md`](PS3_PSP.md)) | `python3 setup.py --mode build --edition micro --platforms android,ps3,psp` |
+| Convert and build | `python3 setup.py --mode both <arcade_dump> --platforms linux,switch` |
+| Download or check the build tools | `python3 setup.py --mode tools [--platforms windows,switch,android]` |
+| Set or reset the Switch icon | `python3 setup.py --icon <image.png\|jpg\|webp\|default>` |
 
----
+## 3. Build tools it brings along
 
-## 3. Portable Toolchains
+- **Python:** its own environment in `.super3dx/venv/`.
+- **Windows builds on Linux or macOS:** Zig, handled by `build.py`.
+- **Switch on Linux x86_64 (`platform/switch/build_switch.py`):** without a `DEVKITPRO` in the environment it downloads devkitPro with `libnx`, `deko3d`, `uam`, `switch-sdl2` and `switch-zlib` into `platform/switch/.devkitpro/`. `python3 platform/switch/build_switch.py clean-dkp` removes it.
+- **Android (`platform/android/build_apk.py`):** builds the APK, `--embed` with the data inside or `--no-embed` without, and always signs it with the same key ([`ANDROID.md`](ANDROID.md)). It needs the Android SDK, which it does not download.
 
-- **Python venv:** Automatically created and reused at `.super3dx/venv/`.
-- **Windows cross-compile on Linux/macOS:** Portable Zig toolchain managed by `build.py`.
-- **Nintendo Switch on Linux x86_64 (`platform/switch/build_switch.py`):** If `DEVKITPRO` is not set in the environment, automatically fetches and unpacks a self-contained devkitPro + `libnx` + `deko3d` + `uam` + `switch-sdl2` + `switch-zlib` toolchain into `platform/switch/.devkitpro/` (removable via `python3 platform/switch/build_switch.py clean-dkp`).
-- **Android (`platform/android/build_apk.py`):** Builds `arm64-v8a` Vulkan APKs with persistent signing keystore (`--embed` standalone or `--no-embed` fast dev APK; see [`ANDROID.md`](ANDROID.md)).
+> Keep the program (`Fura3DXPlus`, `Fura3DXPlus.nro`, `Fura3DXPlus.apk`) and `output/data/phys.img` from the same `gensrc`, or races crash with `rc: bad address`. If you move the project folder, delete the old `.d` files (`rm -rf platform/switch/build`) before you build again.
 
-> **Critical Physics Invariant:** Always keep your platform binary (`Fura3DXPlus`, `Fura3DXPlus.nro`, `Fura3DXPlus.apk`) and `output/data/phys.img` from the same `gensrc` build, or races will crash with `rc: bad address`. If a workspace path moves, delete stale `.d` files (`rm -rf platform/switch/build`) before rebuilding.
+## 4. Files
 
----
-
-## 4. Reference Files
-
-| File | Role |
+| File | What it does |
 |---|---|
-| [`setup.py`](../../setup.py), [`setup.sh`](../../setup.sh), [`setup.bat`](../../setup.bat), [`build.py`](../../build.py) | Unified cross-platform setup, shared `output/` layout, `--icon` conversion |
-| [`platform/switch/build_switch.py`](../../platform/switch/build_switch.py) | Portable devkitPro bootstrapper and Switch staging |
-| [`platform/android/build_apk.py`](../../platform/android/build_apk.py) | Android `arm64-v8a` APK builder (`--embed` / `--no-embed` / `--novk`) |
+| [`setup.py`](../../setup.py), [`setup.sh`](../../setup.sh), [`setup.bat`](../../setup.bat), [`build.py`](../../build.py) | The setup, the `output/` folder, the `--icon` conversion |
+| [`platform/switch/build_switch.py`](../../platform/switch/build_switch.py) | Downloads devkitPro and puts the Switch build in place |
+| [`platform/android/build_apk.py`](../../platform/android/build_apk.py) | Builds the Android APK (`arm64-v8a`, or 32-bit with `--abi armv7`; `--embed` / `--no-embed` / `--novk`) |

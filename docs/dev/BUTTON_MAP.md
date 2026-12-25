@@ -22,10 +22,11 @@ already has one):
 
 | Screen | VIEW (Tab / C / Y / `-`) | Other own keys |
 |---|---|---|
-| `MENU_COURSE` (time attack course select) | TRAFFIC on / off | UP, or a tap on the pill: `DLC COURSES` (Full) |
-| `MENU_GAME` | FREE DRIVE (also DOWN) | UP, or a tap on the key: OPEN ROAM (Full) |
-| `MENU_VS_AREA` in FREE DRIVE / OPEN ROAM | Open Roam: TRAFFIC on / off | UP, or a tap on the pill: `DLC MAPS` (Full) |
-| `MENU_FREEROAM` (DLC maps / courses) | `TIME: DAY / NIGHT` | UP / DOWN, or tab 1: SPAWN (maps) / TRAFFIC (Tier A); tab 2: DAY / NIGHT |
+| `MENU_COURSE` (time attack course select) | highlights `TRAFFIC` | pills: `TRAFFIC`, `DLC COURSES` (Full) |
+| `MENU_GAME` | highlights `FREE DRIVE` | pills: `FREE DRIVE`, `OPEN ROAM` (Full) |
+| `MENU_VS_AREA` in FREE DRIVE / OPEN ROAM | Open Roam: highlights `TRAFFIC` | pills: `TRAFFIC` (Open Roam), `DLC MAPS` (Full) |
+| `MENU_FREEROAM` (DLC maps / courses) | highlights `TIME` | pills: `SPAWN` (maps) or `TRAFFIC` (Tier A), `TIME`, `STOCK MAPS` |
+| `MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `MENU_LAB` | | the last stop after the rows is the `START` / `LAUNCH` pill |
 | `MENU_DLC` (DLC manager) | uninstall (twice) | LEFT / RIGHT: the filter tabs; OK: ON / OFF |
 | Time zone and music | the next music | |
 | Card check | METER / BGM | UP: dress-up |
@@ -38,6 +39,18 @@ already has one):
 | Dress-up wheel, vinyl | next colour | |
 | Key layout (touch) | next group | OK: to the panel's buttons (LEFT / RIGHT choose, OK presses, UP back to moving) |
 | Key bindings | switches the menu / race list | |
+
+**Pills** (the buttons in the bottom bar) are highlighted first and pressed second. DOWN goes from the cards to the first pill, then the next,
+and back to the cards; UP goes the other way round. LEFT / RIGHT move to the pill on that side, or back to the cards. OK presses the lit
+pill, BACK leaves the screen. A tap presses a pill at once. A new button on these screens is a new pill (`pills()` in `src/menu.c`), not a
+new key.
+
+**Lists** wrap: UP on the first row goes to the last one (or the `START` pill). Only a fresh press wraps, a held key stops at the end. A
+swipe, the scroll bar and the mouse wheel scroll a list without moving the selection.
+
+**Choosing CPU cars** (Local Multi and NPC Versus with `CPU CARS` / `RIVAL CARS: CHOOSE`): 1P's buttons work the CPU's screen once its own
+car is done. BACK on a CPU's maker select opens the car chosen before it. BACK on the course cards takes a vote back, then (1P) opens the cars
+again. Where BACK goes from every screen: [`UI_REFERENCE.md`](UI_REFERENCE.md) §5.
 
 The full per-screen table is in [`../INPUT.md`](../INPUT.md). The pause menu reads the menu actions (LEFT / RIGHT YES / NO, OK, BACK
 resumes).

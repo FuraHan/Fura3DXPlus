@@ -5,6 +5,33 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## Unreleased
+
+### Menus
+- **Bigger on a phone:** with the touch HUD every list has large rows and larger help text. Long lists scroll instead of being squeezed onto one page (Local Multi, Experimental Lab, options).
+- **Smooth scrolling:** a list follows your finger and glides to a stop. The mouse wheel works too. Swipe sideways on courses, areas, cars, the garage, DLC maps and modes.
+- **Highlight first:** with a controller, `FREE DRIVE`, `OPEN ROAM`, `TRAFFIC`, `DLC MAPS`, `SPAWN` and `TIME` light up and wait for `A`. Up, Down and the view button no longer open or change anything by themselves.
+- **`START` and `LAUNCH`** are always in view in the bottom bar. Up from the first row reaches them.
+- **Clearer:** the selected row is tinted, and what your finger presses lights up. Sliding off cancels.
+- **BACK goes one step back:** from the garage to Single Player / Local Multi / Experimental Lab, or to Local Multi if you came from `NPC VERSUS`. It used to jump to the main menu. The versus and game mode selects keep the disc you were on.
+- **`START` and `LAUNCH`** no longer stay lit when you come back to their page.
+- **Leaving a DLC map or course** returns to the DLC list. Free Drive opened from the Lab returns to the Lab.
+
+### Local Multi and NPC Versus
+- **Choose the CPUs' cars** (`CPU CARS` / `RIVAL CARS: CHOOSE`): maker, car and colour for each, on the usual screens ([`LOCAL_MULTIPLAYER.md`](docs/features/LOCAL_MULTIPLAYER.md)).
+- **Choose the course, or not** (`COURSE: CHOOSE` / `RANDOM`). With no human player you can choose it as well.
+- **BACK on the course cards** takes your vote back, or lets 1P open the cars again. It did nothing before.
+- **The start rolls:** once the area is decided, the names of its starts flick past and stop on the one you race from.
+- **Fixed:** in NPC Versus' full-screen menus taps did nothing, so the course could not be chosen by touch or mouse.
+
+### PSP (experimental)
+- **Faster:** about 30 frames a second on most courses, about 26 in the busiest parts of the Wangan and Yokohane lines (it was about 10). Measured in an emulator slowed down to a PSP Go's speed, not on a console yet.
+- **No more stops** of half a second while the road ahead loads.
+- **Fixed:** arrow boards and walls that stood across the road where there are none, on every map.
+- The program and the `data` folder are both new and belong together.
+
+---
+
 ## v1.5.0 (2026-12-25)
 
 ### CPU drivers
@@ -28,8 +55,9 @@ Local Multi with no human player: `VIEW MODE: SPECTATE` ([`CAMERA_MODES.md`](doc
 - **Change the car it follows** with `[` `]`, D-pad left / right, or a tap on `CAR`. A line shows its place, speed and way left.
 - **The Free Cam of NPC Versus** can follow the rivals too.
 
-### PSP
+### PSP and web
 - **PSP:** runs on a real console, at about 5 to 15 fps in a race. The car select loads the car in front first, so it should no longer stay at `NOW LOADING`. The city and the cars are sent to the graphics chip in a faster way (gain on a console not measured yet), the race shows behind the pause menu, and screens fade again.
+- **Web:** starts faster (about 1.5 s from Play to the title).
 
 ---
 

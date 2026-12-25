@@ -1,85 +1,89 @@
-# Fura3DXPlus UI & Custom Menu Reference
+# Menus and on-screen UI
 
-This guide documents how menus, arcade animations, custom port UI screens, and race HUDs are built in **Fura3DXPlus**, so you can recreate existing screens or build brand-new custom menus cleanly across Linux/PC and Nintendo Switch.
+How menus, arcade animations and the race HUD are drawn, and how to add a screen that looks right on PC, Switch and Android.
 
-Visual captures and machine-readable catalogs live in [`ui-reference/`](../../ui-reference/):
-- [`ui-reference/screenshots/`](../../ui-reference/screenshots/) — 1280×720 screenshots of menus, settings, car/mode selectors, and race HUDs captured from the Linux build.
-- [`ui-reference/catalog/menu_screens.json`](../../ui-reference/catalog/menu_screens.json) — 56 of the 61 `MENU_*` screens (not yet `MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `MENU_DLC`, `MENU_LAB`, `MENU_FREEROAM`) with IDs, draw functions, and categories.
-- [`ui-reference/catalog/ui_design_tokens.json`](../../ui-reference/catalog/ui_design_tokens.json) — Exact colors, font scales, coordinates, and reusable component metrics.
-- [`ui-reference/catalog/menu_animations.json`](../../ui-reference/catalog/menu_animations.json) — All 347 animations in `data/menu.bin` and 61 animations / 1,117 sprites in `data/menu_extra.bin`.
+Pictures and lists to work from are in [`ui-reference/`](../../ui-reference/):
 
----
+- [`ui-reference/screenshots/`](../../ui-reference/screenshots/): 1280×720 screenshots of the menus, the settings, the car and mode selects and the race HUD, from the Linux build.
+- [`ui-reference/catalog/menu_screens.json`](../../ui-reference/catalog/menu_screens.json): all 69 `MENU_*` screens with their ids, draw functions, categories and screenshots. A new screen gets an entry here.
+- [`ui-reference/catalog/ui_design_tokens.json`](../../ui-reference/catalog/ui_design_tokens.json): colours, text sizes, positions and the sizes of common parts.
+- [`ui-reference/catalog/menu_animations.json`](../../ui-reference/catalog/menu_animations.json): the 347 animations of `data/menu.bin`, and 61 animations and 1,117 sprites of `data/menu_extra.bin`.
 
-## 1. UI Architecture & Rendering Layers
+## 1. How a frame is put together
 
-Every menu frame in `menu_draw()` (`src/menu.c`) composites up to **four layers** back-to-front:
+`menu_draw()` (`src/menu.c`) draws up to four layers, from back to front:
 
-1. **Animated Arcade Background (`src/anm.c`)**
-   - `draw_back(ID.bg, clock % 600, fade)` — subtle animated light-grey grid/waves (`menu_g_bg_image`).
-   - `anm_draw(ID.line, clock % anm_frames(ID.line), fade)` — sweeping horizon scanline motif (`menu_g_bg_line`).
-   - Course/mode screens may instead call `draw_photo_bg(...)` which expands edge-to-edge on 16:9 displays.
-2. **Optional 3D Backdrop (`menu_scene3d` + `draw3d` / `mini3d`)**
-   - Turntable cars (`MENU_CAR`, `MENU_COLOR`, `MENU_SETTING`, `MENU_GARAGE`, `MENU_CARD`, `MENU_HAVE`, `MENU_TG_*`, `SELMENU_TRANS`) or 3D miniature course maps (`MENU_COURSE`, `MENU_ST_RIVAL`, `MENU_VS_AREA`).
-3. **Screen Content (Arcade `.anm` Sprites OR Port-Native `hud_ui_*` Widgets)**
-   - **Arcade `.anm` layer (`src/anm.h`):** Draws baked 2D animations from `data/menu.bin` + overrides/extras from `data/menu_extra.bin`.
-   - **Port-native UI layer (`src/hud.h`):** Immediate-mode GLES2 vector/sprite UI (`hud_ui_begin` … `hud_ui_end`) used for all custom port screens (`MENU_OPTION`, `MENU_GRAPHICS`, `MENU_RUMBLE`, `MENU_NETWORK`, `MENU_HUDOPT`, `MENU_VOLUME`, `MENU_BINDINGS`, `MENU_PORTINFO`, `MENU_VS`, `MENU_LAYOUT`, `MENU_DISPLAY`, `MENU_CARDSET`).
-4. **Standard Chrome & Overlays**
-   - **Top Bar:** `draw_title_bar(bars, k)` (uses baked title art from `menu_extra.bin` at `EX_TITLE + 20 + k`) or `draw_topbar(bars, fade, &swap)` replacing `T_TOPBAR_MES`. Includes the animated `TIME ∞` badge on the right.
-   - **Bottom Bar:** `draw_bottom(bars, fade)` renders the black bottom bar and — when `hud_style() != HUD_STYLE_TOUCH` — automatically overlays animated arcade control hints based on `bottom_kind` (`BK_HS_GD`, `BK_HS_BB_GD`, `BK_BP_GC`, `BK_BP_GC_VS`, etc.).
-   - **Touch Overlay Keys:** `hud_draw_menu_keys(screen_w, screen_h, m->key_held, show_lr, show_back)`.
-   - **Screen Fade:** `anm_fill(0, 0, 0, 1.0f - fade)` (or white `1, 1, 1` when returning to Title).
+1. **Background (`src/anm.c`)**
+   - `draw_back(ID.bg, clock % 600, fade)`: the light grey pattern (`menu_g_bg_image`).
+   - `anm_draw(ID.line, clock % anm_frames(ID.line), fade)`: the moving horizon line (`menu_g_bg_line`).
+   - Course and mode screens may use `draw_photo_bg(...)` instead, which fills a 16:9 screen to its edges.
+2. **A 3D scene, on some screens (`menu_scene3d`, `draw3d`, `mini3d`)**
+   - A turning car (`MENU_CAR`, `MENU_COLOR`, `MENU_SETTING`, `MENU_GARAGE`, `MENU_CARD`, `MENU_HAVE`, `MENU_TG_*`, `SELMENU_TRANS`) or a small model of the course (`MENU_COURSE`, `MENU_ST_RIVAL`, `MENU_VS_AREA`).
+3. **The screen's own content**, in one of two ways:
+   - **Arcade animations (`src/anm.h`):** from `data/menu.bin`, with additions and replacements from `data/menu_extra.bin`.
+   - **The port's own widgets (`src/hud.h`, between `hud_ui_begin` and `hud_ui_end`):** the port's screens use these: `MENU_OPTION`, `MENU_GRAPHICS`, `MENU_RUMBLE`, `MENU_NETWORK`, `MENU_HUDOPT`, `MENU_VOLUME`, `MENU_BINDINGS`, `MENU_PORTINFO`, `MENU_VS`, `MENU_LAYOUT`, `MENU_DISPLAY`, `MENU_CARDSET`.
+4. **Bars and overlays**
+   - **Top bar:** `draw_title_bar(bars, k)` shows a baked title (`menu_extra.bin`, `EX_TITLE + 20 + k`). `draw_topbar(bars, fade, &swap)` swaps `T_TOPBAR_MES` instead. The `TIME ∞` badge is on the right.
+   - **Bottom bar:** `draw_bottom(bars, fade)` draws the black bar and, unless `hud_style()` is `HUD_STYLE_TOUCH`, the arcade's button hints that `bottom_kind` asks for (`BK_HS_GD`, `BK_HS_BB_GD`, `BK_BP_GC`, `BK_BP_GC_VS` and others).
+   - **Touch buttons:** `hud_draw_menu_keys(screen_w, screen_h, m->key_held, show_lr, show_back)`.
+   - **Fade:** `anm_fill(0, 0, 0, 1.0f - fade)`, or white (`1, 1, 1`) on the way back to the title.
 
----
+## 2. Coordinates and wide screens
 
-## 2. Coordinate Systems & 16:9 Widescreen Handling
+There are two coordinate systems. Both start at the top left.
 
-There are **two** 2D coordinate spaces in the codebase:
-
-| Space | Dimensions | Used By | Conversion |
+| | Size | Used by | To the other |
 |---|---|---|---|
-| **Arcade Space** | `640 × 480` (top-left origin) | All `anm_draw*` calls, `OPTL_*` constants, `menu.c` layout math | Multiply by `k = 1.6f` to get Layout Space |
-| **Layout Space** | `1024 × 768` (top-left origin) | All `hud_ui_*` calls, `hud.c` gauges, `menu_touch(x, y)` pointer coordinates | Divide by `1.6f` to get Arcade Space |
+| Arcade | `640 × 480` | every `anm_draw*`, the `OPTL_*` constants, the layout in `menu.c` | multiply by `k = 1.6f` |
+| Layout | `1024 × 768` | every `hud_ui_*`, the dials in `hud.c`, the pointer in `menu_touch(x, y)` | divide by `1.6f` |
 
-### Widescreen (`16:9`, e.g., Switch `1280×720`)
-- The central `4:3` safe area always spans `x ∈ [0, 1024]` (`[0, 640]` in arcade space).
-- On `16:9`, `anm_edge()` returns the extra horizontal margin on each side (`≈ 170.67` layout px, making full width `1365.33` layout px from `x = -170.67` to `x = 1194.67`).
-- Keep interactive elements inside the central `4:3` region (`x ∈ [0, 640]` arcade / `[0, 1024]` layout) so menus work identically on `4:3`, `16:9` Switch, and ultrawide PC monitors.
-- `anm_fill(...)` and `draw_back(...)` automatically cover the full widescreen width.
+### On a wide screen (`16:9`, as Switch's `1280×720`)
 
----
+- The 4:3 middle is always `x ∈ [0, 1024]` (`[0, 640]` in arcade coordinates).
+- `anm_edge()` gives the room beside it. On 16:9 that is about 170.67 layout pixels on each side, so the screen goes from `x = -170.67` to `x = 1194.67` (1365.33 wide).
+- Keep everything a player can press inside the 4:3 middle. It then works on 4:3, on 16:9 and on an ultrawide monitor.
+- `anm_fill(...)` and `draw_back(...)` fill the whole width by themselves.
 
-## 3. Visual Design System (Port-Native UI Style)
+## 3. The port's own style
 
-All custom port screens (`MENU_OPTION`, `MENU_GRAPHICS`, `MENU_VOLUME`, `MENU_PORTINFO`, `MENU_BINDINGS`, `MENU_VS`) share a cohesive visual language:
+Every screen the port has added (`MENU_OPTION`, `MENU_GRAPHICS`, `MENU_VOLUME`, `MENU_PORTINFO`, `MENU_BINDINGS`, `MENU_VS`) looks alike. New ones must too.
 
-### Color Palette (`r, g, b, a` floats)
-| Token | RGBA | Hex | Usage |
+### Colours (`r, g, b, a` floats)
+
+| Colour | RGBA | Hex | Used for |
 |---|---|---|---|
-| Accent Orange (Primary) | `1.0f, 0.42f, 0.05f, 1.0f` | `#FF6B0D` | Selected row left bar (`4px` arcade), chip bottom underline (`2px`) |
-| Accent Orange (Hairline) | `1.0f, 0.42f, 0.05f, 0.85f` | `#FF6B0D` | Selected row bottom separator |
-| Accent Orange (Text/Arrows) | `1.0f, 0.55f, 0.15f, 1.0f` | `#FF8C26` | Section headings (`#TITLE`), animated `<` `>` triangles |
-| Active Chip Fill | `0.35f, 0.15f, 0.0f, 0.9f` | `#592600` | Lit ON/OFF chip or multi-step value box |
-| Inactive Chip Fill | `0.0f, 0.0f, 0.0f, 0.4f` | `#000000` | Unselected chip background |
-| Row Background (Even) | `0.0f, 0.0f, 0.0f, 0.38f` | `#000000` | Alternating dark translucent strip |
-| Row Background (Odd) | `0.0f, 0.0f, 0.0f, 0.25f` | `#000000` | Alternating lighter translucent strip |
-| Primary Text | `1.0f, 1.0f, 1.0f, 1.0f` | `#FFFFFF` | Row names, active chip values |
-| Body Text | `0.9f, 0.9f, 0.9f, 1.0f` | `#E6E6E6` | Paragraphs, diagnostics |
-| Footer Note Text | `0.85f, 0.85f, 0.85f, 1.0f` | `#D9D9D9` | Bottom 1–2 line contextual help (`y = 380` / `394` arcade) |
-| Dim Text | `1.0f, 1.0f, 1.0f, 0.45f` | `#FFFFFF` | Inactive chip labels |
+| Orange | `1.0f, 0.42f, 0.05f, 1.0f` | `#FF6B0D` | The bar left of the chosen row (`4px` arcade), the line under a lit chip (`2px`) |
+| Orange, thin line | `1.0f, 0.42f, 0.05f, 0.85f` | `#FF6B0D` | The line under the chosen row |
+| Orange, text and arrows | `1.0f, 0.55f, 0.15f, 1.0f` | `#FF8C26` | Section headings (`#TITLE`), the moving `<` `>` arrows |
+| Lit chip | `0.35f, 0.15f, 0.0f, 0.9f` | `#592600` | An ON / OFF chip that is on, or the box round a value |
+| Unlit chip | `0.0f, 0.0f, 0.0f, 0.4f` | `#000000` | A chip that is not chosen |
+| Row, even | `0.0f, 0.0f, 0.0f, 0.38f` | `#000000` | The darker strip |
+| Row, odd | `0.0f, 0.0f, 0.0f, 0.25f` | `#000000` | The lighter strip |
+| Text | `1.0f, 1.0f, 1.0f, 1.0f` | `#FFFFFF` | Row names, the value of a lit chip |
+| Body text | `0.9f, 0.9f, 0.9f, 1.0f` | `#E6E6E6` | Paragraphs, diagnostics |
+| Note at the bottom | `0.85f, 0.85f, 0.85f, 1.0f` | `#D9D9D9` | One or two lines of help (`y = 380` / `394` arcade) |
+| Dim text | `1.0f, 1.0f, 1.0f, 0.45f` | `#FFFFFF` | The label of an unlit chip |
 
-### Typography (`hud_ui_text`)
-- Uses **arcade font 3** packed in `data/hud.bin` (ASCII `0x20..0x7E`, uppercase-styled outlined glyphs with automatic dark drop shadow), falling back to a 5×7 bitmap font if missing.
-- `px` parameter controls scale (height ≈ `7.0f * px` in layout points):
-  - `4.0f` — Fallback top bar title
-  - `3.0f` / `2.4f` — Option row labels (normal / compact)
-  - `2.9f` — Section headings (`#CREDITS`, `#NOTICE`)
-  - `2.6f` / `2.0f` — Chip text (normal / compact)
-  - `2.2f` — Body copy
-  - `1.7f` — Bottom footer description notes
-- Measure width before centering: `hud_ui_text_width(str, px)`.
+### Text (`hud_ui_text`)
 
-### `hud_ui_*` Primitives (`src/hud.h` / `src/hud.c`)
-Always wrap calls between `hud_ui_begin(screen_w, screen_h)` and `hud_ui_end()`:
+- It uses the arcade's font 3 from `data/hud.bin` (ASCII `0x20..0x7E`, capitals with an outline and a shadow), or a 5×7 bitmap font if that is missing.
+- `px` sets the size. A letter is about `7.0f * px` layout pixels high.
+
+  | `px` | Used for |
+  |---|---|
+  | `4.0f` | The title in the top bar, when there is no baked one |
+  | `3.0f` / `2.4f` | The name of an option row (normal / compact). It grows with the row and shrinks to fit |
+  | `2.9f` | Section headings (`#CREDITS`, `#NOTICE`) |
+  | `2.6f` / `2.0f` | Text in a chip (normal / compact) |
+  | `2.2f` | Body text |
+  | `1.7f` | The note at the bottom. With the touch HUD `3.0f` down to `2.0f`: the largest size that fits two lines |
+
+- To centre text, measure it first with `hud_ui_text_width(str, px)`.
+
+### Drawing calls (`src/hud.h`, `src/hud.c`)
+
+They only work between `hud_ui_begin(screen_w, screen_h)` and `hud_ui_end()`:
+
 ```c
 hud_ui_begin(screen_w, screen_h);
 hud_ui_rect(x, y, w, h, r, g, b, a);                  // Solid rectangle
@@ -91,16 +95,21 @@ hud_ui_text(str, x, y, px, r, g, b, a);               // Outlined shadowed text
 hud_ui_end();
 ```
 
----
+## 4. Adding a menu
 
-## 4. How to Create a New Custom Menu
+### A. A list of options (`draw_optlist`)
 
-### Pattern A — Reusable Options / Settings List (`draw_optlist` — Recommended!)
-This is the fastest way to add any settings page, cheat/mod menu, or sub-menu hub. It automatically handles D-pad/stick navigation, mouse/touch tapping, audio cues (`SND_CURSOR`, `SND_SELECT`, `SND_CANCEL`), animated arrows, alternating row shading, and bottom help notes.
+Use this for any page of settings, and for a page that leads to others. It takes care of the pad, the mouse and touch, scrolling, the sounds (`SND_CURSOR`, `SND_SELECT`, `SND_CANCEL`), the arrows, the shading of the rows and the note at the bottom.
 
-1. **Define rows using `orow` (`src/menu.c`):**
+- **Row height:** 40 units (640×480) with the touch HUD on every page. Otherwise the page's own `dy`: 28 for a long list.
+- **Scrolling:** a list that fits shows whole. A longer one scrolls in a window of 6 rows (touch) or 8 rows of 28. It follows the finger and glides to a stop, with no snapping to a row. With a pad it eases to the chosen row.
+- **Chosen row:** a brown tint over the whole row, the orange bar and the orange line. The row under a finger lights up; sliding off it cancels the press.
+- **Text under a list** (connection info, a summary) goes between `optl_foot_begin()` and `optl_foot_end()`, so it scrolls with the rows.
+- **START** is the last row in the array, left out of the list and drawn as a pill in the bottom bar (`PILL_START`).
+
+1. Describe the rows with `orow` (`src/menu.c`):
 ```c
-static int mymenu_rows(menu_state *m, orow r[8]) {
+static int mymenu_rows(menu_state *m, orow r[OPTL_MAX]) {
   static const char *const MODES[3] = { "OFF", "LOW", "HIGH" };
   int n = 0;
   r[n++] = (orow){ "MY TOGGLE",  "ENABLES MY CUSTOM FEATURE",          OK_SWITCH, &m->my_toggle };
@@ -110,7 +119,8 @@ static int mymenu_rows(menu_state *m, orow r[8]) {
   return n;
 }
 ```
-2. **Write the step handler:**
+2. Add the screen to the switch in `optl_list_of()`: its rows, its selection and its row height. The pointer, the scrolling and the drawing all ask there.
+3. Handle the input:
 ```c
 static void mymenu_step(menu_state *m, const menu_in *in) {
   if (in->back) {
@@ -118,7 +128,7 @@ static void mymenu_step(menu_state *m, const menu_in *in) {
     option_back_to(m, OK_SUB); /* or go(m, previous_screen) */
     return;
   }
-  orow r[8];
+  orow r[OPTL_MAX];
   int n = mymenu_rows(m, r);
   if (optl_step(m, r, n, &m->my_row, in)) {
     snd_menu(SND_SELECT);
@@ -126,7 +136,7 @@ static void mymenu_step(menu_state *m, const menu_in *in) {
   }
 }
 ```
-3. **Write the draw function:**
+4. Draw it:
 ```c
 static void draw_mymenu(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
   const float k = 1.6f;
@@ -139,63 +149,92 @@ static void draw_mymenu(const menu_state *m, int clock, int bars, float screen_w
   hud_ui_begin(screen_w, screen_h);
   hud_ui_text("MY CUSTOM MENU", 24.0f * k, 34.0f * k, 4.0f, 1, 1, 1, 1);
   hud_ui_end();
-  orow r[8];
-  int n = mymenu_rows((menu_state *)m, r);
-  draw_optlist(m, r, n, m->my_row, optl_dy(n), screen_w, screen_h);
+  draw_optlist(m, screen_w, screen_h);
 }
 ```
 
-### Pattern B — 2 / 3 / 4-Disc Selector (`SELMENU_*` / `draw_selmenu`)
-Used for Main Menu (`PLAY / SETTINGS / EXIT`), Settings (`GAME / CONTROLS / SOUND`), Play Mode (`Solo / Versus / Car Settings`), and Car Settings (4 discs).
-- Add a new `SELMENU_*` enum entry in `src/menu.c`.
-- Add its disc labels and descriptions to `TEXT[][]` and `DESC[][]` in `draw_selmenu()`.
-- Optionally bake matching 256×256 disc sprites & 512×64 top-bar headlines in `tools/extrapack.py` (`DISCS` / `TITLES`) into `data/menu_extra.bin` — if a baked sprite isn't present, `draw_selmenu` automatically falls back to vector discs + text!
+### B. Two, three or four discs (`SELMENU_*`, `draw_selmenu`)
 
-### Pattern C — Freeform Custom Screen (`hud_ui_*`)
-Use `draw_portinfo`, `draw_volume`, `draw_bindings`, `draw_vs`, or `draw_display` in `src/menu.c` as templates when building dashboards, sliders, multi-column grids, or text pages.
+The main menu (`PLAY / SETTINGS / EXIT`), Settings (`GAME / CONTROLS / SOUND`), the play mode (`Solo / Versus / Car Settings`) and the car settings (4 discs) are made this way.
 
-### End-to-End Checklist for Adding a New `MENU_*` Screen
-1. **`src/menu.h`**:
-   - Add `MENU_MY_SCREEN` to the `enum { MENU_MOVIE, ... }` list.
-   - Add any persistent or transient fields (`int my_row;`, etc.) to `menu_state`.
-2. **`src/menu.c`**:
-   - Add `mymenu_enter()`, `mymenu_step()`, and `draw_mymenu()`.
-   - Hook pointer hit-testing in `menu_pointer()` (e.g. `optl_pointer(m, in, r, n, optl_dy(n))`).
-   - Dispatch `mymenu_step(m, &in)` inside `menu_update()`'s screen switch.
-   - Add `case MENU_MY_SCREEN:` to `bottom_kind` switch in `menu_draw()` (usually `BK_HS_BB_GD` for Select / Cancel / Decide).
-   - Add `if (m->screen == MENU_MY_SCREEN)` in `menu_draw()` (with fade-in, `draw_mymenu`, `hud_draw_menu_keys`, `anm_fill`).
-   - (Optional) If it shows a 3D car, handle `MENU_MY_SCREEN` in `menu_scene3d()`.
-   - (Optional) If settings should persist across restarts, serialize/deserialize them in `src/app.c` (`option` file load/save, triggered whenever `m->garage_changed = 1`).
-3. **Verify on Linux + Switch**:
-   - Test instantly via headless Linux screenshot:
-     `SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_GOTO=<id> MT3DX_SHOT=16 MT3DX_AUTOQUIT=18 build/linux/super3dx Super3DXPlus-Export/data --save /tmp/test_save --size 1280x720`
-   - Rebuild Switch NRO: `python3 build.py switch`.
+- Add a `SELMENU_*` entry to the enum in `src/menu.c`.
+- Add the discs' names and descriptions to `TEXT[][]` and `DESC[][]` in `draw_selmenu()`.
+- You can bake pictures for them into `data/menu_extra.bin`: 256×256 discs and 512×64 headlines, `DISCS` / `TITLES` in `tools/extrapack.py`. Without a baked picture `draw_selmenu` draws a plain disc with text.
 
----
+### C. A button in the bottom bar (a pill)
 
-## 5. Input Abstraction (`menu_in`)
+Add it to the `PILL_*` list, to `pills()` (when it shows, where, its text) and to `pill_press()` (what it does) in `src/menu.c`. The highlight, the arrows, the tap and the drawing come with it. Up, Down and VIEW only light a pill, `OK` presses it. Never let a direction or VIEW change something at once.
 
-Screens never read raw SDL keys or Switch buttons directly. Everything goes through `menu_in` (`src/menu.h`):
-- `dx` (`-1`, `0`, `+1`): Left/Right (D-pad / Left Stick / Steering / Touch L/R)
-- `dy` (`-1`, `0`, `+1`): Up/Down (D-pad / Left Stick / Shifter)
-- `ok`: Confirm (Switch `A` / Gas / Enter / Tap on selected item)
-- `back`: Cancel (Switch `B` / `ZL` / Brake / Esc / Back button)
-- `view`: Secondary / Page switch (Switch `Y` / `-` / View button)
-- `select` / `tab`: Direct item & chip index produced by touch/mouse `menu_pointer()`
-- `any`: Any press (used by dismissible screens)
+### D. A strip of cards
 
-On Nintendo Switch, `platform/switch/main_switch.c` wraps `bind_name` and `bind_axis_name` via `-Wl,--wrap` so the Controls menu displays physical Switch labels (`A`, `B`, `X`, `Y`, `ZL`, `ZR`, `L`, `R`, `+`, `-`).
+A sideways swipe moves a card strip one card per 88 units; a short quick one moves one card. Add the screen to `card_strip()`. It goes through the same left / right path as the pad, so the arcade's slide and sound stay.
 
----
+### E. A screen of your own (`hud_ui_*`)
 
-## 6. Re-Capturing UI Reference Screenshots (Linux)
+For sliders, columns or pages of text, start from `draw_portinfo`, `draw_volume`, `draw_bindings`, `draw_vs` or `draw_display` in `src/menu.c`.
 
-Build the latest Linux executable:
+### Checklist for a new `MENU_*` screen
+
+1. **`src/menu.h`:**
+   - Add `MENU_MY_SCREEN` to `enum { MENU_MOVIE, ... }`.
+   - Add what it has to remember to `menu_state` (`int my_row;` and so on).
+2. **`src/menu.c`:**
+   - Write `mymenu_enter()`, `mymenu_step()` and `draw_mymenu()`.
+   - Let `menu_pointer()` find what a tap hits. A list only needs its case in `optl_list_of()`.
+   - Call `mymenu_step(m, &in)` from the switch in `menu_update()`.
+   - Add `case MENU_MY_SCREEN:` to the `bottom_kind` switch in `menu_draw()`, usually with `BK_HS_BB_GD` (select, cancel, decide).
+   - Add `if (m->screen == MENU_MY_SCREEN)` to `menu_draw()`: fade in, `draw_mymenu`, `hud_draw_menu_keys`, `anm_fill`.
+   - If it shows a car in 3D, handle it in `menu_scene3d()`.
+   - If its settings are saved, read and write them in `src/app.c` (the `option` file; it is written when `m->garage_changed = 1`).
+3. **Check it:**
+   - Take a screenshot on Linux: `SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_GOTO=<id> MT3DX_SHOT=16 MT3DX_AUTOQUIT=18 build/linux/Fura3DXPlus output/data --save /tmp/test_save --size 1280x720`
+   - Build for Switch: `python3 build.py switch`.
+
+## 5. Input (`menu_in`)
+
+A screen never reads SDL keys or Switch buttons itself. It gets a `menu_in` (`src/menu.h`):
+
+| Field | Means | Comes from |
+|---|---|---|
+| `dx` (`-1`, `0`, `+1`) | left, right | D-pad, left stick, steering, the touch arrows |
+| `dy` (`-1`, `0`, `+1`) | up, down | D-pad, left stick, the shifter |
+| `ok` | decide | `A` on Switch, gas, Enter, a tap on the chosen item |
+| `back` | cancel | `B` / `ZL` on Switch, brake, Esc, the Back button |
+| `view` | the other function, or the next page | `Y` / `-` on Switch, the View button |
+| `select`, `tab` | an item or chip itself | `menu_pointer()`, for mouse and touch |
+| `any` | any press | for screens that any button closes |
+
+On Switch `platform/switch/main_switch.c` replaces `bind_name` and `bind_axis_name` (`-Wl,--wrap`), so that the Controls menu shows the console's names (`A`, `B`, `X`, `Y`, `ZL`, `ZR`, `L`, `R`, `+`, `-`).
+
+### Where BACK goes
+
+BACK returns to the screen that opened this one, with the disc or row it was opened from selected.
+
+| Screen | BACK goes to |
+|---|---|
+| Play type discs (Single Player / Local Multi / Lab), Settings, Extras | The main menu |
+| Garage; maker select of a save without a car | The play type discs. Local Multi, if `NPC VERSUS` opened it; the Lab, if the Lab did. Lite: the main menu |
+| Local Multi, Experimental Lab | The play type discs |
+| NPC Versus | Local Multi |
+| Local modes, 1P's maker select | The setup page. On a CPU's maker select: the car chosen before it |
+| Local modes, course cards | A vote is taken back first. Then the cars: the last CPU's if you choose them, otherwise every player's. The setup page if there is no car to choose. Only 1P's BACK leaves the page |
+| Free Drive, Open Roam | The game mode select, on the disc that was selected; the Lab, if the Lab opened it |
+| DLC maps, DLC courses, and a race started there | The area or course select. The race returns to the DLC list |
+| A race of Local Multi or NPC Versus | Its setup page |
+
+In code: `go()` always selects the first item. To return to a screen use its `..._enter()` function (`selmenu_enter()`,
+`car_select_enter()`), which selects the right one. `START` and `LAUNCH` are never highlighted when their page opens.
+
+## 6. Taking the reference screenshots again (Linux)
+
+Build the game:
+
 ```bash
 python3 build.py exe --target linux
 ```
 
-Capture any screen headlessly at Nintendo Switch native `1280×720` resolution (no window opens on screen):
+Take a screen at the Switch's `1280×720`. No window opens:
+
 ```bash
 SDL_VIDEODRIVER=offscreen \
 MT3DX_AUTOSTART=1 \
@@ -203,27 +242,24 @@ MT3DX_GOTO=24 \
 MT3DX_SHOT=16 \
 MT3DX_SHOT_DIR=/tmp/shots \
 MT3DX_AUTOQUIT=18 \
-./build/linux/super3dx Super3DXPlus-Export/data --save /tmp/test_save --size 1280x720
+./build/linux/Fura3DXPlus output/data --save /tmp/test_save --size 1280x720
 ```
 
-Useful test hooks (see [`docs/TESTING.md`](../TESTING.md) for the full list):
-- `MT3DX_GOTO=<enum_id>` — Jump directly to any `MENU_*` screen after boot logos finish (~14 s).
-- `MT3DX_SCRIPT="<screen>:<@ACTION|x,y>[+];..."` — Automate multi-step navigation (`@LEFT`, `@RIGHT`, `@UP`, `@DOWN`, `@OK`, `@BACK`, `@VIEW`, `@PAUSE`).
-- `--hud touch` — Switch to Touch HUD layout (including `MENU_LAYOUT` editor).
-- `MT3DX_PAUSEAT=<frame>` — Automatically open the in-race pause overlay.
+The hooks used most (all of them: [`docs/TESTING.md`](../TESTING.md)):
 
----
+- `MT3DX_GOTO=<enum_id>`: goes to a `MENU_*` screen once the logos are over (about 14 s).
+- `MT3DX_SCRIPT="<screen>:<@ACTION|x,y>[+];..."`: presses through several screens (`@LEFT`, `@RIGHT`, `@UP`, `@DOWN`, `@OK`, `@BACK`, `@VIEW`, `@PAUSE`).
+- `--hud touch`: shows the touch controls, and the `MENU_LAYOUT` editor.
+- `MT3DX_PAUSEAT=<frame>`: opens the pause menu in a race.
 
-## 7. Custom Baked Arcade Discs & Topbar Headlines
+## 7. Baked discs and headlines
 
-Fura3DXPlus bakes custom arcade selector discs (**`Single Player`**, **`Local Multi`**, **`NPC versus`**, **`Experimental Lab`**) and glowing red topbar headlines (**`"Select play mode"`**, **`"Local multiplayer"`**, **`"NPC versus battle"`**, **`"Experimental lab"`**) into `output/data/menu_extra.bin` using [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py) (called automatically by [`tools/extrapack.py`](../../tools/extrapack.py)):
+The discs `Single Player`, `Local Multi`, `NPC versus` and `Experimental Lab`, and the red headlines `"Select play mode"`, `"Local multiplayer"`, `"NPC versus battle"` and `"Experimental lab"`, are Fura3DXPlus's own pictures. [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py) puts them into `output/data/menu_extra.bin`:
 
-- `build_fura_sprites()` generates supersampled (`SS = vsdiscs.SS`) disc icons, translucent description bands, and glowing red headlines into `EX_DISC_BASE` (`116000+`) and `EX_TITLE_BASE` (`116100+`).
-- Calling it inside `extrapack.py` ensures custom discs never revert when rebuilding `output/data/` for Export, Japan, or Gemballa dumps; `tools/pack_fura_discs.py` can also patch an existing `menu_extra.bin` in-place during rapid UI iteration.
+- `build_fura_sprites()` draws the discs, the strips behind the descriptions and the headlines at a larger size (`SS = vsdiscs.SS`) and scales them down. Their ids start at `EX_DISC_BASE` (`116000+`) and `EX_TITLE_BASE` (`116100+`).
+- [`tools/extrapack.py`](../../tools/extrapack.py) calls it, so they are still there after you convert the data again, with an Export, Japan or Gemballa dump. While you work on the pictures, `tools/pack_fura_discs.py` can also change an existing `menu_extra.bin`.
 
----
-
-## 8. DLC Course HUD & Result Page (v1.3.3)
+## 8. HUD and result page of DLC courses (`v1.3.3`)
 
 Screenshots: [`ui-reference/screenshots/`](../../ui-reference/screenshots/) `47` to `51`. Code: `src/hud.c` (`hud_set_track`, `draw_track_sprites`, `draw_track_text`, `hud_set_ta_name`), `src/menu.c` (`draw_result_name`).
 

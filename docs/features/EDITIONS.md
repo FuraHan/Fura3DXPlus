@@ -1,6 +1,6 @@
 # Editions (Full, Lite, Mini, Micro) and the Setup GUI
 
-**Status:** **Implemented & Verified** (`v1.4.0`).
+**Status:** works (`v1.4.0`).
 
 | Edition | Code | Data | Platforms | Android app id | Build |
 |---|---|---|---|---|---|
@@ -13,29 +13,27 @@ All four install side by side; each app has its own save (move it with **GAMEPLA
 
 ## 1. Lite (`-DFURA_LITE`)
 
-**Fura3DXPlus Lite** is a 100% vanilla **Super3DX+ v1.2.3** build flavor compiled directly from the same repository via `-DFURA_LITE`. It keeps **every** hardware port, graphics backend, stability fix, and crossplay/ZeroTier networking fix while excluding all custom modes, cameras, Lab, Open Free Roam, Custom Maps, AI/Split-Screen, Custom BGM, and `.F3DLC` DLC systems.
+Lite is Super3DX+ `v1.3.2` built from this repository with `-DFURA_LITE`. It has this fork's platforms, graphics backends, stability fixes and network fixes, and none of its new modes.
 
-#### Feature Boundary
-
-| Included in **Lite** | Excluded in **Lite** (Full-Only) |
+| In Lite | Full only |
 |---|---|
-| Upstream **Super3DX+ v1.2.3** (Story, TA, 10-Outrun, LAN/Online VS, Free Drive, Gemballa, Neon Glow, Roof/Bumper smooth cam + 60 Hz shake, async log) | **Experimental Lab** (`MENU_LAB`, `lab_cfg`) |
-| **Nintendo Switch 1 `deko3d` (`dkgl`)** + coalescing VRAM allocator + `clkrst` boost + HD Rumble + **`PAIR CONTROLLERS`** + safe `.tmp` saves | **Open Free Roam & Custom `.F3DLC` Maps** (`MENU_FREEROAM`, `src/collide.c`, `car_cmap_*`) |
-| **Android `arm64-v8a` Vulkan** (`vkgl.c` reflection flash fix) + GLES3 + AAudio + native software keyboard + `--embed` / `--no-embed` APK builder *(upstream vanilla touch controls)* | **DLC System & Custom BGM** (`MENU_DLC`, `src/dlc.c`, `CUSTOM MUSIC`, DLC BGM packs) |
-| **Cross-Platform Netcode & ZeroTier Fixes:** Switch `zerotier-nx` dual-socket hosting + `ztnx:ctl` IPC, `lan_peers.txt`, `yt::CBranch` deadlock fix, `vs_server.py` sync, PC IP typing/`Ctrl+V` | **Local Split-Screen (2P–4P), Android Tabletop, & Tactical AI** (`MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `VS_AI`, `src/ai.c`) |
-| **Shared `output/data/`** (zero reconversion; reuses Full's cached `phys_rc.o` for ~5–10s rebuilds!) | **Custom Cameras** (`Hood`, `Dynamic Chase`, `Action`, `Mounted`, `Drift`, `Drone`), `CAMERA DISTANCE` (`V`), `Stationary Cinematic Cam` (`B`/`SELECT`) |
+| Everything in Super3DX+ `v1.3.2`: story, Time Attack, 10 outrun, LAN and online versus, Free Drive, Gemballa, neon glow and the rest | Experimental Lab (`MENU_LAB`, `lab_cfg`) |
+| Nintendo Switch 1: `deko3d` (`dkgl`) with its memory allocator, `clkrst` clock boost, HD Rumble, `PAIR CONTROLLERS`, safe `.tmp` saves | Open Free Roam and custom `.F3DLC` maps (`MENU_FREEROAM`, `src/collide.c`, `car_cmap_*`) |
+| Android `arm64-v8a`: Vulkan (`vkgl.c`, with the fix for flashing reflections), GLES3, AAudio, the system's keyboard, APKs with `--embed` or `--no-embed`. Touch controls are upstream's | DLC packs and custom music (`MENU_DLC`, `src/dlc.c`, `CUSTOM MUSIC`) |
+| Network: hosting over ZeroTier on Switch (`zerotier-nx`, `ztnx:ctl`), `lan_peers.txt`, the fix for the `yt::CBranch` deadlock, `vs_server.py` clock sync, typing and `Ctrl+V` in the address field on PC | Split-screen for 2 to 4 players, tabletop mode, CPU drivers (`MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `VS_AI`, `src/ai.c`) |
+| The same `output/data/` as Full. It also reuses Full's `phys_rc.o`, so a rebuild takes 5 to 10 s | The new cameras (`Hood`, `Dynamic Chase`, `Action`, `Mounted`, `Drift`, `Drone`), `CAMERA DISTANCE` (`V`), the `Stationary Cinematic Cam` (`B` / `SELECT`) |
 
-#### Side-by-Side Install Identity (Coexists Cleanly with Full)
+#### Installed beside Full
 
-| Platform | Full | Lite |
+| | Full | Lite |
 |---|---|---|
-| **Staged Output Dir** | `output/{linux,windows,macos,switch,android}/` | `output/lite/{linux,windows,macos,switch,android}/` |
-| **Desktop Executable** | `Fura3DXPlus` / `Fura3DXPlus.exe` | `Fura3DXPlusLite` / `Fura3DXPlusLite.exe` |
-| **Switch Binary & Folder** | `sdmc:/switch/Fura3DXPlus/Fura3DXPlus.nro` | `sdmc:/switch/Fura3DXPlusLite/Fura3DXPlusLite.nro` |
-| **Switch Title ID (NACP)** | `0100F4A03D000000` | `0100F4A03D000001` |
-| **Android Package ID** | `com.furahan.fura3dxplus` | `com.furahan.fura3dxplus.lite` |
+| Output folder | `output/{linux,windows,macos,switch,android}/` | `output/lite/{linux,windows,macos,switch,android}/` |
+| Program on PC | `Fura3DXPlus` / `Fura3DXPlus.exe` | `Fura3DXPlusLite` / `Fura3DXPlusLite.exe` |
+| Switch file | `sdmc:/switch/Fura3DXPlus/Fura3DXPlus.nro` | `sdmc:/switch/Fura3DXPlusLite/Fura3DXPlusLite.nro` |
+| Switch title ID (NACP) | `0100F4A03D000000` | `0100F4A03D000001` |
+| Android package | `com.furahan.fura3dxplus` | `com.furahan.fura3dxplus.lite` |
 
-#### Building Lite via CLI
+#### Building Lite from the command line
 
 ```bash
 # Build Lite for all host-available platforms (reusing shared output/data/ and cached phys_rc.o)
@@ -88,7 +86,7 @@ build/linux/Fura3DXPlus output/mini/data --save /tmp/s   # try it on a PC (no Mi
 
 Options of `tools/mini.py`: `--src`, `--out`, `--scenery none|half|full`, `--cars half|full`, `--roads half|full`, `--movies`, `--night`, `--ghosts N`, `--bgm-kbps N` (needs `ffmpeg`), `--jobs N`, `--check`. Halving textures needs `numpy`. Run `--check` with the same options as the build.
 
-A second run redoes only the files whose source or options changed (`output/mini/data/mini.json`). Unchanged files are **copies**, not links, so editing the Mini folder never touches `output/data/`. After the data is converted again, run `tools/mini.py` again before building the APK.
+A second run redoes only the files whose source or options changed (`output/mini/data/mini.json`). Unchanged files are copies, not links, so editing the Mini folder never touches `output/data/`. After the data is converted again, run `tools/mini.py` again before building the APK.
 
 `setup.py --mode build --edition mini|micro --platforms android [--no-embed]` takes the same options, runs `tools/mini.py` and then builds the APK. A game run on a data folder without `--save` leaves its save and log there; the APK and data zip packers leave those files out. `--abi armv7` works as for Full.
 
@@ -108,14 +106,13 @@ Code: `MainActivity.askForData` / `importData`; `build_apk.py --data-zip`.
 
 ## 4. Setup GUI (`tools/setup_gui/`)
 
-A lightweight native desktop application (**~5.4 MB** standalone binary built with Rust **`eframe`/`egui`** + **`rfd`**) that renders an identical dark-arcade setup experience across **Linux, Windows, and macOS** while delegating all conversion and build logic to `setup.py` (single source of truth, zero duplicated logic, CLI `./setup.sh --cli` / `setup.bat --cli` always works as fallback).
+A desktop program of about 5.4 MB for Linux, Windows and macOS, written in Rust with `eframe` / `egui` and `rfd`. It only shows the choices: `setup.py` does all the converting and building. `./setup.sh --cli` and `setup.bat --cli` always give you the text menu instead.
 
-#### Key Features
-- **Edition Switcher:** Toggle between **FULL**, **LITE**, **MINI** and **MICRO** at any time; live `Built` badges update immediately for `output/` vs. `output/lite/`.
-- **Smart One-Button Primary CTA:** Automatically adapts between `CONVERT DATA & BUILD` (first run) and `BUILD SELECTED PLATFORMS` (when `output/data/` is already ready, collapsing Card 1 to a green summary pill).
-- **Native File/Folder Pickers + Drag-and-Drop:** Drop an arcade dump folder or Switch icon image anywhere onto the window.
-- **Context-Sensitive Platform Controls:** Switch icon selector (`Default FDX` / `Custom`) and Android APK toggles (`--embed` / `--no-embed`, `Vulkan` / `GLES3`) appear only when those platforms are selected.
-- **Structured Live Progress & Log Drawer:** Parses `[FURA_STEP i/n] ...` markers from `setup.py` (`FURA_GUI=1`), streams live color-coded logs into a collapsible drawer (auto-expands on failure), with one-click `Cancel`, `Copy Log`, and `Open output/`.
+- **Edition:** switch between `FULL`, `LITE`, `MINI` and `MICRO` at any time. The `Built` badges follow (`output/` or `output/lite/`).
+- **One main button:** `CONVERT DATA & BUILD` the first time, `BUILD SELECTED PLATFORMS` once `output/data/` is ready.
+- **Files:** pick them in the system's dialog, or drop a dump folder or a Switch icon picture on the window.
+- **Platform options** show only for the platforms you ticked: the Switch icon (`Default FDX` or `Custom`), and for Android `--embed` or `--no-embed` and `Vulkan` or `GLES3`.
+- **Progress and log:** it reads the `[FURA_STEP i/n] ...` lines `setup.py` prints with `FURA_GUI=1`. The log opens by itself when something fails. `Cancel`, `Copy Log` and `Open output/` are one click.
 
 #### Building the Setup GUI
 
@@ -124,15 +121,15 @@ cargo build --release --manifest-path tools/setup_gui/Cargo.toml
 cp target/release/Fura3DXPlus-Setup output/Fura3DXPlus-Setup
 ```
 
-Once present in `./`, `output/`, or `target/release/`, running `./setup.sh` (Linux/macOS) or double-clicking `setup.bat` (Windows) launches the GUI automatically; pass `--cli` or any `--mode` arguments to run in terminal mode.
+`./setup.sh` (Linux, macOS) and `setup.bat` (Windows) open the GUI when they find it in `./`, `output/` or `target/release/`. With `--cli` or any `--mode` argument they stay in the terminal.
 
-With **MINI** or **MICRO** selected the platforms are Android, **PlayStation 3** and (Micro only) **PSP**, with scenery, music, car texture, video, night city and Ghost Battle choices passed to `setup.py`. PS3 and PSP come out as an ISO, build on Linux only, and need their toolchains installed by hand ([`PS3_PSP.md`](../platforms/PS3_PSP.md)); `Check Tools` lists what is missing. The PSP has no memory for city buildings, so ticking it sets the scenery to none.
+With `MINI` or `MICRO` selected, the platforms are Android, PlayStation 3 and (Micro only) PSP, with scenery, music, car texture, video, night city and Ghost Battle choices passed to `setup.py`. PS3 and PSP come out as an ISO, build on Linux only, and need their toolchains installed by hand ([`PS3_PSP.md`](../platforms/PS3_PSP.md)); `Check Tools` lists what is missing. The PSP has no memory for city buildings, so ticking it sets the scenery to none.
 
 ## 5. Packed formats
 
 Little-endian. `"WPZ1"`, u32 block size (65536), u64 original size, u32 block count `n`, u64 file offsets `[n + 1]`, then the blocks. A block is a zlib stream, or the original bytes when its stored length equals its original length. A file that would not shrink by a tenth stays plain.
 
-`src/render.c` reads it: `z_open` / `z_read` / `z_free` behind `pk_open` / `pk_read`, one decoded block cached per scene. Plain `WPK1/2/3` files go the old way, so every `v1.4.0` build reads both. **Older builds cannot read Mini data.**
+`src/render.c` reads it: `z_open` / `z_read` / `z_free` behind `pk_open` / `pk_read`, one decoded block cached per scene. Plain `WPK1/2/3` files go the old way, so every `v1.4.0` build reads both. Older builds cannot read Mini data.
 
 - **Animation tables** (`menu.bin`, `menu_extra.bin`): after the sprites, either the table as it is, or u32 `0xFFFFFFFF`, u32 size, u32 packed size and the zlib stream (`anim_table`, `src/anm.c`).
 - **`WMZ2`** (`meters.bin`): as `WMT2`, with a 16-byte table entry `{w, h, offset, packed size}`; packed size 0 means raw (`meters_index`, `src/hud.c`).
