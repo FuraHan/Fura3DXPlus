@@ -29,7 +29,6 @@ void f_89ce5a4(void); /* yt::CTire::GetForce(yt::STireInput const&) const, for c
 #include <stdlib.h>
 void f_89bcca8(void); /* yt::CMcPilot::Drive, for the desktop harness's WMMT_PILOT */
 #endif
-void f_89c86e8(void); /* yt::CSlitAdv::GetApproxPhi_Sporadically(float ahead_mm, float span_mm) */
 void f_89ba620(void); /* yt::CMachine::GetInfoCarCamera */
 void f_8982580(void); /* yt::CSeq::GetInfoMirrorCamera */
 void f_8982338(void); /* yt::CSeq::GetInfoCarCamera */
@@ -246,9 +245,8 @@ static struct {
   uint32_t info_story, result, first_pt, title_log;
   float steer_held;
   int ai_on;
-  float ai_target_sx, ai_steer_bias, ai_urgency, ai_steer;
-  float ai_prev_psi, ai_dpsi;
-  int ai_psi_ok;
+  uint16_t ai_yaw; /* car_read_road: where the nose pointed the last step */
+  float traffic_odo[CAR_TRAFFIC], traffic_mps[CAR_TRAFFIC]; /* car_read_traffic_road: last step's place and the speed from it */
   /* Dynamic Chase, Action, Drift & Drone Cam state (per-sim so 2P-4P split-screen is independent) */
   float chase_yaw, chase_yaw_v, chase_dist, chase_fov;
   float action_roll, action_lat, action_prev_kmh, action_phase;
@@ -3542,80 +3540,10 @@ void car_update(car_state *c, const car_input *in) {
     if (in->shift_up && P.lever < P.top_lever) P.lever++;
     if (in->shift_down && P.lever > -1) P.lever--;
   }
+  if (P.ai_on) c->steer = in->steer;
   WF(P.gin, c->steer);
-  if (P.ai_on && P.m) {
-    /* Critically-damped Stanley + road-tangent lookahead + yaw-rate PD steering controller
-     * reading the exact CMachine road/heading fields (no CMcPilot phase lag or 2000 mm wall-bounce!). */
-    float sx = MF(P.m + 0x96cu);
-    float sx_min = MF(P.m + 0x97cu);
-    float sx_max = MF(P.m + 0x980u);
-    float v = c->speed > 1.0f ? c->speed : 1.0f;
-    float kmh = v * 3.6f;
-    float urg = P.ai_urgency < 0.0f ? 0.0f : P.ai_urgency > 1.0f ? 1.0f : P.ai_urgency;
-
-    uint16_t car_phi = (uint16_t)(M16(P.m + 0xa94u) + 0x8000u);
-    uint16_t phi_0 = road_phi_ahead(0.0f);
-    float look_m = v * (0.36f - 0.06f * urg);
-    if (look_m < 12.0f) look_m = 12.0f;
-    if (look_m > 38.0f) look_m = 38.0f;
-    uint16_t phi_ahead = road_phi_ahead(look_m * 1000.0f);
-
-    float psi_road = phi_diff_rad(phi_0, car_phi);     /* + = pointing LEFT of road, - = RIGHT */
-    float curve_lead = phi_diff_rad(phi_0, phi_ahead); /* + = LEFT curve ahead, - = RIGHT curve */
-
-    /* Stanley speed-invariant lateral convergence angle (+ = steer RIGHT toward +sx) */
-    float err_m = (P.ai_target_sx - sx) * 0.001f;
-    float ky = 1.45f + 2.35f * urg;
-    float delta_lat = atan2f(ky * err_m, v > 18.0f ? v : 18.0f);
-    float max_cut = 0.10f + 0.15f * urg; /* ~5.7 deg smooth cruise, ~14.3 deg emergency dodge */
-    if (delta_lat > max_cut) delta_lat = max_cut;
-    if (delta_lat < -max_cut) delta_lat = -max_cut;
-
-    /* Last-resort guardrail cushion ONLY inside 950 mm of wall (never fights cruise lines) */
-    if (sx_max > sx_min + 2200.0f) {
-      float dl = sx - sx_min, dr = sx_max - sx;
-      if (dl < 950.0f) delta_lat += 0.16f * (1.0f - (dl > 0.0f ? dl : 0.0f) / 950.0f);
-      if (dr < 950.0f) delta_lat -= 0.16f * (1.0f - (dr > 0.0f ? dr : 0.0f) / 950.0f);
-    }
-
-    /* Yaw-rate derivative damping relative to road tangent (increases phase margin, kills L/R hunting!) */
-    if (P.ai_psi_ok) {
-      float raw_dpsi = (psi_road - P.ai_prev_psi) * 60.0f;
-      if (raw_dpsi > 4.0f) raw_dpsi = 4.0f;
-      if (raw_dpsi < -4.0f) raw_dpsi = -4.0f;
-      P.ai_dpsi += (raw_dpsi - P.ai_dpsi) * 0.45f;
-    } else {
-      P.ai_dpsi = 0.0f;
-      P.ai_psi_ok = 1;
-    }
-    P.ai_prev_psi = psi_road;
-
-    /* Desired heading relative to local road tangent: follow upcoming curve + lateral cut */
-    float lead_w = 0.90f + 0.10f * urg;
-    float head_err = psi_road - (curve_lead * lead_w - delta_lat);
-    /* Speed-scheduled PD gain: crisp in corners, flat & rock-solid at 300-350 km/h */
-    float speed_div = 1.0f + 0.0085f * (v > 35.0f ? (v - 35.0f) : 0.0f) * (1.0f - 0.55f * urg);
-    float kp = (2.55f + 0.35f * urg) / speed_div;
-    float kd = kp * (0.24f - 0.06f * urg);
-    float st = kp * head_err + kd * P.ai_dpsi + P.ai_steer_bias;
-
-    /* Tiny smooth straightaway deadband so micro-discretization noise never scrubs top speed */
-    if (urg < 0.15f && kmh > 200.0f && fabsf(st) < 0.014f) {
-      st *= fabsf(st) / 0.014f;
-    }
-    if (st < -1.0f) st = -1.0f;
-    if (st > 1.0f) st = 1.0f;
-    /* High slew cap only to prevent single-frame discontinuities (zero phase-lag filtering!) */
-    float ds = st - P.ai_steer;
-    float max_ds = 0.16f + 0.18f * urg;
-    if (ds > max_ds) ds = max_ds;
-    if (ds < -max_ds) ds = -max_ds;
-    P.ai_steer += ds;
-    c->steer = P.ai_steer;
-    WF(P.gin, P.ai_steer);
-  }
 #ifdef WMMT_EGL
-  else if (getenv("WMMT_PILOT") || AUTOP) { /* test: the arcade's own pilot (CMcPilot) steers, flat out (and in a paused versus race) */
+  if (!P.ai_on && (getenv("WMMT_PILOT") || AUTOP)) { /* test: the arcade's own pilot (CMcPilot) steers, flat out (and in a paused versus race) */
     uint32_t pilot = M32(RCA(98028dc));
     W32(pilot, M32(RCA(9802924)));
     W32(pilot + 4, M32(RCA(9802928)));
@@ -4412,24 +4340,84 @@ void car_sim_free_extras(void) {
   }
 }
 
-void car_set_ai_pilot(int on, float target_sx, float steer_bias, float urgency) {
-  P.ai_on = on != 0;
-  P.ai_target_sx = target_sx;
-  P.ai_steer_bias = steer_bias;
-  P.ai_urgency = urgency;
-  if (!P.ai_on) {
-    P.ai_steer = 0.0f;
-    P.ai_dpsi = 0.0f;
-    P.ai_psi_ok = 0;
+void car_set_ai_pilot(int on) { P.ai_on = on != 0; }
+
+#if defined(RCF_ALL) && RCF_ALL
+static void fn_phi_ahead(void) { rc_dispatch(RCF_SLIT_PHIAHEAD_ADDR); }
+static void fn_sect_info(void) { rc_dispatch(RCF_SLIT_SECTINFO_ADDR); }
+static uint16_t road_phi_ahead(float ahead_mm) { /* CSlitAdv::GetApproxPhi_Sporadically(ahead, span) */
+  uint32_t out = RC_STACK_TOP - 0x120u;
+  W32(out, 0);
+  call(fn_phi_ahead, 4, out, P.m + 0x7b4u, fbits(ahead_mm), fbits(5000.0f));
+  return M16(out);
+}
+
+/* The walls and the bends ahead, from the course's own sections (SSectionData, 0x28 bytes, about 10 m apart: +0 odometer, +4 x, +8 z, +0xc and
+ * +0x10 the direction to the right, +0x14 the left wall, +0x18 the right one). GetSectInfo_InterArea goes on into the next area once the route is
+ * decided; before that it stays at the end of this one. The lateral zero moves under 0.6 m from an area to the next, so sx holds across a junction. */
+typedef struct { float odo, x, z, rx, rz; } road_place;
+
+static void add_island(car_road_info *out, int i, int n, float lo, float hi) {
+  out->isl_lo[n][i] = fminf(out->isl_lo[n][i], lo);
+  out->isl_hi[n][i] = fmaxf(out->isl_hi[n][i], hi);
+}
+
+/* What stands in the road between the walls, not in the walls' lists: the bridge piers and the toll gates. An SAreaData's list at +0xb0 is of (polygon,
+ * first and last odometer), up to a null polygon; its corners (x, z), 8 at the most, and their number at +0x40. (The tables at +0x48 and +0x50 are the
+ * painted zebra: a car drives over it.) */
+static void read_islands(car_road_info *out, int i, uint32_t area, const road_place *at) {
+  const float half = 0.5f * CAR_ROAD_STEP;
+  for (int n = 0; n < CAR_ROAD_ISLANDS; ++n) out->isl_lo[n][i] = 1e9f, out->isl_hi[n][i] = -1e9f;
+  int n = 0;
+  for (uint32_t r = M32(area + 0xb0u); r && M32(r) && n < CAR_ROAD_ISLANDS; r += 0x10u) {
+    if (MF(r + 4u) > at->odo + half || MF(r + 8u) < at->odo - half) continue;
+    const uint32_t poly = M32(r), corners = M32(poly + 0x40u);
+    int in = 0;
+    float d0 = 0.0f, x0 = 0.0f;
+    for (uint32_t c = 0; corners && corners <= 8u && c <= corners; ++c) { /* (each edge, cut to this sample's 10 m) */
+      const uint32_t v = poly + 8u * (c % corners);
+      const float px = MF(v) - at->x, pz = MF(v + 4u) - at->z;
+      const float d1 = pz * at->rx - px * at->rz, x1 = px * at->rx + pz * at->rz; /* (forward, right) */
+      if (c > 0 && fminf(d0, d1) <= half && fmaxf(d0, d1) >= -half) {
+        const float w = fabsf(d1 - d0) > 1.0f ? (x1 - x0) / (d1 - d0) : 0.0f;
+        const float a = x0 + (fmaxf(-half, fminf(half, d0)) - d0) * w, b = x1 + (fmaxf(-half, fminf(half, d1)) - d1) * w;
+        add_island(out, i, n, fminf(a, b), fmaxf(a, b));
+        in = 1;
+      }
+      d0 = d1, x0 = x1;
+    }
+    n += in;
   }
 }
 
-static uint16_t road_phi_ahead(float ahead_mm) {
-  uint32_t out = RC_STACK_TOP - 0x120u;
-  W32(out, 0);
-  call(f_89c86e8, 4, out, P.m + 0x7b4u, fbits(ahead_mm), fbits(5000.0f));
-  return M16(out);
+static void read_road_ahead(car_road_info *out) {
+  const uint32_t slit = P.m + 0x7b4u, info = RC_STACK_TOP - 0x140u; /* SSectInfo: the area, the section, the way to the next one */
+  road_place at;
+  uint16_t phi = road_phi_ahead(0.0f);
+  for (int i = 0; i < CAR_ROAD_AHEAD; ++i) {
+    call(fn_sect_info, 3, info, slit, fbits(out->odo + (float)i * CAR_ROAD_STEP));
+    const uint32_t s = M32(M32(info) + 0x24u) + 0x28u * M32(info + 4u);
+    const float t = MF(info + 8u), u = 1.0f - t;
+    at.odo = u * MF(s) + t * MF(s + 0x28u);
+    at.x = u * MF(s + 4u) + t * MF(s + 0x2cu), at.z = u * MF(s + 8u) + t * MF(s + 0x30u);
+    at.rx = u * MF(s + 0xcu) + t * MF(s + 0x34u), at.rz = u * MF(s + 0x10u) + t * MF(s + 0x38u);
+    out->lo[i] = u * MF(s + 0x14u) + t * MF(s + 0x3cu);
+    out->hi[i] = u * MF(s + 0x18u) + t * MF(s + 0x40u);
+    out->k[i] = 0.0f;
+    read_islands(out, i, M32(info), &at);
+    if (i > 0) { /* (the sections' own directions to the right are up to 4 degrees off what the car meets) */
+      const uint16_t on = road_phi_ahead((float)i * CAR_ROAD_STEP);
+      out->k[i - 1] = phi_diff_rad(phi, on) / (CAR_ROAD_STEP * 0.001f);
+      phi = on;
+    }
+  }
 }
+#else /* (no names in phys_rc.c: a straight road, today's walls) */
+static uint16_t road_phi_ahead(float ahead_mm) { (void)ahead_mm; return 0; }
+static void read_road_ahead(car_road_info *out) {
+  for (int i = 0; i < CAR_ROAD_AHEAD; ++i) out->lo[i] = out->sx_min, out->hi[i] = out->sx_max;
+}
+#endif
 
 static float phi_diff_rad(uint16_t a, uint16_t b) {
   int16_t d = (int16_t)(b - a);
@@ -4448,15 +4436,15 @@ int car_read_road(car_road_info *out) {
     out->sx = 0.0f;
     out->sx_min = -4500.0f;
     out->sx_max = 4500.0f;
+    for (int i = 0; i < CAR_ROAD_AHEAD; ++i) out->lo[i] = out->sx_min, out->hi[i] = out->sx_max;
     return 0;
   }
+  read_road_ahead(out);
   uint16_t p0 = road_phi_ahead(0.0f);
-  uint16_t p1 = road_phi_ahead(40000.0f);
-  uint16_t p2 = road_phi_ahead(85000.0f);
-  uint16_t p3 = road_phi_ahead(135000.0f);
-  out->k_near = phi_diff_rad(p0, p1) / 40.0f;
-  out->k_mid = phi_diff_rad(p1, p2) / 45.0f;
-  out->k_far = phi_diff_rad(p2, p3) / 50.0f;
+  const uint16_t yaw = (uint16_t)(M16(P.m + 0xa94u) + 0x8000u);
+  out->nose = phi_diff_rad(p0, yaw);
+  out->nose_rate = fmaxf(-4.0f, fminf(4.0f, phi_diff_rad(P.ai_yaw, yaw) * 60.0f));
+  P.ai_yaw = yaw;
   out->valid = 1;
   return 1;
 }
@@ -4465,13 +4453,22 @@ int car_read_traffic_road(car_ai_obs *out, int max_out) {
   if (!P.ready || !P.gen || !out || max_out <= 0) return 0;
   int n = 0;
   for (int i = 0; i < CAR_TRAFFIC && n < max_out; ++i) {
-    if (!M8(P.gen + 0x4a6cu + (uint32_t)i)) continue;
+    if (!M8(P.gen + 0x4a6cu + (uint32_t)i)) {
+      P.traffic_odo[i] = 0.0f;
+      continue;
+    }
     uint32_t oc = P.gen + 0xbcu + (uint32_t)i * 0x618u;
     float odo = MF(oc + 0x3c0u);
     float sx = MF(oc + 0x3bcu);
     float spd = fabsf(MF(oc + 0x4ecu)) * 0.001f;
     if (!isfinite(odo) || !isfinite(sx)) continue;
     if (!isfinite(spd) || spd < 5.0f || spd > 60.0f) spd = 19.0f;
+    /* its real speed, from how far it came since the last step: the one it has stored is not true while it is pushed */
+    const float mv = (odo - P.traffic_odo[i]) * 0.06f;
+    if (P.traffic_odo[i] == 0.0f || mv < -10.0f || mv > 110.0f) P.traffic_mps[i] = spd; /* (new, or put elsewhere) */
+    else P.traffic_mps[i] += (mv - P.traffic_mps[i]) * 0.3f;
+    P.traffic_odo[i] = odo;
+    spd = P.traffic_mps[i];
     int mdl = P.traffic_model[i];
     int big = (mdl == 1 || mdl == 2 || mdl >= 5); /* trucks / vans / buses are wider & longer */
     out[n].odo = odo;

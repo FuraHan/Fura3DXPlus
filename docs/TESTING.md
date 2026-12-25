@@ -74,6 +74,13 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_CARPICK=<text>` | the race is driven in the car whose name has this text (its first colour), whatever the card in hand is: `FD3S`, `SE3P`, `Lancer`, `3.8RS` (the log's `test: the race's car is` line); a versus profile names it too, so a test player enters the lobby in it |
 | `MT3DX_CARPICK_COLOR=n` `MT3DX_CARPICK_CC=n` `MT3DX_CARPICK_AERO=n` | with `MT3DX_CARPICK`: its colour n, special colour n (1..10, 0 none) and aero set n (0..3). The last two are the card slot's and stay in the save: use a copy |
 | `MT3DX_CUTTEXT=<id>` | every story in-race line shows `tools/storycut_texts.txt`'s text id (190: a three-row line, to check where it sits) |
+| `MT3DX_LOCAL_TEST=4:cpu_bench` with `MT3DX_AI_LOG=1` | a race of four CPU drivers, an `ai_bench` line each every 5 s; what is in it: [`AI_NPC.md`](features/AI_NPC.md) §7 |
+| `MT3DX_BENCH_LEVELS=a,b,c,d` | their levels, 0 EASY to 4 ACE (else EASY, NORMAL, HARD, ACE); with `4:npc_race` too, whose first seat is yours |
+| `MT3DX_LOCAL_TEST=4:watch` | the same four in a watched race (SPECTATE), at the clock's speed |
+| `MT3DX_WATCH=<car>[:<mode>]` | what the Free Cam follows from the race's frame 300 on: the car (0 is 1P) and the camera (0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside). With `4:watch`, or `4:npc_race` and `MT3DX_FREECAM` |
+| `MT3DX_LOCAL_HUMANS=n` | with `MT3DX_LOCAL_TEST=4:setup`: HUMAN PLAYERS on that page (0 to 4) |
+| `MT3DX_BENCH_RAMP=n` `MT3DX_BENCH_KM=n` `MT3DX_BENCH_SEED=n` | that race: its start (0 to 21), its length, the same drivers again |
+| `MT3DX_BENCH_FAST=n` `MT3DX_BENCH_SECS=n` | n steps a picture, so faster than the clock (60 works); it ends when every car is in, or after that many seconds of race |
 | `MT3DX_PAUSEAT=<n>[:<k>]` | the pause pressed at a race's frame n; k 0 CONTINUE, 1 RESTART, 2 EXIT decided 3 s later, 10 + k chosen and left up (for screenshots); none: it stays up |
 | `MT3DX_FREECAM=<n>[:<mode>[:<moving>[:<hidden>]]]` | the Free Cam opened at a race's frame n (Full, a race of one's own): mode 0 drone, 1 orbit, 2 follow; moving 1 runs the scene (it starts frozen); hidden 1 hides its controls. `MT3DX_FREECAM_AUTO=1\|2` sets AUTO to PILOT or CPU (needs moving 1 and a stock road). Shots: `docs/features/CAMERA_MODES.md` §5 |
 | `MT3DX_REPLAY=<frame>[:camera[:seconds]]` / `MT3DX_REPLAY_LEAVE=<n>` | the replay ([`REPLAY_SYSTEM.md`](features/REPLAY_SYSTEM.md)) opened at a race's frame (Full, a race of one's own, 2 s or more recorded): camera 0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside; paused at that second; `_LEAVE` presses EXIT n frames after it opened |
@@ -101,6 +108,7 @@ Per-player variables go in `-Host_` / `-Client` / `-Client2` (`'MT3DX_AUTODRIVE_
 Desktop programs that exercise the physics and the story's start without a window: `physics_sweep.c` (every car on three courses),
 `story_start_test.c`, `story_rival_race.c`, `rival_test.c`, `ten_test.c`, `vs_test.c`, and `hudshot.c` / `menushot.c` (screenshots through a stub GL).
 They are built by hand against `src/` (see the head of each file) and need the generated sources.
+`ai_path_test.c` (the CPU drivers' path search on made-up roads) needs neither game data nor generated sources.
 
 ## Manual checklist (step and expected output)
 
@@ -328,3 +336,36 @@ After updating the data (`setup.py --mode data`: the cars and the extras).
 | WEB11 | Phone and PC on the same host | One: LAN, HOST A GAME. The other: LAN, tap the game; race to the results; swap who hosts | Both see each other's car move smoothly and get the same places |
 | WEB12 | The same | In a race, switch the phone's Wi-Fi off for 2 s and on again; then switch to another app for 10 s | The first: the race goes on. The second: the phone's car leaves the race |
 | WIN1 | Linux / Windows, browser | Put the game window on half the screen (taller than 4:3), click a few menu buttons, drive, then make it wide again | The 4:3 picture sits in the middle with black above and below, clicks hit what is under the mouse; wide again it fills the window. The game no longer changes the size itself |
+
+### CPU drivers (`v1.5.0`)
+
+NPC Versus, VERSUS BOOST off, 20 km or more, so that the race crosses splits.
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| AI1 | All | 3 rivals, HARD, C1; stay behind the pack and watch the splits | They all go to the leader's side in time; none drives into the barrier |
+| AI2 | All | The same on Hakone (up and down) and Nagoya | They brake before the hairpins and hold their line through narrow places; a light touch of a wall now and then, no stop |
+| AI3 | All | One race with rivals at EASY, NORMAL, HARD; one with HARD, EXPERT, ACE; a car tuned for the course | Five clearly different paces. EASY notices traffic late, clips it and runs wide; ACE is about as fast as the best ghosts |
+| AI4 | All | Drive in front of an ACE at its pace, in the middle of the road, then hold one side | It does not brake behind you: it pulls out, tries the other side when you cover it, and pushes when there is no way past. An EASY one stays 2 to 3 m behind |
+| AI5 | All | Come up behind an ACE and try to pass; then drive beside it near a wall | It moves in front of you and takes the inside of the bend; beside you it leans on you. EASY does neither |
+| AI6 | All | Ram a CPU car into a wall at speed | It is thrown off, loses speed as you would, and drives on |
+| AI7 | All | Watch a CPU that ends up behind a traffic car; lead the race and choose a side at a split | It falls back within a second or so and goes round; the rivals go to your side |
+| AI8 | All | Local Multi, 2 humans and 2 CPUs: `3P CPU LEVEL` EASY, `4P CPU LEVEL` ACE; then both RANDOM, race, RESTART, NEW RACE | Two paces in one race. RANDOM: no screen tells the level; RESTART keeps it, NEW RACE draws again |
+| AI9 | All | Free Cam, scene running, AUTO: CPU, for two minutes in traffic | Smooth, no swerving, no crash |
+| AI10 | **HW** Switch handheld, Android | Local Multi with 3 CPU seats, FPS COUNTER on | The same frame rate as in `v1.4.2` |
+| AI11 | Two machines | LAN versus with the AI driver on one, to the results | It races to the end; both show the same places |
+
+### Spectator (`v1.5.0`)
+
+LOCAL MULTI, `PLAYERS: 4P`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`, 10 km.
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| SP1 | All | Start it | The screens before the race are split; the race is one full picture behind `1P`, a line at the bottom with its place, speed and way left |
+| SP2 | PC | `]` and `[` a few times; then `F` through the five cameras; `[` `]` in each | The camera goes to the next / previous car at once, the sound with it; TRACKSIDE stands by the road; no jump back to an old car |
+| SP3 | All, pad | The same with D-pad left / right and `X`; then hold `L3` and D-pad left | The car changes; with `L3` held the picture rolls instead |
+| SP4 | **HW** Switch handheld, Android | Tap the `CAR` pill, `MODE`, `HIDE UI`; fly with both thumbs in DRONE | The same as with a pad; the picture runs smoothly |
+| SP5 | All | `Tab` / `B` / `PAUSE`, then CONTINUE; again, then RESTART; again, then NEW RACE; again, then EXIT | It goes on where it was; the same race again from `1P`; new cars and course; back in the menus |
+| SP6 | All | Watch to the end | It goes on until the last car is in, then asks for RESTART, NEW RACE or EXIT |
+| SP7 | All | NPC Versus with 3 rivals: pause, FREE CAM, scene running, change the car, EXIT, CONTINUE | The rivals can be followed; afterwards you drive your own car with your own camera and sound |
+| SP8 | All | Time attack: pause, FREE CAM | As before: no `CAR` pill, D-pad left / right rolls |

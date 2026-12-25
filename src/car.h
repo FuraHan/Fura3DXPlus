@@ -498,9 +498,14 @@ typedef struct {
   float sx;        /* current lateral offset on road, mm (+ = right, - = left) */
   float sx_min;    /* left wall lateral bound, mm */
   float sx_max;    /* right wall lateral bound, mm */
-  float k_near;    /* signed road curvature at 0..40 m ahead (rad/m, + = left turn, - = right turn) */
-  float k_mid;     /* signed road curvature at 40..85 m ahead (rad/m) */
-  float k_far;     /* signed road curvature at 85..135 m ahead (rad/m) */
+  float nose;      /* where the car points against the road here (rad, + left) */
+  float nose_rate; /* how fast its nose turns (rad/s, + left) */
+#define CAR_ROAD_AHEAD 30
+#define CAR_ROAD_STEP 10000.0f /* mm */
+#define CAR_ROAD_ISLANDS 5     /* (the widest toll gate) */
+  float lo[CAR_ROAD_AHEAD], hi[CAR_ROAD_AHEAD]; /* the walls every 10 m from here on, in sx */
+  float isl_lo[CAR_ROAD_ISLANDS][CAR_ROAD_AHEAD], isl_hi[CAR_ROAD_ISLANDS][CAR_ROAD_AHEAD]; /* what stands between them: from lo to hi (lo >= hi: none) */
+  float k[CAR_ROAD_AHEAD];                      /* the bend of each of those 10 m (rad/m, + = left) */
 } car_road_info;
 
 /* Curve-invariant road-space obstacle snapshot (traffic cars from COtherGen & rivals from CMachine). */
@@ -518,10 +523,8 @@ typedef struct {
 int car_read_road(car_road_info *out);
 /* Read all active COtherCar highway traffic cars from the active slot's COtherGen in native road (odo, sx) coordinates. */
 int car_read_traffic_road(car_ai_obs *out, int max_out);
-/* Drive the active physics slot's steering with the arcade's CMcPilot toward target_sx (mm)
- * plus optional steer_bias and urgency (0 = steady straight/cruise, 1 = tight corner or dodge),
- * while still taking throttle/brake from car_input. */
-void car_set_ai_pilot(int on, float target_sx, float steer_bias, float urgency);
+/* The active physics slot is a CPU driver's: car_input's steer goes to the car as it is, without a player's filters. */
+void car_set_ai_pilot(int on);
 
 /* Open Free Roam & Tier A Custom Routes (v1.3.0):
  * - car_set_freeroam_unchained(1): Open Roam: strips junction arrow boards, route signs and the reverse limit

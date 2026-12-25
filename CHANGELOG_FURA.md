@@ -5,6 +5,26 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.5.0 (not released yet)
+
+### CPU drivers
+NPC Versus, the CPU seats of Local Multi, the Free Cam's `AUTO: CPU` and the AI driver of LAN versus ([`AI_NPC.md`](docs/features/AI_NPC.md)).
+- **As fast as real players:** measured against the recorded ghosts of 3DX+, ACE drives like the best of them, EASY 17 % slower than the middle one. The five levels are clearly apart now. They still drive a real car, so a ram throws them off.
+- **Attack:** they no longer brake behind you. They pull out, try the other side when you cover it, and push when there is no way past.
+- **Defence:** good drivers block, take the inside before a bend, and lean on a car beside them.
+- **Style:** each driver is cool or wild with rivals, smooth or rough with traffic and walls. Beginners are cool and rough, ACE is wild and smooth.
+- **They see the road ahead:** walls, splits, bridge piers, toll gates and traffic. The pack goes to the leader's side at a split instead of into the barrier, and nobody pushes a traffic car for long.
+- **A level for each CPU**, in Local Multi and NPC Versus, and **RANDOM**, which nobody is told.
+- **Tuning** as the fastest 3DX+ ghosts have it on each course.
+
+### Spectator mode
+Local Multi with no human player: `VIEW MODE: SPECTATE` ([`CAMERA_MODES.md`](docs/features/CAMERA_MODES.md)).
+- **One full-screen camera** on the race of the CPUs: drone, orbit, follow, the car's own or from the side of the road.
+- **Change the car it follows** with `[` `]`, D-pad left / right, or a tap on `CAR`. A line shows its place, speed and way left.
+- **The Free Cam of NPC Versus** can follow the rivals too.
+
+---
+
 ## v1.4.2 (2026-12-24)
 
 ### Synced with upstream Super3DX+ v1.3.2

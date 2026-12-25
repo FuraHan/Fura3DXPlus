@@ -3573,12 +3573,13 @@ static void draw_net(const menu_state *m, int clock, int bars, float screen_w, f
 static int LOCAL_START_ID = 1;
 static int LOCAL_PAIR_ID = 2;
 static int LOCAL_NPC_ID = 3;
-static int local_setup_rows(menu_state *m, orow r[14]) {
+static const char *const CPU_LEVEL[6] = { "EASY", "NORMAL", "HARD", "EXPERT", "ACE", "RANDOM" };
+static int local_setup_rows(menu_state *m, orow r[16]) {
   static const char *const PL[3] = { "2P", "3P", "4P" };
   static const char *const HUM[5] = { "0 (ALL CPU)", "1 HUMAN", "2 HUMANS", "3 HUMANS", "4 HUMANS" };
-  static const char *const DIFF[5] = { "EASY", "NORMAL", "HARD", "EXPERT", "ACE" };
+  static const char *const CPU[4] = { "1P CPU LEVEL", "2P CPU LEVEL", "3P CPU LEVEL", "4P CPU LEVEL" };
   static const char *const BST[2] = { "OFF (PURE)", "ARCADE" };
-  static const char *const VW[2] = { "SPLIT ALL", "AUTO (1P FULL)" };
+  static const char *const VW[2][2] = { { "SPLIT ALL", "SPECTATE" }, { "SPLIT ALL", "AUTO (1P FULL)" } };
   static const char *const LAY[2] = { "STANDARD", "TABLETOP" };
   static const char *const GAS[2] = { "MANUAL", "AUTO" };
   static const char *const P1[3] = { "KB + PAD", "KB ONLY", "PAD ONLY" };
@@ -3591,9 +3592,11 @@ static int local_setup_rows(menu_state *m, orow r[14]) {
   int n = 0;
   r[n++] = (orow){ "PLAYERS", "2P SIDE-BY-SIDE, 3P 2 TOP + 1 BOTTOM, OR 4P 2X2 GRID", OK_STEP, &m->local_players, 2, PL };
   r[n++] = (orow){ "HUMAN PLAYERS", "HOW MANY SEATS ARE HUMAN. REMAINING SEATS ARE CONTROLLED BY CPU RACERS", OK_STEP, &m->local_humans, max_h, HUM };
-  r[n++] = (orow){ "CPU DIFFICULTY", "DRIVING SKILL AND TUNE LEVEL OF CPU SEATS (EASY ~440HP TO ACE 820HP)", OK_STEP, &m->local_ai_diff, 4, DIFF };
+  for (int p = m->local_humans; p < max_h; ++p)
+    r[n++] = (orow){ CPU[p], "HOW WELL THIS CPU DRIVES AND TUNES. RANDOM PICKS A LEVEL FOR EVERY RACE AND TELLS NOBODY", OK_STEP, &m->local_ai_diff[p], 5, CPU_LEVEL };
   r[n++] = (orow){ "VERSUS BOOST", "ARCADE KEEPS BATTLES CLOSE WITH GENTLE CATCH-UP. OFF IS PURE RAW PACE", OK_STEP, &m->local_ai_boost, 1, BST };
-  r[n++] = (orow){ "VIEW MODE", "SPLIT ALL SHOWS CPU SCREENS TOO. AUTO USES FULL-SCREEN WHEN 1 HUMAN PLAYS", OK_STEP, &m->local_cpu_view, 1, VW };
+  r[n++] = (orow){ "VIEW MODE", m->local_humans ? "SPLIT ALL SHOWS CPU SCREENS TOO. AUTO USES FULL-SCREEN WHEN 1 HUMAN PLAYS" : "SPLIT ALL SHOWS EVERY CPU. SPECTATE: ONE FULL SCREEN, FOLLOW ANY CAR WITH THE FREE CAM'S CAMERAS",
+                    OK_STEP, &m->local_cpu_view, 1, VW[m->local_humans > 0] };
   r[n++] = (orow){ "SCREEN LAYOUT", "STANDARD FACES ONE SIDE. TABLETOP FACES OPPOSITE ENDS (2P VERTICAL, 3P/4P 180 DEG)", OK_STEP, &m->local_tabletop, 1, LAY };
   r[n++] = (orow){ "TOUCH GAS", "AUTO HOLDS FULL THROTTLE ON TOUCH CONTROLS UNLESS BRAKING (GREAT FOR PHONES)", OK_STEP, &m->local_auto_gas, 1, GAS };
   if (!m->pad_only)
@@ -3613,7 +3616,7 @@ static void local_setup_enter(menu_state *m) {
   m->bars = 1;
   m->local_start_req = 0;
   if (m->pad_only) m->local_p1_input = 2;
-  orow r[14];
+  orow r[16];
   int n = local_setup_rows(m, r);
   if (m->local_row < 0 || m->local_row >= n) m->local_row = 0;
 }
@@ -3625,7 +3628,7 @@ static void local_setup_step(menu_state *m, const menu_in *in) {
     else selmenu_enter(m, SELMENU_PLAY_TYPE, 1);
     return;
   }
-  orow r[14];
+  orow r[16];
   int n = local_setup_rows(m, r);
   if (optl_step(m, r, n, &m->local_row, in)) {
     snd_menu(SND_SELECT);
@@ -3649,7 +3652,6 @@ static void local_setup_step(menu_state *m, const menu_in *in) {
 }
 
 static void draw_local_setup(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
-  static const char *const DIFF[5] = { "EASY", "NORMAL", "HARD", "EXPERT", "ACE" };
   const float k = 1.6f;
   draw_back(ID.bg, clock % 600, 1);
   anm_draw(ID.line, clock % anm_frames(ID.line), 1);
@@ -3665,42 +3667,32 @@ static void draw_local_setup(const menu_state *m, int clock, int bars, float scr
     hud_ui_text("EXPERIMENTAL LAB ACTIVE", 370.0f * k, 32.0f * k, 2.2f, 1.0f, 0.72f, 0.20f, 1);
     hud_ui_end();
   }
-  orow r[14];
+  orow r[16];
   int n = local_setup_rows((menu_state *)m, r);
   draw_optlist(m, r, n, m->local_row, LOCAL_DY, screen_w, screen_h);
-  /* Controllers & CPU seat status block below the rows */
+  /* The human seats' controllers below the rows (each CPU seat has a row) */
   hud_ui_begin(screen_w, screen_h);
   float y = OPTL_Y0 + LOCAL_DY * (float)n + 6.0f;
-  hud_ui_text("SEATS & CONTROLLERS", 20.0f * k, y * k, 1.9f, 1.0f, 0.55f, 0.15f, 1);
   int npl = m->local_players + 2;
   int nhum = m->local_humans > npl ? npl : m->local_humans;
-  int d = m->local_ai_diff < 0 ? 0 : m->local_ai_diff > 4 ? 4 : m->local_ai_diff;
+  if (nhum) hud_ui_text("CONTROLLERS", 20.0f * k, y * k, 1.9f, 1.0f, 0.55f, 0.15f, 1);
   int touch_ready = hud_style() == HUD_STYLE_TOUCH;
   static const float PCOL[4][3] = { { 1.0f, 0.35f, 0.35f }, { 0.35f, 0.65f, 1.0f }, { 0.35f, 0.9f, 0.45f }, { 1.0f, 0.85f, 0.25f } };
-  for (int i = 0; i < npl; ++i) {
+  for (int i = 0; i < nhum; ++i) {
     char line[96];
-    int is_cpu = i >= nhum;
-    int ready = 1;
-    if (is_cpu) {
-      snprintf(line, sizeof line, "%dP  CPU (%s)", i + 1, DIFF[d]);
+    int p1_mode = m->pad_only ? 2 : m->local_p1_input;
+    int slot = p1_mode == 1 ? i - 1 : i;
+    const char *pad = (slot >= 0 && slot < 4 && m->local_pad_names[slot][0]) ? m->local_pad_names[slot] : NULL;
+    const char *fallback = touch_ready ? "TOUCH CONTROLS" : "NO CONTROLLER CONNECTED";
+    if (i == 0) {
+      if (p1_mode == 0) snprintf(line, sizeof line, "1P  KEYBOARD%s%s", pad ? " + " : "", pad ? pad : "");
+      else if (p1_mode == 1) snprintf(line, sizeof line, "1P  KEYBOARD");
+      else snprintf(line, sizeof line, "1P  %s", pad ? pad : fallback);
     } else {
-      int p1_mode = m->pad_only ? 2 : m->local_p1_input;
-      int slot = p1_mode == 1 ? i - 1 : i;
-      const char *pad = (slot >= 0 && slot < 4 && m->local_pad_names[slot][0]) ? m->local_pad_names[slot] : NULL;
-      const char *fallback = touch_ready ? "TOUCH CONTROLS" : "NO CONTROLLER CONNECTED";
-      if (i == 0) {
-        if (p1_mode == 0) snprintf(line, sizeof line, "1P  KEYBOARD%s%s", pad ? " + " : "", pad ? pad : "");
-        else if (p1_mode == 1) snprintf(line, sizeof line, "1P  KEYBOARD");
-        else snprintf(line, sizeof line, "1P  %s", pad ? pad : fallback);
-      } else {
-        snprintf(line, sizeof line, "%dP  %s", i + 1, pad ? pad : fallback);
-      }
-      ready = (i == 0 && p1_mode != 2) || pad != NULL || touch_ready;
+      snprintf(line, sizeof line, "%dP  %s", i + 1, pad ? pad : fallback);
     }
-    hud_ui_text(line, 20.0f * k, (y + 12.0f + 10.5f * (float)i) * k, 1.6f,
-                is_cpu ? 0.35f : ready ? PCOL[i][0] : 0.65f,
-                is_cpu ? 0.90f : ready ? PCOL[i][1] : 0.65f,
-                is_cpu ? 1.00f : ready ? PCOL[i][2] : 0.65f, 1);
+    int ready = (i == 0 && p1_mode != 2) || pad != NULL || touch_ready;
+    hud_ui_text(line, 20.0f * k, (y + 12.0f + 10.5f * (float)i) * k, 1.6f, ready ? PCOL[i][0] : 0.65f, ready ? PCOL[i][1] : 0.65f, ready ? PCOL[i][2] : 0.65f, 1);
   }
   hud_ui_end();
 }
@@ -4109,13 +4101,14 @@ static void draw_lab(const menu_state *m, int clock, int bars, float screen_w, f
 static int NPC_START_ID = 1;
 static int npc_vs_rows(menu_state *m, orow r[8]) {
   static const char *const RV[3] = { "1 RIVAL (1V1)", "2 RIVALS (3 CARS)", "3 RIVALS (4 CARS)" };
-  static const char *const DIFF[5] = { "EASY", "NORMAL", "HARD", "EXPERT", "ACE" };
+  static const char *const LV[4] = { "", "RIVAL 1 LEVEL", "RIVAL 2 LEVEL", "RIVAL 3 LEVEL" };
   static const char *const BST[2] = { "OFF (PURE)", "ARCADE" };
   static const char *const KM[8] = { "3 KM", "5 KM", "10 KM", "15 KM", "20 KM", "30 KM", "40 KM", "50 KM" };
   static const char *const TM[3] = { "MORNING", "NIGHT", "RANDOM" };
   int n = 0;
-  r[n++] = (orow){ "RIVALS", "NUMBER OF CPU OPPONENTS TO BATTLE IN FULL-SCREEN VERSUS", OK_STEP, &m->npc_rivals, 2, RV };
-  r[n++] = (orow){ "DIFFICULTY", "CPU DRIVING SKILL AND TUNE LEVEL (EASY ~440HP TO ACE 820HP)", OK_STEP, &m->npc_diff, 4, DIFF };
+  r[n++] = (orow){ "RIVALS", "NUMBER OF CPU OPPONENTS TO BATTLE IN FULL-SCREEN VERSUS, IN RANDOM STANDARD CARS", OK_STEP, &m->npc_rivals, 2, RV };
+  for (int p = 1; p <= m->npc_rivals + 1; ++p)
+    r[n++] = (orow){ LV[p], "HOW WELL IT DRIVES AND TUNES (EASY LIGHT, EXPERT AND ACE FULL TUNE). RANDOM PICKS A LEVEL FOR EVERY RACE AND TELLS NOBODY", OK_STEP, &m->npc_diff[p], 5, CPU_LEVEL };
   r[n++] = (orow){ "VERSUS BOOST", "ARCADE KEEPS BATTLES CLOSE WITH GENTLE CATCH-UP. OFF IS PURE RAW PACE", OK_STEP, &m->npc_boost, 1, BST };
   r[n++] = (orow){ "DISTANCE", "LENGTH OF THE NPC VERSUS BATTLE (UP TO 50 KM)", OK_STEP, &m->npc_km, 7, KM };
   r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR RANDOM TIME OF DAY FOR THE RACE", OK_STEP, &m->npc_time, 2, TM };
@@ -4128,7 +4121,8 @@ static void npc_vs_enter(menu_state *m) {
   go(m, MENU_NPC_VS);
   m->bars = 1;
   m->npc_start_req = 0;
-  if (m->npc_row < 0 || m->npc_row >= 6) m->npc_row = 0;
+  orow r[8];
+  if (m->npc_row < 0 || m->npc_row >= npc_vs_rows(m, r)) m->npc_row = 0;
 }
 
 static void npc_vs_step(menu_state *m, const menu_in *in) {
@@ -4147,13 +4141,6 @@ static void npc_vs_step(menu_state *m, const menu_in *in) {
 }
 
 static void draw_npc_vs(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
-  static const char *const TUNE_DESC[5] = {
-    "RIVALS: RANDOM STANDARD CARS  |  LIGHT TUNE (~440 HP)",
-    "RIVALS: RANDOM STANDARD CARS  |  MID TUNE (~600 HP)",
-    "RIVALS: RANDOM STANDARD CARS  |  HIGH TUNE (~700 HP)",
-    "RIVALS: RANDOM STANDARD CARS  |  FULL TUNE (~760 HP)",
-    "RIVALS: RANDOM STANDARD CARS  |  FULL TUNE COURSE-META (UP TO 820 HP)"
-  };
   const float k = 1.6f;
   draw_back(ID.bg, clock % 600, 1);
   anm_draw(ID.line, clock % anm_frames(ID.line), 1);
@@ -4176,8 +4163,6 @@ static void draw_npc_vs(const menu_state *m, int clock, int bars, float screen_w
   snprintf(info, sizeof info, "YOUR CAR: %s  (%d HP  %s)", car->label, car_tune_hp(car->hp, pw), m->manual ? "MT" : "AT");
   hud_ui_text("MATCH SUMMARY", 20.0f * k, y * k, 2.2f, 1.0f, 0.55f, 0.15f, 1);
   hud_ui_text(info, 20.0f * k, (y + 16.0f) * k, 1.8f, 0.95f, 0.95f, 0.95f, 1);
-  int d = m->npc_diff < 0 ? 0 : m->npc_diff > 4 ? 4 : m->npc_diff;
-  hud_ui_text(TUNE_DESC[d], 20.0f * k, (y + 30.0f) * k, 1.7f, 0.35f, 0.90f, 1.0f, 1);
   hud_ui_end();
 }
 
@@ -10231,7 +10216,7 @@ void menu_init(menu_state *m) {
   m->save_slot = m->save_skip = 0;
   m->local_players = 0; /* 2P */
   m->local_humans = 2;  /* 2 humans by default */
-  m->local_ai_diff = 1; /* NORMAL */
+  for (int p = 0; p < 4; ++p) m->local_ai_diff[p] = m->npc_diff[p] = 1; /* NORMAL */
   m->local_ai_boost = 1; /* ARCADE */
   m->local_cpu_view = 0; /* SPLIT ALL */
   m->local_p1_input = 0; /* KB + PAD */
@@ -10242,7 +10227,6 @@ void menu_init(menu_state *m) {
   m->local_start_req = 0;
   m->npc_rivals = 2; /* 3 rivals (4 cars) */
   lab_reset_defaults(m);
-  m->npc_diff = 1; /* NORMAL */
   m->npc_boost = 1; /* ARCADE */
   m->npc_km = 1; /* 5 KM */
   m->npc_time = 0; /* MORNING */
@@ -15538,7 +15522,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     return 1;
   }
   if (m->screen == MENU_LOCAL_SETUP) {
-    orow r[14];
+    orow r[16];
     optl_pointer(m, in, r, local_setup_rows((menu_state *)m, r), LOCAL_DY, m->local_row);
     return 1;
   }

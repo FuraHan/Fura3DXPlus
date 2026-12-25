@@ -52,7 +52,8 @@ In the original arcade cabinet, each seat runs its own i386 `CMachine` physics i
 | **3P** | Top-Left (`640×360`) / Top-Right (`640×360`) / Bottom-Full (`1280×360`) | 2-top + 1-bottom 3-way layout giving 3P the full bottom half. |
 | **4P** | 2×2 Grid (`640×360` each) | `1P` top-left, `2P` top-right, `3P` bottom-left, `4P` bottom-right. |
 | **Tabletop Mode (`SCREEN LAYOUT: TABLETOP`)** | `2P` vertical `±90°` face-to-face; `3P`/`4P` bottom row `0°`, top row `180°` | Rotated offscreen FBO blit (`SIDES.prog`, zero new shaders) + per-seat resized touch controls, `TOUCH GAS: AUTO`, multi-touch pointer locking, and shared center `||` Pause button — see [`ANDROID.md`](../platforms/ANDROID.md). |
-| **View Mode = `AUTO (1P FULL)`** | Full-screen `1P` when `local_humans <= 1` | Lets a single human race 1–3 Local Multi CPUs full-screen, or switch to `SPLIT ALL` to watch every seat (including Full-CPU `0 humans` spectator mode). |
+| **View Mode = `AUTO (1P FULL)`** | Full-screen `1P` when `local_humans <= 1` | Lets a single human race 1–3 Local Multi CPUs full-screen, or switch to `SPLIT ALL` to see every seat. |
+| **View Mode = `SPECTATE`** (`v1.5.0`, in place of `AUTO` with `0` humans) | Full-screen Free Cam | Watch the CPUs race with one free or following camera and change the car it follows: [`CAMERA_MODES.md`](CAMERA_MODES.md) §6. The screens before the race stay split. |
 
 ---
 
@@ -62,10 +63,10 @@ In the original arcade cabinet, each seat runs its own i386 `CMachine` physics i
 2. **Local Multiplayer Setup (`MENU_LOCAL_SETUP`):** Built with `draw_optlist()` (`orow`) for full controller/touch/mouse parity:
    - `NPC VERSUS` (since `v1.3.4`; it was a disc on the versus select): one human against CPU rivals (see [`AI_NPC.md`](AI_NPC.md)); BACK returns to this screen
    - `PLAYERS`: `2P`, `3P`, `4P`
-   - `HUMAN PLAYERS`: `0..PLAYERS` (remaining seats become Tactical AI; `0` = Full-CPU spectator/benchmark mode)
-   - `CPU DIFFICULTY`: `EASY`, `NORMAL`, `HARD`, `EXPERT`, `ACE`
+   - `HUMAN PLAYERS`: `0..PLAYERS` (remaining seats become Tactical AI; `0` = all CPU, to watch)
+   - `1P CPU LEVEL` to `4P CPU LEVEL` (`v1.5.0`), one row for each CPU seat: `EASY`, `NORMAL`, `HARD`, `EXPERT`, `ACE`, `RANDOM` (one of the five, shown nowhere; drawn again for `NEW RACE`, kept for `RESTART`)
    - `VERSUS BOOST`: `OFF` (pure pace) / `ARCADE` (trailing catch-up)
-   - `VIEW MODE`: `SPLIT ALL` / `AUTO (1P FULL)`
+   - `VIEW MODE`: `SPLIT ALL` / `AUTO (1P FULL)`, with `0` humans `SPLIT ALL` / `SPECTATE`
    - `DISTANCE`: `3 km`, `5 km`, `10 km`, `15 km`, `30 km`, `50 km`
    - `TIME`: `MORNING`, `NIGHT`, `RANDOM`
    - `P1 INPUT` *(PC only; hidden when `app_pad_only(1)` is set)*: `KB + PAD`, `KB ONLY`, `PAD ONLY`

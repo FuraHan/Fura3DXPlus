@@ -755,7 +755,7 @@ typedef struct {
   /* Local split-screen multiplayer & NPC Versus settings + per-viewport seat state */
   int local_players;     /* 0: 2P, 1: 3P, 2: 4P */
   int local_humans;      /* 0..4 human seats (remaining seats are CPU) */
-  int local_ai_diff;     /* 0: EASY, 1: NORMAL, 2: HARD, 3: EXPERT, 4: ACE */
+  int local_ai_diff[4];  /* per seat (a CPU's): 0 EASY .. 4 ACE, 5 RANDOM (ai.h) */
   int local_ai_boost;    /* 0: OFF (pure), 1: ARCADE (versus catch-up) */
   int local_cpu_view;    /* 0: SPLIT ALL, 1: AUTO (1P full-screen when <=1 human) */
   int local_tabletop;    /* 0: STANDARD, 1: TABLETOP (face-to-face: 2P ±90° vertical, 3P/4P top 180°) */
@@ -768,7 +768,7 @@ typedef struct {
   int local_start_req;   /* set to 1 when START is pressed on MENU_LOCAL_SETUP */
   /* Single Player -> Versus Battle -> NPC VERSUS setup (MENU_NPC_VS) */
   int npc_rivals;        /* 0: 1 rival (2 cars), 1: 2 rivals (3 cars), 2: 3 rivals (4 cars) */
-  int npc_diff;          /* 0..4: EASY..ACE */
+  int npc_diff[4];       /* per seat (0, the player's, unused): 0 EASY .. 4 ACE, 5 RANDOM */
   int npc_boost;         /* 0: OFF, 1: ARCADE */
   int npc_km;            /* 0..3: 3/5/10/15 km */
   int npc_time;          /* 0: morning, 1: night, 2: random */

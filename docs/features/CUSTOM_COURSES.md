@@ -56,7 +56,7 @@ A Blender scene exports straight to a Tier B pack with `tools/blender_export_f3c
 
 - Blender course exporter (a curve to the route and the scenery) and per-track sky / fog / lighting.
 - Live minimap with the car and the gates; a `.f3road` file (the manifest carries the route instead).
-- CPU rivals and traffic on tracks, arcade area injection (`SAreaData` / `CSection`): they belong with the `v1.7.0` AI rework.
+- CPU rivals and traffic on tracks, arcade area injection (`SAreaData` / `CSection`): later (the `v1.5.0` AI reads the arcade's own road data, which tracks do not have).
 - Saved splits (only the best total and best lap are kept).
 
 ## Verification

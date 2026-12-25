@@ -28,6 +28,11 @@ static inline float freecam_replay_t(void) { return 0.0f; }
 static inline int freecam_replay_active(void) { return 0; }
 static inline void freecam_replay_seek(float t) { (void)t; }
 static inline void freecam_end(car_state *c) { (void)c; }
+static inline void freecam_cars(int n, int watch) { (void)n; (void)watch; }
+static inline int freecam_car(void) { return 0; }
+static inline int freecam_driven(void) { return 0; }
+static inline void freecam_switch(car_state *from, const car_state *to) { (void)from; (void)to; }
+static inline void freecam_info(const char *s) { (void)s; }
 static inline void freecam_step(float dt, const car_state *c, const float *axes) { (void)dt; (void)c; (void)axes; }
 static inline void freecam_apply(car_state *c) { (void)c; }
 static inline void freecam_draw(void) {}
@@ -67,6 +72,16 @@ int freecam_replay_active(void);
 float freecam_replay_t(void);
 /* Leave: the camera fields it changed in c are put back */
 void freecam_end(car_state *c);
+/* After freecam_begin, a race of n cars: any of them can be followed (the CAR pill), and two more cameras are there (DRIVEN: that car's own; TRACKSIDE).
+ * watch: nobody plays, a spectator (SPECTATE of Local Multi): the scene runs, FOLLOW, no AUTO, and leaving is the pause menu. */
+void freecam_cars(int n, int watch);
+/* the car followed, 0 .. n - 1: the car state all the calls here take. When a freecam_step has changed it: freecam_switch, the old one's state and the new one's */
+int freecam_car(void);
+void freecam_switch(car_state *from, const car_state *to);
+/* the picture is the followed car's own camera */
+int freecam_driven(void);
+/* a line about the followed car over the hints (its place, its speed) */
+void freecam_info(const char *s);
 /* Once a frame, frozen or not: dt seconds, the car, and the raw pad axes (bind.h AXIS_*) */
 void freecam_step(float dt, const car_state *c, const float *axes);
 /* Just before the scene is drawn, after the cars' poses are blended: writes the camera into c */

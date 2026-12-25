@@ -91,7 +91,7 @@ Hints under the scene follow the last input used (keyboard, pad or touch).
   - Video is **PC only for now**. It pipes raw frames (60 fps, real time) to `ffmpeg` (H.264) when it is on the `PATH`; otherwise it writes a `video_<stamp>/frame_00001.png` folder to join later. Switch and Android show `RECORDING IS PC ONLY FOR NOW`; their photos are written to the save folder (a proper gallery path is still to do).
   - Leaving the Free Cam stops a recording.
 - **Sound:** while the scene is frozen only the music plays (engines, tyres, wind and the rest are silent).
-- **NPC Versus** (the Versus Battle disc, Full-CPU / 1P with NPC rivals): the pause menu offers FREE CAM during the race. The scene freezes with every car. AUTO (`PILOT` or `CPU`) drives your car against the NPC rivals. Leaving it returns to that pause menu. Plain two-to-four-player splitscreen and online versus do not offer it.
+- **NPC Versus** (the Versus Battle disc, Full-CPU / 1P with NPC rivals): the pause menu offers FREE CAM during the race. The scene freezes with every car. AUTO (`PILOT` or `CPU`) drives your car against the NPC rivals. The camera can follow any of the cars (§6). Leaving it returns to that pause menu. Plain two-to-four-player splitscreen and online versus do not offer it.
 
 ### Scene and AUTO
 
@@ -120,4 +120,32 @@ The replay is this Free Cam in a replay mode (a timeline, two more cameras): [`R
 
 ### Limits
 
-No split-screen or online versus (the versus sim cannot freeze, and split-screen has four viewports). No depth of field, filters or screenshot button. Mouse look is PC only.
+Not in split-screen with players, nor in online versus (the versus sim cannot freeze, and split-screen has four viewports). No depth of field, filters or screenshot button. Mouse look is PC only.
+
+---
+
+## 6. Spectator (`v1.5.0`, Full edition only)
+
+**Status:** Implemented. Verified on Linux by script (every camera, changing the car, pause, restart, new race, the race's end, the touch layout's picture). Not tested on Switch and Android, nor by hand.
+
+Watch a race of 2 to 4 CPU drivers with one full-screen camera: `LOCAL MULTI`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`. Each driver's level is set there too ([`LOCAL_MULTIPLAYER.md`](LOCAL_MULTIPLAYER.md)). It is the Free Cam of §5 with a car to choose:
+
+| | Pad | Keyboard | Touch |
+|---|---|---|---|
+| Previous / next car | D-pad left / right | `[` / `]` | `CAR` pill (next) |
+| Roll | hold `L3`, D-pad left / right | `Z` / `C` | none, `LEVEL` resets it |
+| Pause menu | `B` | `Tab` | `PAUSE` pill |
+
+All other controls are those of §5; `AUTO` and `CPU` are gone, nobody plays.
+
+- It starts in `FOLLOW` behind `1P`, the scene running. `MODE` goes through five cameras: `DRONE`, `ORBIT`, `FOLLOW`, `DRIVEN` (that car's own camera, without its instruments) and `TRACKSIDE` (one by the road that the car drives past).
+- A line at the bottom tells which car it is, its place, its speed (`SPEED UNIT` counts) and the way left.
+- You hear the followed car only.
+- The race ends when every car is in. `CONTINUE`, `RESTART`, `NEW RACE` and `EXIT` are as in any local race.
+- **In an NPC Versus race** the Free Cam has the same `CAR` control and the two extra cameras. Leaving it gives you your own car back.
+
+**How it works:** `freecam_cars(n, watch)` after `freecam_begin()` gives the Free Cam more than one car. `freecam_car()` says which one, and `src/app.c` draws and sounds only that seat. `freecam_switch()` gives the last car its own camera back. `local_watch()` in `src/app.c` is true for a watched race.
+
+**Test hooks:** `MT3DX_LOCAL_TEST=4:watch` starts one, `MT3DX_WATCH=<car>[:<mode>]` (0 is `1P`) changes the car and the camera ([`TESTING.md`](../TESTING.md)).
+
+**Not built:** spectators in LAN and online versus (an idea for the Big Lobby), another car in a replay (it records your own), two followed cars side by side.

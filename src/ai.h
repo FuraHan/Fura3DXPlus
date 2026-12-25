@@ -1,59 +1,66 @@
-/* Tactical Battle AI for NPC Versus (1P vs 1-3 CPUs) and CPU-controlled seats in Local Split-Screen.
- * Drives a real CMachine physics slot via stabilized CMcPilot lane targeting + smooth throttle/brake control,
- * combining smooth curvature apexing, 11-lane predictive traffic dodging, WMMT slipstream drafting,
- * deliberate human-like blocking/pinching, junction decisions, 5 difficulty tiers, and optional Arcade Boost. */
+/* The CPU drivers of NPC Versus and of Local Multi's CPU seats: a path searched over the road ahead (walls, splits, traffic where it will be), driven on a
+ * real car's physics at the pace of the 3DX+ ghosts, with attack and defence against the other racers. docs/features/AI_NPC.md */
 #ifndef AI_H
 #define AI_H
 
 #include "car.h"
 
-enum { AI_EASY = 0, AI_NORMAL, AI_HARD, AI_EXPERT, AI_ACE, AI_DIFF_COUNT };
+enum { AI_EASY = 0, AI_NORMAL, AI_HARD, AI_EXPERT, AI_ACE, AI_DIFF_COUNT, AI_RANDOM = AI_DIFF_COUNT /* (a setting only: ai_level) */ };
 
 typedef struct {
   int seat;
   int diff;            /* AI_EASY .. AI_ACE */
   int boost_on;        /* 1: authentic WMMT trailing catch-up boost, 0: pure raw pace */
   unsigned rng;
-  float target_sx;     /* velocity-ramped lateral target sent to CMcPilot (mm) */
-  float desired_sx;    /* committed tactical lane target (mm) */
-  float k_filt;        /* low-pass filtered signed road curvature (1/m) */
-  float draft_sx_filt; /* low-pass filtered lead rival lateral position (mm) */
-  int draft_valid;     /* 1 once draft_sx_filt is initialized */
-  int react_timer;     /* frames until next tactical lane re-evaluation */
-  int lane_hold;       /* minimum dwell frames on committed cruise lane */
-  int overtake_side;   /* -1 left, +1 right, 0 none */
-  int overtake_hold;   /* frames to hold overtake lane */
-  int block_hold;      /* frames remaining on committed block/pinch move */
-  int block_cd;        /* cooldown frames before next block/pinch move */
-  float block_sx;      /* latched target lane during committed block/pinch (mm) */
+  float pace;          /* 0.985 .. 1.015: no two of one level are the same */
+  float rough, wild;   /* its place on the arcade's chart: smooth (0) to rough (1), cool (0) to wild (1) */
+  float pref_lane;     /* -0.85..+0.85 preferred open-highway cruising lane */
+  int foe, foe_side, foe_turned, foe_t, foe_cd; /* the racer it attacks (its seat + 1), the side it goes for, whether it changed it, how long, the wait before the next */
+  int lean, lean_t, lean_cd;                    /* the racer it leans on (seat + 1) */
+  int guard_t, guard_cd, threat_f; /* covering one behind: frames left, wait, how long that one has been a threat */
+  float guard_x;                   /* ... the place it covers (mm) */
+  int react_timer;     /* frames until the next look at the road ahead */
   int jct_side;        /* -1 left, +1 right, 0 undecided */
-  int stuck_frames;    /* consecutive traffic-pin / divider-wedge / low-speed stall frames */
-  int escape_frames;   /* active unstuck escape maneuver frames remaining */
-  int escape_brake;    /* initial lift/brake pulse frames to unhook from bumper or divider */
-  int escape_dir;      /* -1 left, +1 right chosen escape direction */
-  int escape_kind;     /* 1 = traffic-car pin, 2 = divider / wall / low-speed wedge */
-  int escape_tries;    /* consecutive escapes without sustained clearance (flips side on retry) */
-  int escape_cool;     /* cooldown frames since last escape started */
-  float escape_sx;     /* latched lateral escape target (mm) */
+#define AI_PATH_ROWS 14
+  float path[AI_PATH_ROWS + 1]; /* the way chosen: metres across every path_step m from path_odo (mm) on */
+  float path_k[AI_PATH_ROWS + 1], path_v[AI_PATH_ROWS + 1]; /* its bend there (1/m, + left) and the speed it allows (m/s) */
+  float path_step, path_odo, path_slope;
+  int path_ok;
+  float block_gap, block_v; /* a car the path cannot get past: metres to its bumper (1e9: none) and its speed */
+  float tight_m;       /* metres to a place the path cannot reach in time (1e9: none) */
+  float see_s;         /* how early it notices traffic (s) */
+  float misjudge;      /* how far off it takes the traffic's place to be now (mm), and for how long */
+  int misjudge_t;
+  float over;          /* how much faster than it can steer it goes into a bend now (1: not) */
+  int plan_side;       /* the side of the foe the path goes past on */
+  float last_sx, lat_mps; /* last frame's place across the road (mm), the speed across (m/s, + right) */
+  float force, slide;  /* the side force asked of the car (m/s^2, + left), the angle between where it goes and where it points (rad, + left) */
+  float next_x, next_lat, next_k; /* where it is across the road (m), how fast it goes across and round (1/m), when the car has done what it is told now */
+  int push_f;          /* frames against a traffic car's bumper */
+  int back_off;        /* frames left of falling back from it */
+  int stuck_frames;    /* frames without progress */
+  int escape_frames;   /* frames left of getting off a wall */
+  int escape_side;     /* the side it goes round a pillar on (-1, 1; 0: not against one) */
   float last_odo;      /* previous frame road odometer (mm) for true forward-progress stall check */
   float prog_mps;      /* low-pass filtered true forward road progress (m/s) */
   int hit_cd;          /* cooldown frames for rising-edge impact telemetry */
-  float personality;   /* -1..+1 pace variation */
-  float corner_flair;  /* -1..+1 cornering grip vs straight-line commitment */
-  float pref_lane;     /* -0.85..+0.85 preferred open-highway cruising lane */
-  float pass_dist_m;   /* 13..24 m slipstream pull-out distance (impatient vs patient) */
-  int overtake_pref;   /* -1 or +1 natural passing-side bias when both sides are open */
-  float smoothness;    /* 0..1: 0 = rough/snappy/late-braking, 1 = smooth/silky/steady */
-  float aggression;    /* 0..1: 0 = calm/patient/wide-margin, 1 = aggressive/tight-slicer/blocker */
   /* Telemetry counters for verification */
   int wall_ticks;
-  int traffic_hits;
-  int traffic_close;
+  int traffic_hits;    /* sudden losses of speed against a traffic car */
+  int rival_hits;      /* ... against a rival */
+  int barrier_hits;    /* ... against nothing: a wall */
+  int push_ticks;      /* frames against a traffic car's rear bumper: now, the longest, all */
+  int push_max;
+  int push_total;
+  int touches, touch_cd; /* contacts with a rival */
+  int passes, was_ahead; /* rivals overtaken; those ahead (bits) */
+  int blocks, leans;
+  int rival_brake;     /* frames on the brakes for nothing but a rival (0) */
+  float prev_v;
   int escape_count;
   float speed_sum;
   float speed_peak;
   float steer_abs_sum;
-  float prev_steer;
   int steer_dir;
   int steer_revs;
   int ticks;
@@ -61,16 +68,16 @@ typedef struct {
 
 #ifdef FURA_LITE
 static inline const char *ai_diff_name(int diff) { (void)diff; return "OFF"; }
+static inline int ai_level(int setting, unsigned *rng) { (void)rng; return setting; }
 static inline const char *ai_style_name(const ai_slot *a) { (void)a; return ""; }
 static inline void ai_reset(ai_slot *a, int s, int d, int b, unsigned seed) { (void)a; (void)s; (void)d; (void)b; (void)seed; }
 static inline void ai_step(ai_slot *a, const car_state *c, const car_road_info *r,
-                           const car_ai_obs *o, int n, car_input *in,
-                           float *sx, float *bi, float *u) {
-  (void)a; (void)c; (void)r; (void)o; (void)n; (void)in; (void)sx; (void)bi; (void)u;
+                           const car_ai_obs *o, int n, car_input *in) {
+  (void)a; (void)c; (void)r; (void)o; (void)n; (void)in;
 }
-static inline void ai_pick_car(int s, int d, int co, int ra, int lm, unsigned *rng,
+static inline void ai_pick_car(int s, int d, int ra, int lm, unsigned *rng,
                                unsigned long long *um, int *mk, int *ca, int *cl, int *pw, int *hn) {
-  (void)s; (void)d; (void)co; (void)ra; (void)lm; (void)rng; (void)um;
+  (void)s; (void)d; (void)ra; (void)lm; (void)rng; (void)um;
   if (mk) *mk = 0;
   if (ca) *ca = 0;
   if (cl) *cl = 0;
@@ -79,23 +86,22 @@ static inline void ai_pick_car(int s, int d, int co, int ra, int lm, unsigned *r
 }
 #else
 const char *ai_diff_name(int diff);
+/* a CPU's level setting to the level it drives at: AI_RANDOM any of them */
+int ai_level(int setting, unsigned *rng);
 const char *ai_style_name(const ai_slot *a);
 
-/* Initialize an AI driver slot for a race (rolls randomized Smooth/Rough & Aggressive/Calm traits per race). */
+/* Set a driver up for a race: its place on the chart of styles is drawn from its level's part of it. */
 void ai_reset(ai_slot *a, int seat, int difficulty, int boost_on, unsigned seed);
 
-/* Compute one 60 Hz tactical step using native road-space traffic & rival observations (obs, n_obs):
- * fills car_input (throttle/brake) and outputs CMcPilot target lateral offset (out_sx in mm),
- * optional emergency steer_bias, and steering urgency (0 = steady straight, 1 = tight corner / dodge). */
+/* One 60 Hz step: wheel, gas and brake for the traffic and the racers in obs (places in the road's own odo, sx). */
 void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
-             const car_ai_obs *obs, int n_obs,
-             car_input *in, float *out_sx, float *out_bias, float *out_urgency);
+             const car_ai_obs *obs, int n_obs, car_input *in);
 
 /* Pick a random standard car (excluding hidden/secret cars) and course-meta / difficulty-scaled
  * power/handling tune (used_mask prevents duplicate models across CPU seats).
  * `ramp` (0..MENU_VS_RAMPS-1, or -1 if unknown) distinguishes New Belt Ariake vs Kiba & Hakone Up vs Down.
  * When local_match != 0, enforces at least 14 power tune (680 HP minimum, like original). */
-void ai_pick_car(int seat, int diff, int course, int ramp, int local_match, unsigned *rng,
+void ai_pick_car(int seat, int diff, int ramp, int local_match, unsigned *rng,
                  unsigned long long *used_mask,
                  int *out_maker, int *out_car, int *out_color,
                  int *out_power, int *out_handling);

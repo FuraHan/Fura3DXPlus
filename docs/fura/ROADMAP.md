@@ -20,7 +20,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 | **Free Cam (Drone / Orbit / Follow)** | Experimental | **Done (`v1.3.2`)** | Opened from the pause menu over a frozen scene: drone, orbit and car-parented follow modes, FOV / roll / speed, a freeze / run toggle, and AUTO drive (the arcade pilot or the CPU driver), photo / video capture, NPC Versus support, with pad, keyboard + mouse and twin-stick touch controls (see [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §5) |
 | **Fura DLC Kit (Creator Tools)** | Core / Tooling | **Done (`v1.3.5`)** | Tools rather than a full editor: a Rust CLI + `egui` GUI to pack, validate and inspect `.F3DLC` / `WPK2` / `WCL2`, with a 2D spawn / route editor over the minimap. Blender stays the modelling tool (see [`DLC_KIT.md`](../features/DLC_KIT.md)) |
 | **Custom Routes (Existing Cities)** | Main (Tier A) | **Done (`v1.3.3`)** | `phys_rc.c` already exposes all 73 `EAreaId` road areas across Tokyo/Osaka/Hakone/Nagoya/Fukuoka; `.F3DLC` route packs from the course select's `DLC COURSES` carousel, with their own times (see [`CUSTOM_COURSES.md`](../features/CUSTOM_COURSES.md)) |
-| **Scratch-Built Custom Tracks (gates, laps, splits)** | Main (Tier B) | **Done (`v1.3.3`; Blender script later)** | A `WPK2` + `WCL2` road on the NATIVE custom-map physics plus manifest gates (`src/track.c`): laps, checkpoints, splits, best times. CPU rivals / traffic on tracks wait for the AI rework |
+| **Scratch-Built Custom Tracks (gates, laps, splits)** | Main (Tier B) | **Done (`v1.3.3`; Blender script later)** | A `WPK2` + `WCL2` road on the NATIVE custom-map physics plus manifest gates (`src/track.c`): laps, checkpoints, splits, best times. CPU rivals / traffic on tracks: later |
 | **Lightweight Replay System & QoL Bundle** | Core / QoL | **High** | Compact 60 Hz input/state recorder (`src/replay.c`) with zero idle overhead, playback using all 8 camera modes + Cinematic Cam, plus Quick Restart, DLC filters/live reload, HUD/unit/FPS toggles & save backup |
 | **Custom Story & Cutscene Editor** | Main | **High** | Story & in-engine cutscenes are already data-driven (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`); JSON chapters + PNG portraits + cutscene camera/dialogue authoring + `ai.c` rivals |
 | **Custom Cars (Brands & Card Select)** | Main | **Medium–High** | Custom `.wpk` 3D mesh + textures (reusing Tier B's `.glb`/`.obj` → `.wpk` pipeline) bound to an existing `ECarType` physics base + scaled `CHitDriver` hitboxes/wheels & C-level tuning modifiers |
@@ -88,13 +88,13 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
   - **Tier A:** `.F3DLC` routes on the stock cities (city, `EAreaId`, start, length, time of day, traffic) from `time attack > course select > DLC COURSES`, run by the arcade's own time attack, with their own times (`dlc_times.txt`) and the stock records untouched.
   - **Tier B:** a `WPK2` + `WCL2` road driven by the NATIVE custom-map physics, plus a manifest `track` of gates: laps, in-order checkpoints, splits against the best lap, a finish panel, best total and best lap kept, pause `RESTART`. (The earlier plan to inject arcade road areas was dropped: the NATIVE physics already drives any mesh with the arcade car.)
   - `tools/pack_custom_course.py`: Tier A manifests, Tier B packs from a `.glb` / `.obj` + `route.json`, and an original procedural sample circuit (`--make-sample`).
-  - **Moved to later:** Blender course exporter and per-track sky / fog / lighting (the Kit, `v1.3.5`); a live minimap with the car and gates; CPU rivals and traffic on tracks (the `v1.6.0` AI rework); arcade area injection (research only).
+  - **Moved to later:** Blender course exporter and per-track sky / fog / lighting (the Kit, `v1.3.5`); a live minimap with the car and gates; CPU rivals and traffic on tracks (later); arcade area injection (research only).
 
 - [x] **`v1.3.5` — Fura DLC Kit (creator tools)** *(Released: CLI, GUI, Rust mesh import, Blender course exporter; [`DLC_KIT.md`](../features/DLC_KIT.md))*
   - **Also in this release:** a live track minimap and per-track sky / fog. Saved replays (`.f3rep`) moved to later.
   - **Decision:** tools, not a full 3D editor. Blender stays the modelling tool (`tools/blender_export_f3map.py`, the planned course exporter); the kit does everything around it. **Language: Rust**, because the repo already ships a Rust `egui` app (`tools/setup_gui/`), one static binary per OS needs no Python / `numpy` / Pillow / Blender to pack, and it cross-builds for Linux and Windows.
   - `tools/dlc_kit/`: a library for the formats (`manifest.json`, `WPK2` `.wpk`, `WCL2` `.wcl`, `.F3DLC` ZIP, minimap), the `f3dlc` CLI (`pack`, `unpack`, `validate`, `new`, `wpk info`, `wpk build`, `wcl build`, `minimap`) and a GUI (pack browser + live validator, manifest form, a 2D top-down editor for spawns / route splines / checkpoints over the minimap, a "test in game" button).
-  - The Rust packers must produce byte-identical `WPK2` / `WCL2` to `tools/pack_custom_map.py` (and the `v1.3.3` course packer) before the Python tools become wrappers. Later phases add their pack type to the kit: Story (`v1.4.0`), Cars (`v1.5.0`), BGM builder.
+  - The Rust packers must produce byte-identical `WPK2` / `WCL2` to `tools/pack_custom_map.py` (and the `v1.3.3` course packer) before the Python tools become wrappers. Later phases add their pack type to the kit: Story (`v1.7.0`), Cars (`v1.8.0`), BGM builder.
   - Ships as a separate download beside the Setup GUI. Not part of the game, not part of Lite.
 
 ---
@@ -119,7 +119,24 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ---
 
-### Phase 4 (`v1.5.0`) — Custom Stories & Cutscene Editor
+### Phase 4 (`v1.5.0`) — CPU Drivers With Real Pace, Spectator
+
+- [x] **Path search** over the 300 m ahead (`src/ai.c`, `src/car.c`): walls, splits, piers, traffic where it will be ([`AI_NPC.md`](../features/AI_NPC.md)).
+- [x] **Pace of the 3DX+ ghosts**, five levels clearly apart; attack and defence; the four-quadrant driving style; a level for each CPU, and RANDOM.
+- [x] **Spectator mode** for a race of CPUs, with a car to choose ([`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6).
+- [ ] Checklists AI1-AI11 and SP1-SP8 in [`TESTING.md`](../TESTING.md), Switch and Android included.
+- **Later:** CPU rivals on DLC maps and tracks (they have no arcade road data), and for story, 10 outrun and Open Roam.
+
+---
+
+### Phase 5 (`v1.6.0`) — Big Lobby VS (8–10 Cars)
+
+- [ ] Expand `net.h` / `vs_host.c` / `tools/vs_server.py` beyond `NET_PLAYERS = 4`. The arcade's link in `phys_rc.c` stays at 4 cabinets, so the other cars need their own drawing, smoothing and collisions beside it.
+- **Idea:** spectators in the lobby, with the camera of `v1.5.0`'s spectator mode.
+
+---
+
+### Phase 6 (`v1.7.0`) — Custom Stories & Cutscene Editor
 *Exploring and extending the original game's data-driven story and in-engine cutscene systems (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`).*
 
 - [ ] **Original Story & Cutscene System Exploration**
@@ -133,7 +150,7 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ---
 
-### Phase 5 (`v1.6.0`) — Custom Car Integration (DLC Cars & Manufacturers)
+### Phase 7 (`v1.8.0`) — Custom Car Integration (DLC Cars & Manufacturers)
 *Reuses the battle-tested `.glb`/`.obj` → `.wpk` pipeline from Phase 2.*
 
 - [ ] **Custom Car Asset Pipeline (`tools/pack_custom_car.py`)**
@@ -147,12 +164,9 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ---
 
-### Phase 6 (`v1.7.0`) — Alternative VS Modes
+### Phase 8 (`v1.9.0`) — Alternative VS Modes
 *Experimental party/arcade battle rulesets.*
 
-- [ ] **AI / CPU Driver Rework (`src/ai.c`, `src/car.c`)**
-  - Make the CPU drive smarter and smoother: the Free Cam's `AUTO: CPU` and the CPU levels exposed there (`EASY` … `ACE`) are the first test bed. Cleaner throttle and brake control (no on/off gas), better lines, overtaking and traffic handling, and routes for DLC maps and tracks so AUTO and CPU rivals work there too.
-  - Later: CPU rivals for story, 10-in-a-row and Open Roam races that can keep up with the player, and the base for SP / HP Battle and Power-Up VS.
 - [ ] **SP / HP Battle Mode**
   - Configurable VS / 1P-AI / Local Split-Screen ruleset: players start with an SP bar that drains based on lead gap and wall/traffic collisions; first to 0 SP loses.
   - Custom SP gauge HUD (`hud.c`) + synced state in `net.c`.
@@ -162,11 +176,9 @@ This roadmap evaluates each proposed feature against Fura3DXPlus's actual engine
 
 ---
 
-### Phase 7 (`v2.0.0`+) — Long-Term R&D
+### Phase 9 (`v2.0.0`+) — Long-Term R&D
 *High-complexity architecture expansions.*
 
-- [ ] **Big Lobby VS (8–10 Cars Simultaneously)**
-  - Expand `net.h` / `vs_host.c` / `tools/vs_server.py` beyond `NET_PLAYERS = 4` to `8–10`, decoupling networked opponent rendering & collision from `phys_rc.c`'s 4-PCB cabinet link.
 - [ ] **Online P2P NAT Traversal**
   - Revisit P2P online NAT traversal (deferred from earlier planning) alongside ZeroTier/LAN.
   - *(The desktop DLC authoring suite that used to be listed here is the `v1.3.5` Fura DLC Kit; it grows a Story / Cutscene editor and a Car packer as those phases land.)*

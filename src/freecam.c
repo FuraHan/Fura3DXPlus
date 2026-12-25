@@ -10,7 +10,7 @@
 #include "bind.h"
 #include "hud.h"
 
-enum { M_DRONE, M_ORBIT, M_FOLLOW, M_DRIVEN, M_TRACK, M_COUNT }; /* (a replay's own: the camera as it was driven, a camera by the road) */
+enum { M_DRONE, M_ORBIT, M_FOLLOW, M_DRIVEN, M_TRACK, M_COUNT }; /* (the last two in a replay and a race of several cars: the car's own camera, one by the road) */
 static const char *const MODE_NAME[M_COUNT] = { "DRONE", "ORBIT", "FOLLOW", "DRIVEN", "TRACKSIDE" };
 static const char *const RSPEED_NAME[3] = { "0.5X", "1X", "2X" };
 static const float RSPEED[3] = { 0.5f, 1.0f, 2.0f };
@@ -20,7 +20,7 @@ static const char *const CPU_NAME[5] = { "EASY", "NORMAL", "HARD", "EXPERT", "AC
 static int cpu_diff = 4; /* AUTO: CPU's level, the highest to start with; kept between visits */
 static const float SPEED_UPS[3] = { 80.0f, 250.0f, 700.0f }; /* units a second */
 
-enum { PL_MODE, PL_SCENE, PL_AUTO, PL_CPU, PL_FOV_OUT, PL_FOV, PL_FOV_IN, PL_SPEED, PL_LEVEL, PL_RESET, PL_HIDE, PL_EXIT, PL_COUNT };
+enum { PL_MODE, PL_CAR, PL_SCENE, PL_AUTO, PL_CPU, PL_FOV_OUT, PL_FOV, PL_FOV_IN, PL_SPEED, PL_LEVEL, PL_RESET, PL_HIDE, PL_EXIT, PL_COUNT };
 enum { PAD_LB = 1, PAD_RB = 2, PAD_LT = 4, PAD_RT = 8, PAD_DL = 16, PAD_DR = 32, PAD_L3 = 64 };
 
 #define FOV_MIN 0.30f
@@ -48,6 +48,10 @@ static struct {
   float tside;             /* trackside: the side it takes next, +1 / -1 */
   float rec_s, flash;
   float clock, btn_t, last_tap, mt0, lt0; /* seconds: the clock, the SHOW UI button's time left, the last tap, when the stick fingers touched down */
+  int cars, car, watch;    /* how many cars can be followed (0: only one's own), the one followed, a spectator */
+  float own_view[16], own_pos[3], own_fov, own_near; /* the followed car's own camera, as its last step left it (DRIVEN) */
+  float wrote[16];         /* the view written over it */
+  char info[80];
   char toast[32];
 } F;
 
@@ -68,6 +72,9 @@ static float shape(float v) { /* the dead zone, then a curve for fine control ne
 }
 
 int freecam_active(void) { return F.active; }
+int freecam_car(void) { return F.active ? F.car : 0; }
+int freecam_driven(void) { return F.active && !F.replay && F.mode == M_DRIVEN; }
+void freecam_info(const char *s) { snprintf(F.info, sizeof F.info, "%s", s); }
 int freecam_take_capture(void) {
   int r = F.cap_req;
   F.cap_req = 0;
@@ -139,6 +146,15 @@ void freecam_end(car_state *c) {
   F.keys = F.pad = 0;
 }
 
+void freecam_cars(int n, int watch) {
+  F.cars = n, F.watch = watch;
+  F.te[1] = -1e9f, F.tside = 1.0f;
+  if (!watch) return;
+  F.moving = 1, F.mode = M_FOLLOW;
+  F.loc[0] = 0.0f, F.loc[1] = 18.0f, F.loc[2] = -45.0f, F.pitch = -0.25f; /* (reset_view's) */
+  say("SPECTATE");
+}
+
 /* ---- the three modes' frames, entered from the pose the last one left ---- */
 static void car_frame(const car_state *c, float *cp, float *yaw) {
   cp[0] = c->body[12], cp[1] = c->body[13], cp[2] = c->body[14];
@@ -147,6 +163,7 @@ static void car_frame(const car_state *c, float *cp, float *yaw) {
 static void enter_mode(int m, const car_state *c) {
   float cp[3], yc;
   car_frame(c, cp, &yc);
+  if (F.mode == M_TRACK) F.fov = F.fov0; /* (its long lens stays there) */
   if (m == M_ORBIT) {
     const float d[3] = { F.pos[0] - cp[0], F.pos[1] - (cp[1] + F.th), F.pos[2] - cp[2] };
     F.dist = clampf(sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), 12.0f, 600.0f);
@@ -170,7 +187,7 @@ static void enter_mode(int m, const car_state *c) {
 static void reset_view(const car_state *c) {
   float cp[3], yc;
   car_frame(c, cp, &yc);
-  if (F.mode >= M_DRIVEN) { /* (a replay's own cameras: the trackside one stands somewhere new) */
+  if (F.mode >= M_DRIVEN) { /* (the trackside one stands somewhere new) */
     F.te[1] = -1e9f, F.roll = 0.0f;
     say("CAMERA RESET");
     return;
@@ -188,7 +205,23 @@ static void reset_view(const car_state *c) {
   say("CAMERA RESET");
 }
 
+void freecam_switch(car_state *from, const car_state *to) {
+  from->view = F.view_saved, from->mirror = F.mirror_saved;
+  memcpy(from->cam_view, F.own_view, sizeof F.own_view), memcpy(from->cam_pos, F.own_pos, sizeof F.own_pos), from->cam_fov = F.own_fov, from->cam_near = F.own_near;
+  F.view_saved = to->view, F.mirror_saved = to->mirror;
+  if (F.mode == M_DRONE) { /* (it flies on its own: to the new car; the others hang on the car anyway) */
+    const float fov = F.fov;
+    reset_view(to);
+    F.fov = fov;
+  }
+  F.te[1] = -1e9f;
+  char s[32];
+  snprintf(s, sizeof s, "CAR: %dP", F.car + 1);
+  say(s);
+}
+
 /* ---- the controls ---- */
+static void next_car(int d) { F.car = (F.car + d + F.cars) % F.cars; }
 static void cycle_auto(void) {
   if (F.replay) { /* (a replay's speed) */
     F.rspeed = (F.rspeed + 1) % 3;
@@ -221,7 +254,8 @@ static void toggle_scene(void) {
 }
 static void act_pill(int id) {
   switch (id) {
-  case PL_MODE: F.mode_req = 1 + (F.mode + 1) % (F.replay ? M_COUNT : M_DRIVEN); break; /* (+1: 0 means none) */
+  case PL_MODE: F.mode_req = 1 + (F.mode + 1) % (F.replay || F.cars > 1 ? M_COUNT : M_DRIVEN); break; /* (+1: 0 means none) */
+  case PL_CAR: next_car(1); break;
   case PL_SCENE: toggle_scene(); break;
   case PL_AUTO: cycle_auto(); break;
   case PL_CPU: {
@@ -261,10 +295,15 @@ void freecam_button(int bp, int down) {
   case BP_DRIGHT: bit = PAD_DR; break;
   case BP_LSTICK: bit = PAD_L3; break;
   }
+  if (down && (bit & (PAD_DL | PAD_DR)) && F.cars > 1 && !(F.pad & PAD_L3)) { /* (with L3 held they roll, as they do alone) */
+    next_car(bit == PAD_DR ? 1 : -1);
+    return;
+  }
   if (bit) {
     if (down && (F.pad & bit)) return; /* (a held trigger's axis says so again and again) */
     if (down) F.pad |= bit;
     else F.pad &= ~bit;
+    if (F.watch) return; /* (nothing to drive) */
     if (down && (bp == BP_LB || bp == BP_RB) && (F.pad & (PAD_LB | PAD_RB)) == (PAD_LB | PAD_RB)) cycle_auto(); /* (both zoom bumpers: they cancel, so the chord only changes AUTO) */
     if (down && (bp == BP_LT || bp == BP_RT) && (F.pad & (PAD_LT | PAD_RT)) == (PAD_LT | PAD_RT)) { /* (down and up at once: the same, for the CPU pill) */
       if (F.replay || F.allow_auto) act_pill(PL_CPU);
@@ -289,6 +328,10 @@ void freecam_button(int bp, int down) {
 void freecam_key(int k, int down) {
   if (!F.active || k < 0 || k >= FC_K_COUNT) return;
   F.src = 0;
+  if (F.cars > 1 && (k == FC_K_SCRUB_BACK || k == FC_K_SCRUB_FWD)) {
+    if (down) next_car(k == FC_K_SCRUB_FWD ? 1 : -1);
+    return;
+  }
   static const int HELD[] = { FC_K_FWD, FC_K_BACK, FC_K_LEFT, FC_K_RIGHT, FC_K_UP, FC_K_DOWN, FC_K_LOOK_L, FC_K_LOOK_R, FC_K_LOOK_U, FC_K_LOOK_D,
                               FC_K_FAST, FC_K_ROLL_L, FC_K_ROLL_R, FC_K_ZOOM_IN, FC_K_ZOOM_OUT, FC_K_SCRUB_BACK, FC_K_SCRUB_FWD };
   for (unsigned i = 0; i < sizeof HELD / sizeof *HELD; ++i)
@@ -301,7 +344,7 @@ void freecam_key(int k, int down) {
   switch (k) {
   case FC_K_MODE: act_pill(PL_MODE); break;
   case FC_K_SCENE: toggle_scene(); break;
-  case FC_K_AUTO: cycle_auto(); break;
+  case FC_K_AUTO: if (!F.watch) cycle_auto(); break;
   case FC_K_HIDE: act_pill(PL_HIDE); break;
   case FC_K_RESET: F.reset_req = 1; break;
   case FC_K_EXIT: F.exit_req = 1; break;
@@ -322,6 +365,7 @@ static int layout(pill *p) {
   const char *auto_s = !F.allow_auto ? "N/A" : AUTO_NAME[F.auto_mode];
   char lab[PL_COUNT][28];
   snprintf(lab[PL_MODE], 28, "MODE: %s", MODE_NAME[F.mode]);
+  snprintf(lab[PL_CAR], 28, "CAR: %dP", F.car + 1);
   snprintf(lab[PL_SCENE], 28, "SCENE: %s", F.moving ? "MOVING" : "FROZEN");
   snprintf(lab[PL_AUTO], 28, "AUTO: %s", auto_s);
   snprintf(lab[PL_CPU], 28, "CPU: %s", CPU_NAME[cpu_diff]);
@@ -337,11 +381,15 @@ static int layout(pill *p) {
   snprintf(lab[PL_LEVEL], 28, "LEVEL");
   snprintf(lab[PL_RESET], 28, "RESET");
   snprintf(lab[PL_HIDE], 28, "HIDE UI");
-  snprintf(lab[PL_EXIT], 28, "EXIT");
+  snprintf(lab[PL_EXIT], 28, F.watch ? "PAUSE" : "EXIT");
   float x = 24.0f, y = 16.0f;
   for (int i = 0; i < PL_COUNT; ++i) {
     pill *q = &p[i];
     q->id = i, q->h = 34.0f;
+    if (i == PL_CAR ? F.cars < 2 : F.watch && (i == PL_AUTO || i == PL_CPU)) { /* (not there: never hit, drawn off the screen) */
+      q->x = q->y = -9999.0f, q->w = 0.0f, q->label[0] = 0, q->dis = 0;
+      continue;
+    }
     snprintf(q->label, sizeof q->label, "%s", lab[i]);
     q->w = hud_ui_text_width(q->label, PILL_PX) + 28.0f;
     if (x + q->w > 1000.0f) x = 24.0f, y += 42.0f;
@@ -511,7 +559,7 @@ void freecam_step(float dt, const car_state *c, const float *ax) {
   F.fov = clampf(F.fov * expf(-zm * 1.1f * dt - F.wheel * 0.09f), FOV_MIN, FOV_MAX);
   F.wheel = 0.0f;
   F.roll = clampf(F.roll + rl * 0.8f * dt, -1.2f, 1.2f);
-  if (F.mode >= M_DRIVEN) return; /* (a replay's own cameras: nothing moves them but the zoom) */
+  if (F.mode >= M_DRIVEN) return; /* (nothing moves these two but the zoom) */
   float spd = SPEED_UPS[F.speed] * (KEY(FC_K_FAST) || (F.pad & PAD_L3) ? 2.5f : 1.0f);
 
   if (F.mode == M_ORBIT) {
@@ -547,8 +595,8 @@ void freecam_step(float dt, const car_state *c, const float *ax) {
 
 #undef KEY
 
-/* the replay's two own cameras. DRIVEN leaves the camera the recording unpacked; both keep F.pos / yaw / pitch where they are, for a drone that takes over */
-static void replay_cam(car_state *c) {
+/* the two cameras of a replay and of a race of several cars. DRIVEN is the followed car's own (a replay's: as recorded); both keep F.pos / yaw / pitch where they are, for a drone that takes over */
+static void own_cam(car_state *c) {
   float cp[3], yc;
   car_frame(c, cp, &yc);
   if (F.mode == M_TRACK) {
@@ -575,8 +623,13 @@ static void replay_cam(car_state *c) {
 
 void freecam_apply(car_state *c) {
   if (!F.active) return;
-  if (F.replay && F.mode >= M_DRIVEN) {
-    replay_cam(c);
+  if (!F.replay) { /* (the car's own camera is there anew after each step only) */
+    if (memcmp(c->cam_view, F.wrote, sizeof F.wrote)) memcpy(F.own_view, c->cam_view, sizeof F.own_view), memcpy(F.own_pos, c->cam_pos, sizeof F.own_pos), F.own_fov = c->cam_fov, F.own_near = c->cam_near;
+    if (F.mode == M_DRIVEN) memcpy(c->cam_view, F.own_view, sizeof F.own_view), memcpy(c->cam_pos, F.own_pos, sizeof F.own_pos), c->cam_fov = F.own_fov, c->cam_near = F.own_near, c->view = F.view_saved, c->mirror = 0;
+  }
+  if (F.mode >= M_DRIVEN) {
+    own_cam(c);
+    memcpy(F.wrote, c->cam_view, sizeof F.wrote);
     return;
   }
   float cp[3], yc;
@@ -611,6 +664,7 @@ void freecam_apply(car_state *c) {
   const float up[3] = { u0[0] * cr + s[0] * sr, u0[1] * cr + s[1] * sr, u0[2] * cr + s[2] * sr };
   const float at[3] = { eye[0] + f[0] * 100.0f, eye[1] + f[1] * 100.0f, eye[2] + f[2] * 100.0f };
   car_cam_lookat(c->cam_view, c->cam_pos, eye, at, up);
+  memcpy(F.wrote, c->cam_view, sizeof F.wrote);
   c->cam_fov = F.fov;
   c->cam_near = 1.5f;
   c->cam_blur = 0.0f;
@@ -702,11 +756,21 @@ void freecam_draw(void) {
       if (F.src == 2) h1 = "TAP OR DRAG THE TIMELINE TO SCRUB. LEFT THUMB: MOVE   RIGHT THUMB: LOOK", h2 = "THE CAMERA MOVES IN DRONE, ORBIT AND FOLLOW. ROUND BUTTONS: RECORD AND PHOTO";
       else if (F.src == 1) h1 = "A: PLAY/PAUSE  X: CAMERA  Y: HIDE UI  B: EXIT  DPAD LEFT/RIGHT: SCRUB  LB+RB: SPEED  ZL+ZR: FROM START", h2 = "START: PHOTO  SELECT: RECORD  STICKS, ZL/ZR, LB/RB: MOVE THE CAMERA (DRONE, ORBIT, FOLLOW)";
       else h1 = "SPACE: PLAY/PAUSE  [ ]: SCRUB  G: SPEED  F: CAMERA  HOME: FROM START  H: HIDE UI  TAB: EXIT", h2 = "WASD, Q/E, ARROWS, RIGHT DRAG: MOVE THE CAMERA (DRONE, ORBIT, FOLLOW)  P: PHOTO  R: RECORD";
+    } else if (F.cars > 1) { /* (the same controls, the car's added) */
+      if (F.src == 2) h1 = "LEFT THUMB: MOVE   RIGHT THUMB: LOOK   TAP CAR: FOLLOW THE NEXT ONE", h2 = "DRAG ANYWHERE ON EACH SIDE. ROUND BUTTONS: RECORD AND PHOTO";
+      else if (F.src == 1) h1 = F.watch ? "DPAD LEFT/RIGHT: CAR  X: CAMERA  A: RUN/FREEZE  Y: HIDE UI  B: PAUSE  START: PHOTO  SELECT: RECORD" : "DPAD LEFT/RIGHT: CAR  X: CAMERA  A: RUN/FREEZE  Y: HIDE UI  B: EXIT  START: PHOTO  SELECT: RECORD",
+                             h2 = "LB/RB: ZOOM  ZL/ZR: DOWN/UP  DPAD UP/DOWN: SPEED  L3: FAST, WITH DPAD ROLL  R3: RESET", h3 = F.watch ? NULL : "LB+RB: AUTO  ZL+ZR: CPU LEVEL";
+      else h1 = "WASD: MOVE  Q/E: DOWN/UP  ARROWS/RIGHT DRAG: LOOK  SHIFT: FAST  Z/C: ROLL  +/-: ZOOM", h2 = F.watch ? "[ ]: CAR  F: CAMERA  SPACE: RUN/FREEZE  H: HIDE UI  BACKSPACE: RESET  TAB: PAUSE" : "[ ]: CAR  F: CAMERA  SPACE: RUN/FREEZE  G: AUTO  H: HIDE UI  BACKSPACE: RESET  TAB: EXIT", h3 = "P: PHOTO  R: RECORD";
     } else if (F.src == 2) h1 = "LEFT THUMB: MOVE   RIGHT THUMB: LOOK", h2 = "DRAG ANYWHERE ON EACH SIDE. ROUND BUTTONS: RECORD AND PHOTO";
     else if (F.src == 1) h1 = "A: RUN/FREEZE  X: MODE  Y: HIDE UI  B: EXIT  START: PHOTO  SELECT: RECORD  R3: RESET", h2 = "LB/RB: ZOOM  LB+RB: AUTO  ZL/ZR: DOWN/UP  ZL+ZR: CPU LEVEL  DPAD: SPEED/ROLL  L3: FAST";
     else h1 = "WASD: MOVE  Q/E: DOWN/UP  ARROWS/RIGHT DRAG: LOOK  SHIFT: FAST  Z/C: ROLL  +/-: ZOOM", h2 = "F: MODE  SPACE: RUN/FREEZE  G: AUTO  H: HIDE UI  BACKSPACE: RESET  TAB: EXIT", h3 = "P: PHOTO  R: RECORD";
     const float px = 1.7f, y = 768.0f - (h3 ? 92.0f : 70.0f);
     hud_ui_rect(24.0f, y - 8.0f, 976.0f, h3 ? 74.0f : 52.0f, 0.0f, 0.0f, 0.0f, 0.38f);
+    if (F.cars > 1 && F.info[0]) {
+      const float w = hud_ui_text_width(F.info, PILL_PX) + 28.0f;
+      hud_ui_rect(512.0f - 0.5f * w, y - 48.0f, w, 34.0f, 0.0f, 0.0f, 0.0f, 0.55f);
+      hud_ui_text(F.info, 512.0f - 0.5f * w + 14.0f, y - 48.0f + 0.5f * (34.0f - 7.0f * PILL_PX), PILL_PX, 1.0f, 1.0f, 1.0f, 1.0f);
+    }
     hud_ui_text(h1, 512.0f - 0.5f * hud_ui_text_width(h1, px), y, px, 0.85f, 0.85f, 0.85f, 1.0f);
     hud_ui_text(h2, 512.0f - 0.5f * hud_ui_text_width(h2, px), y + 22.0f, px, 0.85f, 0.85f, 0.85f, 1.0f);
     if (h3) hud_ui_text(h3, 512.0f - 0.5f * hud_ui_text_width(h3, px), y + 44.0f, px, 0.85f, 0.85f, 0.85f, 1.0f);

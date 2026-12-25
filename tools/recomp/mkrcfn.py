@@ -26,6 +26,8 @@ FUNCS = (
     ("HIT_SETFIRSTPOS", "_ZN2yt4CHit11SetFirstPosERKN3geo7CMatrixERKNS1_8CVector3E"),
     ("MC_SETNEXTSYSTEM", "_ZN2yt8CMachine13SetNextSystemEv"),
     ("CAMEFF_SETFIRST", "_ZN2yt7CCamEff8SetFirstEv"),
+    ("SLIT_PHIAHEAD", "_ZNK2yt8CSlitAdv25GetApproxPhi_SporadicallyEff"),     # the road's heading ahead (car.c, the CPU drivers)
+    ("SLIT_SECTINFO", "_ZNK2yt15CSectionManager21GetSectInfo_InterAreaEf"),  # the road's section at an odometer
 )
 # the ones RC_ENTRY hands to rc_on_override (the rest are only called)
 OVERRIDDEN = ("SLIT_GETY", "TOUCH_SETPLAIN", "HIT_COURSEHIT", "MC_ROADDIRECT", "MC_ROADSIDEPUSH",
