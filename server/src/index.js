@@ -8,6 +8,7 @@
 import { admin } from "./admin.js";
 import { AREAS, Answer, crownDecayColumn, crownHours, crownSince, fail, ghostRow, json, sha256hex, COURSES, taBoard, taKey } from "./common.js";
 import { nameText, rude } from "./names.js";
+import { addTail, servedLen } from "./runtail.js";
 import { punchClose, punchHost, punchJoin, punchPoll, gateNow, liveSettings, pace, relayGet, serviceOf, serviceOn, watch } from "./relay.js";
 
 const UPDATE_URL = "https://github.com/smolderyguest/Super3DXPlus/releases/latest";
@@ -203,7 +204,7 @@ function runSamples(run) {
   const step = v.getUint32(16 + 4 * areas, true); // (the sampling step: 3 in every run the arcade records; 0 crashes the game that races it)
   if (step < 1 || step > 60) return 0;
   const n = v.getUint32(20 + 4 * areas, true);
-  if (n < 2 || n > 12000 || run.length !== 28 + 4 * areas + SAMPLE * n) return 0; // (10 minutes: twice the longest race, and its check stays a few ms of the request's CPU)
+  if (n < 2 || n > 36000 || run.length !== 28 + 4 * areas + SAMPLE * n) return 0; // (30 minutes: the long Tokyo and Kanagawa runs take 12, and its check stays a few ms of the request's CPU)
   let sum = 0;
   for (let i = 0; i + 4 < run.length; i++) sum = (sum + run[i]) >>> 0;
   if (sum !== v.getUint32(run.length - 4, true)) return 0;
@@ -344,19 +345,31 @@ async function ghostList(url, env, card) {
     const j = Math.floor(Math.random() * (i + 1));
     [results[i], results[j]] = [results[j], results[i]];
   }
-  return json({ ghosts: results.slice(0, 10).map(ghostRow) });
+  return json({ ghosts: results.slice(0, 10).map(servedRow) });
 }
 
-// GET /api/run?card=&area=: a ghost's run, as it was sent (zlib)
+// a ghost's row as the game is given it: its run as runGet gives it (with the stretch past the goal, src/runtail.js), whose byte sum the game
+// checks (a 0 run_sum: no CRC)
+function servedRow(r) {
+  return { ...ghostRow(r), run_len: servedLen(r.run_len), run_sum: 0 };
+}
+
+// GET /api/run?card=&area=: a ghost's run, as it was sent with the stretch past the goal added (zlib)
 async function runGet(url, env) {
   const id = url.searchParams.get("card") || "";
   if (!/^[0-9a-f]{64}$/.test(id)) fail(400, "bad card");
   const area = int(Number(url.searchParams.get("area")), 0, AREAS - 1, "area");
-  const c = await env.DB.prepare("SELECT banned FROM cards WHERE id = ?1").bind(id).first();
-  if (!c || c.banned) fail(404, "no run");
+  const g = await env.DB.prepare("SELECT g.info, g.run_len FROM ghosts g JOIN cards c ON c.id = g.card WHERE g.card = ?1 AND g.area = ?2 AND c.banned = 0")
+    .bind(id, area)
+    .first();
+  if (!g) fail(404, "no run");
   const o = await env.RUNS.get(`runs/${id}/${area}`);
   if (!o) fail(404, "no run");
-  return new Response(o.body, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
+  const run = await inflate(await o.arrayBuffer(), RUN_MAX);
+  if (run.length !== g.run_len || !runSamples(run)) fail(404, "no run");
+  const info = JSON.parse(g.info);
+  const z = await new Response(new Blob([addTail(run, info.ramp, info.route)]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer();
+  return new Response(z, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
 }
 
 // ---- the races, the crowns, the mailbox ----
@@ -473,7 +486,7 @@ async function race(req, env, card) {
 // a card's ghost in an area, as a row for the game (null: none, or the card is banned)
 async function ghostOf(env, id, area) {
   const r = await env.DB.prepare("SELECT g.* FROM ghosts g JOIN cards c ON c.id = g.card WHERE g.card = ?1 AND g.area = ?2 AND c.banned = 0").bind(id, area).first();
-  return r ? ghostRow(r) : null;
+  return r ? servedRow(r) : null;
 }
 function starterRow(opp, area) {
   const [a, b] = opp.slice(2).split(",").map(Number);
@@ -558,7 +571,7 @@ async function met(env, card) {
 // a card's ghosts, an area each
 async function ghostsOf(env, id) {
   const { results } = await env.DB.prepare("SELECT g.* FROM ghosts g JOIN cards c ON c.id = g.card WHERE g.card = ?1 AND c.banned = 0 ORDER BY g.area").bind(id).all();
-  return results.map(ghostRow);
+  return results.map(servedRow);
 }
 
 // GET /api/name?name=a,b,c,d,e: the players called so (each one's first area's ghost)

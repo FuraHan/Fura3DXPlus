@@ -166,6 +166,8 @@ typedef struct {
   int speed_mph;   /* (Full) SPEED UNIT: 0 km/h, 1 mph on the digital speed (the dials stay the arcade's km/h) */
   int rum_row;  /* the vibration screen's row */
   int extras_row; /* the EXTRAS list's row */
+  int rank_view, rank_view_t0; /* the ranking viewer (MENU_RANKVIEW, RANKING on the time attack's course select): its course (course_for's round), and the clock when it was shown */
+  int rank_card, rank_pos; /* ... the course select's card and its place on screen, to go back to */
   /* EXTRAS' CAR VIEWER (menu.c viewer_*): the car, the camera, the settings (mode .. info kept with the options) */
   struct {
     int pick;                      /* its car being chosen: 1 from EXTRAS, 2 from CHANGE CAR (the car on hand put back after, in keep) */
@@ -217,6 +219,7 @@ typedef struct {
   int st_div, st_bits;
   int st_level;    /* the level select's choice */
   int story_pick;  /* the rival select's choice: its story index (src/rivaldb.h's select), -1 none */
+  int story_day, story_song0; /* a chapter's time zone and BGM select: 1 decided there (its zone kept), 2 with a song of the player's own; the chapter's own song */
   /* the story's poem after a won select (MENU_POEM, seqStPoem; menu_story_points sets it): its
    * row of menu.c's POEMS, -1 none; the screen's frame */
   int poem, poem_t;
@@ -298,11 +301,15 @@ typedef struct {
    * mirror (bm_on) is among them; hud_row the row the controls are on */
   int readout_on, fps_on, hud_row;
   int phys_on; /* the physics panel (hud.c draw_phys), the HUD options' fifth row; F4 flips it */
+  int touch_speed, touch_curve; /* TOUCH CONTROLS' SENSITIVITY and CURVE with BUTTONS steering: the touch keys' own BUTTON STEERING SPEED (1..10) and how the push builds up (0 straight .. 10) */
+  int auto_center; /* STEERING AUTO-CENTER (0 off .. 10): let go of the steering and it counter-steers into a slide, as a real wheel's caster does; not with a wheel */
   int filter_on, filter_smooth, filter_counter, btn_steer; /* (the two in half steps, 0..20) */ /* the steering filter (car.h car_set_filter): off = direct, the AXES list's last row and the race's tuning panel (F5) set them */
   /* the volume mixer (MENU_VOLUME, OPTION > VOLUME): overall, the car's, the music's and the effects', each 0..10 (tenths); vol_row the row on */
   int vol[8], vol_row; /* (rows 4..7: the engine, the turbine, the traffic and the tyres against the rest, 5 = as the arcade, 0..10 = 0..200%) */
   int music_page, music_row; /* VOLUME > MUSIC open (MUSIC TEST and MENU MUSIC), and its row */
   int music_test;      /* its MUSIC TEST: the song played on that screen (menu.c MUSIC_TEST, 0 the menus' own) */
+  int refuse_on;       /* DISPLAY's REFUSING CHALLENGERS: the race's "Refusing challengers" pill shown (1) or not, saved */
+  int menu_vol;        /* its MENU MUSIC VOLUME: the menus' music against MUSIC VOLUME, 0..10 = 0..100% (issue 175: off while waiting in a lobby, the races' on), saved */
   /* and on Android (hq_rows, set by the app with render_hq on), the GRAPHICS rows in two
    * columns with its own: the AI-upscaled ASTC maps, the bloom, the screen-space ambient
    * occlusion, the wet road, the paint's reflection and the anti-aliasing (4x 1, 2x 0, from
@@ -528,6 +535,9 @@ typedef struct {
    * each car; the stars screen after a versus (MENU_VS_STAR, clSeqJoStarGetThread): the stars
    * before the race and the race's change (menu_vs_stars; the screen only for one), its frame */
   int vs_stars_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS], vs_count_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
+  /* the card's cool_wild and smooth_rough (+0x184, +0x185: 0..6, a new card's 3), moved by each versus race's car and wall contacts (menu_vs_style):
+   * their aura's colour (issue 180), saved ("caura") */
+  signed char cool_wild_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS], smooth_rough_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
   int star_from, star_delta, star_t, star_skip;
   float star_spin;
   int plays;
@@ -626,7 +636,8 @@ typedef struct {
     int free; /* FREE DRIVE (hidden, experimental): this machine's own versus game, started at once, 99 km (app.c vs_menu) */
     int free_disc;      /* the game select's disc free drive was opened from, on again after it */
     int km_before_free; /* the lobby's distance before free drive set its 99 km, put back when it is left (issue 109) */
-    int away; /* out of the lobby, still in its game: 1 CHANGE CAR (the garage's cars, no new one), 2 CUSTOMIZE CAR (no delete), 3 the online lobby's GARAGE discs
+    signed char away_car[3]; /* the car it left with (maker, car, dup): put back if it comes back with none in hand (a new car registered and taken out again) */
+    int away; /* out of the lobby, still in its game: 1 CHANGE CAR (the garage's cars, or a new one registered: issue 172), 2 CUSTOMIZE CAR (no delete), 3 the online lobby's GARAGE discs
                * (CHANGE CAR or CUSTOMIZE CAR); NOT READY meanwhile, back to the lobby after */
     int practice; /* the online lobby's PRACTICE: a free drive of this machine's own (its area, time and HP screens, then the race) while the lobby goes on;
                    * the others see MENU_VS_PRACTICE. Over at its EXIT, when everyone else is ready (the host) or the host starts (a player) */
@@ -864,7 +875,8 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_TENCLR, MENU_GHOST, MENU_GHOST_GET,
        MENU_ONLINE_ASK /* the first start's question: online services on or off */, MENU_SERVERS /* NETWORK OPTIONS' CHANGE SERVER */,
        MENU_SAVEDATA /* GAMEPLAY's SAVE DATA: export, import */,
-       MENU_EXTRAS /* the main menu's EXTRAS: a list of tools and modes (menu.c EXTRAS_ITEMS) */, MENU_VIEWER /* EXTRAS' CAR VIEWER */ };
+       MENU_EXTRAS /* the main menu's EXTRAS: a list of tools and modes (menu.c EXTRAS_ITEMS) */, MENU_VIEWER /* EXTRAS' CAR VIEWER */,
+       MENU_RANKVIEW /* the course select's RANKING: the attract loop's ranking screen, held, its course changed by the player */ };
 enum { MENU_SD_MAIN, MENU_SD_PICK, MENU_SD_SURE, MENU_SD_DONE };
 enum { MENU_SD_ACT_NONE, MENU_SD_ACT_EXPORT, MENU_SD_ACT_LIST, MENU_SD_ACT_IMPORT, MENU_SD_ACT_FOLDER, MENU_SD_ACT_PHONE_PICK, MENU_SD_ACT_RESTART };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS, MENU_GAME_GHOST };
@@ -1096,6 +1108,8 @@ void menu_ending_draw(const menu_state *m);
 void menu_ending_done(menu_state *m);
 /* the ending's song level (its fade out from MENU_ENDING_SKIP over 120 frames) */
 float menu_bgm_level(const menu_state *m);
+int menu_bgm_is_menus(const menu_state *m);
+void menu_vs_style(menu_state *m, int cool_wild, int smooth_rough);
 /* the chosen car's meter for the race (hud_set_meter), its unlock checked */
 int menu_meter(const menu_state *m);
 /* the host closed the game under a versus race: back to MENU_VS, off, with `note` on it */

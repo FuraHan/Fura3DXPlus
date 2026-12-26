@@ -1,10 +1,62 @@
 # Changelog
 
-## Unreleased
+## 1.3.3
 
+- **Touch: the time attack ranking can be opened.** Press and hold the chosen course card for half a second. On the ranking, the arrow
+  keys change the course and the back key goes back to the card. A short tap still picks the course.
+- **10 out run: the rival's banner no longer runs "N racer" into a long name** ("1 racvs Kochan"). As in the arcade, the round is set
+  closer, more so before the five longest names, and the name sits where the arcade puts it.
+- **Ghost Versus Battle: a rival no longer stops dead on the finish line.** The game records a run only up to the goal, so a ghost
+  raced from it froze on the line and never counted as finished, and a player could slip past it for a win. Like the arcade's own ghosts it
+  now brakes and drives on past the line. Online this was fixed on the server on Dec 22 for every game version; this update does the same for
+  this machine's own ghosts (offline).
+- **Time attack: runs over 9'59"999 are kept.** The long Tokyo and Kanagawa courses take around 12 minutes, and a time past 9'59"999
+  was thrown away: no ranking place, and nothing sent to the online ranking. Such runs now go into the ranking like any other, up to 59'59"999.
 - **Android setup in Termux (issue 165): Unicorn loads, and the app's Vulkan part compiles.** Newer Termux builds of Python could not find
   the Unicorn library the setup compiled, and the setup then blamed the game's version; it now links the library and says what really failed.
   It also installs the Vulkan headers the app needs.
+- **The story characters' cars have their full names (issue 168)**: "TOYOTA SUPRA RZ [JZA80] (Aizawa)", "NISSAN SKYLINE GT-R V-spec II [BNR34] (Goto)"
+  and so on, the grades the arcade's story drives them as (Kijima's and Ko's FC3S are GT-X, Makoto's Impreza a Version VI), and where its car
+  could be either, the arcade series' and the manga's (the FDs are Type R, the Evos RS), in the car viewer and the Versus lobby. Reina's and
+  Tomoya's R32 and Gacchan's Celsior have no grade in the arcade and keep their plain names. Saves, records and ghosts are not affected, and the game's
+  data does not need converting again.
+- **MENU MUSIC VOLUME (issue 175)**: OPTION > VOLUME > MUSIC has a level for the menus' own music, down to OFF, so a host waiting in a lobby can
+  have quiet menus and still hear the races' music. Song previews (MUSIC TEST, the BGM select) and the race music keep MUSIC VOLUME.
+- **Touch HUD (issue 176)**: in a story race the rivals' boxes now follow RIVAL INFO's size and place, as in a versus. "Refusing challengers" shows
+  in story races and ghost battles in every HUD style, not only the arcade one. A ghost battle's TOTAL TIME moves and grows with RANK, so a larger
+  RANK no longer covers it.
+- **Export version with the Gemballa cars: the intro shows the Blackbird (issue 181)**, from the Japan version's intro, which is the same apart
+  from the car. Updating redoes only the intro (about 10 seconds).
+- **Setup (issues 177, 179)**: choosing the setup's own `build\arcade-view` folder as the game folder is refused with a note. A build made
+  from it broke itself on the next update, and the Android setup then failed. An update no longer stops when an old folder in `data` cannot be
+  fully deleted (read-only files, OneDrive).
+- **The aura's colour follows how you drive, as in the arcade (issue 180).** Every car starts green. After each Versus race, the car's contacts
+  with other cars (cool or wild) and with the walls (smooth or rough) move its colour: green for both clean, purple for car contacts, blue for
+  walls, red for both. One messy race can change it, and a couple of clean ones bring it back. As in the arcade, only Versus races count, and
+  the aura still shows from 5000 km. Older builds read these saves as before; they just forget the colour if they save the garage again.
+- **Versus lobby: CHANGE CAR can register a new car (issue 172).** The new car tile works from the lobby. The car is registered as usual
+  and you go back to the lobby with it, NOT READY until you ready up.
+- **Versus: the pause menu's autopilot drives at 120 km/h at most (issue 178).** It used to hold the speed you paused at. A car that came
+  back from the pause at full speed could run far faster than its tune allowed, probably because the catch-up given to a car left behind
+  kicked in. The autopilot now brakes gently down to 120 km/h.
+- **Super3DX+ Lite for older and slower Android phones (by Tira-tw).** The Android setup now asks which app to build. Lite runs on
+  Android 5 and newer, 32 or 64-bit, using OpenGL ES instead of Vulkan. Its textures, music and movies are made smaller, so it takes
+  about 1.7 GB once installed instead of 4.4 GB. It installs beside the full app and has its own saves.
+- **Time attack rankings on the title screen: VIEW shows the next course.** On the time attack course select, an arrow under the
+  chosen course means DOWN opens its ranking. Change the course there with LEFT, RIGHT or VIEW, and press BACK to go back.
+- **TOUCH CONTROLS: SENSITIVITY and CURVE for the steering buttons.** SENSITIVITY sets how fast the buttons turn the wheel. CURVE makes
+  the turn start gentler and then build (with SENSITIVITY under 10).
+- **STEERING AUTO-CENTER** (TOUCH CONTROLS, and the AXES list of the key bindings). Let go of the steering in a slide and it
+  counter-steers, like a real car's wheel straightening itself, so the car settles faster. Off by default, and it does nothing with a
+  wheel. It changes only the controls, so races against older versions work as before.
+- **Story chapters: choose the time of day and the music.** After picking a rival, the time and music select opens with the chapter's own
+  time and song already chosen. Press OK to keep them.
+- **DISPLAY > REFUSING CHALLENGERS** hides the "Refusing challengers" sign in single player races.
+- **Mods folder, starting with your own name plate.** The game folder now has `mods/nameplate`. Put a PNG or JPG there (816 x 256 is best)
+  and it replaces the name plate at the bottom right in races. `template.png` shows where the game draws on it, and the README says how.
+  Your files in `mods` are kept when the game updates. On Android the game makes the folder itself, in the app's files folder (beside `wmmt`).
+- **Crash reports in log.txt (Windows, Linux and macOS).** If the game crashes, the log now ends with where it happened, so please attach
+  log.txt to the issue.
 
 ## 1.3.2
 

@@ -277,8 +277,16 @@ def explain_failure(log, rc):
     say("!" * 78)
 
 
+def is_view(path):
+    """one of the setup's own views of a dump (tools/pipeline.py arcade_view: build/arcade-view, build/arcade-view-gen, or the same names in
+    the temporary folder), which holds a `main` and links into the real dump's `data/` but is torn down and remade by every run: never the game
+    folder (a build made from one breaks its own source, issue 177)"""
+    n = os.path.basename(os.path.normpath(path)).lower()
+    return n.endswith("arcade-view") or n.endswith("arcade-view-gen")
+
+
 def find_game(path):
-    """the folder holding `main` and `data/`: the path itself, or one level inside it"""
+    """the folder holding `main` and `data/`: the path itself, or one level inside it (never one of the setup's own views)"""
     path = os.path.abspath(os.path.expanduser(path))
     if not os.path.isdir(path):
         return None
@@ -287,7 +295,7 @@ def find_game(path):
     except OSError:  # (a folder Windows keeps closed, C:\Config.Msi say: not the game)
         inside = []
     for cand in [path] + inside:
-        if os.path.isfile(os.path.join(cand, "main")) and os.path.isdir(os.path.join(cand, "data")):
+        if not is_view(cand) and os.path.isfile(os.path.join(cand, "main")) and os.path.isdir(os.path.join(cand, "data")):
             return cand
     return None
 
@@ -359,6 +367,10 @@ def game_from(path):
     game = find_game(path) if path else None
     if game:
         return game
+    if path and is_view(path):
+        say("\nThat is the setup's own working folder (it links to the game, and every run remakes it), not the game itself. Choose the folder "
+            "you copied the game into: the one with `main` and `data` that is not inside this Super3DX+ folder's `build`.")
+        return None
     arc = _archive_in(path) if path else None
     if arc:
         return unzip_game(arc)
@@ -529,7 +541,7 @@ def choose_build(what):
         folder, info = builds[int(pick) - 1] if pick.isdigit() and 1 <= int(pick) <= len(builds) else builds[0]
     say("Using: %s (%s version)" % (folder, info.get("region", "?")))
     game = info.get("game_dir")
-    if not game or not os.path.isfile(os.path.join(game, "main")):
+    if not game or is_view(game) or not os.path.isfile(os.path.join(game, "main")):
         say("\nI need your game folder again (to regenerate the sources for this version).")
         game = None
         while not game:

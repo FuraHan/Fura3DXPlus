@@ -462,6 +462,16 @@ def build_exe(target, cc, opt, jobs, lite=False):
 
 
 # -------------------------------------------------------------------------------------------------------- package
+def make_mods(game_dir):
+    """the game folder's mods/ (tools/modkit.py): its folders, READMEs and templates; the player's files in it stay"""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    try:
+        import modkit
+        modkit.make_mods(game_dir, os.path.join(game_dir, "data"))
+    except Exception as e:  # (no mods folder is no reason to fail a build)
+        say("mods folder not made: %s" % e)
+
+
 def package(target, lite=False):
     """Stage the built player for `target` into output/[lite/]<target>/ without duplicating output/data/."""
     bin_base = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
@@ -537,6 +547,7 @@ def package(target, lite=False):
         "Shared game data lives once at: %s/data/\n"
         "Shared saves live at:           %s/save/\n"
         "For personal use only: never share output/data/.\n" % (title, target, rel_up, rel_up))
+    make_mods(OUTPUT_DIR)  # (one mods/ beside the one data/, for every edition and platform)
     say("staged %s%s build -> %s (uses shared %s)" % (target, " (lite)" if lite else "", pk, DATA_DIR))
 
 
@@ -716,6 +727,7 @@ SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "too
              "tools/vkprogs/", "tools/vkglsl.py",  # (the Android app's Vulkan shader table: build_apk.py's, none of the data's)
              "tools/vs_server.py",  # (the stand-alone versus server)
              "tools/cardimport.py",  # (the YACardEmu card import: writes saves, no data)
+             "tools/modkit.py",  # (the game folder's mods/ and its templates: none of the data)
              "tools/perf_summary.py",  # (reads players' perf logs)
              "tools/mini.py", "tools/leftovers.py", "tools/edition_ribbon.py",  # (Mini's smaller copy of the data, the packages' check, the icon: none of the conversion's)
              "tools/fonts/", "tools/par.py")  # (the fonts used only where the system has none, Termux's; the process pool, which changes no output)
@@ -771,10 +783,12 @@ STEP_ONLY.update({"cars": (("tools/stage/pack_cars.py",), ("cars",)), "cars-aero
 CAR_STEPS = ("cars", "cars-aero-a", "cars-aero-b", "cars-aero-c", "wheels", "characters")
 # the stickers (pack_vinyl.py: a few minutes, every car's)
 STEP_ONLY["vinyl"] = (("tools/stage/pack_vinyl.py",), ("vinyl",))
+# the attract intro (tools/introsrc.py: a Gemballa build's is the Japan dump's, with the Blackbird, issue 181)
+STEP_ONLY["intro"] = (("tools/introsrc.py",), ("intro.mp4", "intro.wmv"))
 # the Export version's Gemballa cars from a Japan dump (tools/gemballa.py, issue 79), put in or taken out of an existing build: the generation (every
-# update's), their car packs, aero A (they have no B or C), the story's rival models, their stickers and menu_extra.bin (their pictures, names and the
-# six-maker select). menu.bin is the same with or without them: no hour-long conversion either way.
-GEM_STEPS = ("cars", "cars-aero-a", "characters", "vinyl", "extras")
+# update's), their car packs, aero A (they have no B or C), the story's rival models, their stickers, menu_extra.bin (their pictures, names and the
+# six-maker select) and the intro (the Blackbird's). menu.bin is the same with or without them: no hour-long conversion either way.
+GEM_STEPS = ("cars", "cars-aero-a", "characters", "vinyl", "extras", "intro")
 # steps whose files the sources' generation makes (pipeline.py gen, which every update runs first): only copied, no conversion step run
 GEN_STEPS = ("minicourse",)
 _STEP_FILES = tuple(f for files, _ in STEP_ONLY.values() for f in files)
@@ -805,10 +819,11 @@ CORE_SAME = (
 )
 # The same for a core newer than CORE_NOW (CORE_NOW's entries above stay as they are: changing it would bring back the old builds' upgrades):
 # a build-info.json whose core is one of CORE_SAME_TODAY's keeps its data while the tools' core is CORE_TODAY.
-CORE_TODAY = "26cf0921706271354d0cc03e5ca1724a94502173d4236133da466cd08b861129"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
+CORE_TODAY = "525cefd48b867f89f10fe78d7f28c57434cdc534f89f05088fddd1c44970b99d"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
 CORE_SAME_TODAY = (  # (Fura's own: upstream's hashes do not apply, its tools differ)
     "e24541e0e355f322026f886fce85fda3f8b3bc822a89a861ca9c0344bf9c7f96",  # v1.3.6: since then upstream 1.3.2's gull wing doors (scene.py, pack.py, jpids.json, weartexts.py: what the cars and extras steps read; upstream compared every other data file byte for byte), so only those steps are redone
     "0ef714ebfc245a8f8ca0fa6e6c46e47cdabbed7682657b0596a0b4fa151e2bf4",  # v1.4.0, v1.4.1: the same tools and mini.py, leftovers.py, edition_ribbon.py, which make no data
+    "26cf0921706271354d0cc03e5ca1724a94502173d4236133da466cd08b861129",  # v1.4.2, v1.5.0: since then upstream 1.3.3 (cardb.py: the story cars' shown names, in cardb.h; pipeline.py: a dump view refused, the intro a step of its own, which every older build lacks and so makes again), mkrcfn.py (two names more in rc_fn.h, which every update makes anew), ghostpace.py (makes no data)
 )
 # Step fingerprints whose output is the same as today's step's (compared byte for byte): a build made with them does not redo the step
 STEP_SAME = {}  # (1.3.0's car packs differ from today's: today's have the black name plates)
@@ -952,6 +967,24 @@ def refresh(game, target, opt, jobs, steps=()):
     build_exe(target, None, opt, jobs)
 
 
+def _rmtree(path):
+    """a folder off, read-only files too (Windows will not delete those, and a copy from a read-only dump or OneDrive leaves them); what still
+    will not come off is left"""
+    import stat
+
+    def again(fn, p, _exc):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            fn(p)
+        except OSError:
+            pass
+    if os.path.isdir(path):
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=again)
+        else:
+            shutil.rmtree(path, onerror=again)
+
+
 def seed_work_data(data, redo):
     """before an update's quick steps: the work folder (output/data/, which the last full conversion left, maybe the other version's) given this build's own
     menu.bin, which extrapack.py checks its pictures against, and its own copies of what the steps write (a folder like sound/ is copied back whole).
@@ -962,9 +995,12 @@ def seed_work_data(data, redo):
     for f in sorted(names):
         src, dst = os.path.join(data, f), os.path.join(work, f)
         if os.path.isdir(src):
-            shutil.rmtree(dst, ignore_errors=True)
-            shutil.copytree(src, dst)
+            _rmtree(dst)
+            shutil.copytree(src, dst, dirs_exist_ok=True)  # (what would not come off, a file OneDrive holds say, is written over: issue 179)
         elif os.path.isfile(src):
+            if os.path.isfile(dst):
+                import stat
+                os.chmod(dst, stat.S_IWRITE)  # (a read-only one is not written over on Windows)
             shutil.copy2(src, dst)
 
 
@@ -1315,6 +1351,7 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
                         shutil.copy2(src, os.path.join(dest, "data", f))
             if region == "Export" and not jp:  # (a build that had the Gemballa cars: their packs out of it)
                 drop_gemballa(os.path.join(dest, "data"))
+            make_mods(os.path.join(dest, "Super3DX+.app", "Contents", "Resources") if target == "macos" else dest)
         except PermissionError:
             say("\nThe game could not be updated because a file is in use: close the game (and any window showing that folder) and run setup again.")
             return 1
@@ -1327,6 +1364,8 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
             while True:
                 if os.path.isdir(os.path.join(dest, "save")):  # (again on each try: the game may have saved since)
                     shutil.copytree(os.path.join(dest, "save"), os.path.join(pk, "save"), dirs_exist_ok=True)
+                if os.path.isdir(os.path.join(dest, "mods")):  # (the player's mods too)
+                    shutil.copytree(os.path.join(dest, "mods"), os.path.join(pk, "mods"), dirs_exist_ok=True)
                 old = move_aside(dest)
                 if old:
                     break

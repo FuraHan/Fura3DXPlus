@@ -4,7 +4,7 @@
 ![Release](https://img.shields.io/badge/Release-v1.5.0-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
-An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, macOS, Nintendo Switch 1 and Android. It is FuraHan's fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus) (in step with `v1.3.2`), which builds on [Re3DX+](NOTICE.md), and it adds split-screen, CPU drivers, open roads, custom maps and more.
+An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, macOS, Nintendo Switch 1 and Android. It is FuraHan's fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus) (in step with `v1.3.3`), which builds on [Re3DX+](NOTICE.md), and it adds split-screen, CPU drivers, open roads, custom maps and more.
 
 > [!IMPORTANT]
 > - **No game files are included.** This repository holds source code and build tools only: no ROMs, arcade dumps or `menu.bin`. You need your own legal dump of *Wangan Midnight Maximum Tune 3DX+* (Export or Japan).
@@ -46,9 +46,9 @@ An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, ma
 
 Change the size of the cars, grip, power, turning, game speed and traffic, with sliders or presets such as `MICRO RC`, `GIANT CARS` and `ICE DRIFT`. It works in split-screen, against a CPU, in Time Attack and in Free Drive. Lab runs never count towards your records, garage or story progress. [The Lab](docs/features/EXPERIMENTAL_LAB.md)
 
-### From Super3DX+ v1.3.2
+### From Super3DX+ v1.3.3
 
-Rival arrows on the minimap, Gemballa gull wing doors, the `STORY DIALOGUE` option, a bindable right stick, the EXTRAS menu with a car viewer, arcade race wheels and scrolling option pages. Lobbies show live ping, let the host kick a player or make someone else host, and carry on when the host leaves. YACardEmu cards can be imported (`card-import.sh` / `.bat`), and the game can be [built on an Android device](docs/ANDROID_ON_DEVICE.md) in Termux.
+Time attack rankings on the course select, the time and music of each story chapter, `STEERING AUTO-CENTER`, an aura whose colour follows how you drive, and your own name plate from the `mods` folder. Rival arrows on the minimap, Gemballa gull wing doors, the `STORY DIALOGUE` option, a bindable right stick, the EXTRAS menu with a car viewer, arcade race wheels and scrolling option pages. Lobbies show live ping, let the host kick a player or make someone else host, and carry on when the host leaves. YACardEmu cards can be imported (`card-import.sh` / `.bat`), and the game can be [built on an Android device](docs/ANDROID_ON_DEVICE.md) in Termux.
 
 ## Editions
 

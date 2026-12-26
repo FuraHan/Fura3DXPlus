@@ -759,16 +759,19 @@ void f_8992604(void); /* yt::GetBattleRaceField(ERamp) */
 static void lx_reset(void); /* (below: the measuring of the arcade's latency compensation) */
 static void rx_reset(void);
 static void sp_reset(void);
-/* The pilot drives while a versus race is paused (the others race on: the arcade's CMcPilot steers and the speed the car had is held, until the pause is left) */
+/* The pilot drives while a versus race is paused (the others race on: the arcade's CMcPilot steers and the speed the car had is held, until the pause is left),
+ * at 120 km/h at most, braking gently down to it (issue 178: the car came back far faster than the player could drive it, maybe the versus' catch-up for the car
+ * left behind). on 2, the Free Cam's AUTO: PILOT: the speed held as it was */
+#define AUTOP_MAX (120.0f / 3.6f)
 static int AUTOP;
 static float AUTOP_V;
 static float autop_speed; /* (car_update's last speed, m/s) */
 static float autop_gas;   /* the pilot's gas, as last given */
 void car_autopilot(int on) {
-  if (on && !AUTOP) AUTOP_V = fmaxf(autop_speed, 15.0f), fprintf(stderr, "versus: paused, the pilot drives at %.0f km/h\n", (double)AUTOP_V * 3.6);
+  if (on && !AUTOP) AUTOP_V = on == 2 ? fmaxf(autop_speed, 15.0f) : fminf(fmaxf(autop_speed, 15.0f), AUTOP_MAX), fprintf(stderr, "versus: paused, the pilot drives at %.0f km/h\n", (double)AUTOP_V * 3.6);
   if (!on && AUTOP) fprintf(stderr, "versus: the pause is left, the car is back in hand at %.0f km/h\n", (double)autop_speed * 3.6);
   if (on && !AUTOP) autop_gas = 0.0f;
-  AUTOP = on != 0;
+  AUTOP = on;
 }
 /* A versus' other cars' crashes: their packets carry no hit, so a car whose speed stays 8 m/s or more under what it was (the highest of 12 steps before the last 8) is a crash for
  * the sound (a traffic car beside you, a wall; the arcade plays it for every car near you). A stall of the packets (a few steps of no motion, then a jump) is not one: the last 8 steps
@@ -3267,8 +3270,42 @@ void car_reset(car_state *c) {
   c->steer = 0;
 }
 
+/* The play style's loggers (yt::CWallLogger and yt::CHitLogger, made in CSeq::Init and driven every frame by CSeq::Exec, whose recompiled calls are stubs):
+ * - walls (Drive 0x89b5680 on the machine's course contact record, +0xd4): each new contact (+0 set, +1 last frame's clear) once, its impact speed into
+ *   the wall (+0x3c, mm/s) summed; GetPlayStyle 0x89b56d4: rough over 300000 or 30 contacts, average from 20000 or over 6, else smooth;
+ * - cars (Drive 0x89b5770 on the car contact record, +0x90, with the velocity +0xab0 and the direction +0xa0c): a frame of contact with an id up to 3,
+ *   above 10 m/s, adds the speed lost along the car's way times 0.2 + 0.8 |the hit's direction . the car's|; a contact ends 10 frames after its last such
+ *   frame and counts 2500 at most; GetPlayStyle 0x89b56a8: cool under 3500, average under 7500, else wild. */
+static struct { float wsum; int wn; int frame, last, type; float acc, total; } PS;
+static void ps_reset(void) { memset(&PS, 0, sizeof PS), PS.type = 0x7fff; }
+static void ps_drive(void) {
+  const uint32_t w = P.m + 0xd4u, h = P.m + 0x90u;
+  if (M8(w) && !M8(w + 1u)) PS.wsum += MF(w + 0x3cu), PS.wn++;
+  ++PS.frame;
+  if (M8(h) && (int32_t)M32(h + 4u) <= 3 && (int32_t)M32(h + 4u) <= PS.type) {
+    const float v[3] = { MF(P.m + 0xab0u), MF(P.m + 0xab4u), MF(P.m + 0xab8u) }, d[3] = { MF(h + 0x30u), MF(h + 0x34u), MF(h + 0x38u) };
+    const float s = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), imp = MF(h + 0x3cu);
+    if (s > 10000.0f) {
+      const float dot = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / s, lost = dot > 0.0f ? 0.0f : -dot;
+      float along = 0.0f;
+      if (imp > 0.01f) along = (d[0] * MF(P.m + 0xa0cu) + d[1] * MF(P.m + 0xa10u) + d[2] * MF(P.m + 0xa14u)) / imp;
+      PS.acc += lost * (0.2f + 0.8f * fabsf(along));
+      PS.last = PS.frame;
+      PS.type = (int32_t)M32(h + 4u);
+    }
+  }
+  if (PS.frame - PS.last == 10) PS.total += PS.acc <= 2500.0f ? fmaxf(PS.acc, 0.0f) : 2500.0f, PS.acc = 0.0f, PS.type = 0x7fff;
+}
+void car_play_style(int *cool_wild, int *smooth_rough) {
+  const int hit = PS.total < 3500.0f ? -1 : PS.total < 7500.0f ? 0 : 1, wall = PS.wsum > 300000.0f || PS.wn > 30 ? 1 : PS.wsum >= 20000.0f || PS.wn > 6 ? 0 : -1;
+  *cool_wild = 3 - 3 * hit, *smooth_rough = 3 - 3 * wall;
+  fprintf(stderr, "play style: car contacts %.0f (%s), walls %d for %.0f (%s)\n", (double)PS.total, hit < 0 ? "cool" : hit ? "wild" : "average", PS.wn, (double)PS.wsum,
+          wall < 0 ? "smooth" : wall ? "rough" : "average");
+}
+
 static void first_frame(car_state *c) {
   memset(c, 0, sizeof *c);
+  ps_reset();
   /* the tyres' radii (STireDimension's, mm) in display units: the player's, then the rivals' */
   c->tyre_radius[0] = P.spec.tyres[1] * 0.01f;
   for (int i = 0; i < CAR_RIVALS; ++i)
@@ -3406,8 +3443,13 @@ static void read_phys(car_state *c, const float v[3], const float pv[3], int hav
             p->tyre_angle * 57.2958f, p->tyre_ratio, p->tyre_load, p->load_ratio, p->f_lat, p->peak_lat, p->f_long, p->peak_long, MF(P.gin), MF(P.m + 0xb04), MF(P.m + 0xb08), MF(P.m + 0xb0c));
 }
 
-static int filt_on, filt_smooth, filt_counter, btn_steer = 10;
+static int filt_on, filt_smooth, filt_counter, btn_steer = 10, touch_steer = 10, touch_curve, auto_center;
 void car_set_button_steer(int v) { btn_steer = v < 1 ? 1 : v > 10 ? 10 : v; }
+void car_set_touch_steer(int speed, int curve) {
+  touch_steer = speed < 1 ? 1 : speed > 10 ? 10 : speed;
+  touch_curve = curve < 0 ? 0 : curve > 10 ? 10 : curve;
+}
+void car_set_auto_center(int level) { auto_center = level < 0 ? 0 : level > 10 ? 10 : level; }
 void car_set_filter(int on, int smooth, int counter) {
   filt_on = on != 0;
   filt_smooth = smooth < 0 ? 0 : smooth > 20 ? 20 : smooth;
@@ -3500,16 +3542,33 @@ void car_update(car_state *c, const car_input *in) {
     /* the buttons (keys, the D-pad): the push builds up at BUTTON STEERING SPEED (1..10: turn in at 0.6 x it, centre at 1.6 x it, in lock-widths a
      * second; 10 is straight to full lock as before), before the filter or the direct rate; an analog input goes through as it is */
     float *held = &P.steer_held;
-    if (in->analog || btn_steer >= 10) {
+    const int speed = in->touch && !in->analog ? touch_steer : btn_steer; /* (the touch keys: TOUCH CONTROLS' SENSITIVITY) */
+    if (in->analog || speed >= 10) {
       *held = target;
     } else {
-      float rate = fabsf(target) > fabsf(*held) && target * (*held) >= 0 ? 0.6f * (float)btn_steer : 1.6f * (float)btn_steer;
+      float rate = fabsf(target) > fabsf(*held) && target * (*held) >= 0 ? 0.6f * (float)speed : 1.6f * (float)speed;
       float ds = target - *held;
       if (ds > rate / 60.0f) ds = rate / 60.0f;
       if (ds < -rate / 60.0f) ds = -rate / 60.0f;
       *held += ds;
     }
     target = *held;
+    if (in->touch && !in->analog && touch_curve > 0) { /* TOUCH CONTROLS' CURVE: the push builds up slowly at first, then quicker (held^(1 + curve/5)) */
+      const float e = 1.0f + 0.2f * (float)touch_curve, a = powf(fabsf(*held), e);
+      target = *held < 0 ? -a : a;
+    }
+  }
+  if (auto_center > 0 && !in->direct && !P.ai_on) { /* (not a CPU's car: it steers for itself) */
+    /* STEERING AUTO-CENTER (the controls' layer, before the filter; the sim untouched): a real car's front wheels turn themselves into a slide (the caster's
+     * aligning torque) when the driver lets go, and that catches it. While the steering is let go (fading out as it is pushed past a quarter), a
+     * counter-steer by the body's slip angle, AUTO-CENTER / 3 of a lock per radian at 1 up to 3.5 at 10; none under 20 km/h or 1 degree of slip */
+    const float hands = fabsf(target), w = hands >= 0.25f ? 0.0f : 1.0f - hands / 0.25f, slip = c->phys.slip_body;
+    if (w > 0.0f && fabsf(c->phys.fwd) > 5.5f && fabsf(slip) > 0.017f) {
+      float cs = slip * 0.35f * (float)auto_center;
+      cs = cs < -1.0f ? -1.0f : cs > 1.0f ? 1.0f : cs;
+      target += w * cs;
+      target = target < -1.0f ? -1.0f : target > 1.0f ? 1.0f : target;
+    }
   }
   if (filt_on && !in->direct) {
     /* filtered: first the counter-steer mapping (while the car slides, a push towards the way it is going is bent towards its cube); then a first-order
@@ -3560,7 +3619,7 @@ void car_update(car_state *c, const car_input *in) {
   if (AUTOP) { /* (held at the speed it had: the gas follows the shortfall and moves at a limited rate, so it never snaps on and off (the exhaust and turbo sounds) */
     const float want = fminf(1.0f, fmaxf(0.0f, (AUTOP_V - c->speed) * 0.3f));
     autop_gas += fminf(0.025f, fmaxf(-0.05f, want - autop_gas));
-    WF(P.gin + 4, autop_gas), WF(P.gin + 8, 0.0f);
+    WF(P.gin + 4, autop_gas), WF(P.gin + 8, AUTOP == 1 && c->speed > AUTOP_V + 2.0f ? 0.4f : 0.0f); /* (a paused versus: slowed to 120) */
   }
   else if (lab_test_on && car_sim_active() == 0 && (lab_test_gas || lab_test_steer != 0.0f)) {
     WF(P.gin, -lab_test_steer);
@@ -3610,6 +3669,7 @@ void car_update(car_state *c, const car_input *in) {
   /* the arcade frame: the traffic's AI and life, the car, what everything hit, the
    * checkpoints and the time, the sounds' cues */
   call(f_8983f64, 1, P.gin_ptr);
+  if (car_sim_active() == 0) ps_drive(); /* (the play style's loggers, after the frame: its contact records are this frame's; the player's car only) */
   /* Experimental Lab: smooth rigid-body linear momentum modifiers (P.m + 0xab0, inv_mass at +0x68).
    * P.m + 0xab0 * inv_mass is world velocity in mm/s (verified: 1000x c->speed in m/s).
    * Operating on linear momentum instead of display position avoids all collision/integrator jerking! */

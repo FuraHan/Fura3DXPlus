@@ -13,11 +13,11 @@ All four install side by side; each app has its own save (move it with **GAMEPLA
 
 ## 1. Lite (`-DFURA_LITE`)
 
-Lite is Super3DX+ `v1.3.2` built from this repository with `-DFURA_LITE`. It has this fork's platforms, graphics backends, stability fixes and network fixes, and none of its new modes.
+Lite is Super3DX+ `v1.3.3` built from this repository with `-DFURA_LITE`. It is not the Lite app for old Android phones that Super3DX+ 1.3.3 added; that one is not included, use Mini or Micro. It has this fork's platforms, graphics backends, stability fixes and network fixes, and none of its new modes.
 
 | In Lite | Full only |
 |---|---|
-| Everything in Super3DX+ `v1.3.2`: story, Time Attack, 10 outrun, LAN and online versus, Free Drive, Gemballa, neon glow and the rest | Experimental Lab (`MENU_LAB`, `lab_cfg`) |
+| Everything in Super3DX+ `v1.3.3`: story, Time Attack, 10 outrun, LAN and online versus, Free Drive, Gemballa, neon glow and the rest | Experimental Lab (`MENU_LAB`, `lab_cfg`) |
 | Nintendo Switch 1: `deko3d` (`dkgl`) with its memory allocator, `clkrst` clock boost, HD Rumble, `PAIR CONTROLLERS`, safe `.tmp` saves | Open Free Roam and custom `.F3DLC` maps (`MENU_FREEROAM`, `src/collide.c`, `car_cmap_*`) |
 | Android `arm64-v8a`: Vulkan (`vkgl.c`, with the fix for flashing reflections), GLES3, AAudio, the system's keyboard, APKs with `--embed` or `--no-embed`. Touch controls are upstream's | DLC packs and custom music (`MENU_DLC`, `src/dlc.c`, `CUSTOM MUSIC`) |
 | Network: hosting over ZeroTier on Switch (`zerotier-nx`, `ztnx:ctl`), `lan_peers.txt`, the fix for the `yt::CBranch` deadlock, `vs_server.py` clock sync, typing and `Ctrl+V` in the address field on PC | Split-screen for 2 to 4 players, tabletop mode, CPU drivers (`MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `VS_AI`, `src/ai.c`) |

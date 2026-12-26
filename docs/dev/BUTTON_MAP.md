@@ -22,7 +22,8 @@ already has one):
 
 | Screen | VIEW (Tab / C / Y / `-`) | Other own keys |
 |---|---|---|
-| `MENU_COURSE` (time attack course select) | highlights `TRAFFIC` | pills: `TRAFFIC`, `DLC COURSES` (Full) |
+| `MENU_COURSE` (time attack course select) | highlights `TRAFFIC` | pills: `RANKING` (DOWN lights it), `TRAFFIC`, `DLC COURSES` (Full, UP). Holding the chosen card opens the ranking |
+| `MENU_RANKVIEW` (time attack ranking) | the next course | LEFT / RIGHT: the course; BACK: the course select |
 | `MENU_GAME` | highlights `FREE DRIVE` | pills: `FREE DRIVE`, `OPEN ROAM` (Full) |
 | `MENU_VS_AREA` in FREE DRIVE / OPEN ROAM | Open Roam: highlights `TRAFFIC` | pills: `TRAFFIC` (Open Roam), `DLC MAPS` (Full) |
 | `MENU_FREEROAM` (DLC maps / courses) | highlights `TIME` | pills: `SPAWN` (maps) or `TRAFFIC` (Tier A), `TIME`, `STOCK MAPS` |

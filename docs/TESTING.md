@@ -37,6 +37,10 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_STORY_STREAK=<n>` | the story win streak shown with a won (cleared) episode: 2 to 99999 shows the result's "N WINS" |
 | `MT3DX_OWNSEL=<n>` | the card in hand is this garage car when a race starts with none (the mileage counts for it) |
 | `MT3DX_VSPAUSE=<n>` | a versus race is paused at its frame n and left after 10 s (the pilot drives the car meanwhile: the log's `versus: paused, the pilot drives...` and `the pause is left` lines) |
+| `MT3DX_AUTOPILOT=<from> <to>`, `MT3DX_SPEEDLOG=1` | the pilot drives the car between those seconds of the race (`1`: all the time); the log gets the speed each second |
+| `MT3DX_AUTOCENTER=<n>` | `STEERING AUTO-CENTER` at n (0..10) for this run |
+| `MT3DX_CRASHTEST=<s>`, `MT3DX_NO_CRASHLOG=1` | (PC) crash after s seconds, to see the report at the log's end; no report |
+| `MT3DX_NO_MODS=1`, `MT3DX_MAKE_MODS=1` | ignore the `mods` folder; make it in the game folder, as Android and Switch do |
 | `MT3DX_RANK_TEST=<ms>` | a run of this time on course 0 is added as the player's own through the code a finished run takes (docs/RECORDS.md): it shows in the ranking and in `records/my-times.rec`; `MT3DX_RANK_TEST_CAR=<text>` makes it the first car whose name has the text (the Supra by default) |
 | `MT3DX_RANK_DEMO=<n>` | the attract mode's ranking opens on round n's course (`ORDER_TO_COURSE`'s place; 8 Nagoya, 9 Osaka); the log names its id, slot and rows. With `MT3DX_SCRIPT='3:@OK'` the boot skips to the title, the ranking follows |
 | `MT3DX_TA_START=<area>,<mm>` | the time attack starts at that area and distance, its goal 2 km on: where a road runs, how long an area is (the log names it) |
@@ -348,6 +352,25 @@ LOCAL MULTI, `PLAYERS: 4P`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`, 10 km.
 | SP6 | All | Watch to the end | It goes on until the last car is in, then asks for RESTART, NEW RACE or EXIT |
 | SP7 | All | NPC Versus with 3 rivals: pause, FREE CAM, scene running, change the car, EXIT, CONTINUE | The rivals can be followed; afterwards you drive your own car with your own camera and sound |
 | SP8 | All | Time attack: pause, FREE CAM | As before: no `CAR` pill, D-pad left / right rolls |
+
+### Super3DX+ 1.3.3 (`v1.5.1`)
+
+Seen on Linux by script: UP1, UP3, UP4 (the page), UP7 (60 s, two games on one PC), UP10, UP12. The rest is not tested.
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| UP1 | All, pad | Time attack's course select: DOWN, OK; LEFT and RIGHT; BACK | `RANKING` lights, then the ranking of that course opens; the course changes; BACK returns to the cards |
+| UP2 | **HW** Touch | Tap `RANKING`; BACK; then hold the chosen card for half a second; then swipe the cards | Both open the ranking; a swipe never does |
+| UP3 | All | Story: choose a rival | The time and music select opens with the chapter's own choice; another choice is used in the race |
+| UP4 | **HW** Touch | `TOUCH CONTROLS`: `SENSITIVITY` 3, then `CURVE` 10, then `AUTO-CENTER` 10; drive with the steering buttons | The buttons turn slower; the turn starts gently; the car straightens itself when you let go in a slide |
+| UP5 | All, pad | Key bindings, AXES list: `STEERING AUTO-CENTER` 10; Local Multi with two people | It works for both players; a CPU drives as before; with a wheel it does nothing |
+| UP6 | All | Two versus races (LAN) with many wall and car contacts, a car over 5000 km | The aura turns from green to blue, purple or red; NPC Versus never changes it |
+| UP7 | Two machines | LAN versus at full speed: pause for 10 s, continue | The car slows gently to 120 km/h, and nobody shoots past |
+| UP8 | Two machines | Lobby: `CHANGE CAR`, the new car tile, register one | Back in the lobby with it, NOT READY |
+| UP9 | All | `DISPLAY`: `REFUSING CHALLENGERS` off; a time attack and a story race | No sign |
+| UP10 | All | `VOLUME > MUSIC`: `MENU MUSIC VOLUME` OFF; a race; the music select | The menus are silent, the race and the previews are not |
+| UP11 | All | A time attack of more than 10 minutes | The time is in the ranking |
+| UP12 | **HW** Switch, Android; PC | Start once, put a PNG of 816 x 256 in `mods/nameplate`, start again and race | The folder was made by the game (on PC by the package); the picture is the plate at the bottom right |
 
 ### Menus: scrolling, highlight first, bigger rows (after `v1.5.0`)
 

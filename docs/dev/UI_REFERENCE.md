@@ -218,6 +218,7 @@ BACK returns to the screen that opened this one, with the disc or row it was ope
 | NPC Versus | Local Multi |
 | Local modes, 1P's maker select | The setup page. On a CPU's maker select: the car chosen before it |
 | Local modes, course cards | A vote is taken back first. Then the cars: the last CPU's if you choose them, otherwise every player's. The setup page if there is no car to choose. Only 1P's BACK leaves the page |
+| Time attack ranking | The course select |
 | Free Drive, Open Roam | The game mode select, on the disc that was selected; the Lab, if the Lab opened it |
 | DLC maps, DLC courses, and a race started there | The area or course select. The race returns to the DLC list |
 | A race of Local Multi or NPC Versus | Its setup page |

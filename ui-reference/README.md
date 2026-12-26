@@ -56,7 +56,7 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 | `24_story_rival.png` | `MENU_ST_RIVAL` (15) | Story episode cards + 3D miniature map |
 | `25_ten_course.png` | `MENU_TEN_COURSE` (18) | 10 Outrun course card strip |
 | `26_ten_level.png` | `MENU_TEN_LEVEL` (19) | 10 Outrun level boxes, medals & faces |
-| `27_ta_course.png` | `MENU_COURSE` (12) | Time Attack course strip + map + traffic toggle |
+| `27_ta_course.png` | `MENU_COURSE` (12) | Time Attack course strip + map + traffic toggle (taken before the `RANKING` pill was added) |
 | `28_day_bgm_select.png` | `MENU_BGM` (13) | Time zone (Day/Night) spin box + BGM list |
 | `29_pre_race_title.png` | `MENU_PRE` (16) | Race title page + NOW LOADING |
 | `60_open_roam_area.png` | `MENU_VS_AREA` (38, Open Roam) | Area card strip, `DLC MAPS` pill highlighted |

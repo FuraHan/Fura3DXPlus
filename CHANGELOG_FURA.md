@@ -24,6 +24,18 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **The start rolls:** once the area is decided, the names of its starts flick past and stop on the one you race from.
 - **Fixed:** in NPC Versus' full-screen menus taps did nothing, so the course could not be chosen by touch or mouse.
 
+### From Super3DX+ v1.3.3
+Everything in its change log ([`CHANGELOG.md`](CHANGELOG.md)) except its Lite app for Android. The main points:
+- **Time attack rankings:** a `RANKING` pill on the course select, for pad, touch and mouse. Holding the chosen course card opens it too.
+- **Story:** choose the time of day and the music of a chapter.
+- **Steering:** `STEERING AUTO-CENTER`, and `SENSITIVITY` and `CURVE` for the touch steering buttons. They count for every player in split-screen.
+- **Aura:** its colour follows how you drive in LAN and online versus.
+- **Versus:** register a new car from the lobby. The pause menu's autopilot drives at 120 km/h at most.
+- **Your own name plate:** a picture in `mods/nameplate`, also on Switch and Android.
+- **More:** `MENU MUSIC VOLUME`, `REFUSING CHALLENGERS`, time attack runs over 10 minutes are kept, crash reports in the log (PC).
+
+Different here: `FREE DRIVE` keeps its pill, and Super3DX+'s Lite app is left out. This fork's Lite is another edition ([`EDITIONS.md`](docs/features/EDITIONS.md)); for old phones there are Mini and Micro.
+
 ### PlayStation 3, PSP and web have their own repositories
 - [Fura3DXPlus-PS3](https://github.com/FuraHan/Fura3DXPlus-PS3), [Fura3DXPlus-PSP](https://github.com/FuraHan/Fura3DXPlus-PSP) and [Fura3DXPlus-Web](https://github.com/FuraHan/Fura3DXPlus-Web), with their source, guides and tests. Clone one into the root of this repository to build it.
 - The Setup GUI and `setup.py` no longer build PS3 and PSP. Mini and Micro are for Android.

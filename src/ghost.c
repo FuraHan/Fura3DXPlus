@@ -21,6 +21,7 @@
 #include "http.h"
 #include "namedb.h"
 #include "dressdb.h"
+#include "runtail.h"
 
 /* ---- the arcade's rules ---- */
 
@@ -616,6 +617,12 @@ static void q_challenge(ghost_query *q) {
 }
 
 static int review_run(const ghost *g);
+int car_run_ok(const unsigned char *run, size_t len); /* (car.c) */
+/* a run of this machine's (or one under review, as a server keeps it) as a server gives its runs out: with the stretch past the goal (src/runtail.h) */
+static void tail_add(const ghost *g) {
+  unsigned char *t = car_run_ok(S.run, S.run_len) ? run_tail(S.run, S.run_len, g->ramp, g->route) : NULL;
+  if (t) free(S.run), S.run = t, S.run_len += 48 * RUN_TAIL;
+}
 static void q_run(ghost_query *q) {
   int k = find_ghost(q->who.id, q->who.area);
   free(S.run), S.run = NULL, S.run_len = 0;
@@ -642,6 +649,7 @@ static void q_run(ghost_query *q) {
   free(z);
   if (f) fclose(f);
   if (S.run) S.run_len = len;
+  if (S.run && g->source == GHOST_LOCAL) tail_add(g);
   q->run = S.run, q->run_len = S.run_len;
 }
 
@@ -1234,6 +1242,7 @@ static int review_run(const ghost *g) {
     return 0;
   }
   S.run_len = n;
+  tail_add(g);
   return 1;
 }
 

@@ -1114,9 +1114,9 @@ static int track_open(int city, int zone) {
  * clV386CardData::getTimeAttack) and RECORD TIME (the machine's course record,
  * clTimeAttackRankingDataManager::getCourseRecord, 0 while no run has set one). On the iPad
  * the player is the machine's only one, so both are that best, 0 (dashes) until the course's
- * first goal. The attract loop's ranking still shows its fresh top ten at 9'59"999 (menu.c),
- * which a run places behind when it is slower. ---- */
-#define RANKING_TOP_MS 599999
+ * first goal. The attract loop's ranking fills the places no run has with its fresh ten at
+ * 9'59"999 (menu.c). ---- */
+#define RANKING_MAX_MS 3599999 /* (59'59"999: what the records files and the server keep) */
 
 /* ---- The records files (the player's bests of a save, the machine ranking's runs) are kept in save_dir/records/, not as lines of text a text editor can change: each is packed
  * (zlib), then run through a stream that depends on a number of its own, with its length and a check of its contents in front. A file that has been changed, by hand or by a
@@ -1626,8 +1626,8 @@ static void records_goal(int course, const car_race *race, menu_result *res, int
     res->section[i] = (i + 1 < race->sections ? race->split[i + 1] : race->total) - race->split[i];
   res->total = race->total;
   res->top_speed = (int)G.top_kmh;
-  /* its place: behind the player's best if that is faster, behind the default ten past 9'59"999 */
-  res->rank = 1 + (slot >= 0 ? faster : best && best < ms) + (ms > RANKING_TOP_MS ? 10 : 0);
+  /* its place: behind the player's best if that is faster (the kept runs of any time, the long Tokyo and Kanagawa ones past 9'59"999 too) */
+  res->rank = 1 + (slot >= 0 ? faster : best && best < ms);
   if (!keep) {
     res->new_course = res->new_car = res->new_personal = 0;
     res->course_record = top ? ((float)top + 0.5f) * 0.001f : 0.0f;
@@ -1646,7 +1646,7 @@ static void records_goal(int course, const car_race *race, menu_result *res, int
   }
   if (res->new_personal || res->new_car) records_save();
   /* the run into the machine's ranking (any run, not only a best: the ranking is of every run, up to the 30 fastest) */
-  if (slot >= 0 && ms <= RANKING_TOP_MS) {
+  if (slot >= 0 && ms <= RANKING_MAX_MS) {
     menu_rank_row row = { ms, { 0 }, (signed char)G.menu.maker, (signed char)G.menu.car, 0, 2 };
     int power, handling;
     menu_tune(&G.menu, &power, &handling);
@@ -2083,6 +2083,16 @@ static int options_load(void) {
     G.menu.vw.set = 1, G.menu.vw.mode = vw[0], G.menu.vw.spin = vw[1], G.menu.vw.bg = vw[2], G.menu.vw.fov = vw[3], G.menu.vw.light = vw[4], G.menu.vw.info = vw[5];
   int sl = 0; /* (STORY DIALOGUE, after it: ON unless the file says otherwise; after the car viewer's line, which a file may not have) */
   if (n >= 3 && fscanf(f, " storylines %d", &sl) == 1) G.menu.story_lines = sl >= 0 && sl < MENU_STORY_LINES ? sl : 0;
+  int mv = 10; /* (MENU MUSIC VOLUME, after it: full unless the file says otherwise) */
+  if (n >= 3 && fscanf(f, " menuvol %d", &mv) == 1) G.menu.menu_vol = mv >= 0 && mv <= 10 ? mv : 10;
+  int rfs = 1; /* (REFUSING CHALLENGERS, after it: shown unless the file says otherwise) */
+  if (n >= 3 && fscanf(f, " refusing %d", &rfs) == 1) G.menu.refuse_on = rfs != 0;
+  int tsp = G.menu.btn_steer, tcv = 0, ac = 0; /* (the touch keys' SENSITIVITY and CURVE, AUTO-CENTER, after it: a file without them, the touch keys as BUTTON STEERING SPEED had them) */
+  if (n >= 3 && fscanf(f, " touchsteer %d %d autocenter %d", &tsp, &tcv, &ac) == 3) {}
+  G.menu.touch_speed = tsp < 1 ? 1 : tsp > 10 ? 10 : tsp;
+  G.menu.touch_curve = tcv < 0 ? 0 : tcv > 10 ? 10 : tcv;
+  G.menu.auto_center = ac < 0 ? 0 : ac > 10 ? 10 : ac;
+  hud_set_refusing(G.menu.refuse_on);
 #ifdef FURA_LITE
   G.menu.default_cam = 0;
   G.menu.chase_feel = 1;
@@ -2112,8 +2122,8 @@ static int options_load(void) {
 }
 
 static void options_save(void) {
-  static int last[137] = { -1 };
-  int now[137] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[142] = { -1 };
+  int now[142] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -2163,6 +2173,10 @@ static void options_save(void) {
   now[129] = G.menu.vw.set, now[130] = G.menu.vw.mode, now[131] = G.menu.vw.stopped ? G.menu.vw.spin_keep : G.menu.vw.spin, now[132] = G.menu.vw.bg, now[133] = G.menu.vw.fov, now[134] = G.menu.vw.light,
   now[135] = G.menu.vw.info;
   now[136] = G.menu.story_lines;
+  now[137] = G.menu.menu_vol;
+  now[138] = G.menu.refuse_on;
+  now[139] = G.menu.touch_speed, now[140] = G.menu.touch_curve, now[141] = G.menu.auto_center;
+  hud_set_refusing(G.menu.refuse_on); /* (the HUD's copy, as it changes) */
   static int host_was[3] = { -1, -1, -1 }; /* (HOST PORT and SCREEN RESOLUTION: not in now[], full) */
   const int host_now = host_was[0] != G.menu.host_fixed || host_was[1] != G.menu.host_room || host_was[2] != G.menu.out_scale;
   host_was[0] = G.menu.host_fixed, host_was[1] = G.menu.host_room, host_was[2] = G.menu.out_scale;
@@ -2244,6 +2258,9 @@ static void options_save(void) {
   fprintf(f, "hdwheels %d\n", now[128]);
   if (now[129]) fprintf(f, "carviewer %d %d %d %d %d %d\n", now[130], now[131], now[132], now[133], now[134], now[135]); /* (EXTRAS' CAR VIEWER, once it has been opened) */
   fprintf(f, "storylines %d\n", now[136]);
+  fprintf(f, "menuvol %d\n", now[137]);
+  fprintf(f, "refusing %d\n", now[138]);
+  fprintf(f, "touchsteer %d %d autocenter %d\n", now[139], now[140], now[141]);
   fclose(f);
   memcpy(last, now, sizeof last);
   G.options_global = 1;
@@ -2399,6 +2416,12 @@ static void garage_load(void) {
       if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a < 16) G.menu.st_bonus_car[mk][sl] = (unsigned char)a;
+      continue;
+    }
+    if (sscanf(line, "caura %d %d %199[^\n]", &a, &b, label) == 3) { /* (the aura's bytes, issue 180: a car without the line keeps a new card's 3, 3) */
+      if (garage_unknown(line, label)) continue;
+      int mk, c, sl;
+      if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a <= 6 && b >= 0 && b <= 6) G.menu.cool_wild_car[mk][sl] = (signed char)a, G.menu.smooth_rough_car[mk][sl] = (signed char)b;
       continue;
     }
     if (sscanf(line, "cstar %d %d %199[^\n]", &a, &b, label) == 3) {
@@ -2637,6 +2660,8 @@ static void garage_save(void) {
     fprintf(f, "cclass %d %s\n", G.menu.class_car[mk][sl], label);
     /* the versus stars and count (the card's +0x180, +0x17c) */
     fprintf(f, "cstar %d %d %s\n", G.menu.vs_stars_car[mk][sl], G.menu.vs_count_car[mk][sl], label);
+    /* the aura's bytes (the card's +0x184 cool_wild, +0x185 smooth_rough), only once a versus moved them */
+    if (G.menu.cool_wild_car[mk][sl] != 3 || G.menu.smooth_rough_car[mk][sl] != 3) fprintf(f, "caura %d %d %s\n", G.menu.cool_wild_car[mk][sl], G.menu.smooth_rough_car[mk][sl], label);
     /* the story bonuses' flags (the card's +0x279, +0x186, +0x278, +0x187) */
     fprintf(f, "cbonus %d %s\n", G.menu.st_bonus_car[mk][sl], label);
     /* the card check's meter (+0x26c) and BGM sound source (plus stable pack ID for custom/DLC BGM) */
@@ -4096,7 +4121,11 @@ void app_volume_now(void) {
   snd_set_tires((float)G.menu.vol[7] * 0.2f); /* (its TIRES row: 5 = the arcade's level) */
 }
 
-float app_bgm_level(void) { return (G.in_menu ? 1.0f : menu_bgm_level(&G.menu)) * master_level() * (float)G.menu.vol[2] * 0.1f; }
+float app_bgm_level(void) {
+  /* (the menus' own music at MENU MUSIC VOLUME, issue 175: not a race song MUSIC TEST or the BGM select plays) */
+  const float menu = G.in_menu && menu_bgm_is_menus(&G.menu) ? (float)G.menu.menu_vol * 0.1f : 1.0f;
+  return (G.in_menu ? menu : menu_bgm_level(&G.menu)) * master_level() * (float)G.menu.vol[2] * 0.1f;
+}
 
 /* the menus' songs (entry to select, the BGM select, MUSIC TEST) come up in half the time of a race's */
 float app_bgm_fade(void) { return G.in_menu ? 0.15f : 0.3f; }
@@ -8081,8 +8110,14 @@ static void menu_frame(float dt, double frame_start) {
     else if (G.menu.screen == MENU_PRE && r >= 0 && RIVALDB[r].series >= 0 && RIVALDB[r].series < STORYCITY_N)
       city = STORYCITY[RIVALDB[r].series];
     /* and its time zone: each story select has its own (STORYNIGHT: chapter 101 morning, 102 night, 103 and 104 morning, 105 night ...), not the last one chosen */
-    if (G.menu.screen == MENU_PRE && G.menu.ending != 2 && r >= 0 && RIVALDB[r].select >= 0 && RIVALDB[r].select < 112 && G.menu.zones > 1)
-      G.menu.zone = STORYNIGHT[RIVALDB[r].select];
+    if (G.menu.screen == MENU_PRE && G.menu.ending != 2 && r >= 0 && RIVALDB[r].select >= 0 && RIVALDB[r].select < 112 && G.menu.zones > 1 && !G.menu.story_day)
+      G.menu.zone = STORYNIGHT[RIVALDB[r].select]; /* (unless the time zone select chose one: story_day) */
+    if (G.menu.screen == MENU_BGM && G.menu.story_pick >= 0) /* (the time zone select's map: the chapter's city) */
+      for (int i = 0; i < RIVALDB_N; ++i)
+        if (RIVALDB[i].select == G.menu.story_pick && RIVALDB[i].race == 0 && RIVALDB[i].slot == 0) {
+          if (RIVALDB[i].series >= 0 && RIVALDB[i].series < STORYCITY_N) city = STORYCITY[RIVALDB[i].series];
+          break;
+        }
   } else if (G.menu.game == MENU_GAME_TEN) {
     if (G.menu.screen == MENU_PRE) city = TEN_CITY[menu_ten_course(&G.menu)];
   } else if (G.menu.game == MENU_GAME_GHOST) {
@@ -9567,6 +9602,17 @@ static void local_enter_tune(void) {
   }
 }
 
+/* the steering's options, for the race's one car or each seat's */
+static void steer_options(void) {
+  car_set_filter(G.menu.filter_on, G.menu.filter_smooth, G.menu.filter_counter);
+  car_set_button_steer(G.menu.btn_steer);
+  car_set_touch_steer(G.menu.touch_speed, G.menu.touch_curve);
+  { /* STEERING AUTO-CENTER: none while the steering is bound to a wheel (the joystick layer's axes) */
+    const bind_axis *sa = bind_axis_get(BA_STEER);
+    car_set_auto_center(sa && sa->axis >= AXIS_W0 ? 0 : getenv("MT3DX_AUTOCENTER") ? atoi(getenv("MT3DX_AUTOCENTER")) : G.menu.auto_center); /* (test: MT3DX_AUTOCENTER=n) */
+  }
+}
+
 static void local_race_start(void) {
   load_pause();
   int city = car_course_city(G.local_course);
@@ -10331,8 +10377,7 @@ static void local_race_frame(float dt) {
       }
       if (p == 0) in0 = in;
       G.local_last_in[p] = in;
-      car_set_filter(G.menu.filter_on, G.menu.filter_smooth, G.menu.filter_counter);
-      car_set_button_steer(G.menu.btn_steer);
+      steer_options();
       car_shake(G.menu.cam_shake);
       car_autopilot(p == 0 && freecam_auto() == FC_AUTO_PILOT);
       car_update(&G.local_car[p], &in);
@@ -11262,8 +11307,7 @@ static void app_frame_body(float dt) {
   if (getenv("MT3DX_TUNE")) G.hud.tune_open = 1; /* tests: the steering filter's panel open */
   if (getenv("MT3DX_READOUT")) G.hud.readout = 1; /* (tests: the input readout on) */
   G.hud.filt_on = G.menu.filter_on, G.hud.filt_smooth = G.menu.filter_smooth, G.hud.filt_counter = G.menu.filter_counter;
-  car_set_filter(G.menu.filter_on, G.menu.filter_smooth, G.menu.filter_counter);
-  car_set_button_steer(G.menu.btn_steer);
+  steer_options();
   /* The keys and pad axes as they really are, every race frame. The pause lets go of them (hud_init) and presses made while the race
    * was not taking input (the pause, a beaten 10-in-a-row rival's still) are dropped, and no event comes for a pedal that is still
    * down: the gas had to be lifted and pressed again. */
@@ -11275,6 +11319,16 @@ static void app_frame_body(float dt) {
     ++tick;
     G.hud.kb &= ~(HUD_KB_LEFT | HUD_KB_RIGHT);
     G.hud.kb |= HUD_KB_ACCEL | ((tick / 120) % 2 ? HUD_KB_LEFT : HUD_KB_RIGHT);
+  }
+  { /* test: MT3DX_RELEASE_TEST=f holds the gas, then from race frame f steers right for 50 frames and lets go for 190, over and over (STEERING AUTO-CENTER's
+     * settling, with MT3DX_PHYSLOG) */
+    static int rt = -2;
+    if (rt == -2) rt = getenv("MT3DX_RELEASE_TEST") ? atoi(getenv("MT3DX_RELEASE_TEST")) : -1;
+    if (rt >= 0 && app_racing() && G.car.race.countdown <= 0.0f) {
+      G.hud.kb |= HUD_KB_ACCEL;
+      const int q = G.race_frames - rt;
+      if (q >= 0 && q % 240 < 50) G.hud.kb |= HUD_KB_RIGHT;
+    }
   }
   memcpy(G.hud.ax_raw, G.menu.axis_raw, sizeof G.hud.ax_raw);
   G.hud.ax_steer = bind_axis_value(BA_STEER, G.hud.ax_raw); /* the pad's axes, through their bindings */
@@ -11461,7 +11515,17 @@ static void app_frame_body(float dt) {
       car_set_ai_pilot(0);
       static int autop_test = -1; /* (test: MT3DX_AUTOPILOT=1 it drives every race, for screenshots along a course) */
       if (autop_test < 0) autop_test = getenv("MT3DX_AUTOPILOT") && atoi(getenv("MT3DX_AUTOPILOT")) != 0;
-      car_autopilot((G.paused && G.vs_race) || freecam_auto() == FC_AUTO_PILOT || (autop_test && G.race_frames > 0)); /* (a versus runs on under its pause menu: the pilot drives it; so does the Free Cam's AUTO: PILOT) */
+      /* (test: MT3DX_AUTOPILOT="<from> <to>" in seconds of the race: the pilot only then, as a paused versus, issue 178) */
+      static float ap_from = -2, ap_to;
+      if (ap_from == -2) {
+        const char *e = getenv("MT3DX_AUTOPILOT");
+        if (!e || sscanf(e, "%f %f", &ap_from, &ap_to) != 2) ap_from = -1;
+      }
+      const float rs = (float)G.race_frames / 60.0f;
+      const int win = ap_from >= 0 ? rs >= ap_from && rs < ap_to : autop_test && G.race_frames > 0;
+      car_autopilot(freecam_auto() == FC_AUTO_PILOT ? 2 : (G.paused && G.vs_race) || win); /* (a versus runs on under its pause menu: the pilot drives it; so does the Free Cam's AUTO: PILOT) */
+      if (getenv("MT3DX_SPEEDLOG") && G.race_frames > 0 && G.race_frames % 60 == 0 && i == 0)
+        fprintf(stderr, "speedlog: %.0f s %.1f km/h\n", (double)rs, (double)(G.car.speed * 3.6f));
       car_update(&G.car, &in);
     }
     pend_up = pend_down = pend_gear = 0;
@@ -11649,6 +11713,7 @@ static void app_frame_body(float dt) {
       menu_finish_vs(&G.menu, place, G.vs_race + 1, !goal && !G.vs_forfeit);
       if (place == 1) G.menu.vs_wins_car[G.menu.maker][menu_slot(&G.menu)]++;
       int stars = menu_vs_stars(&G.menu, place, G.vs_race + 1);
+      { int cw, sr; car_play_style(&cw, &sr); menu_vs_style(&G.menu, cw, sr); } /* (the card's play style: its aura's colour, issue 180) */
       fprintf(stderr, "versus: stars %d -> %d (%+d)\n", G.menu.star_from, G.menu.star_from + stars, stars);
       title_race_over(TITLE_VS, place == 1, race, G.race_course, 0);
       garage_save();

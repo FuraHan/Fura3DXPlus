@@ -16,6 +16,7 @@ typedef struct {
   int gear;       /* an H shifter's position pressed (1..6, 0 none): the lever goes there at once, before any shift up or down */
   int analog;     /* steer is the iPad's tilt (the gyro's), not the buttons' */
   int direct;     /* steer is a hand on a wheel already (the touch screen's wheel): no steering filter, followed as DIRECT follows an analog input (issue 81) */
+  int touch;      /* steer is the touch screen's two keys (their own speed and curve: car_set_touch_steer) */
   int flash;      /* the headlights are off for this step of their flashing (the interrupt switch's second job, any race): CMachine +0x3b5, which the other machines see in the packet */
 } car_input;
 
@@ -285,6 +286,8 @@ enum {
 int car_course_id(int course);
 /* the course of the course select's card (its menu order), and the card course whose road a course runs (the HUD's road name) */
 int car_card_course(int card);
+void car_set_touch_steer(int speed, int curve); /* the touch keys' BUTTON STEERING SPEED (1..10) and curve (0 straight .. 10) */
+void car_set_auto_center(int level); /* STEERING AUTO-CENTER, 0 off .. 10 (0 when a wheel steers): the input's counter-steer into a slide while the steering is let go */
 int car_course_road(int course);
 /* the course's time attack slot (clEffTaCourseType, its stage - 363; src/title.h), -1 none */
 int car_course_ta_slot(int course);
@@ -406,6 +409,9 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec);
 void car_carry_gear(int on);
 /* a paused versus race: the arcade's pilot drives the car at the speed it had (on 1) until it is given back (0) */
 void car_autopilot(int on);
+/* the race's play style (issue 180, the arcade's yt::CHitLogger and CWallLogger, which phys_rc.c leaves as stubs): the card's CoolWild and SmoothRough
+ * values of this race, 6 (cool / smooth), 3 or 0 (wild / rough), clWorkSpace::getCoolWild / getSmoothRough */
+void car_play_style(int *cool_wild, int *smooth_rough);
 /* Switch between the automatic and manual gearbox on the move. */
 void car_set_manual(car_state *c, int manual);
 /* Put the car back on the road where it is, facing the course in the start's lane (the
