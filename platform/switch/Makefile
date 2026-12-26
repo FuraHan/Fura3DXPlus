@@ -87,7 +87,7 @@ ifeq ($(FURA_LITE),1)
 EXCL_CFILES	+=	ai.c dlc.c track.c collide.c cmapphys.c freecam.c capture.c replay.c
 endif
 APP_AUTHOR	:=	FuraHan
-APP_VERSION	:=	1.5.0
+APP_VERSION	:=	1.5.1
 NACPFLAGS	+=	--titleid=$(APP_TITLEID)
 
 # switch_rules' template discovers .c files only in these directories (not

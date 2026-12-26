@@ -5,7 +5,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
-## Unreleased
+## v1.5.1 (2026-12-26)
 
 ### Menus
 - **Bigger on a phone:** with the touch HUD every list has large rows and larger help text. Long lists scroll instead of being squeezed onto one page (Local Multi, Experimental Lab, options).

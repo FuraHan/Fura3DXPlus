@@ -1,6 +1,6 @@
 # Fura3DXPlus roadmap
 
-**Current release:** `v1.5.0`, in step with Super3DX+ `v1.3.2`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
+**Current release:** `v1.5.1`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
 
 ## What comes next
 
@@ -65,6 +65,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 
 - [ ] `v1.4.2`: W1-W9 in [`TESTING.md`](../TESTING.md) on Switch and Android.
 - [ ] `v1.5.0`: AI1-AI14 and SP1-SP8 in [`TESTING.md`](../TESTING.md), also on Switch and Android.
+- [ ] `v1.5.1`: UX1-UX23 and UP1-UP12 in [`TESTING.md`](../TESTING.md), on Switch and Android first.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
 
 ## Released
@@ -90,6 +91,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | `v1.4.2` | Super3DX+ 1.3.2; first fixes from real PS3 and PSP consoles; the web version, experimental. Its versus works over LAN | [Fura3DXPlus-Web](https://github.com/FuraHan/Fura3DXPlus-Web) |
 | `v1.5.0` | CPU drivers as fast as the 3DX+ ghosts, with attack, defence, styles and a level each | [`AI_NPC.md`](../features/AI_NPC.md) |
 | | Spectator mode | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6 |
+| `v1.5.1` | Super3DX+ 1.3.3. Smoother menus with larger touch rows; the course and the CPUs' cars can be chosen in Local Multi and NPC Versus. PS3, PSP and web have their own repositories | [`LOCAL_MULTIPLAYER.md`](../features/LOCAL_MULTIPLAYER.md) |
 
 ## Decisions
 

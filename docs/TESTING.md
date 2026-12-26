@@ -355,7 +355,7 @@ LOCAL MULTI, `PLAYERS: 4P`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`, 10 km.
 
 ### Super3DX+ 1.3.3 (`v1.5.1`)
 
-Seen on Linux by script: UP1, UP3, UP4 (the page), UP7 (60 s, two games on one PC), UP10, UP12. The rest is not tested.
+Seen on Linux by script: UP1, UP2 (tap and hold), UP7 (two games on one PC), the picture of UP12, and only the pages of UP3, UP4, UP5 and UP10. The rest is not tested, and nothing ran on a phone or a Switch.
 
 | # | Platform | Step | Expected |
 |---|---|---|---|
@@ -372,7 +372,7 @@ Seen on Linux by script: UP1, UP3, UP4 (the page), UP7 (60 s, two games on one P
 | UP11 | All | A time attack of more than 10 minutes | The time is in the ranking |
 | UP12 | **HW** Switch, Android; PC | Start once, put a PNG of 816 x 256 in `mods/nameplate`, start again and race | The folder was made by the game (on PC by the package); the picture is the plate at the bottom right |
 
-### Menus: scrolling, highlight first, bigger rows (after `v1.5.0`)
+### Menus: scrolling, highlight first, bigger rows (`v1.5.1`)
 
 | # | Platform | Step | Expected |
 |---|---|---|---|
