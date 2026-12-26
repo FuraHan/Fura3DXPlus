@@ -98,7 +98,7 @@ Y hide, B exit, `+` photo, `-` record, L stick fast (held), R stick reset. A spe
 ## 5. Touch and mouse
 
 Touch keys are the HUD layout (`MENU_LAYOUT`, `docs/features/`): pedals, steering, shift, camera, pause. Menu pills and keys need a
-hit box (`ch_hit`) and the same action as a key (see `AGENTS.md`). The mouse: left click is a tap; right-drag looks in the Free Cam.
+hit box (`ch_hit`) and the same action as a key. The mouse: left click is a tap; right-drag looks in the Free Cam.
 
 ## Free-ish keys (nothing uses them)
 

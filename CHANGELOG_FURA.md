@@ -213,7 +213,7 @@ Everything in [`CHANGELOG.md`](CHANGELOG.md) under 1.3.2, in Full and Lite. Vers
 - **Switch:** `build.py switch` runs `make -j<cpus>` (header-touch rebuild 28 s → 14 s).
 - **Desktop:** `build.py exe` tracks real header dependencies (`-MMD` `.d` files), so touching a header rebuilds only the files that include it.
 - **Android:** `build_apk.py` compiles one object per source in parallel and reuses unchanged ones (17 s → 7 s cold, 2 s with nothing changed).
-- Added [`docs/dev/OPTIMIZATION.md`](docs/dev/OPTIMIZATION.md) and the agent manual `CLAUDE.md`.
+- Added [`docs/dev/OPTIMIZATION.md`](docs/dev/OPTIMIZATION.md).
 
 ### Android 32-bit & Android TV
 - New **32-bit APK** (`armeabi-v7a`): `build.py android --abi armv7` builds `Fura3DXPlus-armv7.apk`, and `--abi all` builds both. It is GLES only, and its physics is built without NEON vectorization so it stays arcade-exact.

@@ -2,11 +2,11 @@
 
 **Branches:** work on `main`. A sync or a big feature gets a short-lived branch, merged into `main` (fast-forward) and deleted.
 
-**Old commits:** never `git switch` this checkout to a commit older than `868a7d8`. Those still track `HANDOVER.md` and `docs/fura/SESSION_LOG.md`, so git overwrites the local copies without asking. Use `git worktree add` or `git archive`. To move `main` forward without a switch: `git branch -f main <commit>` after `git merge-base --is-ancestor main <commit>`.
+**Old commits:** never `git switch` this checkout to `0f2accf` or older. Those still track files that are local now (agent files and notes), so git overwrites the local copies without asking. Use `git worktree add` or `git archive`. To move `main` forward without a switch: `git branch -f main <commit>` after `git merge-base --is-ancestor main <commit>`.
 
 Read this before a release bump or when splitting one file across commits.
 
-- Release bump = `chore(release): ...` plus an annotated tag `vX.Y.Z` ("Fura3DXPlus vX.Y.Z: ..."). **Never move or re-push a published tag.** When the user asks for the push: `git push origin main vX.Y.Z`, each tag by name, never `--tags` (`upstream/v*` are upstream's). Version strings to bump:
+- Release bump = `chore(release): ...` plus an annotated tag `vX.Y.Z` ("Fura3DXPlus vX.Y.Z: ..."). **Never move or re-push a published tag.** When the user asks for the push: `git push origin main vX.Y.Z`, each tag by name, never `--tags` (`upstream/v*` are upstream's). Before it, `git ls-files -ci --exclude-standard` must list no agent file. Version strings to bump:
   - `src/menu.h` `PORT_VERSION`
   - `platform/switch/Makefile` `APP_VERSION`
   - `platform/switch/build_switch.py`

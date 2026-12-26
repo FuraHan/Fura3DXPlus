@@ -94,9 +94,14 @@ ADMIN-KEY*
 # working notes, drafts and players' logs: never committed
 /work/
 
-# local agent notes (not pushed)
-/HANDOVER.md
-/docs/fura/SESSION_LOG.md
+# agent files and notes: local only, in any folder, never pushed
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+AGENT_REFERENCE.md
+HANDOVER.md
+SESSION_LOG.md
+.claude/
 
 # experiments are local only
 /experimental/

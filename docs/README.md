@@ -38,7 +38,6 @@ The PlayStation 3, PSP and browser versions have repositories of their own, guid
 | [`BUTTON_MAP.md`](dev/BUTTON_MAP.md) | Every key and button in use (menus, race, fixed, Free Cam): check it before you bind a new one |
 | [`MULTIPLATFORM_RULES.md`](dev/MULTIPLATFORM_RULES.md) | PC against handhelds and consoles: capability flags, pausing, split-screen pacing |
 | [`OPTIMIZATION.md`](dev/OPTIMIZATION.md) | Build and runtime speed: what was done, what is planned for Switch, and what was measured and did not help |
-| [`AGENT_REFERENCE.md`](dev/AGENT_REFERENCE.md) | The details behind `AGENTS.md`: repo map, output layout, setup commands, UI and Switch rules, area invariants |
 | [`RELEASE.md`](dev/RELEASE.md) | Making a release: every version string to change, tag rules, splitting one file across commits |
 | [`ROADMAP.md`](fura/ROADMAP.md) | Released versions and planned ones, with feasibility notes |
 

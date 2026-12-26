@@ -11,5 +11,3 @@ Read this before you change menus, controls, multiplayer or rendering. `src/` is
    - Step the physics with the clamped fractional accumulator in `local_race_frame()`.
    - Keep loggers made for one car out with `car_multi_sim()`.
    - Shorten the draw distance of several views on a weak GPU (`#ifdef __SWITCH__`).
-
-Back to [`AGENTS.md`](../../AGENTS.md).
