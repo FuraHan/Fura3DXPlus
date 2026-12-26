@@ -7,6 +7,7 @@
 | Version | What | Can it be done? | The hard part |
 |---|---|---|---|
 | `v1.6.0` | Big Lobby: versus for 8 to 10 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
+| After `v1.6.0` | DLC system rework | High | Stories (`v1.7.0`) and cars (`v1.8.0`) come as packs, so it goes first. Packs made so far should keep working |
 | `v1.7.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
 | `v1.8.0` | Your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
 | `v1.9.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
@@ -16,6 +17,13 @@
 
 - [ ] Take `net.h`, `vs_host.c` and `tools/vs_server.py` past `NET_PLAYERS = 4`. The arcade's link in `phys_rc.c` stays at 4 cabinets, so the other cars need their own drawing, smoothing and collisions.
 - **Idea:** spectators in the lobby, with the camera of `v1.5.0`'s spectator mode.
+
+### After `v1.6.0`: DLC system rework
+
+No version number yet, and what else changes is still to be decided. Known bugs it has to fix:
+
+- [ ] **A damaged pack loses data (`src/dlc.c`).** If one file in a `.F3DLC` is damaged, the game still lists the pack as installed, without that file, and deletes the archive. An import has to check every file (CRC), install all of the pack or nothing, and keep the archive when it fails.
+- [ ] **A damaged collision file can crash or hang the game (`src/collide.c`).** Check the table sizes and indices of a `.wcl` once, when it is loaded. Try the `.wpk` loader (`src/render.c`) with damaged files too.
 
 ### `v1.7.0`: stories and a cutscene editor
 
