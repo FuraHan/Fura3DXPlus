@@ -2983,7 +2983,7 @@ static int option_rows(menu_state *m, orow r[16]) {
   if (m->pad_pair_row) r[n++] = (orow){ "PAIR CONTROLLERS", "Open the system controller pairing and grip order screen (1P - 4P).", OK_ACT, &OPT_PAIR_ID };
 #ifndef FURA_LITE
   r[n++] = (orow){ "BACK UP SAVE", "Copy the save files to a new folder in the save folder's backups (the last 5 are kept).\nTo restore them, copy the files back by hand.", OK_ACT, &OPT_BACKUP_ID };
-  r[n++] = (orow){ "DLC MANAGER", "Enable, disable, scan or uninstall installed content packs (.F3DLC).", OK_DLC, NULL };
+  if (!main_has_extras()) r[n++] = (orow){ "DLC MANAGER", "Enable, disable, scan or uninstall installed content packs (.F3DLC).", OK_DLC, NULL }; /* (EXTRAS has it: an old data folder has no EXTRAS) */
 #endif
   r[n++] = (orow){ "DEBUG OPTIONS", "Additional readouts and information displayed in-game.", OK_SUB, NULL };
   r[n++] = (orow){ "INFORMATION", "About this port", OK_INFO, NULL };
@@ -3329,6 +3329,7 @@ typedef struct {
   void (*enter)(menu_state *m);
 } extras_item;
 static void viewer_enter(menu_state *m);
+static void dlc_enter(menu_state *m);
 static void md_enter(menu_state *m);
 static void mods_step(menu_state *m, const menu_in *in);
 static void mods_pointer(menu_state *m, void *id, int phase, float x, float y);
@@ -3340,6 +3341,7 @@ static const extras_item EXTRAS_ITEMS[] = {
   { "CAR VIEWER", "Look at the game's cars and your own up close.\nOrbit, move and zoom the camera, and change the background.", viewer_enter },
 #ifndef FURA_LITE
   { "MODS", "Your own liveries, name plates and music packs:\nmake them, bring in somebody else's, and hand yours on as .f3mod files.", md_enter },
+  { "DLC MANAGER", "Maps and courses as content packs (.F3DLC):\ninstall them, turn them on or off, or uninstall them.", dlc_enter },
 #endif
 };
 #define EXTRAS_N ((int)(sizeof EXTRAS_ITEMS / sizeof EXTRAS_ITEMS[0]))
@@ -4102,7 +4104,7 @@ static void draw_freeroam(const menu_state *m, int clock, int bars, float screen
     hud_ui_rect(120.0f * k, 130.0f * k, 400.0f * k, 110.0f * k, 0.04f, 0.04f, 0.06f, 0.88f);
     float tw = hud_ui_text_width(m->fr_kind ? "NO DLC COURSES INSTALLED" : "NO DLC MAPS INSTALLED", 2.8f);
     hud_ui_text(m->fr_kind ? "NO DLC COURSES INSTALLED" : "NO DLC MAPS INSTALLED", 320.0f * k - 0.5f * tw, 162.0f * k, 2.8f, 1.0f, 0.72f, 0.25f, 1);
-    const char *sub = "IMPORT .F3DLC PACKS IN OPTIONS -> DLC MANAGER";
+    const char *sub = main_has_extras() ? "IMPORT .F3DLC PACKS IN EXTRAS -> DLC MANAGER" : "IMPORT .F3DLC PACKS IN OPTIONS -> DLC MANAGER";
     float sw = hud_ui_text_width(sub, 1.8f);
     hud_ui_text(sub, 320.0f * k - 0.5f * sw, 200.0f * k, 1.8f, 0.85f, 0.85f, 0.85f, 1);
   } else {
@@ -4323,9 +4325,8 @@ static void option_step(menu_state *m, const menu_in *in) {
 
 static int dlc_matches_filter(const dlc_pack *pk, int filt) {
   if (!pk) return 0;
-  if (filt == 1) return pk->type == DLC_TYPE_BGM;
-  if (filt == 2) return pk->type == DLC_TYPE_MAP || pk->cap_freeroam;
-  if (filt == 3) return pk->type == DLC_TYPE_ROUTES || pk->cap_course;
+  if (filt == 1) return pk->type == DLC_TYPE_MAP || pk->cap_freeroam;
+  if (filt == 2) return pk->type == DLC_TYPE_ROUTES || pk->cap_course;
   return 1;
 }
 
@@ -4369,7 +4370,7 @@ static int optl_list_of(menu_state *m, optl_list *l) {
 
 static void dlc_step(menu_state *m, const menu_in *in) {
   if (in->tab >= 0 || in->dx) {
-    m->dlc_filter = in->tab >= 0 ? in->tab & 3 : (m->dlc_filter + (in->dx > 0 ? 1 : 3)) & 3;
+    m->dlc_filter = (in->tab >= 0 ? in->tab : m->dlc_filter + (in->dx > 0 ? 1 : 2)) % 3;
     m->dlc_row = 0;
     m->dlc_confirm = 0;
     snd_menu(SND_CURSOR);
@@ -4391,7 +4392,8 @@ static void dlc_step(menu_state *m, const menu_in *in) {
     snd_menu(SND_CANCEL);
     if (m->dlc_confirm) { m->dlc_confirm = 0; return; }
     m->dlc_status[0] = 0;
-    option_back_to(m, OK_DLC);
+    if (main_has_extras()) extras_back(m);
+    else option_back_to(m, OK_DLC);
     return;
   }
   if (in->dy) {
@@ -4424,7 +4426,8 @@ static void dlc_step(menu_state *m, const menu_in *in) {
     }
     if (in->ok) {
       const dlc_pack *pk = dlc_get(real_idx);
-      if (pk) {
+      if (pk && pk->type == DLC_TYPE_BGM) snd_menu(SND_CANCEL); /* (nothing plays it: its line says where music is now) */
+      else if (pk) {
         dlc_set_enabled(real_idx, !pk->enabled);
         m->dlc_confirm = 0;
         m->dlc_status[0] = 0;
@@ -4438,13 +4441,11 @@ static void dlc_step(menu_state *m, const menu_in *in) {
     snd_menu(SND_SELECT);
   } else if (m->dlc_row == rescan_row && in->ok) {
     dlc_scan();
-    dlc_bgm_scan();
     m->dlc_confirm = 0;
     m->dlc_row = 0;
-    snprintf(m->dlc_status, sizeof m->dlc_status, "LIVE RELOADED (%d PACK%s, %d MAP%s, %d CUSTOM BGM)",
+    snprintf(m->dlc_status, sizeof m->dlc_status, "LIVE RELOADED (%d PACK%s, %d MAP%s)",
              dlc_count(), dlc_count() == 1 ? "" : "S",
-             dlc_freeroam_map_count(), dlc_freeroam_map_count() == 1 ? "" : "S",
-             dlc_bgm_track_count(0));
+             dlc_freeroam_map_count(), dlc_freeroam_map_count() == 1 ? "" : "S");
     snd_menu(SND_SELECT);
   }
 }
@@ -4504,11 +4505,11 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
       snprintf(lbl, sizeof lbl, "[%s] %s", dlc_type_name(pk->type), pk->name);
       const float lpx = fit_px(lbl, 2.1f * z, 420.0f * k);
       hud_ui_text(lbl, 32.0f * k, y * k - 3.5f * lpx, lpx, 1, 1, 1, is_sel ? 1.0f : 0.82f);
-      const char *st = pk->enabled ? "ON" : "OFF";
-      hud_ui_rect(460.0f * k, (y - bh) * k, 74.0f * k, 2.0f * bh * k,
-                  pk->enabled ? 0.12f : 0.25f, pk->enabled ? 0.42f : 0.12f, pk->enabled ? 0.18f : 0.12f, 0.92f);
-      float tw = hud_ui_text_width(st, 2.0f * z);
-      hud_ui_text(st, 497.0f * k - 0.5f * tw, y * k - 3.5f * 2.0f * z, 2.0f * z, 1, 1, 1, 1);
+      const int old = pk->type == DLC_TYPE_BGM, on = pk->enabled && !old;
+      const char *st = old ? "NOT USED" : on ? "ON" : "OFF";
+      hud_ui_rect(460.0f * k, (y - bh) * k, 74.0f * k, 2.0f * bh * k, on ? 0.12f : 0.25f, on ? 0.42f : 0.12f, on ? 0.18f : 0.12f, 0.92f);
+      const float spx = fit_px(st, 2.0f * z, 70.0f * k), tw = hud_ui_text_width(st, spx);
+      hud_ui_text(st, 497.0f * k - 0.5f * tw, y * k - 3.5f * spx, spx, 1, 1, 1, 1);
       int armed = (m->dlc_confirm == idx + 1);
       const char *dl = armed ? "DEL?" : "DEL";
       hud_ui_rect(542.0f * k, (y - bh) * k, 68.0f * k, 2.0f * bh * k,
@@ -4541,7 +4542,8 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   } else if (sel < cnt) {
     const dlc_pack *pk = dlc_get(fidx[sel]);
     char meta[180];
-    snprintf(meta, sizeof meta, "V%s BY %s  |  %s%sOK: ON / OFF  |  VIEW: UNINSTALL",
+    if (pk->type == DLC_TYPE_BGM) snprintf(meta, sizeof meta, "MUSIC PACKS ARE IN EXTRAS -> MODS -> MUSIC NOW: THIS ONE NO LONGER PLAYS  |  VIEW: UNINSTALL");
+    else snprintf(meta, sizeof meta, "V%s BY %s  |  %s%sOK: ON / OFF  |  VIEW: UNINSTALL",
              pk->version, pk->author,
              pk->cap_freeroam ? "FREE ROAM  |  " : "",
              pk->cap_course ? "COURSE  |  " : "");
@@ -15767,15 +15769,15 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     return 1;
   }
   if (m->screen == MENU_DLC) { /* clickable filter tabs, scroll buttons, toggle & DEL pills, confirm banner */
-    for (int fi = 0; fi < 4; ++fi) {
+    for (int fi = 0; fi < 3; ++fi) {
       float fx = 24.0f + fi * 92.0f;
       if (x >= fx && x < fx + 84.0f && y >= 64.0f && y < 92.0f) {
         in->tab = fi;
         return 1;
       }
     }
-    if (x >= 406.0f && x < 524.0f && y >= 64.0f && y < 92.0f) {
-      in->tab = (m->dlc_filter + 1) & 3;
+    if (x >= 314.0f && x < 432.0f && y >= 64.0f && y < 92.0f) {
+      in->tab = (m->dlc_filter + 1) % 3;
       return 1;
     }
     int fidx[DLC_MAX_PACKS];

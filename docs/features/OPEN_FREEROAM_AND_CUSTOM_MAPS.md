@@ -191,7 +191,7 @@ python3 tools/pack_custom_map.py my_world.glb \
   --out output/dlc_packs/my_world.F3DLC
 ```
 
-Then choose `OPTIONS > DLC MANAGER > IMPORT .F3DLC FILE`, or put `my_world.F3DLC` into `dlc/`.
+Then choose `EXTRAS > DLC MANAGER > IMPORT .F3DLC FILE`, or put `my_world.F3DLC` into `dlc/`.
 
 ## Files
 

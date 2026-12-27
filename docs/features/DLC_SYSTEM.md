@@ -4,7 +4,7 @@
 
 ## 1. Where packs live
 
-The loader (`src/dlc.h`, `src/dlc.c`) reads music, map and course packs. Players can switch a pack off or remove it in the game. Car and story packs are on the [roadmap](../fura/ROADMAP.md).
+The loader (`src/dlc.h`, `src/dlc.c`) reads map and course packs. Players can switch a pack off or remove it in the game. Music, liveries and name plates are [mods](MODS.md). Car and story packs are on the [roadmap](../fura/ROADMAP.md).
 
 | Platform | DLC folder (`<data_dir>/../dlc/`) |
 |---|---|
@@ -18,9 +18,11 @@ A pack comes in one of two forms:
 1. **A folder:** `<dlc_root>/<pack_id>/manifest.json`. The game finds it when it starts and on `RESCAN`.
 2. **A `.F3DLC` file (a ZIP):** drop it in the DLC folder. The next scan unpacks it into `<dlc_root>/<pack_id>/` with `zlib` (`install_zip()`). Upper and lower case both work (`.F3DLC`, `.f3dlc`). Every file is checked first. If one is damaged, nothing is installed, the installed version stays, and the archive is kept (`log.txt` says why).
 
-## 2. The DLC Manager (`OPTIONS > DLC MANAGER`, `MENU_DLC`)
+## 2. The DLC Manager (`EXTRAS > DLC MANAGER`, `MENU_DLC`)
 
-- **Tabs** (`ALL`, `BGM`, `MAPS`, `COURSES`): `LEFT` / `RIGHT`, or a tap.
+On an old data folder that has no `EXTRAS` in the main menu, it is in `OPTIONS`.
+
+- **Tabs** (`ALL`, `MAPS`, `COURSES`): `LEFT` / `RIGHT`, or a tap.
 - **On and off:** `OK` switches a pack `ON` or `OFF` and leaves its files alone. The choice is kept in `<save_dir>/dlc_state.cfg`.
 - **`RESCAN`:** unpacks new `.F3DLC` files and reads the packs again, without a restart.
 - **Uninstall:** press `VIEW` twice. This deletes the pack's folder.
@@ -32,25 +34,22 @@ Every pack has one at its root:
 
 ```json
 {
-  "id": "my_music_pack",
-  "name": "My Wangan Mix",
-  "author": "FuraHan",
+  "id": "my_world",
+  "name": "My Custom World",
+  "author": "YourName",
   "version": "1.0.0",
-  "type": "bgm",
-  "description": "Custom multi-track BGM pack selectable in BGM Sound Source.",
-  "logo": "logo.png",
-  "tracks": [
-    { "name": "Track One", "file": "track1.ogg" },
-    { "name": "Track Two", "file": "track2.flac" }
-  ]
+  "type": "map",
+  "description": "An open world to drive in."
 }
 ```
 
+The guide of each type has its other fields.
+
 | `type` | What it is | Guide |
 |---|---|---|
-| `"bgm"` | Music, one track or many, chosen under **Meter & BGM > BGM sound source** | [`CUSTOM_BGM.md`](CUSTOM_BGM.md) |
 | `"map"` | An open-world map | [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md) |
 | `"course"` | A route on a stock city (Tier A) or a track of its own (Tier B) | [`CUSTOM_COURSES.md`](CUSTOM_COURSES.md) |
+| `"bgm"` | Music, up to `v1.5.2`. It no longer plays. The manager still lists such a pack (`NOT USED`), so that you can uninstall it | Add its songs in [`EXTRAS > MODS > MUSIC`](MODS.md#music) |
 
 ## 4. Files
 

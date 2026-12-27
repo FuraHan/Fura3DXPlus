@@ -11,7 +11,6 @@
 #include <stddef.h>
 
 #define DLC_MAX_PACKS 64
-#define DLC_MAX_TRACKS 64
 #define DLC_MAX_SPAWNS 16
 #define DLC_MAX_GATES 32
 
@@ -20,15 +19,10 @@ enum {
   DLC_TYPE_STORY  = 1,
   DLC_TYPE_ROUTES = 2,
   DLC_TYPE_MODE   = 3,
-  DLC_TYPE_BGM    = 4,
+  DLC_TYPE_BGM    = 4, /* before v1.6.0: listed so that it can be uninstalled, never played (music is a mod now: music.h) */
   DLC_TYPE_OTHER  = 5,
   DLC_TYPE_MAP    = 6
 };
-
-typedef struct {
-  char name[96];
-  char file[160];
-} dlc_track_entry;
 
 typedef struct {
   char name[48];
@@ -50,10 +44,6 @@ typedef struct {
   char version[24];
   char desc[160];
   char dir[512];
-  char bgm_race[128]; /* optional single-track relative path for type="bgm" */
-  char logo[128];     /* optional custom pack logo relative path (e.g. "logo.png") */
-  dlc_track_entry tracks[DLC_MAX_TRACKS];
-  int n_tracks;
   /* Capabilities & Custom Map / Course fields (v1.3.0) */
   int cap_freeroam;
   int cap_course;
@@ -98,22 +88,10 @@ static inline int dlc_import_file(const char *path) { (void)path; return 0; }
 static inline int dlc_resolve_path(const char *id, const char *rel, char *out, size_t n) {
   (void)id; (void)rel; (void)out; (void)n; return 0;
 }
-static inline void dlc_bgm_init(const char *r) { (void)r; }
-static inline int dlc_bgm_scan(void) { return 0; }
-static inline const char *dlc_bgm_root_dir(void) { return ""; }
-static inline int dlc_bgm_source_count(void) { return 0; }
-static inline const char *dlc_bgm_source_name(int i) { (void)i; return ""; }
-static inline const char *dlc_bgm_source_key(int i) { (void)i; return ""; }
-static inline int dlc_bgm_find_source(const char *k) { (void)k; return -1; }
-static inline const char *dlc_bgm_source_logo(int i) { (void)i; return ""; }
-static inline int dlc_bgm_track_count(int i) { (void)i; return 0; }
-static inline const char *dlc_bgm_track_name(int i, int t) { (void)i; (void)t; return ""; }
-static inline const char *dlc_bgm_track_path(int i, int t) { (void)i; (void)t; return ""; }
 static inline int dlc_freeroam_map_count(void) { return 0; }
 static inline const dlc_pack *dlc_freeroam_map_get(int idx) { (void)idx; return NULL; }
 static inline int dlc_course_count(void) { return 0; }
 static inline const dlc_pack *dlc_course_get(int idx) { (void)idx; return NULL; }
-static inline int dlc_race_bgm_path(char *out, size_t n) { (void)out; (void)n; return 0; }
 #else
 void dlc_init(const char *dlc_root, const char *save_dir);
 int dlc_scan(void);
@@ -127,31 +105,11 @@ int dlc_uninstall(int idx);
 int dlc_import_file(const char *path);
 int dlc_resolve_path(const char *pack_id, const char *rel, char *out, size_t out_sz);
 
-/* Custom BGM folder (<bgm_root>, .ogg files) + Enabled DLC BGM Music Packs.
- * Source index:
- *   0     = CUSTOM MUSIC (<bgm_root> .ogg files)
- *   1..N  = Enabled DLC BGM packs (single-track or multi-track packs, with optional logo)
- */
-void dlc_bgm_init(const char *bgm_root);
-int dlc_bgm_scan(void);
-const char *dlc_bgm_root_dir(void);
-int dlc_bgm_source_count(void);
-const char *dlc_bgm_source_name(int src_idx);
-const char *dlc_bgm_source_key(int src_idx);
-int dlc_bgm_find_source(const char *key);
-const char *dlc_bgm_source_logo(int src_idx);
-int dlc_bgm_track_count(int src_idx);
-const char *dlc_bgm_track_name(int src_idx, int track_idx);
-const char *dlc_bgm_track_path(int src_idx, int track_idx);
-
 /* Enabled Open-World Free Roam maps (cap_freeroam && wcl[0]) and DLC Courses (cap_course) */
 int dlc_freeroam_map_count(void);
 const dlc_pack *dlc_freeroam_map_get(int idx);
 int dlc_course_count(void);
 const dlc_pack *dlc_course_get(int idx);
-
-/* Legacy helper kept for compatibility */
-int dlc_race_bgm_path(char *out, size_t out_sz);
 #endif
 
 #endif

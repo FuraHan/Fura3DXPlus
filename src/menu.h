@@ -822,7 +822,7 @@ typedef struct {
   int fr_race;           /* the race on was launched from there: its end goes back to that list */
   int fr_kind;           /* MENU_FREEROAM lists 0 DLC maps, 1 DLC courses (Tier A routes, Tier B tracks) */
   int fr_traffic;        /* the DLC courses' TRAFFIC pill (Tier A): 0 off, 1 on */
-  int dlc_filter;        /* 0 ALL, 1 BGM, 2 MAPS, 3 COURSES */
+  int dlc_filter;        /* 0 ALL, 1 MAPS, 2 COURSES */
   char local_pad_names[4][48]; /* connected SDL controller names for slots 0..3 */
   int pad_only;          /* 1: console/handheld build with no keyboard (locks P1 to Pad 1, hides P1 INPUT) */
   int pad_pair_row;      /* 1: platform exposes a native OS controller pairing UI (e.g. Switch hidLa) */

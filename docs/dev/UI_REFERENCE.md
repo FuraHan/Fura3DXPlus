@@ -216,6 +216,7 @@ BACK returns to the screen that opened this one, with the disc or row it was ope
 | Garage; maker select of a save without a car | The play type discs. Local Multi, if `NPC VERSUS` opened it; the Lab, if the Lab did. Lite: the main menu |
 | Local Multi, Experimental Lab | The play type discs |
 | NPC Versus | Local Multi |
+| Car viewer, MODS, DLC Manager | Extras, on their row. An editor or a page of MODS goes back to its tab first |
 | Local modes, 1P's maker select | The setup page. On a CPU's maker select: the car chosen before it |
 | Local modes, course cards | A vote is taken back first. Then the cars: the last CPU's if you choose them, otherwise every player's. The setup page if there is no car to choose. Only 1P's BACK leaves the page |
 | Time attack ranking | The course select |
