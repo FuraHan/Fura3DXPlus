@@ -5,6 +5,24 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.6.0 (2026-12-27)
+
+### Mods
+- **Your own liveries, name plates and music**, each with its editor in the game: `EXTRAS > MODS`. Share them as `.f3mod` files. Super3DX+'s `.s3mod` files can be imported too ([Mods](docs/features/MODS.md)).
+- **Liveries:** place, size and turn pictures on the car itself, on every side or on the arcade's own paint page, or paint a template in your own program. 64 for each car. An exported livery is locked: others can wear it, not edit it.
+- **Name plates:** your own picture, and every part of the plate can be moved, resized or hidden.
+- **Music packs:** up to 60 songs with a name and a cover, chosen on a car's `METER & BGM` screen. On PC (with `ffmpeg`) and Android songs of most formats are converted when you add them.
+- **Only you see and hear them.** Nothing is sent in LAN or online versus, and music packs do not play there. They do play in NPC Versus and Local Multi.
+- **On Switch** the game lists the files you put in `mods/files/` on the SD card. Songs have to be `.ogg` there. Not run on a console yet.
+
+### DLC packs
+- **The DLC Manager is in `EXTRAS`** now, beside the car viewer and the mods. It used to be in `OPTIONS`.
+
+### Removed
+- **`CUSTOM MUSIC` (the `bgm/` folder) and `.F3DLC` music packs.** Music packs in `MODS` replace them. Your files stay where they are: add them there with `ADD SONGS`. A car that used them plays the arcade's music. The manager still lists an old music pack, so that you can uninstall it.
+
+---
+
 ## v1.5.2 (2026-12-26)
 
 ### DLC packs
@@ -13,7 +31,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **Uninstalling removes only the pack.** If its folder holds a link to another folder, only the link goes.
 
 ### Removed
-- **The DLC Kit** (`f3dlc` and its window). Packs are made with the Python tools and the Blender exporters ([maps](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md), [courses](docs/features/CUSTOM_COURSES.md), [music](docs/features/CUSTOM_BGM.md)). Packs made with the Kit still work.
+- **The DLC Kit** (`f3dlc` and its window). Packs are made with the Python tools and the Blender exporters ([maps](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md), [courses](docs/features/CUSTOM_COURSES.md)). Packs made with the Kit still work.
 
 ---
 

@@ -1,28 +1,23 @@
 # Fura3DXPlus roadmap
 
-**Current release:** `v1.5.2`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
+**Current release:** `v1.6.0`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
 
 ## What comes next
 
 | Version | What | Can it be done? | The hard part |
 |---|---|---|---|
-| `v1.6.0` | Big Lobby: versus for 8 to 10 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
-| No number yet | Mods: liveries, name plates and music packs, made in the game | High | They are built for Super3DX+ first and arrive here with a sync |
-| `v1.7.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
-| `v1.8.0` | Your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
-| `v1.9.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
+| `v1.7.0` | Big Lobby: versus for 8 to 10 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
+| `v1.8.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
+| `v1.9.0` | Your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
+| `v1.10.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
 | `v2.0.0` and later | Long-term research | Open | |
 
-### `v1.6.0`: Big Lobby (8 to 10 cars)
+### `v1.7.0`: Big Lobby (8 to 10 cars)
 
 - [ ] Take `net.h`, `vs_host.c` and `tools/vs_server.py` past `NET_PLAYERS = 4`. The arcade's link in `phys_rc.c` stays at 4 cabinets, so the other cars need their own drawing, smoothing and collisions.
 - **Idea:** spectators in the lobby, with the camera of `v1.5.0`'s spectator mode.
 
-### Mods: liveries, name plates and music
-
-They are built for Super3DX+ itself, so that every fork can have them. Once Super3DX+ has taken them over, they come here with a sync. The `.F3DLC` packs (music, maps, courses) stay beside them.
-
-### `v1.7.0`: stories and a cutscene editor
+### `v1.8.0`: stories and a cutscene editor
 
 - [ ] **Learn how the arcade does it.** Write down how its cutscenes are made (`storydemo.h`, `storypre.h`, `storycut.h`): camera moves, the rivals' cars, light and music cues, what starts a dialogue.
 - [ ] **Story packs (`src/story_dlc.c`, `src/menu.c`, `src/hud.c`).**
@@ -31,7 +26,7 @@ They are built for Super3DX+ itself, so that every fork can have them. Once Supe
   - A choice between the original 3DX+ story and installed ones, each with its own progress.
 - [ ] **Cutscenes.** A JSON timeline for the camera, the cars' places, dialogue and music, with a preview in the game or a small editor.
 
-### `v1.8.0`: cars and makers
+### `v1.9.0`: cars and makers
 
 It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 
@@ -42,7 +37,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
   - The full card, paint and saving (a new field with `dlc_car_id`).
   - In versus, somebody without the car sees the stock car it is based on, so everybody can still race together.
 
-### `v1.9.0`: other kinds of versus
+### `v1.10.0`: other kinds of versus
 
 - [ ] **SP battle.** Everybody starts with an SP bar. Falling behind and hitting walls or traffic drain it, and whoever reaches 0 loses. For versus, split-screen and one player against CPUs, with an SP bar in `hud.c` and its state sent in `net.c`.
 - [ ] **Power-ups.** Pickups on the road, drawn in 3D (`render.c`), and slots for them in the HUD (`hud.c`): nitro, a shot, a shock, a shield, a repair. A choice in the rules or a `.F3DLC` pack; normal versus does not change.
@@ -63,6 +58,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 - [ ] `v1.4.2`: W1-W9 in [`TESTING.md`](../TESTING.md) on Switch and Android.
 - [ ] `v1.5.0`: AI1-AI14 and SP1-SP8 in [`TESTING.md`](../TESTING.md), also on Switch and Android.
 - [ ] `v1.5.1`: UX1-UX23 and UP1-UP12 in [`TESTING.md`](../TESTING.md), on Switch and Android first.
+- [ ] `v1.6.0`: MO1-MO33 in [`TESTING.md`](../TESTING.md), on Switch first: the mods have never run there.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
 
 ## Released
@@ -71,7 +67,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 |---|---|---|
 | `v1.1.0`, `v1.1.1` | The `deko3d` renderer on Switch: 60 FPS with 4 players (30 to 42 with Mesa) and an NRO 5.1 MB smaller | [`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md) |
 | | Eight cameras, camera distance (`V`), Stationary Cinematic Cam | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) |
-| | DLC packs, DLC Manager, your own music | [`DLC_SYSTEM.md`](../features/DLC_SYSTEM.md), [`CUSTOM_BGM.md`](../features/CUSTOM_BGM.md) |
+| | DLC packs, DLC Manager, your own music (replaced by the mods in `v1.6.0`) | [`DLC_SYSTEM.md`](../features/DLC_SYSTEM.md) |
 | `v1.2.0` | Experimental Lab | [`EXPERIMENTAL_LAB.md`](../features/EXPERIMENTAL_LAB.md) |
 | `v1.2.1` | Sound and blinking HUD signs for each player in split-screen; packs are called `.F3DLC` | [`LOCAL_MULTIPLAYER.md`](../features/LOCAL_MULTIPLAYER.md) |
 | `v1.3.0` | Open Free Roam, custom maps (`WPK2`, `WCL2`), the `DLC MAPS` screen, the map packer and the Blender exporter | [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](../features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md) |
@@ -90,6 +86,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | | Spectator mode | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6 |
 | `v1.5.1` | Super3DX+ 1.3.3. Smoother menus with larger touch rows; the course and the CPUs' cars can be chosen in Local Multi and NPC Versus. PS3, PSP and web have their own repositories | [`LOCAL_MULTIPLAYER.md`](../features/LOCAL_MULTIPLAYER.md) |
 | `v1.5.2` | A damaged `.F3DLC` pack is refused as a whole; damaged maps and models no longer crash the game. The DLC Kit is removed | [`DLC_SYSTEM.md`](../features/DLC_SYSTEM.md) |
+| `v1.6.0` | Mods: liveries, name plates and music packs, made in the game and shared as `.f3mod`. The DLC Manager is in EXTRAS, and DLC music is gone | [`MODS.md`](../features/MODS.md) |
 
 ## Decisions
 
@@ -101,4 +98,4 @@ They will not become DLC:
 2. **They cost nothing when you play alone:** hardly any program size, and no time or memory in a race.
 3. **As a DLC they would only get in the way:** one more thing to install, and versions that do not match.
 
-So the engine holds split-screen, LAN and ZeroTier versus, the CPU drivers (`ai.c`), the cameras, the Lab, input, the renderers and the `.F3DLC` loader. Packs hold content: music, maps, courses, later cars and stories, and perhaps extra rules such as the power-ups.
+So the engine holds split-screen, LAN and ZeroTier versus, the CPU drivers (`ai.c`), the cameras, the Lab, input, the renderers and the `.F3DLC` loader. Packs hold content: maps, courses, later cars and stories, and perhaps extra rules such as the power-ups.
