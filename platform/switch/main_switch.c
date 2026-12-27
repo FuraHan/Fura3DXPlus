@@ -726,8 +726,10 @@ static void nx_show_controller_support(int min_p, int max_p) {
   if (P.audio) SDL_PauseAudioDevice(P.audio, 0);
 }
 
-static void nx_show_vs_keyboard(char *buf, size_t cap) {
-  if (!buf || cap < 2) return;
+/* The system's keyboard over the game: 1 and the text in buf, 0 cancelled. most: letters, not bytes */
+static int nx_keyboard(const char *title, const char *sub, const char *guide, char *buf, size_t cap, int most) {
+  if (!buf || cap < 2) return 0;
+  int typed = 0;
   nx_rumble_stop();
   if (P.audio) SDL_PauseAudioDevice(P.audio, 1);
 
@@ -735,16 +737,16 @@ static void nx_show_vs_keyboard(char *buf, size_t cap) {
   if (R_SUCCEEDED(swkbdCreate(&kbd, 0))) {
     swkbdConfigMakePresetDefault(&kbd);
     swkbdConfigSetType(&kbd, SwkbdType_QWERTY);
-    swkbdConfigSetHeaderText(&kbd, "Online Versus Address / Room Code");
-    swkbdConfigSetSubText(&kbd, "Enter IPv4, host:port, or 15-digit room code");
-    swkbdConfigSetGuideText(&kbd, "e.g. 192.168.1.50 or vs.example.com:27015");
+    swkbdConfigSetHeaderText(&kbd, title);
+    if (sub) swkbdConfigSetSubText(&kbd, sub);
+    if (guide) swkbdConfigSetGuideText(&kbd, guide);
     swkbdConfigSetInitialText(&kbd, buf);
-    swkbdConfigSetStringLenMax(&kbd, (u32)(cap > 64 ? 63 : cap - 1));
+    swkbdConfigSetStringLenMax(&kbd, (u32)most);
     swkbdConfigSetOkButtonText(&kbd, "OK");
-    char out[128] = { 0 };
+    char out[1024] = { 0 };
     Result rc = swkbdShow(&kbd, out, sizeof out);
-    fprintf(stderr, "swkbd online addr: rc=0x%08x\n", (unsigned)rc);
-    if (R_SUCCEEDED(rc)) snprintf(buf, cap, "%s", out);
+    fprintf(stderr, "swkbd: rc=0x%08x\n", (unsigned)rc);
+    if (R_SUCCEEDED(rc)) snprintf(buf, cap, "%s", out), typed = 1;
     swkbdClose(&kbd);
   }
 
@@ -756,6 +758,14 @@ static void nx_show_vs_keyboard(char *buf, size_t cap) {
   SDL_Event drop;
   while (SDL_PollEvent(&drop)) {}
   if (P.audio) SDL_PauseAudioDevice(P.audio, 0);
+  return typed;
+}
+
+/* a text of MODS (app_text_hook): asked inside app_frame, so the keyboard waits for the main loop */
+static struct { int most; char title[64], text[1024]; } nx_ask;
+static void nx_ask_text(const char *title, const char *text, int max) {
+  snprintf(nx_ask.title, sizeof nx_ask.title, "%s", title), snprintf(nx_ask.text, sizeof nx_ask.text, "%s", text);
+  nx_ask.most = max;
 }
 #endif
 
@@ -1424,6 +1434,8 @@ int main(int argc, char **argv) {
 #ifdef __SWITCH__
     app_pad_pair_row(1);
     app_vs_kbd_row(1);
+    app_text_hook(nx_ask_text);
+    app_file_list(1);
 #endif
     pad_publish_names();
     app_display_hz(60.0f);
@@ -1542,11 +1554,22 @@ int main(int argc, char **argv) {
 #ifdef WMMT_DK
         dkgl_wait_idle();
 #endif
-        nx_show_vs_keyboard(kbd_buf, sizeof kbd_buf);
+        nx_keyboard("Online Versus Address / Room Code", "Enter IPv4, host:port, or 15-digit room code", "e.g. 192.168.1.50 or vs.example.com:27015", kbd_buf, sizeof kbd_buf, (int)sizeof kbd_buf - 1);
         app_vs_set_addr(kbd_buf);
         last = now_s();
 #endif
       }
+#ifdef __SWITCH__
+      if (nx_ask.most) {
+#ifdef WMMT_DK
+        dkgl_wait_idle();
+#endif
+        const int typed = nx_keyboard(nx_ask.title, NULL, NULL, nx_ask.text, sizeof nx_ask.text, nx_ask.most);
+        nx_ask.most = 0;
+        app_text_typed(typed ? nx_ask.text : NULL);
+        last = now_s();
+      }
+#endif
     }
 
     double now = now_s();

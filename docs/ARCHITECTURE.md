@@ -90,7 +90,7 @@ See [`docs/README.md`](README.md) for the complete documentation index:
   - [Replay](features/REPLAY_SYSTEM.md)
   - [DLC Courses: custom routes and tracks](features/CUSTOM_COURSES.md)
   - [Cross-Platform DLC System (`.F3DLC`)](features/DLC_SYSTEM.md)
-  - [Custom Music & Multi-Track DLC BGM](features/CUSTOM_BGM.md)
+  - [Mods: liveries, name plates and music (`.f3mod`)](features/MODS.md)
   - [Tactical AI Racers & NPC Versus](features/AI_NPC.md)
   - [Cross-Platform Online & LAN Versus (Switch ↔ PC / Android)](features/CROSSPLATFORM_NET.md)
 - **Platforms (`docs/platforms/`):**

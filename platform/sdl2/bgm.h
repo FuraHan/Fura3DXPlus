@@ -6,7 +6,8 @@
 
 /* Start the decoding thread; data_dir holds sound/bgm/ */
 void bgm_init(const char *data_dir);
-/* The track to play (app_bgm's name, without extension), NULL for none. The same name again is no change. */
+#define BGM_NAME 1200 /* room for a track's name */
+/* The track to play (app_bgm's name, without extension; one with a / in it is an .ogg file's path), NULL for none. The same name again is no change. */
 void bgm_play(const char *name);
 /* How long a track comes up over, in seconds (app_bgm_fade), set before bgm_play; 0: the usual 0.3 */
 void bgm_fade_in(float s);
@@ -15,9 +16,11 @@ void bgm_fade_in(float s);
 void bgm_next(const char *name);
 /* the track playing now, into out (n bytes) */
 void bgm_current(char *out, int n);
-/* The music's level over its own (app_bgm_level), 0..1 */
+/* The music's level over its own (app_bgm_level), 0..1; over that, up to 4, a music pack's song made louder */
 void bgm_level(float level);
 /* The audio callback's: add `frames` of the music to out (interleaved stereo int16, sound.c's mix already in it) */
 void bgm_mix(short *out, int frames);
+/* An .ogg file's length in seconds, -1 when it cannot be played */
+float bgm_seconds(const char *path);
 
 #endif

@@ -3,6 +3,8 @@
 #ifndef HUD_H
 #define HUD_H
 
+#include <stdint.h>
+
 #include "car.h"
 
 enum { TOUCH_BEGAN, TOUCH_MOVED, TOUCH_ENDED };
@@ -274,6 +276,7 @@ void hud_ui_rrect(float x, float y, float w, float h, float radius, float r, flo
 /* text with its top left at (x, y), each font pixel px points; returns the x after it */
 float hud_ui_text(const char *s, float x, float y, float px, float r, float g, float b, float a);
 float hud_ui_text_width(const char *s, float px);
+size_t hud_ui_text_fit(const char *s, float px, float w); /* how many bytes of it surely fit, whole letters */
 void hud_ui_end(void);
 /* between begin and end: draw only from y0 to y1 (a list that scrolls), until hud_ui_clip_end; not for a turned (tabletop) view */
 void hud_ui_clip(float y0, float y1);
@@ -281,5 +284,44 @@ void hud_ui_clip_end(void);
 
 /* Compact per-viewport HUD for 2P-4P local split-screen races (pixel coordinates vw x vh). */
 void hud_draw_split(int seat, int n_players, const car_state *c, int manual, float vw, float vh, int hp, int is_cpu);
+void hud_ui_picture(uint32_t tex, const float q[8], float r, float g, float b, float a, const float uv[4], int premul);
+/* a title in the letters of the other menus' ones (src/uifont.h): from x on, with the middle of its capitals at y; size: its em, in points; returns where
+ * it ends. A letter outside ASCII is a '?' */
+float hud_ui_label(const char *s, float x, float y, float size, unsigned rgb, float a);
+float hud_ui_label_width(const char *s, float size);
+
+/* The race's name plate and the player's own ones (mods/nameplate). A layout moves its parts, in the plate's 204 x 64 pixels: each part's area (its
+ * HUD_PART_AREA: left, top, right, bottom) moved by x, y and scaled from its top left corner, or left out. */
+enum { HUD_PART_CLASS, HUD_PART_TITLE, HUD_PART_CARD, HUD_PART_SPEED, HUD_PART_KMH, HUD_PART_POWER, HUD_PARTS };
+extern const char *const HUD_PART_NAME[HUD_PARTS];
+extern const float HUD_PART_AREA[HUD_PARTS][4];
+typedef struct { struct { float x, y, size; int off; } part[HUD_PARTS]; } hud_plate_layout;
+#define HUD_PLATE_W 1224 /* six times the plate's: sharp up to a 4K screen */
+#define HUD_PLATE_H 384
+void hud_plate_config(const char *path); /* the file the choice is kept in (before hud_load) */
+void hud_plates_scan(void);              /* reads the folder again (the one in use stays on: find it and use it) */
+int hud_plates(void);
+int hud_plate_now(void); /* -1: the arcade's */
+const char *hud_plate_file(int i);
+const char *hud_plate_dir(void);
+void hud_plate_path(int i, int json, char *out, size_t n);
+int hud_plate_find(const char *file);
+int hud_plate_use(int i);
+void hud_plate_default(hud_plate_layout *l);
+void hud_plate_layout_read(const char *json, hud_plate_layout *l);
+void hud_plate_layout_of(int i, hud_plate_layout *l);
+void hud_plate_draw(uint32_t tex, const hud_plate_layout *l, float x, float y, float w, float screen_w, float screen_h);
+int hud_plate_template(void); /* mods/nameplate/template.png made again: 0, or -1 */
+/* pictures: PNG and JPG, 8 to 4096 pixels a side (free the pixels) */
+unsigned char *hud_picture(const void *bytes, size_t n, int *w, int *h);
+/* faces painted onto the bound framebuffer, the whole of it 0..1 from its bottom left (between hud_ui_begin and _end; livery.c): n corners of x, y, u, v;
+ * the picture times mul; over: on what is there (its colours are times its alpha already), else in its place */
+void hud_page_tris(uint32_t tex, const float *v, int n, const float mul[4], int over);
+/* the same on the screen, in points (x, y from the top left): only what is in clip (its left, top, right and bottom) */
+void hud_ui_tris(uint32_t tex, const float *v, int n, const float mul[4], const float clip[4]);
+const unsigned char *hud_ui_glyph(char c); /* a letter's 7 rows, its left dot the 5th bit */
+void hud_picture_shrink(unsigned char *px, int *w, int *h, int by); /* to a by-th of its size, in place */
+uint32_t hud_picture_tex(const unsigned char *px, int w, int h);
+uint32_t hud_picture_file(const char *path, int *w, int *h);
 
 #endif

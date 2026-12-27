@@ -54,7 +54,7 @@ ZIG = {  # (url, sha256) from ziglang.org/download/index.json
     "aarch64-macos": ("https://ziglang.org/download/%s/zig-aarch64-macos-%s.tar.xz" % (ZIG_VER, ZIG_VER), "75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d"),
 }
 SRCS = ("platform/sdl2/main_sdl.c platform/sdl2/wheel.c platform/sdl2/bgm.c platform/sdl2/movie.c src/app.c src/render.c src/hud.c src/car.c src/collide.c src/cmapphys.c src/sound.c "
-        "src/anm.c src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/http.c src/cardkey.c src/tarank.c src/lobby.c src/stun.c src/punch.c src/savedata.c src/ztnx_ipc.c src/title.c src/ghost.c src/ai.c src/dlc.c src/track.c src/freecam.c src/capture.c src/replay.c src/pose.c src/phys/rc_runtime.c").split()
+        "src/anm.c src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/http.c src/cardkey.c src/tarank.c src/lobby.c src/stun.c src/punch.c src/savedata.c src/s3mod.c src/anytext.c src/toogg.c src/music.c src/livery.c src/ztnx_ipc.c src/title.c src/ghost.c src/ai.c src/dlc.c src/track.c src/freecam.c src/capture.c src/replay.c src/pose.c src/phys/rc_runtime.c").split()
 GENERATED = ["src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"]
 
 
@@ -301,7 +301,7 @@ def build_exe(target, cc, opt, jobs, lite=False):
     out = os.path.join(ROOT, "build", target + ("-lite" if lite else ""))
     obj = os.path.join(out, "obj")
     os.makedirs(obj, exist_ok=True)
-    inc = ["-Isrc", "-Isrc/phys", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs", "-Ithird_party/zlib", "-Ithird_party/khronos"]
+    inc = ["-Isrc", "-Isrc/phys", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/zlib", "-Ithird_party/khronos"]
     flags = [opt, "-std=gnu99", "-Wall", "-Wno-unused-function", "-ffp-contract=off", "-DRC_FPT=double", "-DWMMT_EGL"]
     if lite:
         flags += ["-DFURA_LITE"]
@@ -378,7 +378,7 @@ def build_exe(target, cc, opt, jobs, lite=False):
     newest_zhdr = max([os.path.getmtime(h) for h in glob.glob(os.path.join(ROOT, "third_party", "zlib", "*.h"))] or [0])
     zl = sorted(glob.glob(os.path.join(ROOT, "third_party", "zlib", "*.c")))
     mac_srcs = ["platform/macos/gl_mac.c"] if mac else []  # (the GLES2-over-desktop-GL layer)
-    src_list = [s for s in SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/track.c", "src/collide.c", "src/cmapphys.c", "src/freecam.c", "src/capture.c", "src/replay.c"))]
+    src_list = [s for s in SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/track.c", "src/collide.c", "src/cmapphys.c", "src/freecam.c", "src/capture.c", "src/replay.c", "src/toogg.c", "src/music.c", "src/livery.c"))]
     for s in src_list + mac_srcs + [os.path.relpath(z, ROOT).replace(os.sep, "/") for z in zl]:
         o = os.path.join(obj, s.replace("/", "_") + ".o")
         objs.append(o)
@@ -730,6 +730,7 @@ SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "too
              "tools/modkit.py",  # (the game folder's mods/ and its templates: none of the data)
              "tools/perf_summary.py",  # (reads players' perf logs)
              "tools/mini.py", "tools/leftovers.py", "tools/edition_ribbon.py",  # (Mini's smaller copy of the data, the packages' check, the icon: none of the conversion's)
+             "tools/uifont.py",  # (writes src/uifont.h, which is in git: none of the data)
              "tools/fonts/", "tools/par.py")  # (the fonts used only where the system has none, Termux's; the process pool, which changes no output)
 
 

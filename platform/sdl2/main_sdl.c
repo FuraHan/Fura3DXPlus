@@ -28,6 +28,8 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <commdlg.h>
+#else
+#include <sys/wait.h>
 #endif
 
 #include "app.h"
@@ -317,6 +319,96 @@ static int fc_key_of(int sym) {
   case SDLK_r: return FC_K_REC;
   }
   return -1;
+}
+/* letters typed, or pasted with Ctrl+V: for a text of MODS (app_text_put), from the event loop's thread to the game's */
+static char typed[1024];
+static void push_typed(const char *s) {
+  SDL_LockMutex(P.mx);
+  const size_t n = strlen(typed);
+  if (s && n + strlen(s) < sizeof typed) strcpy(typed + n, s);
+  SDL_UnlockMutex(P.mx);
+}
+
+/* files let go over the window (from the event loop's thread), and songs chosen for a music pack: the game takes one a frame */
+static struct in_file { char *path, pack[64]; } *in_files; /* (pack: "" dropped) */
+static int n_in_files;
+static void push_file(const char *path, const char *pack) {
+  char *s = path[0] ? SDL_strdup(path) : NULL;
+  SDL_LockMutex(P.mx);
+  void *more = s ? realloc(in_files, sizeof *in_files * (size_t)(n_in_files + 1)) : NULL;
+  if (more) in_files = more, in_files[n_in_files].path = s, snprintf(in_files[n_in_files++].pack, sizeof in_files->pack, "%s", pack);
+  SDL_UnlockMutex(P.mx);
+}
+static void take_file(void) {
+  struct in_file f = { 0 };
+  SDL_LockMutex(P.mx);
+  if (n_in_files) f = in_files[0], memmove(in_files, in_files + 1, sizeof *in_files * (size_t)--n_in_files);
+  SDL_UnlockMutex(P.mx);
+  if (f.path && f.pack[0]) app_file_song(f.pack, f.path);
+  else if (f.path) app_file_dropped(f.path);
+  SDL_free(f.path);
+}
+#ifdef _WIN32
+/* a wide path as the C library's fopen takes it: in the system's code page, or its short form when that has not all its letters */
+static void path_ansi(const wchar_t *w, char *out, int n) {
+  wchar_t s[1024];
+  BOOL lost = FALSE;
+  if (!WideCharToMultiByte(CP_ACP, 0, w, -1, out, n, NULL, &lost)) out[0] = 0;
+  if (lost && GetShortPathNameW(w, s, 1024)) WideCharToMultiByte(CP_ACP, 0, s, -1, out, n, NULL, NULL);
+}
+#endif
+/* the system's dialog for a file of these kinds ("*.png *.jpg"): 1 with its path; 0 cancelled, -1 there is no dialog. The game waits for it.
+ * pack: as many songs as the player likes, each to push_file */
+static int file_dialog(const char *kinds, const char *pack, char *out, int n) {
+  int got = -1;
+  out[0] = 0;
+#ifdef _WIN32
+  HMODULE dlg = LoadLibraryA("comdlg32.dll"); /* (looked up as it is needed: nothing more to link) */
+  typedef BOOL(WINAPI * open_fn)(LPOPENFILENAMEW);
+  open_fn fn = dlg ? (open_fn)(void *)GetProcAddress(dlg, "GetOpenFileNameW") : NULL;
+  if (fn) {
+    static wchar_t path[32768]; /* (many: their folder, then their names, a 0 after each and one more) */
+    wchar_t filter[200] = { 0 }, one[1024];
+    path[0] = 0;
+    int at = 0;
+    for (int pass = 0; pass < 2; ++pass, ++at) /* (its name, then the kinds with ; between: the same text twice) */
+      for (const char *k = kinds; *k && at < 190; ++k) filter[at++] = *k == ' ' ? L';' : (wchar_t)*k;
+    OPENFILENAMEW o;
+    memset(&o, 0, sizeof o);
+    o.lStructSize = sizeof o, o.lpstrFilter = filter, o.lpstrFile = path, o.nMaxFile = pack ? 32768 : 1024;
+    o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | (pack ? OFN_ALLOWMULTISELECT | OFN_EXPLORER : 0);
+    got = fn(&o) != 0;
+    if (got) path_ansi(path, out, n);
+    const wchar_t *name = path + wcslen(path) + 1;
+    if (got && pack && !*name) push_file(out, pack);
+    for (; got && pack && *name; name += wcslen(name) + 1) _snwprintf(one, 1023, L"%ls\\%ls", path, name), one[1023] = 0, path_ansi(one, out, n), push_file(out, pack);
+  }
+  if (dlg) FreeLibrary(dlg);
+#else
+  char cmd[2][500];
+#ifdef __APPLE__
+  (void)kinds;
+  if (pack) snprintf(cmd[0], sizeof cmd[0], "osascript -e 'set o to \"\"' -e 'repeat with f in (choose file with multiple selections allowed)' -e 'set o to o & POSIX path of f & linefeed' -e 'end repeat' -e 'o' 2>/dev/null");
+  else snprintf(cmd[0], sizeof cmd[0], "osascript -e 'POSIX path of (choose file)' 2>/dev/null");
+  cmd[1][0] = 0;
+#else
+  snprintf(cmd[0], sizeof cmd[0], "zenity --file-selection %s --file-filter='%s' --file-filter='*' 2>/dev/null", pack ? "--multiple --separator='\n'" : "", kinds); /* (a path a line) */
+  snprintf(cmd[1], sizeof cmd[1], "kdialog %s --getopenfilename \"$HOME\" '%s' 2>/dev/null", pack ? "--multiple --separate-output" : "", kinds);
+#endif
+  for (int i = 0; i < 2 && got < 0 && cmd[i][0]; ++i) {
+    FILE *f = popen(cmd[i], "r");
+    if (!f) continue;
+    if (!fgets(out, n, f)) out[0] = 0;
+    for (char line[1024]; pack && out[0];) { /* (all of it read, or it could not end) */
+      snprintf(line, sizeof line, "%.*s", (int)strcspn(out, "\r\n"), out), push_file(line, pack);
+      if (!fgets(out, n, f)) break;
+    }
+    const int rc = pclose(f);
+    if (!(WIFEXITED(rc) && WEXITSTATUS(rc) == 127)) got = rc == 0 && out[0]; /* (127: the shell has no such program) */
+  }
+#endif
+  out[strcspn(out, "\r\n")] = 0;
+  return got == 1 && !out[0] ? 0 : got;
 }
 
 static void push_ev(int kind, int phase, float x, float y) {
@@ -951,7 +1043,10 @@ static int game(void *arg) {
       for (int i = 0; i < 4; ++i) memcpy(pnames[i], P.pad_names[i], sizeof pnames[i]);
       P.pad_dirty = 0;
     }
+    char put[sizeof typed];
+    memcpy(put, typed, sizeof put), typed[0] = 0;
     SDL_UnlockMutex(P.mx);
+    if (put[0]) app_text_put(put);
     if (pdirty)
       for (int i = 0; i < 4; ++i) app_set_pad_info(i, pnames[i][0] ? pnames[i] : NULL);
     for (int i = 0; i < n; ++i) {
@@ -972,7 +1067,7 @@ static int game(void *arg) {
       else if (ev[i].kind == 18) app_freecam_mouse(0.0f, 0.0f, ev[i].x);       /* ... the wheel */
       else if (ev[i].kind == 15) { if (!app_bind_capturing() && app_racing()) app_freeroam_log_coord(); } /* F9 key: log current world coords/yaw JSON */
       else if (ev[i].kind == 9) app_mouse_right(ev[i].phase, ev[i].x, ev[i].y); /* (the right button's drag) */
-      else if (ev[i].kind == 10) app_mouse_wheel(ev[i].x);
+      else if (ev[i].kind == 10) app_mouse_wheel((float)ev[i].phase, ev[i].x, ev[i].y);
       else if (ev[i].kind == 2) app_input_p(ev[i].player, ev[i].phase, ev[i].code, ev[i].flags & 1, ev[i].flags >> 1); /* (the bindings) */
       else app_touch((void *)(intptr_t)1, ev[i].phase, ev[i].x, ev[i].y);
     }
@@ -1018,53 +1113,17 @@ static int game(void *arg) {
       }
 #endif
     }
-    if (app_dlc_pick_req()) {
-      char picked[1024] = { 0 };
-      int ok = 0;
-#ifdef _WIN32
-      HMODULE dlg = LoadLibraryA("comdlg32.dll");
-      if (dlg) {
-        typedef BOOL (WINAPI *gofn_fn)(LPOPENFILENAMEA);
-        gofn_fn fn = (gofn_fn)GetProcAddress(dlg, "GetOpenFileNameA");
-        if (fn) {
-          OPENFILENAMEA ofn;
-          memset(&ofn, 0, sizeof ofn);
-          ofn.lStructSize = sizeof ofn;
-          ofn.lpstrFilter = "Fura3DXPlus DLC (*.F3DLC;*.f3dlc;*.zip)\0*.F3DLC;*.f3dlc;*.zip\0All Files (*.*)\0*.*\0";
-          ofn.lpstrFile = picked;
-          ofn.nMaxFile = (DWORD)sizeof picked;
-          ofn.lpstrTitle = "Select Fura3DXPlus DLC Pack";
-          ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-          ok = fn(&ofn) != 0;
-        }
-        FreeLibrary(dlg);
-      }
-#elif defined(WMMT_MACOS)
-      FILE *fp = popen("osascript -e 'POSIX path of (choose file with prompt \"Select Fura3DXPlus DLC Pack\")' 2>/dev/null", "r");
-      if (fp) {
-        if (fgets(picked, (int)sizeof picked, fp)) ok = 1;
-        pclose(fp);
-      }
-#else
-      const char *cmds[] = {
-        "zenity --file-selection --title=\"Select Fura3DXPlus DLC Pack\" --file-filter=\"Fura3DXPlus DLC (*.F3DLC *.f3dlc *.zip) | *.F3DLC *.f3dlc *.zip\" --file-filter=\"All files | *\" 2>/dev/null",
-        "kdialog --getopenfilename . \"*.F3DLC *.f3dlc *.zip | Fura3DXPlus DLC\" 2>/dev/null"
-      };
-      for (int ci = 0; ci < 2 && !ok; ++ci) {
-        FILE *fp = popen(cmds[ci], "r");
-        if (fp) {
-          if (fgets(picked, (int)sizeof picked, fp)) ok = 1;
-          int rc = pclose(fp);
-          if (rc == 0 && ok) break;
-          if (rc != 127) { ok = (rc == 0 && picked[0] != 0); break; } /* tool existed (user cancelled) */
-          picked[0] = 0;
-          ok = 0;
-        }
-      }
-#endif
-      size_t plen = strlen(picked);
-      while (plen > 0 && (picked[plen - 1] == '\n' || picked[plen - 1] == '\r')) picked[--plen] = 0;
-      if (ok && plen > 0) app_dlc_import_path(picked);
+    if (app_dlc_pick_req()) { /* (DLC MANAGER: IMPORT) */
+      char path[1024];
+      if (file_dialog("*.F3DLC *.f3dlc *.zip", NULL, path, sizeof path) == 1) app_dlc_import_path(path);
+      last = now_s();
+    }
+    take_file();
+    const char *pack, *kinds = app_file_pick(&pack);
+    if (kinds) { /* (MODS: IMPORT) */
+      char path[1024];
+      const int got = file_dialog(kinds, pack, path, sizeof path);
+      app_file_picked(got == 1 && !pack ? path : NULL, got < 0 ? "No file dialog here: drop the file on this window instead" : NULL);
       last = now_s();
     }
     P.cursor_hide = app_racing() && !app_panel_open(); /* (the pointer stays for the F4 / F5 panels, which take clicks) */
@@ -1103,8 +1162,8 @@ static int game(void *arg) {
     }
     bgm_next(app_bgm_next());
     if (getenv("MT3DX_LOG")) {
-      static char last[96];
-      char now[96];
+      static char last[BGM_NAME];
+      char now[BGM_NAME];
       bgm_current(now, sizeof now);
       if (strcmp(now, last)) fprintf(stderr, "bgm playing: %s\n", now), snprintf(last, sizeof last, "%s", now);
     }
@@ -1809,6 +1868,7 @@ int main(int argc, char **argv) {
   if (getenv("MT3DX_CRASHTEST")) SDL_DetachThread(SDL_CreateThread(crash_test, "crashtest", NULL)); /* test: a crash this many seconds in */
   savedata_apply_pending(P.save_dir); /* (an import asked for last time: before anything reads the save) */
 
+  SDL_SetHint("SDL_IME_SHOW_UI", "1"); /* (Windows' own list of characters while Japanese and the like are typed) */
   SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1"); /* a pad works with the window behind another */
 #ifdef _WIN32
   /* Windows scales a program that does not say it knows about the screen's scaling (150 %, 200 %): the window's pixels are stretched, which is what
@@ -2140,10 +2200,25 @@ int main(int argc, char **argv) {
     case SDL_MOUSEWHEEL: {
       int wy = e.wheel.y;
       if (e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) wy = -wy;
+      int mx, my;
+      SDL_GetMouseState(&mx, &my);
       if (app_freecam_active()) push_ev(18, 0, (float)e.wheel.y, 0); /* the Free Cam's zoom */
-      else if (wy) push_ev(10, 0, (float)wy, 0); /* (the car viewer's zoom) */
+      else if (wy) push_ev(10, wy, to_layout_x(mx), to_layout_y(my)); /* (the car viewer's zoom) */
       break;
     }
+    case SDL_DROPFILE:
+      if (e.drop.file) {
+#ifdef _WIN32
+        wchar_t w[1024]; /* (SDL's is UTF-8) */
+        char p[1024] = "";
+        if (MultiByteToWideChar(CP_UTF8, 0, e.drop.file, -1, w, 1024)) path_ansi(w, p, sizeof p);
+        push_file(p, "");
+#else
+        push_file(e.drop.file, "");
+#endif
+      }
+      SDL_free(e.drop.file);
+      break;
     case SDL_MOUSEBUTTONUP:
       if (e.button.button == SDL_BUTTON_RIGHT && right_down) right_down = 0, push_ev(9, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));
       if (e.button.button == SDL_BUTTON_LEFT && left_down) {
@@ -2151,9 +2226,14 @@ int main(int argc, char **argv) {
         push_ev(0, TOUCH_ENDED, to_layout_x(e.button.x), to_layout_y(e.button.y));
       }
       break;
+    case SDL_TEXTINPUT: push_typed(e.text.text); break;
     case SDL_KEYDOWN:
     case SDL_KEYUP: {
       int down = e.type == SDL_KEYDOWN, sym = (int)e.key.keysym.sym;
+      if (down && sym == SDLK_v && (e.key.keysym.mod & (KMOD_CTRL | KMOD_GUI))) {
+        char *t = SDL_GetClipboardText();
+        push_typed(t), SDL_free(t);
+      }
       if (app_freecam_active() && !e.key.repeat) { /* the Free Cam's keys */
         int fk = fc_key_of(sym);
         if (fk >= 0) push_ev(16, fk, down ? 1.0f : 0.0f, 0);

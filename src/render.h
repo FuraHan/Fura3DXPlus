@@ -289,6 +289,17 @@ void wpk_blend_texture(wpk_scene *s, const char *name);
 /* The index of s's texture `name` (the file's name without its extension), or -1. */
 int wpk_find_texture(const wpk_scene *s, const char *name);
 int wpk_texture_own(const wpk_scene *s, int i);
+/* A car's paint page: the texture of its body all its paints stand in for ("..body01.."), -1 none. */
+int wpk_body_page(const wpk_scene *s);
+/* The faces drawn with it, read from the car's file: 24 floats each (three corners: place, normal, place on the page, 0..1); how many, *out to free.
+ * The first *own of them are the car as it is bought, the others its other mirrors, wings and bonnets. After them the rest of the car's (the glass, the lamps;
+ * not its wheels): *all with those. */
+int wpk_page_mesh(const char *path, float **out, int *own, int *all);
+/* which of the page is paint, not trim or lamps: what differs from one colour of the car to the next, 0..255 a pixel (its bottom row first; free it),
+ * NULL if its colours cannot be compared (one alone, or compressed ones) */
+uint8_t *wpk_page_mask(const char *path, int *w, int *h);
+/* the bound texture (its mipmaps made) filtered as the packs' own are */
+void render_tex_filter(void);
 /* The cars' baked ambient occlusion (the OPTION screen's) on or off. */
 void wpk_ao(int on);
 /* A copy of s's texture i (RGB565, read again from s's file) with a sticker blended over it

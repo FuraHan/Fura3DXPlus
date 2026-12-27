@@ -24,8 +24,9 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 |---|---|---|
 | `05_main_menu.png` | `MENU_VS_SEL` (37, `SELMENU_MAIN`) | 4-disc Play / Settings / Extras / Exit |
 | `56_play_type_discs.png` | `MENU_VS_SEL` (37, `SELMENU_PLAY_TYPE`) | 3-disc Single Player / Local Multi / Experimental Lab |
-| `65_extras.png` | `MENU_EXTRAS` (67) | Extras list (`draw_optlist`) |
+| `65_extras.png` | `MENU_EXTRAS` (67) | Extras list (`draw_optlist`): Car Viewer, Mods, DLC Manager |
 | `66_car_viewer.png` | `MENU_VIEWER` (68) | Car viewer |
+| `72_mods.png` | `MENU_MODS` (70) | Mods: tabs, list, the chosen livery on the car (`src/modmenu.h`) |
 | `06_save_slots.png` | `MENU_SAVE` (25) | 4-slot Save Data manager |
 | `07_garage_grid.png` | `MENU_HAVE` (26) | 5-column Garage grid + Register New Car |
 | `08_car_card_p1.png` | `MENU_CARD` (28, Page 1) | Car card summary + 3D car |

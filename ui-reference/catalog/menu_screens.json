@@ -69,6 +69,7 @@
     { "id": 66, "enum": "MENU_SAVEDATA", "category": "settings", "type": "port_optlist", "draw_fn": "draw_savedata", "screenshot": "67_save_data.png", "notes": "Gameplay > SAVE DATA: export and import" },
     { "id": 67, "enum": "MENU_EXTRAS", "category": "selectors", "type": "port_optlist", "draw_fn": "draw_extras", "screenshot": "65_extras.png", "notes": "The main menu's EXTRAS list (EXTRAS_ITEMS)" },
     { "id": 68, "enum": "MENU_VIEWER", "category": "selectors", "type": "hybrid_3d_anm", "draw_fn": "draw_viewer", "screenshot": "66_car_viewer.png", "notes": "EXTRAS > CAR VIEWER: 3D car, camera, background" },
+    { "id": 70, "enum": "MENU_MODS", "category": "selectors", "type": "port_custom", "draw_fn": "draw_mods", "screenshot": "72_mods.png", "notes": "EXTRAS > MODS: liveries, name plates and music packs, their editors and the file list (not in Lite)" },
     { "id": 69, "enum": "MENU_RANKVIEW", "category": "race_setup", "type": "arcade_anm", "draw_fn": "draw_rankview", "screenshot": null, "notes": "Time attack ranking of a course, opened by the course select's RANKING pill" }
   ]
 }

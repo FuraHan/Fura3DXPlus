@@ -19,7 +19,7 @@ Lite is Super3DX+ `v1.3.3` built from this repository with `-DFURA_LITE`. It is 
 |---|---|
 | Everything in Super3DX+ `v1.3.3`: story, Time Attack, 10 outrun, LAN and online versus, Free Drive, Gemballa, neon glow and the rest | Experimental Lab (`MENU_LAB`, `lab_cfg`) |
 | Nintendo Switch 1: `deko3d` (`dkgl`) with its memory allocator, `clkrst` clock boost, HD Rumble, `PAIR CONTROLLERS`, safe `.tmp` saves | Open Free Roam and custom `.F3DLC` maps (`MENU_FREEROAM`, `src/collide.c`, `car_cmap_*`) |
-| Android `arm64-v8a`: Vulkan (`vkgl.c`, with the fix for flashing reflections), GLES3, AAudio, the system's keyboard, APKs with `--embed` or `--no-embed`. Touch controls are upstream's | DLC packs and custom music (`MENU_DLC`, `src/dlc.c`, `CUSTOM MUSIC`) |
+| Android `arm64-v8a`: Vulkan (`vkgl.c`, with the fix for flashing reflections), GLES3, AAudio, the system's keyboard, APKs with `--embed` or `--no-embed`. Touch controls are upstream's | DLC packs (`MENU_DLC`, `src/dlc.c`) and [mods](MODS.md) (`MENU_MODS`, `src/s3mod.c`). The plain picture in `mods/nameplate` works in Lite too |
 | Network: hosting over ZeroTier on Switch (`zerotier-nx`, `ztnx:ctl`), `lan_peers.txt`, the fix for the `yt::CBranch` deadlock, `vs_server.py` clock sync, typing and `Ctrl+V` in the address field on PC | Split-screen for 2 to 4 players, tabletop mode, CPU drivers (`MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `VS_AI`, `src/ai.c`) |
 | The same `output/data/` as Full. It also reuses Full's `phys_rc.o`, so a rebuild takes 5 to 10 s | The new cameras (`Hood`, `Dynamic Chase`, `Action`, `Mounted`, `Drift`, `Drone`), `CAMERA DISTANCE` (`V`), the `Stationary Cinematic Cam` (`B` / `SELECT`) |
 

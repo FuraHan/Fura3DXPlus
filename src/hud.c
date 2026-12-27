@@ -1,5 +1,6 @@
 #include "netdiag.h"
 #include "hud.h"
+#include "uifont.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -408,7 +409,7 @@ static GLuint upload(const unsigned char *px, unsigned w, unsigned h) {
 
 /* ---- mods/nameplate: a picture of the player's own in place of the race's name plate (cons_p_speed_waku, 204 x 64) ----
  * The game folder's mods/nameplate (beside data/; on Android the app's files folder's), its first .png or .jpg by name that is not the template
- * (a name starting with "template"). Any size, stretched to the plate's place; 816 x 256 (four times the plate's) is best, transparency kept.
+ * (a name starting with "template"). Any size, stretched to the plate's place; 1224 x 384 (six times the plate's) is best, transparency kept.
  * The class, title, name, speed and power are drawn over it as before. README.txt there says how. */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
@@ -420,6 +421,8 @@ static GLuint upload(const unsigned char *px, unsigned w, unsigned h) {
 #pragma GCC diagnostic pop
 #include <dirent.h>
 #include <ctype.h>
+#include "anytext.h"
+#include "s3mod.h"
 
 static int mod_name_ok(const char *n) {
   char low[300];
@@ -443,63 +446,9 @@ static int mod_name_ok(const char *n) {
 #else
 #define mods_mkdir(p) mkdir(p, 0755)
 #endif
-static unsigned char *plate_alpha; /* (hud_load's plate's opacity, 204 x 64, for the template; freed after) */
+static unsigned char *plate_alpha; /* (hud_load's plate's opacity, 204 x 64, for the template) */
 static unsigned plate_aw, plate_ah;
 
-static unsigned long png_crc(unsigned long c, const unsigned char *b, size_t n) {
-  static unsigned long t[256];
-  if (!t[1])
-    for (unsigned long i = 0; i < 256; ++i) {
-      unsigned long v = i;
-      for (int k = 0; k < 8; ++k) v = v & 1 ? 0xedb88320ul ^ (v >> 1) : v >> 1;
-      t[i] = v;
-    }
-  c ^= 0xfffffffful;
-  for (size_t i = 0; i < n; ++i) c = t[(c ^ b[i]) & 0xff] ^ (c >> 8);
-  return c ^ 0xfffffffful;
-}
-static void png_be(unsigned char *o, unsigned long v) { o[0] = (unsigned char)(v >> 24), o[1] = (unsigned char)(v >> 16), o[2] = (unsigned char)(v >> 8), o[3] = (unsigned char)v; }
-static void png_chunk(FILE *f, const char *type, const unsigned char *d, size_t n) {
-  unsigned char h[8];
-  png_be(h, (unsigned long)n), memcpy(h + 4, type, 4);
-  fwrite(h, 1, 8, f);
-  if (n) fwrite(d, 1, n, f);
-  unsigned long c = png_crc(png_crc(0, h + 4, 4), d, n);
-  png_be(h, c);
-  fwrite(h, 1, 4, f);
-}
-/* an RGBA picture as a PNG of stored (uncompressed) deflate blocks */
-static int png_write(const char *path, const unsigned char *px, unsigned w, unsigned h) {
-  const size_t row = (size_t)w * 4 + 1, raw = row * h, nblk = (raw + 65534) / 65535;
-  unsigned char *z = malloc(2 + raw + nblk * 5 + 4);
-  if (!z) return -1;
-  size_t o = 0, in = 0;
-  z[o++] = 0x78, z[o++] = 0x01;
-  unsigned long a = 1, b = 0;
-  unsigned char *flat = malloc(raw);
-  if (!flat) { free(z); return -1; }
-  for (unsigned y = 0; y < h; ++y) flat[y * row] = 0, memcpy(flat + y * row + 1, px + (size_t)y * w * 4, (size_t)w * 4);
-  for (size_t i = 0; i < raw; ++i) a = (a + flat[i]) % 65521, b = (b + a) % 65521;
-  while (in < raw) {
-    size_t n = raw - in > 65535 ? 65535 : raw - in;
-    z[o++] = in + n >= raw;
-    z[o++] = (unsigned char)n, z[o++] = (unsigned char)(n >> 8), z[o++] = (unsigned char)~n, z[o++] = (unsigned char)(~n >> 8);
-    memcpy(z + o, flat + in, n), o += n, in += n;
-  }
-  png_be(z + o, (b << 16) | a), o += 4;
-  free(flat);
-  FILE *f = fopen(path, "wb");
-  if (!f) { free(z); return -1; }
-  static const unsigned char sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
-  unsigned char ih[13];
-  png_be(ih, w), png_be(ih + 4, h), ih[8] = 8, ih[9] = 6, ih[10] = ih[11] = ih[12] = 0;
-  fwrite(sig, 1, 8, f);
-  png_chunk(f, "IHDR", ih, 13);
-  png_chunk(f, "IDAT", z, o);
-  png_chunk(f, "IEND", NULL, 0);
-  free(z);
-  return fclose(f);
-}
 /* the labels' letters, 5 x 7 (a row a byte, its low 5 bits, the left one the highest) */
 static const unsigned char *tpl_glyph(char c) {
   static const struct { char c; unsigned char r[7]; } G[] = {
@@ -517,10 +466,10 @@ static const unsigned char *tpl_glyph(char c) {
 static void tpl_px(unsigned char *im, int W, int H, int x, int y, const unsigned char c[4]) {
   if (x >= 0 && y >= 0 && x < W && y < H) memcpy(im + ((size_t)y * W + x) * 4, c, 4);
 }
-static void nameplate_template(const char *path) {
-  enum { SC = 4, PW = 204, PH = 64, W = PW * SC, H = PH * SC };
+static int nameplate_template(const char *path) {
+  enum { SC = 6, PW = 204, PH = 64, W = PW * SC, H = PH * SC };
   unsigned char *im = calloc((size_t)W * H, 4), *in = calloc((size_t)W * H, 1);
-  if (!im || !in) { free(im), free(in); return; }
+  if (!im || !in) { free(im), free(in); return -1; }
   static const unsigned char WHITE[4] = { 255, 255, 255, 255 }, CYAN[4] = { 0, 220, 255, 255 }, YEL[4] = { 255, 230, 0, 255 };
   for (int y = 0; y < H; ++y) /* the plate's shape: its opacity past half, scaled up */
     for (int x = 0; x < W; ++x) {
@@ -559,8 +508,12 @@ static void nameplate_template(const char *path) {
             for (int q = 0; q < 4; ++q) tpl_px(im, W, H, cx + b * 2 + (q & 1), y0 + 6 + r * 2 + (q >> 1), YEL);
     }
   }
-  if (png_write(path, im, W, H) == 0) fprintf(stderr, "mods: made %s\n", path);
-  free(im), free(in);
+  size_t n = 0;
+  unsigned char *png = s3_png(im, W, H, 0, &n);
+  const int bad = !png || s3_write(path, png, n) != 0;
+  if (!bad) fprintf(stderr, "mods: made %s\n", path);
+  free(png), free(im), free(in);
+  return bad ? -1 : 0;
 }
 static void make_mods_dir(const char *data_dir) {
   static const char README_TXT[] =
@@ -568,7 +521,7 @@ static void make_mods_dir(const char *data_dir) {
     "Replace the name plate shown at the bottom right of the screen during races\n"
     "(the one with your class, title, name, speed and horsepower) with your own picture.\n\n"
     "How to:\n"
-    "1. Make a picture 816 x 256 pixels (any size works, but it is stretched to that shape).\n"
+    "1. Make a picture 1224 x 384 pixels (any size works, but it is stretched to that shape).\n"
     "   PNG keeps transparency; JPG works too.\n"
     "2. Use template.png in this folder as a guide: it shows the plate's outline and where\n"
     "   the game draws the class, title, name, speed and power on top of your picture.\n"
@@ -576,7 +529,8 @@ static void make_mods_dir(const char *data_dir) {
     "3. Save it in this folder with any name that does not start with \"template\",\n"
     "   for example my_plate.png.\n"
     "4. Start the game. Your picture is used in every race.\n\n"
-    "If there are several pictures here, the first by name is used.\n"
+    "If there are several pictures here, the first by name is used, or the one chosen in\n"
+    "the game: EXTRAS > MODS > NAME PLATES. There you can also move the parts.\n"
     "To go back to the normal plate, move your picture out of this folder.\n"
     "log.txt (in the save folder) says which picture was loaded, or why one was not.\n";
   char p[1200];
@@ -596,36 +550,162 @@ static void make_mods_dir(const char *data_dir) {
 static char game_dir[1024]; /* (the program's folder, hud_set_game_dir) */
 void hud_set_game_dir(const char *dir) { snprintf(game_dir, sizeof game_dir, "%s", dir ? dir : ""); }
 
-static void nameplate_mod(const char *data_dir, int plate) {
-  char dir[1100], best[300] = "", path[1500];
-  for (int w = 0; w < 2 && !best[0]; ++w) { /* the program's folder's mods/ first, then the one beside the data (the same folder in a package; the phone's files folder) */
-    if (w == 0 && !game_dir[0]) continue;
-    if (w == 0) snprintf(dir, sizeof dir, "%smods/nameplate", game_dir);
-    else snprintf(dir, sizeof dir, "%s/../mods/nameplate", data_dir);
-    DIR *d = opendir(dir);
-    if (!d) continue;
-    for (struct dirent *e; (e = readdir(d));)
-      if (mod_name_ok(e->d_name) && strlen(e->d_name) < sizeof best && (!best[0] || strcmp(e->d_name, best) < 0)) snprintf(best, sizeof best, "%s", e->d_name);
-    closedir(d);
-  }
-  if (!best[0]) return;
-  snprintf(path, sizeof path, "%s/%s", dir, best);
-  int w = 0, h = 0, comp = 0;
-  unsigned char *px = stbi_load(path, &w, &h, &comp, 4);
-  if (!px || w < 8 || h < 8 || w > 4096 || h > 4096) {
-    fprintf(stderr, "mods: nameplate %s could not be used (%s)\n", best, px ? "under 8 or over 4096 pixels a side" : stbi_failure_reason());
-    if (px) stbi_image_free(px);
-    return;
-  }
+/* a picture's RGBA pixels, its top row first (free them); NULL if it cannot be read or is under 8 or over 4096 pixels a side */
+unsigned char *hud_picture(const void *bytes, size_t n, int *w, int *h) {
+  int comp = 0;
+  if (!bytes || n > 0x7fffffff || !stbi_info_from_memory(bytes, (int)n, w, h, &comp) || *w < 8 || *h < 8 || *w > 4096 || *h > 4096) return NULL;
+  return stbi_load_from_memory(bytes, (int)n, w, h, &comp, 4);
+}
+void hud_picture_shrink(unsigned char *px, int *w, int *h, int by) {
+  const int tw = *w / by, th = *h / by > 0 ? *h / by : 1;
+  for (int y = 0; by > 1 && y < th; ++y) /* (in place: a small pixel is never after the ones it is made of) */
+    for (int x = 0; x < tw; ++x) {
+      unsigned sum[4] = { 0 }, a = 0;
+      for (int j = 0; j < by * by; ++j) {
+        const int sy = y * by + j / by;
+        const unsigned char *p = px + ((size_t)(sy < *h ? sy : *h - 1) * *w + x * by + j % by) * 4;
+        for (int c = 0; c < 3; ++c) sum[c] += (unsigned)p[c] * p[3];
+        a += p[3];
+      }
+      unsigned char *o = px + ((size_t)y * tw + x) * 4;
+      for (int c = 0; c < 3; ++c) o[c] = (unsigned char)(a ? sum[c] / a : 0);
+      o[3] = (unsigned char)(a / (unsigned)(by * by));
+    }
+  if (by > 1) *w = tw, *h = th;
+}
+GLuint hud_picture_tex(const unsigned char *px, int w, int h) {
   GLuint tex = upload(px, (unsigned)w, (unsigned)h);
-  stbi_image_free(px);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
   glGenerateMipmap(GL_TEXTURE_2D); /* (drawn at a fraction of its size: no shimmer) */
-  const float want = SPR[plate].w > 0 && SPR[plate].h > 0 ? SPR[plate].w / SPR[plate].h : 204.0f / 64.0f, got = (float)w / (float)h;
-  fprintf(stderr, "mods: nameplate %s, %dx%d%s\n", best, w, h, fabsf(got / want - 1.0f) > 0.05f ? " (not the plate's shape: stretched to it)" : "");
-  if (SPR[plate].tex) glDeleteTextures(1, &SPR[plate].tex);
-  SPR[plate].tex = tex;
-  if (SPR[plate].w <= 0) SPR[plate].w = 204, SPR[plate].h = 64;
+  return tex;
+}
+GLuint hud_picture_file(const char *path, int *w, int *h) {
+  size_t n;
+  unsigned char *b = s3_read(path, &n, 64u << 20), *px = hud_picture(b, n, w, h);
+  free(b);
+  const GLuint tex = px ? hud_picture_tex(px, *w, *h) : 0;
+  free(px);
+  return tex;
+}
+
+/* the pictures in the folder by name, as many as there are, and the one in use (-1: the arcade's plate). Which one is a line in the save folder;
+ * without it the first by name, as before there was a choice. Beside a picture, <its name without the ending>.json moves the plate's parts and says
+ * who made it (written by the MODS screen's editor; the same as a .f3mod's manifest.json) */
+static char plate_dir[1200], plate_cfg[1200], **plate_file;
+static int plate_n, plate_now = -1;
+static GLuint plate_arcade; /* (its own picture, kept to go back to) */
+static hud_plate_layout plate_lay;
+
+void hud_plate_default(hud_plate_layout *l) {
+  for (int i = 0; i < HUD_PARTS; ++i) l->part[i].x = l->part[i].y = 0.0f, l->part[i].size = 1.0f, l->part[i].off = 0;
+}
+int hud_plates(void) { return plate_n; }
+int hud_plate_now(void) { return plate_now; }
+const char *hud_plate_file(int i) { return i >= 0 && i < plate_n ? plate_file[i] : ""; }
+const char *hud_plate_dir(void) { return plate_dir; }
+void hud_plate_path(int i, int json, char *out, size_t n) {
+  const char *f = hud_plate_file(i), *e = strrchr(f, '.');
+  if (json) snprintf(out, n, "%s/%.*s.json", plate_dir, e ? (int)(e - f) : 0, f);
+  else snprintf(out, n, "%s/%s", plate_dir, f);
+}
+
+void hud_plate_layout_read(const char *json, hud_plate_layout *l) {
+  char line[96], part[16];
+  hud_plate_default(l);
+  for (int i = 0; json && i < 32 && s3_json_item(json, "parts", i, line, sizeof line); ++i) {
+    float x, y, k;
+    int on;
+    if (sscanf(line, "%15s %f %f %f %d", part, &x, &y, &k, &on) != 5) continue;
+    for (int p = 0; p < HUD_PARTS; ++p)
+      if (!strcmp(part, HUD_PART_NAME[p]) && fabsf(x) <= 204.0f && fabsf(y) <= 204.0f && k >= 0.25f && k <= 4.0f)
+        l->part[p].x = x, l->part[p].y = y, l->part[p].size = k, l->part[p].off = !on;
+  }
+}
+void hud_plate_layout_of(int i, hud_plate_layout *l) {
+  char path[1500];
+  hud_plate_path(i, 1, path, sizeof path);
+  char *json = i >= 0 ? (char *)s3_read(path, NULL, 1u << 20) : NULL;
+  hud_plate_layout_read(json, l);
+  free(json);
+}
+
+static int plate_by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+void hud_plates_scan(void) {
+  static char data[1100];
+  if (!data[0]) snprintf(data, sizeof data, "%s", plate_dir); /* (hud_load's: the folder beside the data) */
+  for (int i = 0; i < plate_n; ++i) free(plate_file[i]);
+  plate_n = 0;
+  if (!s3_dir()[0]) return;
+  for (int w = 0; w < 2 && !plate_n; ++w) { /* the program's folder's mods/ first, then the one beside the data (the same folder in a package; the phone's files folder) */
+    if (w == 0) snprintf(plate_dir, sizeof plate_dir, "%s/nameplate", s3_dir());
+    else snprintf(plate_dir, sizeof plate_dir, "%s", data);
+    DIR *d = opendir(plate_dir);
+    if (!d) continue;
+    for (struct dirent *e; (e = readdir(d));) {
+      char **more, *name;
+      if (!mod_name_ok(e->d_name)) continue;
+      if (!(more = realloc(plate_file, ((size_t)plate_n + 1) * sizeof *more))) break;
+      plate_file = more;
+      if (!(name = malloc(strlen(e->d_name) + 1))) break;
+      strcpy(name, e->d_name), plate_file[plate_n++] = name;
+    }
+    closedir(d);
+  }
+  if (!plate_n) snprintf(plate_dir, sizeof plate_dir, "%s/nameplate", s3_dir());
+  else qsort(plate_file, (size_t)plate_n, sizeof *plate_file, plate_by_name);
+}
+
+/* plate i on from now on (-1 the arcade's): 0, or -1 when its picture cannot be used (the arcade's shows) */
+static int plate_show(int i) {
+  hud_sprite *sp = &SPR[SPR_PLATE];
+  if (sp->tex && sp->tex != plate_arcade) glDeleteTextures(1, &sp->tex);
+  sp->tex = plate_arcade, plate_now = -1;
+  hud_plate_default(&plate_lay);
+  if (i < 0 || i >= plate_n) return 0;
+  plate_now = i;
+  char path[1500];
+  int w, h;
+  hud_plate_path(i, 0, path, sizeof path);
+  const GLuint tex = hud_picture_file(path, &w, &h);
+  if (!tex) {
+    fprintf(stderr, "mods: nameplate %s could not be used (not a picture, or under 8 or over 4096 pixels a side)\n", plate_file[i]);
+    return -1;
+  }
+  const float want = sp->w > 0 && sp->h > 0 ? sp->w / sp->h : 204.0f / 64.0f, got = (float)w / (float)h;
+  fprintf(stderr, "mods: nameplate %s, %dx%d%s\n", plate_file[i], w, h, fabsf(got / want - 1.0f) > 0.05f ? " (not the plate's shape: stretched to it)" : "");
+  sp->tex = tex;
+  if (sp->w <= 0) sp->w = 204, sp->h = 64;
+  hud_plate_layout_of(i, &plate_lay);
+  return 0;
+}
+int hud_plate_use(int i) {
+  const int r = plate_show(i);
+  FILE *f = plate_cfg[0] ? fopen(plate_cfg, "w") : NULL;
+  if (f) fprintf(f, "%s\n", plate_now < 0 ? "-" : plate_file[plate_now]), fclose(f);
+  return r;
+}
+int hud_plate_find(const char *file) {
+  for (int i = 0; i < plate_n; ++i)
+    if (!strcmp(plate_file[i], file)) return i;
+  return -1;
+}
+int hud_plate_template(void) {
+  char path[1300];
+  if (!s3_dir()[0]) return -1;
+  s3_mkdirs(plate_dir);
+  snprintf(path, sizeof path, "%s/template.png", plate_dir);
+  return nameplate_template(path);
+}
+void hud_plate_config(const char *path) { snprintf(plate_cfg, sizeof plate_cfg, "%s", path); }
+
+static void nameplate_mod(void) {
+  char last[300] = "";
+  FILE *f = plate_cfg[0] ? fopen(plate_cfg, "r") : NULL;
+  if (f && fgets(last, sizeof last, f)) last[strcspn(last, "\r\n")] = 0;
+  if (f) fclose(f);
+  hud_plates_scan();
+  const int k = hud_plate_find(last);
+  plate_show(!strcmp(last, "-") ? -1 : k >= 0 ? k : 0);
 }
 
 /* ---- each car's own meters (src/meterdb.h; the art in meters.bin) ----
@@ -779,8 +859,11 @@ int hud_load(const char *data_dir) {
   const int make_mods = getenv("MT3DX_MAKE_MODS") != NULL;
 #endif
   if (make_mods && !getenv("MT3DX_NO_MODS")) make_mods_dir(data_dir);
-  free(plate_alpha), plate_alpha = NULL;
-  if (!getenv("MT3DX_NO_MODS")) nameplate_mod(data_dir, SPR_PLATE); /* (mods/nameplate: the player's picture for the plate) */
+  plate_arcade = SPR[SPR_PLATE].tex;
+  hud_plate_default(&plate_lay);
+  s3_init(data_dir, game_dir);
+  snprintf(plate_dir, sizeof plate_dir, "%s/../mods/nameplate", data_dir);
+  if (s3_dir()[0]) nameplate_mod(); /* (mods/nameplate: the player's picture for the plate) */
   return 0;
 }
 
@@ -937,16 +1020,30 @@ void hud_set_card(int title, const short *name) {
   for (int i = 0; name && i < 5 && name[i] >= 0 && name[i] < NAMEDB_N; ++i) plate_name[plate_name_n++] = name[i];
 }
 
-/* glyphs of base (cells of `cell` px, drawn `out` px) from x, y (the HUD's points): their
+/* the plate being drawn: its top left, its scale and where its parts are (a part's elements go with its area's corner, HUD_PART_AREA) */
+static struct { float x0, y0, k; const hud_plate_layout *lay; } PL;
+const char *const HUD_PART_NAME[HUD_PARTS] = { "CLASS", "TITLE", "NAME", "SPEED", "KMH", "POWER" };
+const float HUD_PART_AREA[HUD_PARTS][4] = { { 20, 3, 68, 19 }, { 71, 3, 184, 19 }, { 71, 22, 167, 40 }, { 7, 24, 85, 60 }, { 72, 40, 108, 56 }, { 110, 40, 186, 56 } };
+static void plate_race(void) { PL.k = HUD_K, PL.x0 = 1024 + EDGE - SPR[SPR_PLATE].w * PL.k, PL.y0 = INFO_Y, PL.lay = &plate_lay; }
+static int pl_on(int part) { return !PL.lay->part[part].off; }
+static float pl_k(int part) { return PL.k * PL.lay->part[part].size; }
+static float pl_x(int part, float x) { return PL.x0 + (HUD_PART_AREA[part][0] + PL.lay->part[part].x + (x - HUD_PART_AREA[part][0]) * PL.lay->part[part].size) * PL.k; }
+static float pl_y(int part, float y) { return PL.y0 + (HUD_PART_AREA[part][1] + PL.lay->part[part].y + (y - HUD_PART_AREA[part][1]) * PL.lay->part[part].size) * PL.k; }
+static void pl_blit(int part, int id, float x, float y) {
+  const float k = pl_k(part);
+  sprite_k(id, pl_x(part, x) + SPR[id].w * k * 0.5f, pl_y(part, y) + SPR[id].h * k * 0.5f, 0, k);
+}
+
+/* glyphs of base (cells of `cell` px, drawn `out` px, `scale` points each) from x, y (the HUD's points): their
  * advances half or full (in out's px), each glyph half if its character is ASCII */
 static void plate_glyphs(int base, const unsigned short *g, const unsigned char *half, int n, float x, float y,
-                         float cell, float out, float adv_half, float adv_full) {
-  const float k = HUD_K / 1.6f; /* the HUD's points over the menus' 640x480 */
+                         float cell, float out, float adv_half, float adv_full, float scale) {
+  const float k = scale / 1.6f; /* the HUD's points over the menus' 640x480 */
   for (int i = 0; i < n; ++i) {
     int s = anm_sprite(base + g[i]);
     float src[4] = { 0, 0, cell, cell }, dst[4] = { x / 1.6f, y / 1.6f, x / 1.6f + out * k, y / 1.6f + out * k };
     if (s >= 0) anm_draw_part(s, src, dst, 1);
-    x += (half[i] ? adv_half : adv_full) * HUD_K;
+    x += (half[i] ? adv_half : adv_full) * scale;
   }
 }
 
@@ -958,7 +1055,6 @@ static int plate_text_ok(void) {
 
 static void draw_plate_text(void) {
   if (!SPR[SPR_PLATE].tex || !plate_text_ok()) return;
-  float k = HUD_K, x0 = 1024 + EDGE - SPR[SPR_PLATE].w * k, y0 = INFO_Y;
   const unsigned short *tg;
   unsigned short g[32];
   unsigned char half[32];
@@ -967,8 +1063,8 @@ static void draw_plate_text(void) {
   for (int i = 0; i < n; ++i) g[i] = tg[i], half[i] = (unsigned char)title_glyph_half(tg[i]);
   for (int i = 0; i < n; ++i)
     if (title_glyph_slash(tg[i])) n = 0; /* (a two-line title is left blank on the plate, as in the arcade's footage) */
-  plate_glyphs(PLATE_TITLE_GLYPH, g, half, n, x0 + 71 * k, y0 + 3.5f * k, 20, 15, 7, 11);
-  if (plate_name_n) {
+  if (pl_on(HUD_PART_TITLE)) plate_glyphs(PLATE_TITLE_GLYPH, g, half, n, pl_x(HUD_PART_TITLE, 71), pl_y(HUD_PART_TITLE, 3.5f), 20, 15, 7, 11, pl_k(HUD_PART_TITLE));
+  if (plate_name_n && pl_on(HUD_PART_CARD)) {
     float w = 0;
     for (int i = 0; i < plate_name_n; ++i) {
       g[i] = (unsigned short)plate_name[i];
@@ -976,8 +1072,8 @@ static void draw_plate_text(void) {
       w += half[i] ? 8 : 16;
     }
     w += 20 - (half[plate_name_n - 1] ? 8 : 16); /* the last one's cell, not its advance */
-    plate_glyphs(name_font1() ? PLATE_NAME_GLYPH1 : PLATE_NAME_GLYPH, g, half, plate_name_n, x0 + (119 - w / 2) * k, y0 + (32 - 10) * k,
-                 name_font1() ? 20 : 32, 20, 8, 16);
+    plate_glyphs(name_font1() ? PLATE_NAME_GLYPH1 : PLATE_NAME_GLYPH, g, half, plate_name_n, pl_x(HUD_PART_CARD, 119 - w / 2), pl_y(HUD_PART_CARD, 32 - 10),
+                 name_font1() ? 20 : 32, 20, 8, 16, pl_k(HUD_PART_CARD));
   }
 }
 
@@ -993,12 +1089,12 @@ static int class_glyphs(int cls, char g[3]) {
   return g[0] = g[1] = g[2] = 'S', 1;
 }
 
-static void blit_rank(char c, float x, float y) {
+static void plate_rank(char c, float x, float y) {
   const char *l = strchr("NABCS", c);
   int s = c >= '0' && c <= '9' ? SPR_RANK_DIGIT + c - '0' : l && c ? SPR_RANK + (int)(l - "NABCS") : -1;
   if (s < 0) return;
-  if (SPR[s].tex) blit(s, x, y);
-  else if (c == 'N') blit(SPR_CLASS_N, x, y); /* a hud.bin from before the classes */
+  if (SPR[s].tex) pl_blit(HUD_PART_CLASS, s, x, y);
+  else if (c == 'N') pl_blit(HUD_PART_CLASS, SPR_CLASS_N, x, y); /* a hud.bin from before the classes */
 }
 
 void hud_set_tune(int hp, int grade) {
@@ -1016,64 +1112,112 @@ void hud_set_steps(int power, int handling) {
 enum { T_PLATE_P = JID(0x438), T_PLATE_H = JID(0x437) };
 static int plate_steps_ok(void) { return plate_power >= 0 && anm_sprite(T_PLATE_P) >= 0 && anm_sprite(T_PLATE_H) >= 0; }
 
-static void draw_plate_steps(float x0, float y0, float k) {
+static void draw_plate_steps(void) {
   static const float X[2][2] = { { 125, 135 }, { 167, 177 } };
   for (int r = 0; r < 2; ++r) {
     int n = r ? plate_handling : plate_power;
-    if (n >= 10) blit(SPR_SMALL + n / 10, x0 + X[r][0] * k, y0 + 40 * k);
-    blit(SPR_SMALL + n % 10, x0 + X[r][1] * k, y0 + 40 * k);
+    if (n >= 10) pl_blit(HUD_PART_POWER, SPR_SMALL + n / 10, X[r][0], 40);
+    pl_blit(HUD_PART_POWER, SPR_SMALL + n % 10, X[r][1], 40);
   }
 }
 
 static void draw_plate_ph(void) {
-  if (!SPR[SPR_PLATE].tex || !plate_steps_ok()) return;
-  float k = HUD_K, x0 = 1024 + EDGE - SPR[SPR_PLATE].w * k, y0 = INFO_Y;
+  if (!SPR[SPR_PLATE].tex || !plate_steps_ok() || !pl_on(HUD_PART_POWER)) return;
+  const float k = pl_k(HUD_PART_POWER);
   for (int r = 0; r < 2; ++r) {
     int s = anm_sprite(r ? T_PLATE_H : T_PLATE_P);
-    float w = anm_sprite_width(s), h = anm_sprite_height(s), x = (x0 + (r ? 148 : 113) * k) / 1.6f, y = (y0 + 40 * k) / 1.6f;
+    float w = anm_sprite_width(s), h = anm_sprite_height(s), x = pl_x(HUD_PART_POWER, r ? 148 : 113) / 1.6f, y = pl_y(HUD_PART_POWER, 40) / 1.6f;
     const float src[4] = { 0, 0, w, h }, dst[4] = { x, y, x + w * k / 1.6f, y + h * k / 1.6f };
     anm_draw_part(s, src, dst, 1);
   }
 }
 
-static void draw_plate(const car_state *car) {
+static void draw_plate(int kmh) {
   if (!SPR[SPR_PLATE].tex) return;
   glEnableVertexAttribArray(1);
-  float k = HUD_K, x0 = 1024 + EDGE - SPR[SPR_PLATE].w * k, y0 = INFO_Y;
-  blit(SPR_PLATE, x0, y0);
-  blit(SPR_PILL, x0 + 20 * k, y0 + 3 * k);
-  char g[3];
-  int wide = class_glyphs(plate_class, g);
-  float gx = wide ? 22 : 27; /* frame 1: 0x1115, 0x1108, 0x1109; frame 0: 0x1115, 0x1109 */
-  for (int i = 0; i < (wide ? 3 : 2); ++i) blit_rank(g[i], x0 + (gx + 10 * i) * k, y0 + 2 * k);
-  blit(SPR_CLASS_KYU, x0 + (wide ? 52 : 47) * k, y0 + 3 * k);
-  if (!plate_text_ok()) { /* (draw_plate_text draws the card's) */
-    blit(SPR_TITLE, x0 + 71 * k, y0 + 3.5f * k);
-    sprite_k(SPR_NAME, x0 + 119 * k, y0 + 32 * k, 0, k); /* the font draws the name centred */
-  } else if (!plate_name_n) {
-    sprite_k(SPR_NAME, x0 + 119 * k, y0 + 32 * k, 0, k);
+  sprite_k(SPR_PLATE, PL.x0 + SPR[SPR_PLATE].w * PL.k * 0.5f, PL.y0 + SPR[SPR_PLATE].h * PL.k * 0.5f, 0, PL.k);
+  if (pl_on(HUD_PART_CLASS)) {
+    pl_blit(HUD_PART_CLASS, SPR_PILL, 20, 3);
+    char g[3];
+    int wide = class_glyphs(plate_class, g);
+    float gx = wide ? 22 : 27; /* frame 1: 0x1115, 0x1108, 0x1109; frame 0: 0x1115, 0x1109 */
+    for (int i = 0; i < (wide ? 3 : 2); ++i) plate_rank(g[i], gx + 10 * i, 2);
+    pl_blit(HUD_PART_CLASS, SPR_CLASS_KYU, wide ? 52 : 47, 3);
   }
-  int kmh = (int)(fminf(car_kmh(car) * (SPEED_MPH ? 0.621371f : 1.0f), 999.0f) + 0.5f);
-  for (int pass = 0; pass < 2; ++pass) {
+  if (!plate_text_ok() && pl_on(HUD_PART_TITLE)) pl_blit(HUD_PART_TITLE, SPR_TITLE, 71, 3.5f); /* (else draw_plate_text draws the card's) */
+  if ((!plate_text_ok() || !plate_name_n) && pl_on(HUD_PART_CARD)) sprite_k(SPR_NAME, pl_x(HUD_PART_CARD, 119), pl_y(HUD_PART_CARD, 32), 0, pl_k(HUD_PART_CARD)); /* the font draws the name centred */
+  for (int pass = 0; pass < 2 && pl_on(HUD_PART_SPEED); ++pass) {
     int base = pass ? SPR_BIG : SPR_BIG_SHADOW;
     for (int i = 0, div = 100; i < 3; ++i, div /= 10)
-      if (kmh >= div || i == 2) blit(base + kmh / div % 10, x0 + (7 + 19 * i) * k, y0 + 24 * k);
+      if (kmh >= div || i == 2) pl_blit(HUD_PART_SPEED, base + kmh / div % 10, 7 + 19 * i, 24);
   }
-  if (!SPEED_MPH) blit(SPR_KMH, x0 + 72 * k, y0 + 40 * k); /* (mph: the unit is the text below, the arcade's art says km/h) */
-  if (plate_steps_ok()) {
-    draw_plate_steps(x0, y0, k);
+  if (pl_on(HUD_PART_KMH) && !SPEED_MPH) pl_blit(HUD_PART_KMH, SPR_KMH, 72, 40); /* (mph: the text below, the arcade's art says km/h) */
+  if (!pl_on(HUD_PART_POWER)) {
+  } else if (plate_steps_ok()) {
+    draw_plate_steps();
   } else {
     for (int i = 0, div = 100; i < 3; ++i, div /= 10)
-      blit(SPR_SMALL + plate_hp / div % 10, x0 + (110 + 10 * i) * k, y0 + 40 * k);
-    blit(SPR_BARIKI, x0 + 140 * k, y0 + 40 * k);
-    blit(SPR_GRADE + plate_grade, x0 + 166 * k, y0 + 40 * k);
+      pl_blit(HUD_PART_POWER, SPR_SMALL + plate_hp / div % 10, 110 + 10 * i, 40);
+    pl_blit(HUD_PART_POWER, SPR_BARIKI, 140, 40);
+    pl_blit(HUD_PART_POWER, SPR_GRADE + plate_grade, 166, 40);
   }
   glDisableVertexAttribArray(1);
-  if (SPEED_MPH) { /* (inside the plate's el_begin, so a moved plate takes it along) */
+  if (SPEED_MPH && pl_on(HUD_PART_KMH)) { /* (inside the plate's el_begin, so a moved plate takes it along) */
     hud_ui_begin(ui_w, ui_h);
-    hud_ui_text("MPH", x0 + 72 * k, y0 + 38 * k, 2.2f * k, 1, 1, 1, 1);
+    hud_ui_text("MPH", pl_x(HUD_PART_KMH, 72), pl_y(HUD_PART_KMH, 38), 2.2f * pl_k(HUD_PART_KMH), 1, 1, 1, 1);
     hud_ui_end();
   }
+}
+
+static mat4 ui_proj; /* (hud_ui_begin's, below) */
+static void ui_flush(void);
+/* the MODS screen's: a plate with picture tex (0: the arcade's own) and layout l, w points wide, its top left at x, y; not between hud_ui_begin and _end */
+void hud_plate_draw(uint32_t tex, const hud_plate_layout *l, float x, float y, float w, float screen_w, float screen_h) {
+  if (SPR[SPR_PLATE].w <= 0) return;
+  const GLuint was = SPR[SPR_PLATE].tex;
+  SPR[SPR_PLATE].tex = tex ? tex : plate_arcade;
+  PL.x0 = x, PL.y0 = y, PL.k = w / SPR[SPR_PLATE].w, PL.lay = l;
+  hud_ui_begin(screen_w, screen_h);
+  glUseProgram(tex_prog);
+  glUniformMatrix4fv(u_tproj, 1, GL_FALSE, ui_proj.m);
+  glUniform1i(u_tex, 0);
+  glActiveTexture(GL_TEXTURE0);
+  tint_add(0, 0, 0);
+  tint(1, 1, 1, 1);
+  const int mph = SPEED_MPH;
+  SPEED_MPH = 0; /* (its MPH would open hud_ui_begin again in here) */
+  draw_plate(285);
+  SPEED_MPH = mph;
+  glUseProgram(prog);
+  hud_ui_end();
+  draw_plate_text();
+  draw_plate_ph();
+  SPR[SPR_PLATE].tex = was;
+}
+
+/* a picture between hud_ui_begin and _end: its corners in points, clockwise from the top left; uv: the part of it, those of its top left and bottom right (NULL all); premul: its colours already times its alpha */
+void hud_ui_picture(uint32_t tex, const float q[8], float r, float g, float b, float a, const float uv[4], int premul) {
+  ui_flush();
+  glUseProgram(tex_prog);
+  glUniformMatrix4fv(u_tproj, 1, GL_FALSE, ui_proj.m);
+  glUniform1i(u_tex, 0);
+  glActiveTexture(GL_TEXTURE0);
+  tint_add(0, 0, 0);
+  tint(r, g, b, a);
+  if (premul) glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  static const float ALL[4] = { 0, 0, 1, 1 };
+  const float *t = uv ? uv : ALL;
+  const float v[16] = { q[0], q[1], t[0], t[1], q[2], q[3], t[2], t[1], q[6], q[7], t[0], t[3], q[4], q[5], t[2], t[3] };
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  if (premul) glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  tint(1, 1, 1, 1);
+  glDisableVertexAttribArray(1);
+  glUseProgram(prog);
+  glEnableVertexAttribArray(0);
 }
 
 /* ---- the time attack's console, the column on the left above the shifter: till goal
@@ -3592,10 +3736,12 @@ static void draw_consoles(const hud_state *h, const car_state *car, const mat4 *
   draw_shifter(car);
   el_end();
   el_begin(HUD_EL_PLATE);
-  draw_plate(car);
+  plate_race();
+  draw_plate((int)(fminf(car_kmh(car) * (SPEED_MPH ? 0.621371f : 1.0f), 999.0f) + 0.5f));
   el_end();
   draw_ta(h, car, proj);
   el_begin(HUD_EL_PLATE);
+  plate_race();
   draw_plate_text();
   draw_plate_ph();
   el_end();
@@ -3933,6 +4079,54 @@ static void ui_flush(void) {
   ui_n = 0;
 }
 
+static void picture_tris(uint32_t tex, const float *proj, const float *v, int n, const float mul[4]) {
+  glUseProgram(tex_prog);
+  glUniformMatrix4fv(u_tproj, 1, GL_FALSE, proj);
+  glUniform1i(u_tex, 0);
+  glActiveTexture(GL_TEXTURE0);
+  tint_add(0, 0, 0);
+  tint(mul[0], mul[1], mul[2], mul[3]);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glEnableVertexAttribArray(1);
+  for (int at = 0; at < n;) { /* (a run at a time: a phone's driver copies them) */
+    const int k = n - at < 3 * 8192 ? n - at : 3 * 8192;
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v + 4 * at);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 4 * at + 2);
+    glDrawArrays(GL_TRIANGLES, 0, k);
+    at += k;
+  }
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  tint(1, 1, 1, 1);
+  glDisableVertexAttribArray(1);
+  glUseProgram(prog);
+  glEnableVertexAttribArray(0);
+}
+void hud_page_tris(uint32_t tex, const float *v, int n, const float mul[4], int over) {
+  static const float UNIT[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1 };
+  ui_flush();
+  if (over) glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  else glDisable(GL_BLEND);
+  picture_tris(tex, UNIT, v, n, mul);
+}
+void hud_ui_tris(uint32_t tex, const float *v, int n, const float mul[4], const float clip[4]) {
+  static const signed char OF[4] = { 0, 2, 3, 1 };
+  GLint w[4];
+  int at[4];
+  ui_flush();
+  glGetIntegerv(GL_VIEWPORT, w);
+  for (int i = 0; i < 4; ++i) { /* (its left, right, bottom and top in pixels) */
+    const int c = i / 2;
+    at[i] = w[c] + (int)lrintf((ui_proj.m[5 * c] * clip[OF[i]] + ui_proj.m[12 + c] + 1.0f) * 0.5f * (float)w[2 + c]);
+  }
+  glEnable(GL_SCISSOR_TEST);
+  glScissor(at[0], at[2], at[1] - at[0], at[3] - at[2]);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  picture_tris(tex, ui_proj.m, v, n, mul);
+  glDisable(GL_SCISSOR_TEST);
+}
+const unsigned char *hud_ui_glyph(char c) { return FONT5X7[c >= ' ' && c <= '_' ? c - ' ' : 0]; }
+
 static void ui_color(float r, float g, float b, float a) {
   if (ui_n && (ui_rgba[0] != r || ui_rgba[1] != g || ui_rgba[2] != b || ui_rgba[3] != a)) ui_flush();
   ui_rgba[0] = r, ui_rgba[1] = g, ui_rgba[2] = b, ui_rgba[3] = a;
@@ -4142,14 +4336,113 @@ static int glyph(char c) {
 static int font_ok(void) { return SPR[SPR_FONT].tex != 0; }
 static float font_k(float px) { return 7.0f * px / (FONT_CAP_BOT - FONT_CAP_TOP + 1.0f); }
 
-float hud_ui_text_width(const char *s, float px) {
-  int n = 0;
-  for (; *s; ++s) n++;
-  if (font_ok()) return (float)n * FONT_ADV * font_k(px);
-  return n ? (float)(6 * n - 1) * px : 0.0f;
+/* Words with a letter the arcade's font has not (a player's name in any alphabet) are drawn whole by the system (anytext.h), each into a picture that is kept */
+#define ANY_SIZE 48
+#define ANY_CAP 36.0f /* (that size's letters beside capitals so high) */
+static struct { char s[160]; GLuint tex; int w, h, base; long used; } any[96];
+static long any_tick;
+static int any_get(const char *s) {
+  int at = 0;
+  for (int i = 0; i < 96; ++i) {
+    if (any[i].used && !strcmp(any[i].s, s)) return any[i].used = ++any_tick, i;
+    if (any[i].used < any[at].used) at = i;
+  }
+  if (any[at].tex) glDeleteTextures(1, &any[at].tex);
+  memset(&any[at], 0, sizeof any[at]);
+  snprintf(any[at].s, sizeof any[at].s, "%s", s), any[at].used = ++any_tick;
+  uint8_t *a = anytext(s, ANY_SIZE, &any[at].w, &any[at].h, &any[at].base), *px = a ? malloc((size_t)any[at].w * any[at].h * 4) : NULL;
+  for (size_t i = 0; px && i < (size_t)any[at].w * any[at].h; ++i) memset(px + 4 * i, 255, 3), px[4 * i + 3] = a[i];
+  if (px) any[at].tex = hud_picture_tex(px, any[at].w, any[at].h);
+  free(a), free(px);
+  return at;
+}
+/* the next stretch of a text into out: words of the font's own letters (0), or ones that are not (1); where it goes on */
+static const char *any_next(const char *s, char out[160], int *other) {
+  size_t n = 0, keep = 0; /* (keep: up to the last word's end) */
+  const char *at = s, *end = s;
+  *other = -1;
+  while (*at) {
+    const size_t gap = strspn(at, " "), word = strcspn(at + gap, " ");
+    int o = 0;
+    for (size_t i = 0; i < word; ++i) o |= (unsigned char)at[gap + i] >= 0x80;
+    if (*other < 0) *other = o && !gap;
+    if (word && o != *other) { /* (the spaces before the other kind are the font's) */
+      if (!*other) memcpy(out + n, at, gap), n += gap, end = at + gap, keep = n;
+      break;
+    }
+    for (const char *stop = at + gap + word; at < stop;) {
+      unsigned c;
+      const char *next = s3_letter(at, &c);
+      if (n + (size_t)(next - at) > 150) return out[n] = 0, at;
+      if (c) memcpy(out + n, at, (size_t)(next - at)), n += (size_t)(next - at); /* (broken bytes are left out) */
+      at = next;
+    }
+    end = at, keep = n;
+  }
+  out[keep] = 0;
+  return end;
+}
+static int any_in(const char *s) {
+  for (; *s; ++s)
+    if ((unsigned char)*s >= 0x80) return 1;
+  return 0;
+}
+/* such words at x, on a line whose capitals are cap high and stand on y (draw), and how wide they are; less than 0: the system has no way to draw them */
+static float any_text(const char *s, float x, float y, float cap, float r, float g, float b, float a, int draw) {
+  const int i = any_get(s);
+  const float k = cap / ANY_CAP;
+  if (!any[i].tex) return -1;
+  if (draw) {
+    const float x0 = x - ANYTEXT_PAD * k, y0 = y - (float)any[i].base * k, x1 = x0 + (float)any[i].w * k, y1 = y0 + (float)any[i].h * k;
+    hud_ui_picture(any[i].tex, (const float[8]){ x0, y0, x1, y0, x1, y1, x0, y1 }, r, g, b, a, NULL, 0);
+  }
+  return (float)(any[i].w - 2 * ANYTEXT_PAD) * k;
+}
+/* how many bytes of a text surely fit into w, whole letters (reckoned, not measured: a word that is cut is not drawn for it) */
+size_t hud_ui_text_fit(const char *s, float px, float w) {
+  const float one = font_ok() ? FONT_ADV * font_k(px) : 6.0f * px;
+  const char *at = s;
+  while (*at) {
+    unsigned c;
+    const char *next = s3_letter(at, &c);
+    if ((w -= one * (c >= 0x1100 ? 2.0f : c >= 0x80 ? 1.25f : 1.0f)) < -0.01f) break;
+    at = next;
+  }
+  return (size_t)(at - s);
 }
 
+static float ascii_width(size_t n, float px) { return font_ok() ? (float)n * FONT_ADV * font_k(px) : (float)(6 * n) * px; }
+float hud_ui_text_width(const char *s, float px) {
+  if (!any_in(s)) return ascii_width(strlen(s), px) - (font_ok() || !*s ? 0.0f : px);
+  float w = 0;
+  for (char t[160]; *s;) {
+    int other;
+    s = any_next(s, t, &other);
+    const float o = other ? any_text(t, 0, 0, 7.0f * px, 0, 0, 0, 0, 0) : -1;
+    w += o >= 0 ? o : ascii_width((size_t)s3_letters(t), px);
+  }
+  return w;
+}
+
+static float ascii_text(const char *s, float x, float y, float px, float r, float g, float b, float a);
 float hud_ui_text(const char *s, float x, float y, float px, float r, float g, float b, float a) {
+  if (!any_in(s)) return ascii_text(s, x, y, px, r, g, b, a);
+  const float o = fmaxf(1.0f, px * 0.35f);
+  for (char t[160]; *s;) {
+    int other;
+    s = any_next(s, t, &other);
+    if (other && any_text(t, x + o, y + 7.0f * px + o, 7.0f * px, 0, 0, 0, a * 0.6f, 1) >= 0) x += any_text(t, x, y + 7.0f * px, 7.0f * px, r, g, b, a, 1);
+    else {
+      if (other) { /* (a ? a letter) */
+        const int n = s3_letters(t);
+        memset(t, '?', (size_t)n), t[n] = 0;
+      }
+      x = ascii_text(t, x, y, px, r, g, b, a) - px;
+    }
+  }
+  return x + px;
+}
+static float ascii_text(const char *s, float x, float y, float px, float r, float g, float b, float a) {
   if (font_ok()) {
     ui_flush();
     float k = font_k(px), adv = FONT_ADV * k, half = FONT_CELL * k * 0.5f;
@@ -4167,14 +4460,19 @@ float hud_ui_text(const char *s, float x, float y, float px, float r, float g, f
       for (const char *c = s; *c; ++c, cx += adv) {
         int ch = (unsigned char)*c;
         if (ch < 0x20 || ch > 0x7E) ch = '?';
-        if (ch != ' ') sprite_k(SPR_FONT + ch - 0x20, cx, y + o - FONT_CAP_TOP * k + half, 0, k);
+        if (ch != ' ' && ch != '_') sprite_k(SPR_FONT + ch - 0x20, cx, y + o - FONT_CAP_TOP * k + half, 0, k);
       }
     }
     tint(1, 1, 1, 1);
     glDisableVertexAttribArray(1);
     glUseProgram(prog);
     glEnableVertexAttribArray(0);
-    return x + hud_ui_text_width(s, px) + px;
+    for (const char *c = strchr(s, '_'); c; c = strchr(c + 1, '_')) { /* (the font's own is one row of its picture: nothing is left of it at this size) */
+      const float at = x + (float)(c - s) * adv, w = c[1] == '_' ? adv : 0.9f * adv, o = fmaxf(1.0f, px * 0.35f);
+      ui_color(0, 0, 0, a * 0.6f), ui_quad(at + o, y + 7.4f * px + o, w, fmaxf(0.8f * px, 1.2f));
+      ui_color(r, g, b, a), ui_quad(at, y + 7.4f * px, w, fmaxf(0.8f * px, 1.2f));
+    }
+    return x + ascii_width(strlen(s), px) + px;
   }
   /* a shadow a pixel down and right, then the glyphs */
   for (int pass = 0; pass < 2; ++pass) {
@@ -4188,8 +4486,72 @@ float hud_ui_text(const char *s, float x, float y, float px, float r, float g, f
           if (gl[row] & (16 >> col)) ui_quad(cx + (float)col * px, y + o + (float)row * px, px, px);
     }
   }
-  return x + hud_ui_text_width(s, px) + px;
+  return x + ascii_width(strlen(s), px) + px;
 }
+
+/* ---- the MODS screens' titles, the player's own names among them: letters from one picture (src/uifont.h), drawn a string at a time ---- */
+static GLuint uif_tex;
+static signed char uif_kern[95][95];
+static void uif_load(void) {
+  if (uif_tex) return;
+  int w, h;
+  unsigned char *px = hud_picture(UIF_PNG, sizeof UIF_PNG, &w, &h);
+  if (!px) return;
+  for (size_t i = 0; i < (size_t)w * h; ++i) px[4 * i + 3] = px[4 * i], px[4 * i] = px[4 * i + 1] = px[4 * i + 2] = 255;
+  uif_tex = hud_picture_tex(px, w, h);
+  free(px);
+  for (size_t i = 0; i < sizeof UIF_KERN / sizeof UIF_KERN[0]; ++i) uif_kern[UIF_KERN[i][0] - 32][UIF_KERN[i][1] - 32] = (signed char)UIF_KERN[i][2];
+}
+static float uif_line(const char *s, float x, float y, float size, unsigned rgb, float a, int draw) { /* (y: what the capitals stand on) */
+  static float v[80 * 24];
+  const float k = size / UIF_EM;
+  int n = 0, was = -1;
+  uif_load();
+  for (; *s; ++s) {
+    const int c = *s >= 32 && *s < 127 ? *s - 32 : '?' - 32;
+    const short *l = UIF_LETTER[c];
+    if (was >= 0) x += (float)uif_kern[was][c] * size / 250.0f;
+    if (draw && c && n < 80) { /* (a pixel more all round: the edge's own softness) */
+      const float x0 = x + (float)(l[4] - 1) * k, y0 = y + (float)(l[5] - 1) * k, x1 = x0 + (float)(l[2] + 2) * k, y1 = y0 + (float)(l[3] + 2) * k;
+      const float s0 = (float)(l[0] - 1) / UIF_W, t0 = (float)(l[1] - 1) / UIF_H, s1 = (float)(l[0] + l[2] + 1) / UIF_W, t1 = (float)(l[1] + l[3] + 1) / UIF_H;
+      const float q[24] = { x0, y0, s0, t0, x1, y0, s1, t0, x0, y1, s0, t1, x1, y0, s1, t0, x1, y1, s1, t1, x0, y1, s0, t1 };
+      memcpy(v + 24 * n++, q, sizeof q);
+    }
+    x += (float)l[6] * k / 64.0f, was = c;
+  }
+  if (!n || !uif_tex) return x;
+  ui_flush();
+  glUseProgram(tex_prog);
+  glUniformMatrix4fv(u_tproj, 1, GL_FALSE, ui_proj.m);
+  glUniform1i(u_tex, 0);
+  glActiveTexture(GL_TEXTURE0);
+  tint_add(0, 0, 0);
+  tint((float)(rgb >> 16 & 255) / 255.0f, (float)(rgb >> 8 & 255) / 255.0f, (float)(rgb & 255) / 255.0f, a);
+  glBindTexture(GL_TEXTURE_2D, uif_tex);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
+  glDrawArrays(GL_TRIANGLES, 0, 6 * n);
+  tint(1, 1, 1, 1);
+  glDisableVertexAttribArray(1);
+  glUseProgram(prog);
+  glEnableVertexAttribArray(0);
+  return x;
+}
+static float uif_text(const char *s, float x, float y, float size, unsigned rgb, float a, int draw) {
+  const float cap = UIF_CAP * size / UIF_EM;
+  y += 0.5f * cap;
+  if (!any_in(s)) return uif_line(s, x, y, size, rgb, a, draw);
+  for (char t[160]; *s;) {
+    int other;
+    s = any_next(s, t, &other);
+    const float w = other ? any_text(t, x, y, cap, (float)(rgb >> 16 & 255) / 255.0f, (float)(rgb >> 8 & 255) / 255.0f, (float)(rgb & 255) / 255.0f, a, draw) : -1;
+    x = w >= 0 ? x + w : uif_line(t, x, y, size, rgb, a, draw);
+  }
+  return x;
+}
+float hud_ui_label(const char *s, float x, float y, float size, unsigned rgb, float a) { return uif_text(s, x, y, size, rgb, a, 1); }
+float hud_ui_label_width(const char *s, float size) { return uif_text(s, 0, 0, size, 0, 0, 0); }
 
 static struct { int on, keys; float cluster, plate, pill, map, gate; } LIFT; /* what the app asked for, kept for when the style turns to the touch HUD's later (hud_set_style) */
 void hud_lift_parts(float cluster, float plate, float pill, float map, float gate) {

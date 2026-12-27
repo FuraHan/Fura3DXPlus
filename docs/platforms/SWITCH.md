@@ -182,7 +182,7 @@ On `ONLINE VERSUS`, press `X` or tap the address box for the console's keyboard 
 - **Start it with Title Takeover** (hold `R` while you start an installed title) or a forwarder. Applet Mode does not give the game enough memory.
 - **Clock boost (`clkrst`):** at the start `main_switch.c` asks for the highest official clocks (1785 MHz CPU, 768 MHz GPU or else 460.8 MHz, 1600 MHz memory) and closes `clkrst` again at once, so `sys-clk` and other overlays can still change them. The old clocks come back when you quit.
 - **Graphics:** `deko3d` (`dkgl.c`, 54 `.dksh` shader programs compiled ahead) runs at 60 FPS alone and with 4 players, and makes the NRO about 5 MB smaller ([`DEKO3D_SWITCH.md`](DEKO3D_SWITCH.md)). `--mesa` (`USE_DEKO3D=0`) builds the old `switch-mesa` renderer.
-- **Music:** `platform/sdl2/bgm.c` plays `.ogg`, `.flac`, `.mp3` and `.wav`, also from `CUSTOM MUSIC` and `.F3DLC` packs ([`CUSTOM_BGM.md`](../features/CUSTOM_BGM.md)).
+- **Mods:** liveries, name plates and music packs. The console has no file window, so the game lists the files of `mods/files/` on the SD card, and songs have to be `.ogg` ([`MODS.md`](../features/MODS.md#nintendo-switch)). Not run on a console yet.
 - **Title ID (NACP):** `0100F4A03D000000` (also `PresenceGroupId`, `SaveDataOwnerId` and `LocalCommunicationId0`; `AddOnContentBaseId` is `0100F4A03D001000`). Lite has `0100F4A03D000001`.
 - **Icon:**
   - Horizon OS and Sphaira's forwarders need a 256×256 baseline JPEG (JFIF, 8-bit RGB, not progressive) under 128 KB.

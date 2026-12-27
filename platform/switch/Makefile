@@ -84,7 +84,7 @@ GFX_LIBS	:=	$(SDL_LIBS) -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lcurl -lz -lnx -lm
 EXCL_CFILES	:=	main_sdl.c net_stub.c dkgl.c dkgl_dksh.c
 endif
 ifeq ($(FURA_LITE),1)
-EXCL_CFILES	+=	ai.c dlc.c track.c collide.c cmapphys.c freecam.c capture.c replay.c
+EXCL_CFILES	+=	ai.c dlc.c track.c collide.c cmapphys.c freecam.c capture.c replay.c toogg.c music.c livery.c
 endif
 APP_AUTHOR	:=	FuraHan
 APP_VERSION	:=	1.5.2
@@ -97,8 +97,7 @@ NACPFLAGS	+=	--titleid=$(APP_TITLEID)
 SOURCES	:=	../../src ../../src/phys ../../platform/sdl2 ../../platform/switch
 INCLUDES:=	../../platform/switch/include ../../platform/switch \
 		../../src ../../src/phys ../../platform/sdl2 \
-		../../third_party/stb \
-		../../third_party/dr_libs
+		../../third_party/stb
 
 # ----------------------------------------------------------------------------
 # devkitA64 / switch-sdl2 / switch-mesa

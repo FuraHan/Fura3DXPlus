@@ -29,6 +29,10 @@ already has one):
 | `MENU_FREEROAM` (DLC maps / courses) | highlights `TIME` | pills: `SPAWN` (maps) or `TRAFFIC` (Tier A), `TIME`, `STOCK MAPS` |
 | `MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `MENU_LAB` | | the last stop after the rows is the `START` / `LAUNCH` pill |
 | `MENU_DLC` (DLC manager) | uninstall (twice) | LEFT / RIGHT: the filter tabs; OK: ON / OFF |
+| `MENU_MODS`, the lists | | UP from the list: the tabs; LEFT / RIGHT there change the tab. RIGHT from the list: what can be done with the chosen mod |
+| `MENU_MODS`, the editors | | OK on a tool holds it: arrows or left stick work it, the right stick or `Q` / `E` change size and turn, OK or BACK let go. The wheel changes the size, on `UV` the zoom |
+| `MENU_MODS`, a text field | | `LB` / `RB`, arrows, `Home`, `End`: the cursor. Ctrl+V pastes. BACK cancels |
+| `MENU_MODS`, the file list (Switch) | | UP / DOWN: the files; OK takes one; BACK closes |
 | Time zone and music | the next music | |
 | Card check | METER / BGM | UP: dress-up |
 | Car setting | STOCK / FULL TUNE | |

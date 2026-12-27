@@ -1348,6 +1348,108 @@ int wpk_texture_own(const wpk_scene *s, int i) {
   return i >= 0 && (uint32_t)i < s->n_tex && s->tex_tbl && ((const wpk_tex *)s->tex_tbl)[i].size > 0;
 }
 
+int wpk_body_page(const wpk_scene *s) {
+  const wpk_tex *t = s->tex_tbl;
+  int at = -1;
+  for (uint32_t i = 0; t && i < s->n_tex; ++i) {
+    if (!strstr(t[i].name, "body01") || strchr(t[i].name, ':')) continue;
+    for (uint32_t k = 0; k < s->n_paints; ++k)
+      if (s->paints[k].dst == i) return (int)i;
+    if (at < 0) at = (int)i; /* (a kit's pack, its paints the stock one's) */
+  }
+  return at;
+}
+void render_tex_filter(void) {
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mip_filter());
+  tex_aniso();
+}
+uint8_t *wpk_page_mask(const char *path, int *w, int *h) {
+  wpk_scene s;
+  if (wpk_open(&s, path) != 0) return NULL;
+  const wpk_tex *t = s.tex_tbl;
+  const int page = wpk_body_page(&s);
+  uint8_t *lo = NULL;
+  uint16_t *px = NULL;
+  size_t n = 0;
+  int found = 0;
+  for (uint32_t i = 0; page >= 0 && i < s.n_paints; ++i) {
+    const wpk_tex *q = &t[s.paints[i].src];
+    if (s.paints[i].dst != page || q->fmt != 0 || (lo && (q->w != *w || q->h != *h))) continue;
+    if (!lo) {
+      *w = q->w, *h = q->h, n = (size_t)q->w * q->h;
+      lo = calloc(n, 6), px = malloc(n * 2);
+      if (!lo || !px) break;
+      memset(lo, 255, n * 3);
+    }
+    if (q->size < n * 2 || read_at(s.fd, px, n * 2, q->off) != 0) continue;
+    ++found;
+    for (size_t k = 0; k < n; ++k) {
+      const uint8_t c[3] = { (uint8_t)(px[k] >> 11 << 3), (uint8_t)((px[k] >> 5 & 63) << 2), (uint8_t)((px[k] & 31) << 3) };
+      uint8_t *a = lo + 3 * k, *b = lo + 3 * (n + k);
+      for (int j = 0; j < 3; ++j) a[j] = c[j] < a[j] ? c[j] : a[j], b[j] = c[j] > b[j] ? c[j] : b[j];
+    }
+  }
+  for (size_t k = 0; found > 1 && k < n; ++k) {
+    int most = 0;
+    for (int j = 0; j < 3; ++j) most = lo[3 * (n + k) + j] - lo[3 * k + j] > most ? lo[3 * (n + k) + j] - lo[3 * k + j] : most;
+    lo[k] = (uint8_t)most; /* (k <= 3k: what is still to be read is not written over) */
+  }
+  free(px);
+  wpk_free(&s);
+  if (found < 2) free(lo), lo = NULL;
+  return lo;
+}
+int wpk_page_mesh(const char *path, float **out, int *own, int *all) {
+  wpk_scene s;
+  *out = NULL, *own = *all = 0;
+  if (wpk_open(&s, path) != 0) return 0;
+  const int page = wpk_body_page(&s);
+  int n = 0, cap = 0, bad = !s.lit || page < 0, of_page = 0;
+  for (int pass = 0; pass < 3; ++pass, *own = pass == 1 ? n : *own, of_page = pass == 2 ? n : of_page)
+  for (uint32_t c = 0; !bad && c < s.n_chunk; ++c) {
+    const uint32_t g = s.chunks[c].group;
+    if (g == WPK_SHADOW || (pass < 2 && (g == 0 || g == WPK_MIRROR || g == WPK_WING || g == WPK_BONNET) != !pass) || (pass == 2 && ((g >= WPK_WHEEL && g < WPK_WHEEL + 4) || (g >= WPK_WHEEL_MID && g < WPK_WHEEL_LOW + 4)))) continue;
+    for (uint32_t b = s.chunks[c].first; !bad && b < s.chunks[c].first + s.chunks[c].n && b < s.n_batch; ++b) {
+      const wpk_batch_rec *r = (const wpk_batch_rec *)((const char *)s.batch_tbl + (size_t)b * s.rec_size);
+      if ((r->tex != page) != (pass == 2)) continue;
+      const int more = (int)(r->idx_count / 3);
+      if (n + more > cap) {
+        cap = (n + more) * 2;
+        float *v = realloc(*out, (size_t)cap * 24 * sizeof(float));
+        if (!v) { bad = 1; break; }
+        *out = v;
+      }
+      char *vtx = malloc((size_t)r->vtx_count * s.stride + 1);
+      uint16_t *idx = malloc((size_t)r->idx_count * 2 + 1);
+      bad = !vtx || !idx || read_at(s.fd, vtx, (size_t)r->vtx_count * s.stride, r->vtx_off) || read_at(s.fd, idx, (size_t)r->idx_count * 2, r->idx_off);
+      for (int k = 0; !bad && k < more; ++k) {
+        float *o = *out + 24 * n, lu = 0, lv = 0;
+        int ok = 1;
+        for (int j = 0; j < 3; ++j) {
+          const uint32_t i = idx[3 * k + j];
+          if (i >= r->vtx_count) { ok = 0; break; }
+          const float *v = (const float *)(vtx + (size_t)i * s.stride); /* (place, uv, colour, normal: four shorts) */
+          const int16_t *nm = (const int16_t *)(vtx + (size_t)i * s.stride + 24);
+          o[8 * j] = v[0], o[8 * j + 1] = v[1], o[8 * j + 2] = v[2], o[8 * j + 3] = (float)nm[0] / 32767.0f, o[8 * j + 4] = (float)nm[1] / 32767.0f, o[8 * j + 5] = (float)nm[2] / 32767.0f, o[8 * j + 6] = v[3], o[8 * j + 7] = v[4];
+          lu += v[3] / 3, lv += v[4] / 3;
+        }
+        if (ok && pass < 2) { /* (a pattern laid many times over, a carbon bonnet's: no place on the page is its own) */
+          const float a[3] = { o[8] - o[0], o[9] - o[1], o[10] - o[2] }, d[3] = { o[16] - o[0], o[17] - o[1], o[18] - o[2] };
+          const float x = a[1] * d[2] - a[2] * d[1], y = a[2] * d[0] - a[0] * d[2], z = a[0] * d[1] - a[1] * d[0];
+          ok = fabsf((o[14] - o[6]) * (o[23] - o[7]) - (o[22] - o[6]) * (o[15] - o[7])) <= 0.02f * sqrtf(x * x + y * y + z * z) + 1e-6f;
+        }
+        for (int j = 0; ok && j < 3; ++j) o[8 * j + 6] -= floorf(lu), o[8 * j + 7] -= floorf(lv); /* (one that lies on the page's repeat) */
+        n += ok;
+      }
+      free(vtx), free(idx);
+    }
+  }
+  wpk_free(&s);
+  if (bad) free(*out), *out = NULL, n = *own = 0;
+  *all = n;
+  return bad ? 0 : of_page;
+}
+
 uint32_t wpk_texture_over(wpk_scene *s, int i, const uint8_t *over, int ow, int oh, const uint8_t *rgb) {
   if (i < 0 || (uint32_t)i >= s->n_tex || !s->path) return 0;
   const wpk_tex *t = (const wpk_tex *)s->tex_tbl + i;

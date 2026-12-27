@@ -41,6 +41,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_AUTOCENTER=<n>` | `STEERING AUTO-CENTER` at n (0..10) for this run |
 | `MT3DX_CRASHTEST=<s>`, `MT3DX_NO_CRASHLOG=1` | (PC) crash after s seconds, to see the report at the log's end; no report |
 | `MT3DX_NO_MODS=1`, `MT3DX_MAKE_MODS=1` | ignore the `mods` folder; make it in the game folder, as Android and Switch do |
+| `MT3DX_FILE_LIST=1` | `EXTRAS > MODS` lists the files of `mods/files/` where it would open a file window, as on the Switch |
 | `MT3DX_RANK_TEST=<ms>` | a run of this time on course 0 is added as the player's own through the code a finished run takes (docs/RECORDS.md): it shows in the ranking and in `records/my-times.rec`; `MT3DX_RANK_TEST_CAR=<text>` makes it the first car whose name has the text (the Supra by default) |
 | `MT3DX_RANK_DEMO=<n>` | the attract mode's ranking opens on round n's course (`ORDER_TO_COURSE`'s place; 8 Nagoya, 9 Osaka); the log names its id, slot and rows. With `MT3DX_SCRIPT='3:@OK'` the boot skips to the title, the ranking follows |
 | `MT3DX_TA_START=<area>,<mm>` | the time attack starts at that area and distance, its goal 2 km on: where a road runs, how long an area is (the log names it) |
@@ -117,6 +118,12 @@ Desktop programs that exercise the physics and the story's start without a windo
 They are built by hand against `src/` (see the head of each file) and need the generated sources.
 `ai_path_test.c` (the CPU drivers' path search on made-up roads) needs neither game data nor generated sources.
 `dlc_test.c` and `wpk_test.c` check that damaged packs, collision files and models are refused or harmless.
+
+`s3mod_test.c` checks the mods' files ([guide](features/MODS.md)) and needs none of the game's data: a mod of each type goes out and comes back the same, and damaged or changed files, names that lead out of their folder and liveries with a broken seal are refused.
+
+`song_test.c` checks the songs of music packs: the same song in every kind of file has to come out as an `.ogg` as long, as loud and at the same place, and thousands of damaged ones must not crash the player. Its head says how to make the songs with `ffmpeg`. With `-DTOOGG_WRITER` it checks the writer Android uses.
+
+`vkgl_test.c` checks Android's Vulkan layer on a PC: a texture that is painted and gets its smaller copies in the same frame, as a livery does.
 
 ## Manual checklist (step and expected output)
 
@@ -250,7 +257,7 @@ Use the pad only: no touch, mouse or keyboard.
 | PC1 | All (Full) | Game mode select: look at the pills, press UP, then BACK, then DOWN | Small arrows on `OPEN ROAM` (up) and `FREE DRIVE` (down). Each press only lights the pill; OK opens its area select; BACK there returns to the game mode select |
 | PC2 | All (Full) | OPEN ROAM's area select: press UP, then OK | `DLC MAPS` lights, then opens. There DOWN lights `SPAWN`, the view button lights `TIME`, OK changes the lit one |
 | PC3 | All (Full) | Time attack's course select with a DLC course installed: UP, OK, then DOWN and OK on a Tier A route | `DLC COURSES` lights, then opens; `TRAFFIC` lights, then turns ON and OFF |
-| PC4 | All (Full) | OPTIONS > DLC MANAGER: LEFT / RIGHT, then OK on a pack | The filter tab changes; the pack turns ON / OFF |
+| PC4 | All (Full) | EXTRAS > DLC MANAGER: LEFT / RIGHT, then OK on a pack | The filter tab changes; the pack turns ON / OFF |
 | PC5 | Switch, Android | Free Cam from the pause menu: hold ZL, press ZR; then the same in a replay | `CPU LEVEL` changes once a press; the replay starts FROM THE START once and plays on |
 | PC6 | Android, Switch handheld (touch HUD) | TOUCH LAYOUT: OK, LEFT twice, OK, UP, a direction | `DONE` lights, then `+`; the size grows; UP goes back to moving the group |
 | PC7 | All | FREE DRIVE, BACK on the area select, then a story race | The story's own distance, not 999 km |
@@ -346,8 +353,8 @@ Seen on Linux by script: DP1 (when the game starts) and DP2 (with ten packs). No
 
 | # | Platform | Step | Expected |
 |---|---|---|---|
-| DP1 | All | Change some bytes in the middle of a copy of a `.F3DLC`, put it in `dlc/`, `OPTIONS > DLC MANAGER > RESCAN` | It is not in the list, the archive stays, and `log.txt` says `was not installed` and why. An older version of the pack still works |
-| DP2 | All | Start with the packs you have; drive a map and a course, choose a music pack | As in `v1.5.1` |
+| DP1 | All | Change some bytes in the middle of a copy of a `.F3DLC`, put it in `dlc/`, `EXTRAS > DLC MANAGER > RESCAN` | It is not in the list, the archive stays, and `log.txt` says `was not installed` and why. An older version of the pack still works |
+| DP2 | All | Start with the packs you have; drive a map and a course | As in `v1.5.1` |
 | DP3 | **HW** Switch, Android | Install a large map from its `.F3DLC` | It installs and opens; needs free space for a second copy while it unpacks |
 | DP4 | PC | `IMPORT .F3DLC FILE` with a damaged pack, then with a good one | The first is refused, the second is installed |
 
@@ -369,6 +376,48 @@ Seen on Linux by script: UP1, UP2 (tap and hold), UP7 (two games on one PC), the
 | UP10 | All | `VOLUME > MUSIC`: `MENU MUSIC VOLUME` OFF; a race; the music select | The menus are silent, the race and the previews are not |
 | UP11 | All | A time attack of more than 10 minutes | The time is in the ranking |
 | UP12 | **HW** Switch, Android; PC | Start once, put a PNG of 816 x 256 in `mods/nameplate`, start again and race | The folder was made by the game (on PC by the package); the picture is the plate at the bottom right |
+
+### Mods, and the DLC Manager in EXTRAS (`v1.6.0`, Full and Mini)
+
+Everything is in `EXTRAS > MODS` ([guide](features/MODS.md)). `python3 tools/modkit.py samples <folder>` makes a sample of each type and, in `bad/`, files the game must refuse. The marked ones no script can check: do MO5, MO16, MO20, MO23 to MO29 first.
+
+Seen on Linux by script: MO1, MO2, MO8 to MO11, MO18, MO30 to MO33, and the list of MO23 and MO24 with `MT3DX_FILE_LIST=1`. A phone ran an earlier build of the framework, without this version's merge. Nothing ran on a Switch or a Mac.
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| MO1 | All | `IMPORT` each sample, each time from another tab. Rename one from `.f3mod` to `.s3mod` first | The sample's own tab opens with it chosen, and a line says what was added. Both endings work |
+| MO2 | All | `IMPORT` some files of `bad/`, and a `.png` | Each is refused with its reason. Nothing new is in the lists |
+| MO3 | All | `EXPORT` a livery you made, `IMPORT` that file | The file is a `.f3mod`. A second entry has `LOCKED` and the maker's name, and no `EDIT` or `EXPORT` |
+| MO4 | PC, Android | `NEW PACK`, `ADD SONGS`: eight or more files at once, of different kinds, one damaged, some with Japanese names | All are listed at once, up to four bars fill together, the order stays. The damaged one is refused by name |
+| MO5 | All | Listen to each song, choose the pack on `METER & BGM`, race | Every song sounds right from start to end, no click where it repeats |
+| MO6 | PC, Android | Race while songs are still converted | They go on and are there when you come back |
+| MO7 | All | `LOUDNESS` of one song, race, `EXPORT`, `IMPORT` | Only that song changes. The imported copy has 0 dB everywhere |
+| MO8 | All | Delete the pack your car uses, race | The arcade's music plays |
+| MO9 | All | A pack on the car, then NPC Versus and Local Multi | The pack plays |
+| MO10 | All | `USE ON MY CAR`, look at the garage and race, then `TAKE IT OFF` | The livery is in both places, then the car's own paint is back |
+| MO11 | All | `NEW LIVERY > OPEN THE EDITOR`: add a picture, drag it, its squares and the knob; `FADE`, `OTHER SIDE`, `COPY`, `UNDO`, `DONE` | The picture follows. `UNDO` takes back one drag each time |
+| MO12 | All | `UV`: drag a picture from the left side to bonnet, right side, front and rear | It is on that part of the car, and `LOOK ROUND` shows it readable |
+| MO13 | PC | `1. SAVE THE TEMPLATE`, paint letters on it, `2. ADD MY PICTURE` | Everything sits where you painted it, letters are not mirrored |
+| MO14 | All | Wear a livery in Local Multi and with the Lab's car sizes | It is on your car in every view, at every size |
+| MO15 | All | Name a livery, a plate and a pack in Japanese; export and import one | Readable everywhere. On Switch and macOS each letter shows as `?`, the name is kept |
+| MO16 | **HW** Android | MO4 and MO11 on the phone; with a pad, `LB` / `RB` in a text field | The file picker takes many songs. Two fingers work the picture. Android's keyboard is up at once with the old text |
+| MO17 | **HW** Android | `EXPORT` a mod | The file is in `Downloads/Fura3DXPlus` too |
+| MO18 | All | `USE IT` with the sample plate, `SPEED UNIT: MPH`, race; then `ARCADE PLATE` | The parts are where the sample puts them, with `mph`. Then the game's own plate |
+| MO19 | PC | Drop ten songs on the window in a pack's `EDIT`. Copy a `.f3mod` into `mods/`, open `MODS` | All ten go in. The mod is in its tab, the file in `mods/imported` |
+| MO20 | **HW** Windows | MO4 with many files marked; a song and a `.f3mod` with Japanese names; a Japanese name in the menus | All come in, the names are right, the letters are drawn |
+| MO21 | PC without `ffmpeg` | Add an `.mp3`, then an `.ogg` | The first is refused with a text about `ffmpeg`, the second goes in |
+| MO22 | macOS | Build it; MO4 | The file window takes many files |
+| MO23 | **HW** Switch | Copy a `.f3mod`, a `.s3mod`, a PNG, two `.ogg` and an `.mp3` into `mods/files/` on the SD card. `IMPORT`, by pad and by touch | The list shows the two mods only. One press adds one, BACK closes the list |
+| MO24 | **HW** Switch | `ADD SONGS`: add both `.ogg` one after another, `DONE` | The `.mp3` is not in the list. The list stays open until `DONE`. Both songs play |
+| MO25 | **HW** Switch | Press `NAME` with the pad, then by touch; OK, then again and cancel | The system's keyboard has the old text. OK keeps the new one, cancel does not |
+| MO26 | **HW** Switch | `USE ON MY CAR`, look at the car from close and from far, in the garage list and in a race, docked and handheld | The colours are right, nothing is garbled, no shimmer far away |
+| MO27 | **HW** Switch | Livery editor: ten pictures, `UV`, `DONE`, `EXPORT` | It stays smooth and does not close. The exported file imports again |
+| MO28 | **HW** Switch | Four cars in Local Multi, one with a livery and a pack; then a big DLC map | No crash, 60 FPS as before |
+| MO29 | **HW** two devices | LAN versus, both cars with a pack, one with a livery | Both hear the arcade's song that was chosen. Only its owner sees the livery. A time attack afterwards plays the pack again |
+| MO30 | All (Full) | `EXTRAS > DLC MANAGER`, LEFT / RIGHT, BACK | Tabs `ALL`, `MAPS`, `COURSES`. BACK is in EXTRAS on the `DLC MANAGER` row. `OPTIONS` has no such row |
+| MO31 | All (Full) | With an old music pack in `dlc/`: look at it, press OK, then VIEW twice | It says `NOT USED` and where music is now. OK does nothing, VIEW twice uninstalls it |
+| MO32 | All | Start with a save whose car used `CUSTOM MUSIC` or a DLC music pack | The save loads, the car has the arcade's music |
+| MO33 | Lite | Open EXTRAS; race with a PNG in `mods/nameplate` | Only `CAR VIEWER`. The picture is the plate |
 
 ### Menus: scrolling, highlight first, bigger rows (`v1.5.1`)
 

@@ -50,13 +50,14 @@ if [ ! -f "$OUT/obj/phys_rc.o" ] || [ src/phys/phys_rc.c -nt "$OUT/obj/phys_rc.o
   echo "compiling the arcade physics (takes a minute)..."
   timeout 900 $CC -O2 -fPIC -ffp-contract=off -DRC_FPT=double -w -Isrc/phys -c src/phys/phys_rc.c -o "$OUT/obj/phys_rc.o"
 fi
+OGG=$(python3 platform/android/build_apk.py --vorbis | tail -1) # (the library that writes a music pack's songs; a download the first time)
 $CC -O2 -fPIC -ffp-contract=off -shared -std=gnu99 -Wall -Wno-unused-function -DRC_FPT=double -DWMMT_EGL $GFX \
-  -mcpu=cortex-a73 -Isrc -Iplatform/android -Iplatform/sdl2 -Ithird_party/stb -Ithird_party/dr_libs \
+  -mcpu=cortex-a73 -Isrc -Iplatform/android -Iplatform/sdl2 -Ithird_party/stb \
   platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/dlc.c src/collide.c src/sound.c src/anm.c src/menu.c src/bind.c \
-  src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/http.c src/cardkey.c src/tarank.c src/lobby.c src/stun.c src/punch.c src/savedata.c src/ztnx_ipc.c src/title.c src/ghost.c \
-  src/phys/rc_runtime.c "$OUT/obj/phys_rc.o" \
+  src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/http.c src/cardkey.c src/tarank.c src/lobby.c src/stun.c src/punch.c src/savedata.c src/s3mod.c src/anytext.c src/toogg.c src/music.c src/livery.c src/ztnx_ipc.c src/title.c src/ghost.c \
+  src/phys/rc_runtime.c $OGG "$OUT/obj/phys_rc.o" \
   -o "$OUT/apk/lib/arm64-v8a/libwmmt.so" \
-  -landroid $GFX_LIBS -laaudio -llog -lz -lm -Wl,-z,max-page-size=16384
+  -landroid $GFX_LIBS -laaudio -llog -lmediandk -lz -lm -Wl,-z,max-page-size=16384
 
 # the Java side
 "$JAVA_HOME/bin/javac" -source 8 -target 8 -nowarn -classpath "$PLAT/android.jar" -d "$OUT/classes" \

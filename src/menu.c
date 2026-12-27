@@ -1,10 +1,14 @@
 #include "menu.h"
 #include "dlc.h"
+#include "music.h"
 
+#include <dirent.h>
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <sys/stat.h>
 
@@ -863,6 +867,7 @@ static void tg_wear(const menu_state *m, menu_car *c) {
   c->wheel = m->wheel[m->maker][menu_slot(m)];
   c->neon = m->neon[m->maker][menu_slot(m)];
   c->vinyl = m->vinyl[m->maker][menu_slot(m)];
+  c->livery = m->livery[m->maker][menu_slot(m)];
   c->cage = m->cage[m->maker][menu_slot(m)];
 }
 
@@ -989,6 +994,7 @@ static void own_wear(const menu_state *m, const menu_own *o, menu_car *c) {
   c->wheel = m->wheel[mk][sl];
   c->neon = m->neon[mk][sl];
   c->vinyl = m->vinyl[mk][sl];
+  c->livery = m->livery[mk][sl];
   c->cage = m->cage[mk][sl];
   int full = m->tune_full[mk][sl];
   c->tune_set = 1;
@@ -1004,6 +1010,7 @@ static void gb_coin_scene(menu_scene *s);
 static int gb_crowning(const menu_state *m); /* (the crown's screen: the card's car turns under it) */
 static int gb_revenge_title(const menu_state *m); /* (a re-match won: RE-MATCH SUCCESSFUL!! in YOU WIN!'s place, -1 none) */
 static int viewer_scene3d(const menu_state *m, menu_scene *s);
+static int mods_scene3d(const menu_state *m, menu_scene *s);
 int menu_scene3d(const menu_state *m, menu_scene *s) {
   /* all of it: a car's aero and cp left unset made the car select's cars aero cars not in
    * (push86, nothing drawn) */
@@ -1015,6 +1022,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
     return match_scene3d(m, s);
   if (m->screen == MENU_GHOST) return gb_scene3d(m, s);
   if (m->screen == MENU_VIEWER) return viewer_scene3d(m, s);
+  if (m->screen == MENU_MODS) return mods_scene3d(m, s);
   if (m->screen == MENU_HAVE && !m->keep_ask) {
     /* the select's tiles: each car in its tile, as the dress-up lists place theirs (the screen point, a 3/4 view) */
     s->fov_x = 73.0f * DEG;
@@ -1328,7 +1336,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
     s->cars[0] = (typeof(s->cars[0])){ c->pack, c->paint, m->aero[m->maker][menu_slot(m)], 0, 0, 0, { 0 } };
     for (int e = 0; e < 16; ++e) s->cars[0].model[e] = mm.m[e];
     tg_wear(m, &s->cars[0]);
-    s->cars[0].vinyl = tg_vinyl_value(m);
+    s->cars[0].vinyl = tg_vinyl_value(m), s->cars[0].livery = 0; /* (a livery would lie over the sticker being chosen) */
     s->n = 1;
     return 1;
   }
@@ -1372,7 +1380,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
       else if (k == 3) s->cars[0].wing = m->tg.old;
       else if (k == 4) s->cars[0].mirror = m->tg.old;
       else if (m->tg.kind == 6 || m->tg.kind == 8) s->cars[0].neon = m->tg.old;
-      else if (m->tg.kind == 5) s->cars[0].vinyl = m->tg.old;
+      else if (m->tg.kind == 5) s->cars[0].vinyl = m->tg.old, s->cars[0].livery = 0;
     }
     /* the gull put on: its doors from 1.2 s (open) shut by (26000 - t) */
     if (m->tg.kind == 7 && m->tg.chosen == 1) {
@@ -1473,22 +1481,15 @@ static void draw_topbar(int bars, float fade, const anm_swap *mes) {
  * source, src/storybgm.h; clSeqStdDayTimeSelectThread sets the BGM line to it): the select's
  * race's line, the random one kept where it has none */
 static int bgm_set(const menu_state *m);
-#ifdef FURA_LITE
-static int bgm_source_count(void) { return 3; }
-#else
-static int bgm_source_count(void) { return 3 + dlc_bgm_source_count(); }
-#endif
+static music_pack *bgm_pack(const menu_state *m); /* the player's music pack this car plays now, NULL none */
 void menu_story_song(menu_state *m, int race) {
   if (race > 0 && m->story_day == 2) return; /* (the player's own song: the second race too) */
   if (m->story_pick < 0 || m->story_pick > 111 || race < 0 || race > 1) return;
-  int s = bgm_set(m);
-  if (s >= 3) {
-    int tc = dlc_bgm_track_count(s - 3);
-    if (tc > 0) m->song = 1 + rand() % tc;
-    else m->song = -1;
+  if (bgm_pack(m)) { /* (a music pack has no song for each story: another of its own for the second race) */
+    if (race > 0) m->song = 1 + rand() % bgm_pack(m)->n;
     return;
   }
-  int line = STORYBGM[m->story_pick][race][s];
+  int line = STORYBGM[m->story_pick][race][bgm_set(m)];
   if (line > 0) m->song = line;
 }
 
@@ -1554,12 +1555,7 @@ static int ex_at(int old_base) {
 #define EX_TENBGM ex_at(110200)
 #define TEN_BGM_LINES 7
 static int ten_pick(const menu_state *m) { return m->game == MENU_GAME_TEN && m->ten_level >= 0 && m->ten_level < 10 && m->vs.state == MENU_VS_OFF; }
-static int bgm_lines(const menu_state *m) {
-  if (ten_pick(m)) return TEN_BGM_LINES;
-  int s = bgm_set(m);
-  if (s < 3) return BGM_SETS[s].lines;
-  return dlc_bgm_track_count(s - 3) + 2; /* 0 = RANDOM, 1..n = tracks, n+1 = NO BGM */
-}
+static int bgm_lines(const menu_state *m) { return ten_pick(m) ? TEN_BGM_LINES : bgm_pack(m) ? bgm_pack(m)->n + 2 : BGM_SETS[bgm_set(m)].lines; }
 /* the name and the logo (-1: none) of line `line` of the 10 out run's list */
 static void ten_bgm_art(int line, int *name, int *logo) {
   *name = line == 0 ? anm_sprite(BGM_TEXT) : line == TEN_BGM_LINES - 1 ? anm_sprite(BGM_TEXT + BGM_LINES - 1) : anm_sprite(EX_TENBGM + line - 1);
@@ -1569,10 +1565,10 @@ static int bgm_set(const menu_state *m);
 /* the sound source a song plays from: a versus' race has the picker's (the host's first, then the last race's winner's), else the car's own */
 static int bgm_play_set(const menu_state *m) { return m->vs.state != MENU_VS_OFF && m->vs.song_set > 0 ? m->vs.song_set - 1 : bgm_set(m); }
 static const char *bgm_file(const menu_state *m, int line) {
+  const music_pack *mp = bgm_pack(m);
+  if (mp) return line > 0 ? mp->path[(line - 1) % mp->n] : NULL; /* (a versus' line, the host's, or the 32-man level's: past its end, from its start again) */
   int s = bgm_play_set(m);
-  if (s < 3) return line > 0 && line < BGM_SETS[s].lines ? BGM_SETS[s].file[line] : NULL;
-  int tc = dlc_bgm_track_count(s - 3);
-  return (line >= 1 && line <= tc) ? dlc_bgm_track_path(s - 3, line - 1) : NULL;
+  return line > 0 && line < BGM_SETS[s].lines ? BGM_SETS[s].file[line] : NULL;
 }
 
 int menu_bgm_set(const menu_state *m) { return bgm_set(m); }
@@ -1678,12 +1674,14 @@ float menu_bgm_level(const menu_state *m) {
   return v < 0 ? 0.0f : v;
 }
 
+static const char *md_listen(void);
 const char *menu_bgm(const menu_state *m, int racing) {
   /* result2 stops the race's song as the race ends; clRaceThread::run only after the select's
    * last period, the song plays on into the next */
   if (m->ending == 2) return racing && m->ending_t >= 150 && m->ending_t < MENU_ENDING_SKIP + 120 ? MUSIC_ENDING : NULL;
   if (racing && m->finish && m->finish_story != 3) return m->finish > m->finish_wait ? MUSIC_RESULT : NULL;
   if (racing || (m->screen == MENU_PRE && m->pre_quiet)) return m->song > 0 ? bgm_file(m, m->song) : NULL;
+  if (m->screen == MENU_MODS && md_listen()) return md_listen(); /* (MODS' music editor) */
   if (m->screen == MENU_VOLUME && m->music_page && m->music_test > 0 && m->music_test < MUSIC_TESTS) return MUSIC_TEST[m->music_test].file; /* (MUSIC TEST) */
   /* the time zone and BGM select: the line highlighted is heard as it is chosen (as MUSIC TEST; the arcade kept the select music on): a song
    * plays, NO BGM is quiet, RANDOM keeps the menus' music. Not the 10 out run's list (its lines are runs of short loops), not a versus player's
@@ -1691,6 +1689,7 @@ const char *menu_bgm(const menu_state *m, int racing) {
   if (m->screen == MENU_BGM && !ten_pick(m) && (!m->vs.day || m->vs.me == m->vs.picker)) {
     const int n = bgm_lines(m);
     if (m->sel == n - 1) return NULL;
+    if (m->sel > 0 && m->sel < n - 1 && bgm_pack(m)) return bgm_pack(m)->path[m->sel - 1];
     if (m->sel > 0 && m->sel < n - 1) return BGM_SETS[bgm_set(m)].file[m->sel]; /* (the car's own soundtrack, the one listed: bgm_file's is the last versus or free drive race's) */
   }
   /* the pre-race tune check keeps the music of the screen it came from: none after
@@ -1921,43 +1920,46 @@ static void day_marks(const menu_state *m, int f, int clock, float fade) {
     }
 }
 
-static void draw_day_select0(const menu_state *m, int clock, float fade, int bars, float screen_w, float screen_h);
-static void draw_day_select(const menu_state *m, int clock, float fade, int bars, float screen_w, float screen_h) {
-  draw_day_select0(m, clock, fade, bars, screen_w, screen_h);
+/* a music pack's line on the BGM select and the pre-race page: RANDOM and NO BGM keep the arcade's words; a song's title is written, and the
+ * pack's cover drawn, where the arcade's pictures of them are (pack_words, over the frame). 1 when the car has a pack */
+static int pack_line(const menu_state *m, int line, int *name, int *logo) {
+  const music_pack *mp = ten_pick(m) ? NULL : bgm_pack(m);
+  if (!mp) return 0;
+  *name = line <= 0 ? anm_sprite(BGM_TEXT) : line > mp->n ? anm_sprite(BGM_TEXT + BGM_LINES - 1) : -1;
+  *logo = -1;
+  return 1;
+}
+static void pack_words(const menu_state *m, int anim, int frame, int logo, int line, float fade, float screen_w, float screen_h) {
+  music_pack *mp = ten_pick(m) ? NULL : bgm_pack(m);
+  float r[4], g[4];
+  if (!mp || line > mp->n || !anm_sprite_rect(anim, frame, anm_sprite(T_BGM_FONT), r)) return;
+  hud_ui_begin(screen_w, screen_h);
+  if (line > 0) {
+    const char *t = mp->song[line - 1].title;
+    float px = 3.2f;
+    if (hud_ui_text_width(t, px) > 560.0f) px *= 560.0f / hud_ui_text_width(t, px);
+    hud_ui_text(t, r[0] * 1.6f, (r[1] + r[3]) * 0.8f - 3.5f * px, px, 1, 1, 1, fade);
+  }
+  if (anm_sprite_rect(anim, frame, anm_sprite(logo), g)) {
+    const uint32_t tex = music_cover(music_find(mp->id));
+    const float x = (g[0] + g[2]) * 0.8f, y = (g[1] + g[3]) * 0.8f, h = 32.0f;
+    const float q[8] = { x - h, y - h, x + h, y - h, x + h, y + h, x - h, y + h };
+    const char *t = mp->info.name[0] ? mp->info.name : mp->id;
+    if (tex) hud_ui_picture(tex, q, 1, 1, 1, fade, NULL, 0);
+    else hud_ui_text(t, x - 0.5f * hud_ui_text_width(t, 1.6f), y - 6.0f, 1.6f, 1, 0.8f, 0.4f, fade);
+  }
+  hud_ui_end();
+}
+
+static void draw_day_select0(const menu_state *m, int clock, float fade, int bars);
+static void draw_day_select(const menu_state *m, int clock, float fade, int bars) {
+  draw_day_select0(m, clock, fade, bars);
   /* (the time up: the vote waits on the others, dimmed; the timer at its 0) */
   if (m->vs.day && m->vs.day_timer == 0 && m->vs.day_final < 0) draw_wait(0, m->vs.day_t, fade);
 }
 
-static void draw_custom_bgm_bar(int anm_id, int frame, int logo_tpl, int set, int line, int total_lines, float fade, float screen_w, float screen_h) {
-  const float k = 1.6f;
-  float r_txt[4] = { 170.0f, 368.0f, 560.0f, 404.0f };
-  float r_logo[4] = { 48.0f, 366.0f, 162.0f, 406.0f };
-  anm_sprite_rect(anm_id, frame, anm_sprite(T_BGM_FONT), r_txt);
-  int have_logo_r = anm_sprite_rect(anm_id, frame, anm_sprite(logo_tpl), r_logo);
-  const char *src_name = dlc_bgm_source_name(set - 3);
-  const char *trk_name = "NO BGM";
-  if (line == 0) trk_name = (total_lines > 2) ? "RANDOM" : "RANDOM (NO .OGG TRACKS)";
-  else if (line > 0 && line < total_lines - 1) trk_name = dlc_bgm_track_name(set - 3, line - 1);
 
-  hud_ui_begin(screen_w, screen_h);
-  if (have_logo_r && line < total_lines - 1) {
-    float lx = r_logo[0] * k, ly = r_logo[1] * k, lw = (r_logo[2] - r_logo[0]) * k, lh = (r_logo[3] - r_logo[1]) * k;
-    if (lw < 90.0f) lw = 140.0f;
-    if (lh < 26.0f) lh = 34.0f;
-    hud_ui_rect(lx, ly, lw, lh, 0.06f, 0.14f, 0.24f, 0.88f * fade);
-    hud_ui_rect(lx, ly, 4.0f, lh, set == 3 ? 0.20f : 1.0f, set == 3 ? 0.82f : 0.50f, set == 3 ? 1.0f : 0.08f, fade);
-    char badge[28];
-    snprintf(badge, sizeof badge, "%.22s", src_name);
-    float tw = hud_ui_text_width(badge, 1.55f);
-    hud_ui_text(badge, lx + 0.5f * (lw - tw), ly + 0.5f * lh - 7.0f, 1.55f, 0.85f, 0.96f, 1.0f, fade);
-  }
-  float tx = r_txt[0] * k;
-  float ty = 0.5f * (r_txt[1] + r_txt[3]) * k - 10.0f;
-  hud_ui_text(trk_name, tx, ty, 2.35f, 1.0f, line == total_lines - 1 ? 0.55f : 1.0f, line == total_lines - 1 ? 0.55f : 1.0f, fade);
-  hud_ui_end();
-}
-
-static void draw_day_select0(const menu_state *m, int clock, float fade, int bars, float screen_w, float screen_h) {
+static void draw_day_select0(const menu_state *m, int clock, float fade, int bars) {
   draw_back(ID.bg, clock % 600, fade);
   anm_draw(ID.line, 0, fade);
   int z = 100 * m->zone, f = z + m->card_t % 60;
@@ -1987,14 +1989,6 @@ static void draw_day_select0(const menu_state *m, int clock, float fade, int bar
   draw_bottom(bars, fade);
   if (m->vs.day && m->vs.me != m->vs.picker) return; /* a versus' song is the picker's */
   int set = bgm_set(m);
-  if (set >= 3 && !ten_pick(m)) {
-    anm_swap hide[2] = { { anm_sprite(T_BGM_FONT), -1 }, { anm_sprite(JID(0x1643)), -1 } };
-    anm_draw_ex(ID.day_sound, 0, fade, 0, 0, hide, 2);
-    int n_lines = bgm_lines(m);
-    int sel_line = m->sel < n_lines ? m->sel : 0;
-    draw_custom_bgm_bar(ID.day_sound, 0, JID(0x1643), set, sel_line, n_lines, fade, screen_w, screen_h);
-    return;
-  }
   anm_swap name[2] = { { anm_sprite(T_BGM_FONT), anm_sprite(BGM_TEXT + 30 * set + m->sel) },
                        { anm_sprite(JID(0x1643)), anm_sprite(BGM_SETS[set].logo) } };
   int n = set ? 2 : 1;
@@ -2004,6 +1998,7 @@ static void draw_day_select0(const menu_state *m, int clock, float fade, int bar
     name[0].to = nm, name[1].to = lg;
     n = lg >= 0 ? 2 : 1;
   }
+  if (pack_line(m, m->sel, &name[0].to, &name[1].to)) n = 2;
   anm_draw_ex(ID.day_sound, 0, fade, 0, 0, name, n);
 }
 
@@ -2171,11 +2166,36 @@ static int cs_open(const menu_state *m, int row, int k) {
   return (m->st_bonus_car[m->maker][menu_slot(m)] & 4) != 0;
 }
 
+static music_pack *cs_pack_of(const menu_state *m) { /* the pack the car is set to */
+  return m->maker < 0 || m->car < 0 ? NULL : music_by_key(m->music_car[m->maker][menu_slot(m)]);
+}
+static music_pack *bgm_pack(const menu_state *m) { return m->vs.state == MENU_VS_OFF || m->vs.free ? cs_pack_of(m) : NULL; } /* (a versus has one song for everyone: the arcade's; FREE DRIVE is a versus of one) */
+/* the sound row's choices: the arcade's three, then the music packs with a song in them, three of the row shown at once */
+static int cs_sounds(void) {
+  int n = 3;
+  for (int i = 0; i < music_packs(); ++i) n += music_at(i)->n > 0;
+  return n;
+}
+static music_pack *cs_pack(int k) {
+  for (int i = 0; i < music_packs() && k >= 3; ++i)
+    if (music_at(i)->n > 0 && k-- == 3) return music_at(i);
+  return NULL;
+}
+static int cs_sound(const menu_state *m) {
+  const music_pack *mp = cs_pack_of(m);
+  for (int k = 3; mp && k < cs_sounds(); ++k)
+    if (cs_pack(k) == mp) return k;
+  return bgm_set(m);
+}
+static int cs_first(const menu_state *m) {
+  const int at = cs_sound(m) - 1, last = cs_sounds() - 3;
+  return at < 0 ? 0 : at > last ? last : at;
+}
+
 static int bgm_set(const menu_state *m) {
   if (m->maker < 0 || m->car < 0) return 0;
   int s = m->sound_car[m->maker][menu_slot(m)];
-  int max_s = bgm_source_count();
-  return s > 0 && s < max_s && cs_open(m, 1, s) ? s : 0;
+  return s > 0 && s < 3 && cs_open(m, 1, s) ? s : 0;
 }
 
 int menu_meter(const menu_state *m) {
@@ -2202,16 +2222,8 @@ static int draw_title_bar(int bars, int k) {
   return 1;
 }
 
-static int cs_sound_win(int sel, int max_s) {
-  if (max_s <= 3) return 0;
-  int w = sel - 1;
-  if (w < 0) w = 0;
-  if (w > max_s - 3) w = max_s - 3;
-  return w;
-}
-
 /* one step of the card's settings: up / down the row, left / right the choice, OK or back done; the pointer chooses a place outright
- * (select = row * 100 + choice) */
+ * (select = row * 3 + choice) */
 static void cardset_step(menu_state *m, const menu_in *in) {
   if (in->back || in->ok) {
     snd_menu(SND_CANCEL);
@@ -2225,18 +2237,19 @@ static void cardset_step(menu_state *m, const menu_in *in) {
   }
   if (in->dy) m->focus = in->dy > 0;
   int row = m->focus, k = -1;
-  int max_k = row ? bgm_source_count() : 3;
   signed char *v = row ? &m->sound_car[m->maker][menu_slot(m)] : &m->meter_car[m->maker][menu_slot(m)];
-  if (in->select >= 0) {
-    row = in->select / 100;
-    k = in->select % 100;
-    max_k = row ? bgm_source_count() : 3;
-    m->focus = row;
-  } else if (in->dx) {
-    int cur = row ? bgm_set(m) : menu_meter(m);
-    k = cur + in->dx;
+  if (in->select >= 0) row = in->select / 3, k = in->select % 3;
+  else if (in->dx) k = (row ? cs_sound(m) : *v) + in->dx;
+  if (row && in->select >= 0) k += cs_first(m);
+  if (row && k >= 0 && k < cs_sounds() && (k > 2 || cs_pack_of(m))) { /* a music pack, or back from one */
+    if (k == cs_sound(m)) return;
+    m->music_car[m->maker][menu_slot(m)] = (short)(k > 2 ? music_key(cs_pack(k)->id) : 0);
+    if (k < 3) m->sound_car[m->maker][menu_slot(m)] = (signed char)k;
+    snd_menu(SND_CURSOR);
+    m->garage_changed = 1;
+    return;
   }
-  if (k < 0 || k >= max_k) return;
+  if (k < 0 || k > 2) return;
   v = row ? &m->sound_car[m->maker][menu_slot(m)] : &m->meter_car[m->maker][menu_slot(m)];
   if (!cs_open(m, row, k)) {
     snd_menu(SND_CANCEL);
@@ -2250,22 +2263,20 @@ static void cardset_step(menu_state *m, const menu_in *in) {
 static void draw_cardset(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
   draw_back(ID.bg, clock % 600, 1);
   anm_draw(ID.line, clock % anm_frames(ID.line), 1);
-  int now[2] = { menu_meter(m), bgm_set(m) }, title[2] = { S_CS_METER, S_CS_SOUND };
-  int max_s = bgm_source_count();
-  int swin = cs_sound_win(now[1], max_s);
+  const int first = cs_first(m); /* (the sound row's first shown: past the arcade's three with music packs) */
+  int now[2] = { menu_meter(m), cs_sound(m) - first }, title[2] = { S_CS_METER, S_CS_SOUND };
   for (int row = 0; row < 2; ++row) {
     float y = row ? CS_ROW1 : CS_ROW0;
     anm_draw_sprite(anm_sprite(T_SET_BAND), -192.0f, y - 50.0f, 0.5f);
     anm_draw_sprite(anm_sprite(title[row]), 24.0f, y - 64.0f, 1);
-    int vis = row == 1 ? (max_s < 3 ? max_s : 3) : 3;
-    for (int slot = 0; slot < vis; ++slot) {
-      int k = row == 1 ? swin + slot : slot;
-      if (row == 1 && k >= 3) continue; /* drawn via HUD emblem below */
-      int s = anm_sprite(row == 1 ? (now[row] == k ? CS_SOUND_LIT[k] : CS_SOUND_DIM[k]) : CS_SPRITE[row][k]);
-      if (s < 0) s = anm_sprite(CS_SPRITE[row][k]);
+    for (int k = 0; k < 3; ++k) {
+      const int c = row ? first + k : k; /* (the choice shown here) */
+      if (c > 2) continue; /* (a music pack: below) */
+      int s = anm_sprite(row == 1 ? (now[row] == k ? CS_SOUND_LIT[c] : CS_SOUND_DIM[c]) : CS_SPRITE[row][c]);
+      if (s < 0) s = anm_sprite(CS_SPRITE[row][c]);
       if (s < 0) continue;
       float w = anm_sprite_width(s), h = anm_sprite_height(s), sc = row ? 0.9f : 0.75f;
-      float x = CS_X0 + CS_DX * (float)slot, a = !cs_open(m, row, k) ? 0.18f : now[row] == k ? 1.0f : 0.4f;
+      float x = CS_X0 + CS_DX * (float)k, a = !cs_open(m, row, k) ? 0.18f : now[row] == k ? 1.0f : 0.4f;
       float src[4] = { 0, 0, w, h }, dst[4] = { x - 0.5f * w * sc, y - 0.5f * h * sc, x + 0.5f * w * sc, y + 0.5f * h * sc };
       anm_draw_part(s, src, dst, a);
     }
@@ -2273,61 +2284,36 @@ static void draw_cardset(const menu_state *m, int clock, int bars, float screen_
   }
   draw_bottom(bars, 1);
   int tb = draw_title_bar(bars, 2);
-  /* the chosen one's frame, custom/DLC BGM emblems, scroll arrows, DONE, the title: the HUD's */
+  /* the chosen one's frame, LOCKED under the locked ones, DONE, the title: the HUD's */
   float k16 = 1.6f;
   hud_ui_begin(screen_w, screen_h);
   for (int row = 0; row < 2; ++row) {
     float y = row ? CS_ROW1 : CS_ROW0;
     if (m->focus == row) hud_ui_text(">", 6.0f * k16, (y - 6.0f) * k16, 4.0f, 1.0f, 0.42f, 0.05f, 1); /* the row the keys move */
-    int vis = row == 1 ? (max_s < 3 ? max_s : 3) : 3;
-    for (int slot = 0; slot < vis; ++slot) {
-      int k = row == 1 ? swin + slot : slot;
-      float x = CS_X0 + CS_DX * (float)slot;
-      if (row == 1 && k >= 3) {
-        int sel = (now[1] == k);
-        float a = sel ? 1.0f : 0.48f;
-        float bx = (x - 62.0f) * k16, by = (y - 26.0f) * k16, bw = 124.0f * k16, bh = 52.0f * k16;
-        int is_custom = (k == 3);
-        hud_ui_rect(bx, by, bw, bh, is_custom ? 0.06f : 0.14f, is_custom ? 0.14f : 0.09f, is_custom ? 0.24f : 0.18f, (sel ? 0.92f : 0.65f));
-        hud_ui_rect(bx, by, 5.0f, bh, is_custom ? 0.20f : 1.0f, is_custom ? 0.85f : 0.50f, is_custom ? 1.0f : 0.08f, a);
-        const char *tag = is_custom ? "CUSTOM" : "DLC BGM";
-        hud_ui_text(tag, bx + 12.0f, by + 6.0f, 1.5f, is_custom ? 0.35f : 1.0f, is_custom ? 0.90f : 0.65f, is_custom ? 1.0f : 0.20f, a);
-        char nm[26];
-        snprintf(nm, sizeof nm, "%.20s", is_custom ? "CUSTOM MUSIC" : dlc_bgm_source_name(k - 3));
-        hud_ui_text(nm, bx + 12.0f, by + 25.0f, 1.75f, 1, 1, 1, a);
-        int tc = dlc_bgm_track_count(k - 3);
-        char sub[32];
-        snprintf(sub, sizeof sub, "%d TRACK%s", tc, tc == 1 ? "" : "S");
-        hud_ui_text(sub, bx + 12.0f, by + 46.0f, 1.45f, 0.78f, 0.84f, 0.90f, a);
-      }
+    for (int k = 0; k < 3; ++k) {
+      float x = CS_X0 + CS_DX * (float)k;
       if (now[row] == k) {
         float x0 = (x - 64.0f) * k16, y0 = (y - 30.0f) * k16, w = 128.0f * k16, h = 60.0f * k16;
         hud_ui_rect(x0, y0, w, 3, 1.0f, 0.42f, 0.05f, 0.95f);
         hud_ui_rect(x0, y0 + h - 3, w, 3, 1.0f, 0.42f, 0.05f, 0.95f);
       }
+      music_pack *mp = row ? cs_pack(first + k) : NULL;
+      if (mp) {
+        const float a = now[row] == k ? 1.0f : 0.45f, cx = x * k16, cy = y * k16, h = 32.0f;
+        const float q[8] = { cx - h, cy - h - 6, cx + h, cy - h - 6, cx + h, cy + h - 6, cx - h, cy + h - 6 };
+        const uint32_t tex = music_cover(music_find(mp->id));
+        const char *s = mp->info.name[0] ? mp->info.name : mp->id;
+        float px = tex ? 1.6f : 2.0f;
+        if (hud_ui_text_width(s, px) > 190.0f) px *= 190.0f / hud_ui_text_width(s, px);
+        if (tex) hud_ui_picture(tex, q, 1, 1, 1, a, NULL, 0);
+        hud_ui_text(s, cx - 0.5f * hud_ui_text_width(s, px), tex ? cy + 30.0f : cy - 7.0f, px, 1, 1, 1, a);
+      }
+      if (row && ((k == 0 && first > 0) || (k == 2 && first + 3 < cs_sounds()))) hud_ui_text(k ? ">" : "<", (x + (k ? 66.0f : -74.0f)) * k16, (y - 6.0f) * k16, 3.0f, 1, 1, 1, 0.9f);
       if (!cs_open(m, row, k)) {
         const char *s = "LOCKED";
         hud_ui_text(s, x * k16 - 0.5f * hud_ui_text_width(s, 2.5f), (y + 26.0f) * k16, 2.5f, 0.85f, 0.85f, 0.85f, 1);
       }
     }
-    if (row == 1 && max_s > 3) {
-      if (swin > 0) hud_ui_text("<", 110.0f * k16, (y - 10.0f) * k16, 3.6f, 1.0f, 0.55f, 0.12f, 1);
-      if (swin + 3 < max_s) hud_ui_text(">", 574.0f * k16, (y - 10.0f) * k16, 3.6f, 1.0f, 0.55f, 0.12f, 1);
-    }
-  }
-  if (now[1] == 3) {
-    char hint[180];
-#if !defined(__SWITCH__) && !defined(__ANDROID__)
-    snprintf(hint, sizeof hint, "DROP .OGG/.FLAC/.MP3/.WAV/.M4A INTO: %s", dlc_bgm_root_dir());
-#else
-    snprintf(hint, sizeof hint, "DROP .OGG/.FLAC/.MP3/.WAV FILES INTO: %s", dlc_bgm_root_dir());
-#endif
-    hud_ui_text(hint, 24.0f * k16, 352.0f * k16, 1.65f, 0.55f, 0.90f, 1.0f, 0.95f);
-  } else if (now[1] >= 4) {
-    char hint[180];
-    snprintf(hint, sizeof hint, "DLC MUSIC PACK: %s (%d TRACK%s)", dlc_bgm_source_name(now[1] - 3),
-             dlc_bgm_track_count(now[1] - 3), dlc_bgm_track_count(now[1] - 3) == 1 ? "" : "S");
-    hud_ui_text(hint, 24.0f * k16, 352.0f * k16, 1.65f, 1.0f, 0.72f, 0.25f, 0.95f);
   }
   const char *t = "CARD SETTINGS";
   if (!tb) hud_ui_text(t, 24.0f * k16, 40.0f * k16, 4.0f, 1, 1, 1, 1);
@@ -3343,8 +3329,18 @@ typedef struct {
   void (*enter)(menu_state *m);
 } extras_item;
 static void viewer_enter(menu_state *m);
+static void md_enter(menu_state *m);
+static void mods_step(menu_state *m, const menu_in *in);
+static void mods_pointer(menu_state *m, void *id, int phase, float x, float y);
+static int mods_back_at(float x, float y);
+static void draw_mods(const menu_state *m, int clock, int bars, void (*draw3d)(void *), void *ctx, float screen_w, float screen_h);
+static void md_car_picked(menu_state *m, int own, int maker, int car, int color);
+static void md_car_back(menu_state *m);
 static const extras_item EXTRAS_ITEMS[] = {
   { "CAR VIEWER", "Look at the game's cars and your own up close.\nOrbit, move and zoom the camera, and change the background.", viewer_enter },
+#ifndef FURA_LITE
+  { "MODS", "Your own liveries, name plates and music packs:\nmake them, bring in somebody else's, and hand yours on as .f3mod files.", md_enter },
+#endif
 };
 #define EXTRAS_N ((int)(sizeof EXTRAS_ITEMS / sizeof EXTRAS_ITEMS[0]))
 
@@ -3476,7 +3472,7 @@ static const char *const SD_GO_BTN[1] = { "RESTART" };
 static int savedata_rows(menu_state *m, orow r[16]) {
   int n = 0;
   if (m->sd_mode == MENU_SD_MAIN) {
-    r[n++] = (orow){ "EXPORT SAVE DATA", m->sd_phone ? "Save everything to one file in Downloads/Super3DX: your cars, records, ghosts, online cards and settings.\nKeep it private: it holds your online card keys."
+    r[n++] = (orow){ "EXPORT SAVE DATA", m->sd_phone ? "Save everything to one file in Downloads/Fura3DXPlus: your cars, records, ghosts, online cards and settings.\nKeep it private: it holds your online card keys."
                                                    : "Save everything to one file in the save folder's exports: your cars, records, ghosts, online cards and settings.\nKeep it private: it holds your online card keys.", OK_ACT, &SD_ACT_ID[1] };
     r[n++] = (orow){ "IMPORT SAVE DATA", m->sd_phone ? "Pick an exported file to replace this save with. Your current save is exported first."
                                                    : "Choose an exported file to replace this save with. Your current save is exported first.\nPut a file from another device in the exports folder to see it here.", OK_ACT, &SD_ACT_ID[2], 0, SD_PICK_BTN };
@@ -4462,16 +4458,16 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   hud_ui_begin(screen_w, screen_h);
   hud_ui_text("DLC MANAGER", 28.0f * k, 34.0f * k, 3.6f, 1, 1, 1, 1);
 
-  /* Filter tabs: ALL | BGM | MAPS | COURSES (left / right) */
-  static const char *const FILT_NAMES[4] = { "ALL", "BGM", "MAPS", "COURSES" };
-  for (int fi = 0; fi < 4; ++fi) {
+  /* Filter tabs: ALL | MAPS | COURSES (left / right) */
+  static const char *const FILT_NAMES[3] = { "ALL", "MAPS", "COURSES" };
+  for (int fi = 0; fi < 3; ++fi) {
     float fx = (24.0f + fi * 92.0f) * k, fy = 68.0f * k, fw = 84.0f * k, fh = 20.0f * k;
     int active = (m->dlc_filter == fi);
     hud_ui_rect(fx, fy, fw, fh, active ? 0.85f : 0.12f, active ? 0.42f : 0.14f, active ? 0.08f : 0.20f, active ? 0.95f : 0.72f);
     float tw = hud_ui_text_width(FILT_NAMES[fi], 1.7f);
     hud_ui_text(FILT_NAMES[fi], fx + 0.5f * (fw - tw), fy + 4.5f * k, 1.7f, 1, 1, 1, active ? 1.0f : 0.78f);
   }
-  hud_ui_text("< > FILTER", 412.0f * k, 72.0f * k, 1.65f, 0.72f, 0.82f, 0.95f, 1);
+  hud_ui_text("< > FILTER", 320.0f * k, 72.0f * k, 1.65f, 0.72f, 0.82f, 0.95f, 1);
 
   int fidx[DLC_MAX_PACKS];
   int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
@@ -6064,7 +6060,7 @@ static void own_clear(menu_state *m, int mk, int sl) {
   m->dress_lv[mk][sl] = m->aero[mk][sl] = m->mirror[mk][sl] = m->wing[mk][sl] = m->bonnet[mk][sl] = 0;
   m->wheel[mk][sl] = 0;
   m->neon[mk][sl] = 0;
-  m->vinyl[mk][sl] = 0;
+  m->vinyl[mk][sl] = m->livery[mk][sl] = 0;
   m->cage[mk][sl] = 0;
   m->st_div_car[mk][sl] = m->st_bits_car[mk][sl] = 0;
   m->st_max_div_car[mk][sl] = m->st_max_bits_car[mk][sl] = 0;
@@ -6073,7 +6069,7 @@ static void own_clear(menu_state *m, int mk, int sl) {
   m->vs_stars_car[mk][sl] = m->vs_count_car[mk][sl] = 0;
   m->cool_wild_car[mk][sl] = m->smooth_rough_car[mk][sl] = 3;
   m->st_bonus_car[mk][sl] = 0;
-  m->meter_car[mk][sl] = m->sound_car[mk][sl] = 0;
+  m->meter_car[mk][sl] = m->sound_car[mk][sl] = 0, m->music_car[mk][sl] = 0;
   m->card_plays[mk][sl] = 0, m->ccolor[mk][sl] = 0;
 }
 
@@ -6764,7 +6760,7 @@ static void draw_garage(const menu_state *m, int clock, void (*draw3d)(void *), 
   int power, handling;
   slot_tune(m, mk, sl, &power, &handling);
   draw_power(c, power, handling, GARAGE_HP_X, GARAGE_HP_Y, 22.0f, 20.0f, 1);
-  bar_hint(m->erase_armed ? "Tap the bin again to delete this car and its records" : m->vw.pick ? "Tap a car to view it" : "Tap the car to drive it", clock, 1);
+  bar_hint(m->erase_armed ? "Tap the bin again to delete this car and its records" : m->vw.pick == 3 ? "Tap a car to choose it" : m->vw.pick ? "Tap a car to view it" : "Tap the car to drive it", clock, 1);
 }
 
 /* ---- CARD: clSeqCardDisp1, the card's first page ("Card data confirmed (1/9)", the top bar
@@ -6895,6 +6891,7 @@ static void main_menu_enter(menu_state *m) {
     if (m->screen == MENU_SAVEDATA) savedata_enter(m);
     if (m->screen == MENU_GRAPHICS && getenv("MT3DX_OPT_PAGE")) m->opt_page = atoi(getenv("MT3DX_OPT_PAGE")) % MENU_PAGES; /* (test: this page of the options) */
     if (m->screen == MENU_SERVERS) servers_enter(m);
+    if (m->screen == MENU_MODS) md_enter(m);
     m->bars = 1;
     return;
   }
@@ -8782,7 +8779,8 @@ static int draw_pre_ten(const menu_state *m, float fade) {
 }
 
 /* (vs: the versus', the time attack's page with menu_p_pre_title_vs for its title) */
-static void draw_pre_as(const menu_state *m, float fade, int vs, float screen_w, float screen_h) {
+static struct { int anim, frame, line; } PRE_SND; /* (where the page just drawn has its song: pack_words) */
+static void draw_pre_as(const menu_state *m, float fade, int vs) {
   int k = car_course_id(menu_ta_course(m)), z = m->zone;
   int story = !vs && (draw_pre_story(m, fade) || draw_pre_ten(m, fade) || draw_pre_ghost(m, fade));
   if (!story) {
@@ -8793,26 +8791,22 @@ static void draw_pre_as(const menu_state *m, float fade, int vs, float screen_w,
     anm_draw_ex(ID.pre_ta, 0, fade, 0, 0, ta, vs ? 3 : 2);
   }
   /* getBgmName / getBgmIcon of the song drawn (NO BGM has no logo) */
-  int set = bgm_play_set(m), n_lines = BGM_SETS[set].lines, line = m->song > 0 ? m->song : n_lines - 1;
-  int sound = story && ID.pre_sound_st >= 0 ? ID.pre_sound_st : ID.pre_sound;
-  int last = anm_frames(sound) - 1;
-  int sf = m->t < last ? m->t : last;
-  if (set >= 3 && !ten_pick(m)) {
-    anm_swap hide[2] = { { anm_sprite(T_BGM_FONT), -1 }, { anm_sprite(T_PRE_LOGO), -1 } };
-    anm_draw_ex(sound, sf, fade, 0, 0, hide, 2);
-    draw_custom_bgm_bar(sound, sf, T_PRE_LOGO, set, line, n_lines, fade, screen_w, screen_h);
-    return;
-  }
+  int set = bgm_play_set(m), line = m->song > 0 ? m->song : BGM_SETS[set].lines - 1;
+  if (bgm_pack(m)) line = m->song > 0 ? 1 + (m->song - 1) % bgm_pack(m)->n : bgm_pack(m)->n + 1;
   anm_swap snd[2] = { { anm_sprite(T_BGM_FONT), anm_sprite(BGM_TEXT + 30 * set + line) },
                       { anm_sprite(T_PRE_LOGO), m->song > 0 ? anm_sprite(BGM_SETS[set].logo) : -1 } };
   if (ten_pick(m)) { /* (the 10 out run's: the soundtrack picked, from its list) */
     ten_bgm_art(m->ten_set >= 0 && m->ten_set < 5 ? m->ten_set + 1 : TEN_BGM_LINES - 1, &snd[0].to, &snd[1].to);
   }
+  pack_line(m, line, &snd[0].to, &snd[1].to);
   /* the name slides in once (30 frames) and stays */
-  anm_draw_ex(sound, sf, fade, 0, 0, snd, 2);
+  int sound = story && ID.pre_sound_st >= 0 ? ID.pre_sound_st : ID.pre_sound;
+  int last = anm_frames(sound) - 1;
+  anm_draw_ex(sound, m->t < last ? m->t : last, fade, 0, 0, snd, 2);
+  PRE_SND.anim = sound, PRE_SND.frame = m->t < last ? m->t : last, PRE_SND.line = line;
 }
 
-static void draw_pre(const menu_state *m, float fade, float screen_w, float screen_h) { draw_pre_as(m, fade, 0, screen_w, screen_h); }
+static void draw_pre(const menu_state *m, float fade) { draw_pre_as(m, fade, 0); }
 
 /* ---- the story's level and rival select ----
  * seqStEnemyLevelSelect (0x8835c2c, its clSeqStEnemyLevelSelectThread) and seqStEnemyCharaSelect
@@ -10528,6 +10522,8 @@ void menu_garage_reset(menu_state *m) {
   memset(m->st_bonus_car, 0, sizeof m->st_bonus_car);
   memset(m->meter_car, 0, sizeof m->meter_car);
   memset(m->sound_car, 0, sizeof m->sound_car);
+  memset(m->music_car, 0, sizeof m->music_car);
+  memset(m->livery, 0, sizeof m->livery);
   m->title_n = 0;
   memset(m->name, -1, sizeof m->name);
 }
@@ -10725,7 +10721,7 @@ void menu_touch(menu_state *m, void *id, int phase, float x, float y) {
   /* the back key works like a button: lit while pressed, it goes back only when the finger
    * comes off it (sliding off cancels), so a stray tap elsewhere never leaves the screen */
   if (id && id == m->back_touch) {
-    int on = hud_menu_key(x, y) == HUD_MENU_BACK;
+    int on = (m->screen == MENU_MODS ? mods_back_at(x, y) : hud_menu_key(x, y)) == HUD_MENU_BACK;
     if (phase == TOUCH_MOVED) {
       m->key_held = on ? HUD_MENU_BACK : 0;
       return;
@@ -10737,6 +10733,10 @@ void menu_touch(menu_state *m, void *id, int phase, float x, float y) {
       return;
     }
   }
+  if (m->screen == MENU_MODS && !(phase == TOUCH_BEGAN && mods_back_at(x, y))) {
+    mods_pointer(m, id, phase, x, y);
+    return;
+  }
   if (fld_touch(m, phase, x, y)) return; /* (the online join screen's field: its caret and selection) */
   if (finger_touch(m, id, phase, x, y)) return;
   if (phase == TOUCH_ENDED) m->vs.held = 0, m->test_hold = 0;
@@ -10747,7 +10747,7 @@ void menu_touch(menu_state *m, void *id, int phase, float x, float y) {
     m->tap = 1; /* anywhere: the start button */
     return;
   }
-  int key = hud_menu_key(x, y);
+  int key = m->screen == MENU_MODS ? mods_back_at(x, y) : hud_menu_key(x, y);
   if (key == HUD_MENU_BACK) {
     if (m->screen >= MENU_MAKER) m->back_touch = id, m->key_held = key;
     return;
@@ -14412,7 +14412,8 @@ static void draw_vs_loading(const menu_state *m, int clock, float screen_w, floa
     return;
   }
   float fade = m->t < FADE ? (float)(m->t + 1) / FADE : 1.0f;
-  draw_pre_as(m, fade, 1, screen_w, screen_h);
+  draw_pre_as(m, fade, 1);
+  pack_words(m, PRE_SND.anim, PRE_SND.frame, T_PRE_LOGO, PRE_SND.line, fade, screen_w, screen_h);
   if (!m->vs.loaded) {
     int f = m->t + 1;
     float a = f > LOADING_POP ? 0.725f + 0.275f * cosf((float)(f - LOADING_POP) * (2.0f * (float)M_PI / 60.0f)) : 1.0f;
@@ -15221,8 +15222,7 @@ static void area_move(menu_state *m, int d) {
 }
 
 void menu_vs_song(menu_state *m, int pick) {
-  if (m->vs.me == m->vs.picker && bgm_set(m) >= 3) {
-    /* Free Drive or host using local Custom Music / DLC BGM pack: keep local track pick */
+  if (bgm_pack(m)) { /* (FREE DRIVE with a music pack: the song picked from it stays) */
     m->vs.song_set = 0;
     return;
   }
@@ -15235,9 +15235,8 @@ void menu_vs_song(menu_state *m, int pick) {
 
 /* this machine's song choice as the profile sends it: its sound source (the car's OST) and the line + 2 (1: no music) */
 int menu_vs_pick(const menu_state *m) {
-  int s = bgm_set(m);
-  if (s > 2) return 1; /* custom/DLC BGM is local-only; send neutral wire value */
-  return s << 5 | (m->song > 0 ? m->song + 2 : 1);
+  if (bgm_pack(m)) return 1; /* (a pack's line is no arcade song's number) */
+  return bgm_set(m) << 5 | (m->song > 0 ? m->song + 2 : 1);
 }
 
 /* the arcade's omakase: an area from the timer's bits, Hakone (6) at half the odds */
@@ -15552,6 +15551,7 @@ static int match_scene3d(const menu_state *m, menu_scene *s) {
     mc->aero = m->vs.match[i].aero, mc->mirror = m->vs.match[i].mirror, mc->wing = m->vs.match[i].wing;
     mc->bonnet = m->vs.match[i].bonnet, mc->wheel = m->vs.match[i].wheel, mc->neon = m->vs.match[i].neon;
     mc->vinyl = m->vs.match[i].vinyl;
+    if (!gh && i == m->vs.match_me && mk == m->maker && cr == m->car) mc->livery = m->livery[mk][menu_slot(m)]; /* (the player's own livery is on this screen only: nothing of it is sent) */
     mc->cage = m->vs.match[i].cage;
     const int flip = gh ? i == 0 : MATCH_SLOT[match_set(m)][i];
     if (gh) {
@@ -16011,20 +16011,12 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
       in->ok = 1;
       return 1;
     }
-    int max_s = bgm_source_count();
-    int swin = cs_sound_win(bgm_set(m), max_s);
     for (int row = 0; row < 2; ++row) {
       float cy = row ? CS_ROW1 : CS_ROW0;
       if (y < cy - 40.0f || y >= cy + 40.0f) continue;
-      if (row == 1 && max_s > 3) {
-        if (x < 126.0f && swin > 0) { in->select = 100 + (bgm_set(m) - 1); return 1; }
-        if (x >= 566.0f && swin + 3 < max_s) { in->select = 100 + (bgm_set(m) + 1); return 1; }
-      }
-      int vis = row == 1 ? (max_s < 3 ? max_s : 3) : 3;
-      for (int slot = 0; slot < vis; ++slot) {
-        float cx = CS_X0 + CS_DX * (float)slot;
-        int k = row == 1 ? swin + slot : slot;
-        if (x >= cx - CS_DX * 0.5f && x < cx + CS_DX * 0.5f) in->select = row * 100 + k;
+      for (int k = 0; k < 3; ++k) {
+        float cx = CS_X0 + CS_DX * (float)k;
+        if (x >= cx - CS_DX * 0.5f && x < cx + CS_DX * 0.5f) in->select = row * 3 + k;
       }
     }
     return 1;
@@ -16234,7 +16226,7 @@ static void viewer_put_back(menu_state *m) {
   }
 }
 
-/* the chooser: from EXTRAS (1) or the viewer's CHANGE CAR (2) */
+/* the chooser: from EXTRAS (1) the viewer's CHANGE CAR (2), or MODS' (3: modmenu.h) */
 static void viewer_pick(menu_state *m, int from) {
   viewer_keep(m);
   m->vw.pick = from;
@@ -16244,6 +16236,11 @@ static void viewer_pick(menu_state *m, int from) {
 
 static void viewer_picked(menu_state *m, int own, int maker, int car, int color) {
   viewer_put_back(m);
+  if (m->vw.pick == 3) {
+    m->vw.pick = 0;
+    md_car_picked(m, own, maker, car, color);
+    return;
+  }
   int same = m->vw.has && m->vw.own == own && (own >= 0 || (m->vw.maker == maker && m->vw.car == car && m->vw.color == color));
   m->vw.pick = 0;
   m->vw.has = 1;
@@ -16259,7 +16256,8 @@ static void viewer_pick_back(menu_state *m) {
   const int from = m->vw.pick;
   viewer_put_back(m);
   m->vw.pick = 0;
-  if (from == 2 && m->vw.has) viewer_open(m);
+  if (from == 3) md_car_back(m);
+  else if (from == 2 && m->vw.has) viewer_open(m);
   else extras_back(m);
 }
 
@@ -16318,6 +16316,34 @@ static int viewer_scene3d(const menu_state *m, menu_scene *s) {
   return 1;
 }
 
+#ifndef FURA_LITE
+#include "modmenu.h"
+#else /* (Lite has no mods: the screen is never opened) */
+static int mods_scene3d(const menu_state *m, menu_scene *s) { (void)m, (void)s; return 0; }
+static const char *md_listen(void) { return NULL; }
+static void md_enter(menu_state *m) { (void)m; }
+static void mods_step(menu_state *m, const menu_in *in) { (void)m, (void)in; }
+static void mods_pointer(menu_state *m, void *id, int phase, float x, float y) { (void)m, (void)id, (void)phase, (void)x, (void)y; }
+static int mods_back_at(float x, float y) { (void)x, (void)y; return 0; }
+static void draw_mods(const menu_state *m, int clock, int bars, void (*draw3d)(void *), void *ctx, float screen_w, float screen_h) {
+  (void)m, (void)clock, (void)bars, (void)draw3d, (void)ctx, (void)screen_w, (void)screen_h;
+}
+static void md_car_picked(menu_state *m, int own, int maker, int car, int color) { (void)m, (void)own, (void)maker, (void)car, (void)color; }
+static void md_car_back(menu_state *m) { (void)m; }
+const char *menu_mods_pick(const char **pack) { *pack = NULL; return NULL; }
+void menu_mods_file(menu_state *m, const char *path, const char *error) { (void)m, (void)path, (void)error; }
+void menu_mods_add(menu_state *m, const char *pack, const char *path) { (void)m, (void)pack, (void)path; }
+void menu_mods_song(menu_state *m, int bad, const char *said) { (void)m, (void)bad, (void)said; }
+void menu_mods_drop(menu_state *m, const char *path) { (void)m, (void)path; }
+const char *menu_mods_out(void) { return NULL; }
+int menu_mods_type(menu_state *m, int kind, int code) { (void)m, (void)kind, (void)code; return 0; }
+int menu_mods_put(menu_state *m, const char *text) { (void)m, (void)text; return 0; }
+int menu_mods_ask(const char **title, const char **text) { (void)title, (void)text; return 0; }
+void menu_mods_typed(menu_state *m, const char *text) { (void)m, (void)text; }
+int menu_mods_on(const menu_state *m) { (void)m; return 0; }
+void menu_mods_file_list(int on) { (void)on; }
+#endif
+
 /* the pointer: btn 0 the left button or a finger, 1 the right button; moves are kept for the step, a press let go where it was is a tap */
 static void viewer_pointer(menu_state *m, int btn, int phase, float x, float y) {
   const int bit = 1 << btn;
@@ -16342,7 +16368,10 @@ static void viewer_pointer(menu_state *m, int btn, int phase, float x, float y) 
 void menu_viewer_mouse(menu_state *m, int btn, int phase, float x, float y) {
   if (m->screen == MENU_VIEWER || phase == TOUCH_ENDED) viewer_pointer(m, btn, phase, x, y);
 }
-void menu_viewer_wheel(menu_state *m, float v) {
+void menu_viewer_wheel(menu_state *m, float v, float x, float y) {
+#ifndef FURA_LITE
+  if (m->screen == MENU_MODS) md.wheel += v, md.wx = x, md.wy = y;
+#endif
   if (m->screen == MENU_VIEWER) m->vw.wheel += v;
   optl_list l;
   if (optl_list_of(m, &l) && l.max > 0.0f) { /* (a list: a row and a half a notch) */
@@ -16372,6 +16401,12 @@ int menu_viewer_key(menu_state *m, int kind, int code, int act, int down, int re
     m->vw.held &= ~bit;
     return 0;
   }
+#ifndef FURA_LITE
+  if (m->screen == MENU_MODS && !md.text.on && !repeat) { /* (MODS' editors: what is held moves the thing chosen) */
+    m->vw.held |= bit;
+    return md.grab && own && act < 0;
+  }
+#endif
   if (m->screen != MENU_VIEWER) return 0;
   if (!repeat) m->vw.held |= bit;
   if (kind == BIND_KEY && !repeat) {
@@ -17307,6 +17342,10 @@ static void step(menu_state *m) {
     extras_step(m, &in);
     return;
   }
+  if (m->screen == MENU_MODS) {
+    mods_step(m, &in);
+    return;
+  }
   if (m->screen == MENU_DISPLAY) {
     display_step(m, &in);
     return;
@@ -17953,7 +17992,7 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
     break;
   case MENU_CAR: case MENU_COLOR: case MENU_COURSE: case MENU_BGM: case MENU_TEN_COURSE: case MENU_TEN_LEVEL: case MENU_GARAGE: case MENU_NAME:
   case MENU_GHOST: case MENU_OPTION: case MENU_SAVE: case MENU_BINDINGS: case MENU_HUDOPT: case MENU_VOLUME: case MENU_PORTINFO: case MENU_RUMBLE: case MENU_DISPLAY: case MENU_NETWORK: case MENU_GRAPHICS: case MENU_SERVERS: case MENU_SAVEDATA: case MENU_LOCAL_SETUP: case MENU_NPC_VS: case MENU_DLC: case MENU_LAB:
-  case MENU_EXTRAS:
+  case MENU_EXTRAS: case MENU_MODS:
     bottom_kind = BK_HS_BB_GD;
     break;
   default: bottom_kind = BK_NONE; break;
@@ -18155,6 +18194,12 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
     anm_fill(0, 0, 0, 1.0f - fade);
     return;
   }
+  if (m->screen == MENU_MODS) {
+    if (m->t < FADE) fade = (float)(m->t + 1) / FADE;
+    draw_mods(m, clock, bars, draw3d, ctx, screen_w, screen_h);
+    anm_fill(0, 0, 0, 1.0f - fade);
+    return;
+  }
   if (m->screen == MENU_RUMBLE) {
     if (m->t < FADE) fade = (float)(m->t + 1) / FADE;
     draw_rumble(m, clock, bars, screen_w, screen_h);
@@ -18243,7 +18288,8 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
   if (m->screen == MENU_BGM) {
     /* the screen fades in from the course select's black */
     if (m->t < FADE && !m->deciding) fade = (float)(m->t + 1) / FADE;
-    draw_day_select(m, clock, fade, bars, screen_w, screen_h);
+    draw_day_select(m, clock, fade, bars);
+    if (!m->vs.day || m->vs.me == m->vs.picker) pack_words(m, ID.day_sound, 0, JID(0x1643), m->sel, fade, screen_w, screen_h);
     if (!m->deciding && !(m->vs.day && m->vs.day_voted)) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, !m->vs.day || (MENU_VS_SOLO(m) && m->vs.day_final < 0)); /* (the time of day vote: back to the area in free drive only, issue 95) */
     if (m->vs.day) draw_vs_omakase(m, screen_w, screen_h);
     if (m->flash) anm_fill(1, 1, 1, (float)m->flash / FLASH_LEN); /* back from the race's pause menu */
@@ -18374,7 +18420,8 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
       }
       return;
     }
-    draw_pre(m, fade, screen_w, screen_h);
+    draw_pre(m, fade);
+    pack_words(m, PRE_SND.anim, PRE_SND.frame, T_PRE_LOGO, PRE_SND.line, fade, screen_w, screen_h);
     /* the course and the car still loading: NOW LOADING bottom left (LOADING_PRE_DX) */
     int f = m->loading ? m->loading : m->load_shown ? m->load_shown + m->load_out : 0;
     if (f) {

@@ -128,17 +128,34 @@ void app_paste(const char *text);
 void app_clipboard_row(int on);
 /* a right click (1024 x 768): 1 taken (a paste on the join screen's field), 0 the menus' back */
 int app_right_click(float x, float y);
-/* the right button's press, drag and let go (TOUCH_*), and the mouse wheel's notches (up +): the car viewer's (EXTRAS) */
+/* the right button's press, drag and let go (TOUCH_*), and the mouse wheel's notches (up +) with the pointer at x, y: the car viewer's and MODS' (EXTRAS) */
 void app_mouse_right(int phase, float x, float y);
-void app_mouse_wheel(float v);
+void app_mouse_wheel(float v, float x, float y);
 /* the save folder (the log's) */
 const char *app_save_folder(void);
 /* the save data screen's exports folder (net_act 7 opens it) */
 const char *app_exports_folder(void);
-/* the platform's part of SAVE DATA (Android): an export copied where the player sees it (Downloads), and the system's file picker for an import,
- * which copies the file into the exports folder and calls app_savedata_picked with its name (any thread; "" none picked) */
-void app_savedata_hooks(void (*copy_out)(const char *path), void (*pick)(const char *exports_dir));
-void app_savedata_picked(const char *name);
+/* the platform's part of SAVE DATA (Android): an export copied where the player sees it (Downloads), and the system's file picker for an import (many: for
+ * more than one file), which copies the file into the folder; then app_savedata_picked with its name ("" none picked): 0 not now, again next frame */
+void app_savedata_hooks(void (*copy_out)(const char *path), void (*pick)(const char *dir, int many));
+int app_savedata_picked(const char *name);
+/* Android's own keyboard for a text of MODS: it is shown with a title and the text to start with, takes at most max letters, and calls app_text_typed
+ * with what was typed (any thread; NULL cancelled). A PC's: what is typed or pasted meanwhile, UTF-8 (NULL: nothing); 1 while a text is being typed */
+void app_text_hook(void (*ask)(const char *title, const char *text, int max));
+void app_text_typed(const char *text);
+int app_text_put(const char *text);
+/* MODS: a file it wants chosen (its kinds, "*.f3mod *.png", once a request; NULL none), the one chosen or why there is none (NULL, NULL: cancelled),
+ * and one dropped on the window. pack: a music pack's id when it is songs, as many as the player likes, each of them given to app_file_song */
+const char *app_file_pick(const char **pack);
+void app_file_list(int on); /* 1: no window for files here (the Switch): MODS shows the files of mods/files itself. MT3DX_FILE_LIST=1 for a test */
+void app_file_song(const char *pack, const char *path);
+/* MODS' liveries: a car model's file, its page as this paint has it (a texture, 0 not read yet), and how high it stands (0 not read yet) */
+const char *app_car_file(int pack);
+int app_livery_kit(int pack, int aero); /* 1 a body kit whose page has another layout than its car's: no livery on it */
+unsigned app_paint_page(int pack, int paint);
+float app_car_tall(int pack);
+void app_file_picked(const char *path, const char *error);
+void app_file_dropped(const char *path);
 /* the BLACK LEVEL option (0 off .. 10): the PC player pulls the picture's blacks down by it (a display or driver that lifts them) */
 int app_black_level(void);
 /* the controller rumble now, 0..1 each: the heavy motor and the light (zero outside a running race; haptic.h) */

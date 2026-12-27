@@ -237,6 +237,7 @@ typedef struct {
    * second undefeated bonus unlocks) and BGM sound source (0 3/3DX/3DX+, 1 Maximum Tune & 2:
    * the clear bonus, 2 Wangan Midnight R: the undefeated bonus), per car */
   signed char meter_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS], sound_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
+  short music_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS]; /* or one of the player's music packs as the source (music.h music_key; 0 none: sound_car's) */
   int bonus_due, bonus_kind, bonus_t;
   int story_n;     /* and its place in the loop, 20 * division + 5 * level + episode */
   int course, official; /* the choice, once a race is ready */
@@ -506,6 +507,7 @@ typedef struct {
    * 11.. line 2, 21.. fire 1, 31.. fire 2, 41 namco, 42 pac-man, 43 works, 48.. line 3,
    * 58.. fire 3, 68.. tribal) */
   unsigned char vinyl[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
+  unsigned char livery[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS]; /* and one of the player's own liveries for its model (livery.h): its slot, 0 none */
   int st_tune_due;
   /* the episode (story_n) lost in a row and how often (clWorkSpace +0x24, the rivals' ease) */
   int st_lost_n, st_lost;
@@ -876,7 +878,8 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_ONLINE_ASK /* the first start's question: online services on or off */, MENU_SERVERS /* NETWORK OPTIONS' CHANGE SERVER */,
        MENU_SAVEDATA /* GAMEPLAY's SAVE DATA: export, import */,
        MENU_EXTRAS /* the main menu's EXTRAS: a list of tools and modes (menu.c EXTRAS_ITEMS) */, MENU_VIEWER /* EXTRAS' CAR VIEWER */,
-       MENU_RANKVIEW /* the course select's RANKING: the attract loop's ranking screen, held, its course changed by the player */ };
+       MENU_RANKVIEW /* the course select's RANKING: the attract loop's ranking screen, held, its course changed by the player */,
+       MENU_MODS /* EXTRAS' MODS: the player's liveries, name plates and music packs (modmenu.h) */ };
 enum { MENU_SD_MAIN, MENU_SD_PICK, MENU_SD_SURE, MENU_SD_DONE };
 enum { MENU_SD_ACT_NONE, MENU_SD_ACT_EXPORT, MENU_SD_ACT_LIST, MENU_SD_ACT_IMPORT, MENU_SD_ACT_FOLDER, MENU_SD_ACT_PHONE_PICK, MENU_SD_ACT_RESTART };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS, MENU_GAME_GHOST };
@@ -920,6 +923,7 @@ typedef struct {
   int neon;
   /* its sticker (menu_state.vinyl's) */
   int vinyl;
+  int livery; /* the player's own over it all (menu_state.livery's, or livery.h LIV_EDIT) */
   /* its aura (clMenuCar::setAura): 0 none, else the colour + 1 (green, purple, red, blue) and its level 0..4 (nsMenuCheck::checkAura) */
   int aura, aura_level;
   /* its wheels turned (the versus' cars flying in): each corner's rotation (a GL matrix's
@@ -1050,9 +1054,23 @@ int menu_exit_requested(const menu_state *m);
 /* the car viewer (EXTRAS): the right button's drag (btn 1; the left is menu_touch's), the wheel's notches, a key (its menu action or -1; 1 when the
  * key is the viewer's alone), and whether it is the screen (a right click is then no BACK) */
 void menu_viewer_mouse(menu_state *m, int btn, int phase, float x, float y);
-void menu_viewer_wheel(menu_state *m, float v);
+void menu_viewer_wheel(menu_state *m, float v, float x, float y);
 int menu_viewer_key(menu_state *m, int kind, int code, int act, int down, int repeat);
 int menu_viewer_on(const menu_state *m);
+/* EXTRAS' MODS (modmenu.h): the file it wants chosen (its kinds, "*.png *.jpg", once; pack: app.h app_file_pick), a file for it (or why there is none), a
+ * song for a pack, a file dropped on the window, one to copy out of the game's folder (once), a key typed into its text field */
+const char *menu_mods_pick(const char **pack);
+void menu_mods_file_list(int on); /* (app.h app_file_list) */
+void menu_mods_file(menu_state *m, const char *path, const char *error);
+void menu_mods_add(menu_state *m, const char *pack, const char *path);
+void menu_mods_song(menu_state *m, int bad, const char *said); /* (music.h music_convert) */
+void menu_mods_drop(menu_state *m, const char *path);
+const char *menu_mods_out(void);
+int menu_mods_type(menu_state *m, int kind, int code);
+int menu_mods_put(menu_state *m, const char *text); /* a text typed on the PC's keyboard or pasted (NULL: none): 1 one is being typed */
+int menu_mods_ask(const char **title, const char **text); /* (Android's own keyboard, app.h app_text_hook) */
+void menu_mods_typed(menu_state *m, const char *text);
+int menu_mods_on(const menu_state *m);
 /* Advance it by dt seconds: MENU_PAUSED while it is up, MENU_RESUME once CONTINUE is decided
  * and the box has faded, MENU_RESTART once RESTART is and the screen is black (app.c starts the race
  * over), MENU_LEAVE once EXIT is decided and the screen is white. Then the

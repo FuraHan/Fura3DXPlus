@@ -24,6 +24,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "anytext.h"
 #include "app.h"
 #include "netdiag.h"
 #include "savedata.h"
@@ -46,7 +47,7 @@ typedef struct { int player; int axis; int code; float v; } pad_ev;
 static struct {
   JavaVM *vm;
   jobject activity;
-  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, fail_exit, exit_app, restart_app, rumble_p, prefer_refresh, save_photo, show_vs_kbd, back_result, pick_dlc, save_copy_out, save_pick;
+  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, fail_exit, exit_app, restart_app, rumble_p, prefer_refresh, save_photo, show_vs_kbd, back_result, pick_dlc, save_copy_out, save_pick, ask_text, draw_text;
   int exit_sent;
   char data_dir[512], save_dir[512];
   char dlc_import_path[512];
@@ -58,6 +59,8 @@ static struct {
   touch_ev touches[TOUCH_MAX];
   int n_touch;
   int press_start, movie_done_ev, memory_warning, back_ev;
+  char **picked; /* the names of the files picked, until the game takes them */
+  int n_picked;
   pad_ev pads[PAD_MAX];
   int n_pad;
   char pad_name[4][64];
@@ -162,9 +165,53 @@ int platform_gallery_photo(const char *png_path, const unsigned char *rgba, int 
   return ok;
 }
 
-/* SAVE DATA (app_savedata_hooks): an export copied to Downloads/Super3DX, the file picker for an import (MainActivity.saveCopyOut, savePick) */
+/* SAVE DATA (app_savedata_hooks): an export copied to Downloads/Fura3DXPlus, the file picker for an import (MainActivity.saveCopyOut, savePick) */
 static void save_copy_out(const char *path) { call_str(A.save_copy_out, path); }
-static void save_pick(const char *exports_dir) { call_str(A.save_pick, exports_dir); }
+static void save_pick(const char *dir, int many) {
+  JNIEnv *env = env_here();
+  jstring js = (*env)->NewStringUTF(env, dir);
+  (*env)->CallVoidMethod(env, A.activity, A.save_pick, js, (jboolean)many);
+  (*env)->DeleteLocalRef(env, js);
+}
+static void picked_file(void) { /* one picked file to the game, a frame */
+  pthread_mutex_lock(&A.mx);
+  char *s = A.n_picked ? A.picked[0] : NULL;
+  pthread_mutex_unlock(&A.mx);
+  if (!s || !app_savedata_picked(s)) return;
+  pthread_mutex_lock(&A.mx);
+  memmove(A.picked, A.picked + 1, sizeof *A.picked * (size_t)--A.n_picked);
+  pthread_mutex_unlock(&A.mx);
+  free(s);
+}
+/* Android's keyboard for a text of MODS (app_text_hook, MainActivity.askText) */
+static jbyteArray bytes_of(JNIEnv *env, const char *s) { /* (a player's text goes over as its UTF-8: Java's strings here have another form of it) */
+  const jsize n = (jsize)strlen(s);
+  jbyteArray b = (*env)->NewByteArray(env, n);
+  if (b) (*env)->SetByteArrayRegion(env, b, 0, n, (const jbyte *)s);
+  return b;
+}
+static void ask_text(const char *title, const char *text, int max) {
+  JNIEnv *env = env_here();
+  jstring t = (*env)->NewStringUTF(env, title);
+  jbyteArray b = bytes_of(env, text);
+  if (t && b) (*env)->CallVoidMethod(env, A.activity, A.ask_text, t, b, (jint)max);
+  (*env)->DeleteLocalRef(env, t), (*env)->DeleteLocalRef(env, b);
+}
+/* words in any alphabet (src/anytext.h): 12 bytes, its width, height and the letters' row, then the pixels */
+static uint8_t *draw_text(const char *s, int size, int *w, int *h, int *base) {
+  JNIEnv *env = env_here();
+  jbyteArray b = bytes_of(env, s), got = b ? (*env)->CallObjectMethod(env, A.activity, A.draw_text, b, (jint)size) : NULL;
+  int32_t head[3] = { 0, 0, 0 };
+  uint8_t *out = NULL;
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env), got = NULL;
+  const jsize n = got ? (*env)->GetArrayLength(env, got) : 0;
+  if (n > 12) (*env)->GetByteArrayRegion(env, got, 0, 12, (jbyte *)head);
+  if (n > 12 && head[0] > 0 && head[1] > 0 && (jlong)head[0] * head[1] == n - 12 && (out = malloc((size_t)n - 12)))
+    (*env)->GetByteArrayRegion(env, got, 12, n - 12, (jbyte *)out), *w = head[0], *h = head[1], *base = head[2];
+  if (got) (*env)->DeleteLocalRef(env, got);
+  if (b) (*env)->DeleteLocalRef(env, b);
+  return out;
+}
 
 /* the movie the attract loop wants and the BGM (main.m syncMovie) */
 static void sync_movie(void) {
@@ -792,6 +839,7 @@ static void *game(void *arg) {
     if (touch_ui_new) hud_set_style(touch_ui ? HUD_STYLE_TOUCH : HUD_STYLE_ARCADE);
     for (int s = 0; s < 4; ++s) if (pn_dirty[s]) app_set_pad_info(s, pn[s]);
     if (vs_addr_dirty) app_vs_set_addr(vs_addr);
+    picked_file();
     picture_update();
     pad_events(pv, np);
     for (int i = 0; i < nt; ++i)
@@ -943,8 +991,12 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   A.back_result = (*env)->GetMethodID(env, cls, "backResult", "(I)V");
   A.pick_dlc = (*env)->GetMethodID(env, cls, "pickDlcFile", "()V");
   A.save_copy_out = (*env)->GetMethodID(env, cls, "saveCopyOut", "(Ljava/lang/String;)V");
-  A.save_pick = (*env)->GetMethodID(env, cls, "savePick", "(Ljava/lang/String;)V");
+  A.save_pick = (*env)->GetMethodID(env, cls, "savePick", "(Ljava/lang/String;Z)V");
+  A.ask_text = (*env)->GetMethodID(env, cls, "askText", "(Ljava/lang/String;[BI)V");
+  A.draw_text = (*env)->GetMethodID(env, cls, "drawText", "([BI)[B");
+  anytext_android = draw_text;
   app_savedata_hooks(save_copy_out, save_pick); /* (SAVE DATA: Downloads and the system's file picker) */
+  app_text_hook(ask_text);
   http_android_vm(A.vm, env, cls); /* (src/http.c: the online services' requests through MainActivity.httpRequest) */
   const char *d = (*env)->GetStringUTFChars(env, data, NULL), *s = (*env)->GetStringUTFChars(env, save, NULL);
   snprintf(A.data_dir, sizeof A.data_dir, "%s", d);
@@ -1092,12 +1144,29 @@ JNIEXPORT void JNICALL JFN(nativeBack)(JNIEnv *env, jclass cls) {
   pthread_mutex_unlock(&A.mx);
 }
 
-/* the file picker's file, copied into the exports folder by MainActivity: its name ("" none picked, "?" not copied) */
-JNIEXPORT void JNICALL JFN(nativeSavePicked)(JNIEnv *env, jclass cls, jstring name) {
+/* a file of the file picker, copied into the folder by MainActivity: its name ("" none picked, "?" not copied) */
+static const char *text_of(JNIEnv *env, jbyteArray b, char *out, size_t size) { /* (cut where the letters end by who uses it) */
+  const jsize n = b ? (*env)->GetArrayLength(env, b) : 0, k = n < (jsize)size - 1 ? n : (jsize)size - 1;
+  if (k) (*env)->GetByteArrayRegion(env, b, 0, k, (jbyte *)out);
+  out[k] = 0;
+  return b ? out : NULL;
+}
+JNIEXPORT void JNICALL JFN(nativeSavePicked)(JNIEnv *env, jclass cls, jbyteArray name) {
+  char s[400];
   (void)cls;
-  const char *s = name ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
-  app_savedata_picked(s ? s : "");
-  if (s) (*env)->ReleaseStringUTFChars(env, name, s);
+  text_of(env, name, s, sizeof s);
+  pthread_mutex_lock(&A.mx);
+  char **more = realloc(A.picked, sizeof *more * (size_t)(A.n_picked + 1));
+  if (more && (more[A.n_picked] = strdup(s))) ++A.n_picked;
+  if (more) A.picked = more;
+  pthread_mutex_unlock(&A.mx);
+}
+
+/* what was typed on Android's keyboard (askText), null when it was put away */
+JNIEXPORT void JNICALL JFN(nativeText)(JNIEnv *env, jclass cls, jbyteArray text) {
+  char s[1024];
+  (void)cls;
+  app_text_typed(text_of(env, text, s, sizeof s));
 }
 
 JNIEXPORT void JNICALL JFN(nativeMemoryWarning)(JNIEnv *env, jclass cls) {

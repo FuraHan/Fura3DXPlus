@@ -35,7 +35,7 @@ static void say(char *why, size_t n, const char *s) {
  * one. Out of the list: the exports, an import on its way, logs, this machine's own state (vk_pipelines.bin, gpu_lost, test.env ...) */
 static int save_top(const char *top, size_t n) {
   static const char *const SAME[] = { "bindings", "ffb", "option", "ranking", "online", "slot", "timezone", "vs_server", "look.txt", "graphics",
-                                      "controls.txt", "records", "ghosts", NULL };
+                                      "controls.txt", "records", "ghosts", "nameplate", NULL };
   static const char *const STARTS[] = { "garage", "bindlayout", "records", NULL }; /* (garage1, garage1.bak, garage1.<time>.fewer; records1) */
   for (int i = 0; SAME[i]; ++i)
     if (strlen(SAME[i]) == n && !strncmp(top, SAME[i], n)) return 1;

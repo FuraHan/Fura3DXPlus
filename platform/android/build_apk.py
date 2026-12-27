@@ -33,7 +33,7 @@ API = 28
 WIN = os.name == "nt"
 TERMUX = os.environ.get("PREFIX", "").startswith("/data/data/com.termux")  # building on the phone itself, in Termux (docs/ANDROID_ON_DEVICE.md)
 NATIVE_SRCS = ("platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/dlc.c src/track.c src/freecam.c src/capture.c src/replay.c src/pose.c src/collide.c src/cmapphys.c src/sound.c src/anm.c "
-               "src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/http.c src/cardkey.c src/tarank.c src/lobby.c src/stun.c src/punch.c src/savedata.c src/ztnx_ipc.c src/title.c src/ghost.c src/phys/rc_runtime.c").split()
+               "src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/http.c src/cardkey.c src/tarank.c src/lobby.c src/stun.c src/punch.c src/savedata.c src/s3mod.c src/anytext.c src/toogg.c src/music.c src/livery.c src/ztnx_ipc.c src/title.c src/ghost.c src/phys/rc_runtime.c").split()
 STORE_PASS = "super3dxdebug"
 
 
@@ -255,6 +255,45 @@ def icon_mipmaps(path, res, edition=None):
         im.resize((n, n), Image.LANCZOS).save(os.path.join(d, "icon.png"), optimize=True)
 
 
+# the library that writes a music pack's songs (src/toogg.c; Android has no Vorbis encoder that every phone has): Xiph's own releases, (file, SHA-256, the sources used)
+XIPH = (("https://downloads.xiph.org/releases/ogg/libogg-1.3.5.tar.gz", "0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664",
+         "src/bitwise.c src/framing.c"),
+        ("https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.gz", "0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab",
+         "lib/mdct.c lib/smallft.c lib/block.c lib/envelope.c lib/window.c lib/lsp.c lib/lpc.c lib/analysis.c lib/synthesis.c lib/psy.c lib/info.c lib/floor1.c "
+         "lib/floor0.c lib/res0.c lib/mapping0.c lib/registry.c lib/codebook.c lib/sharedbook.c lib/lookup.c lib/bitrate.c lib/vorbisenc.c"))
+
+
+def vorbis():
+    """(sources, compiler flags) of libogg and libvorbis, downloaded into .super3dx/xiph the first time"""
+    import tarfile
+    if ROOT not in sys.path:
+        sys.path.insert(0, ROOT)
+    from build import download
+    home = os.path.join(ROOT, ".super3dx", "xiph")
+    srcs, flags = [], []
+    for url, sha, names in XIPH:
+        name = url.rsplit("/", 1)[1]
+        at = os.path.join(home, name[:-len(".tar.gz")])
+        if not os.path.isdir(at):
+            download(url, os.path.join(home, name), sha)
+            shutil.rmtree(at + ".part", ignore_errors=True)
+            with tarfile.open(os.path.join(home, name)) as t:
+                for m in t:  # (the sources and headers alone, each by its plain path)
+                    if m.isfile() and re.fullmatch(r"[\w.-]+(/[\w-]+)*/[\w-]+\.[ch]", m.name):
+                        out = os.path.join(at + ".part", *m.name.split("/")[1:])
+                        os.makedirs(os.path.dirname(out), exist_ok=True)
+                        with open(out, "wb") as f:
+                            f.write(t.extractfile(m).read())
+            if "libogg" in name:  # (what its configure script writes)
+                with open(os.path.join(at + ".part", "include", "ogg", "config_types.h"), "w") as f:
+                    f.write("#include <stdint.h>\n" + "".join("typedef %sint%d_t ogg_%sint%d_t;\n" % (u, n, u, n) for n in (16, 32, 64) for u in ("", "u")))
+            os.replace(at + ".part", at)
+        rel = os.path.relpath(at, ROOT).replace(os.sep, "/")
+        srcs += [rel + "/" + s for s in names.split()]
+        flags += ["-I%s/include" % rel] + (["-I%s/lib" % rel] if "libvorbis" in name else [])
+    return srcs, flags
+
+
 # the Android ABIs: (NDK clang target, APK lib folder, CPU flags, system lib dir in Termux)
 ABIS = {
     "arm64": ("aarch64-linux-android", "arm64-v8a", ["-mcpu=cortex-a73"], "/system/lib64"),
@@ -314,11 +353,13 @@ def compile_native(clang, termux, work, gfx, gfx_libs, env, lite=False, abi="arm
         run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-DRC_FPT=double", "-w"] + cpu_flags + phys_extra + ["-Isrc/phys", "-c", "src/phys/phys_rc.c", "-o", phys_o], env=env)
     say("compiling the game%s..." % (" (lite)" if lite else ""))
     so = os.path.join(work, "apk", "lib", lib_dir, "libwmmt.so")
-    srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/track.c", "src/collide.c", "src/cmapphys.c", "src/freecam.c", "src/capture.c", "src/replay.c"))]
+    srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/track.c", "src/collide.c", "src/cmapphys.c", "src/freecam.c", "src/capture.c", "src/replay.c", "src/toogg.c", "src/music.c", "src/livery.c"))]
+    ogg_srcs, ogg_flags = ([], []) if lite else vorbis()  # (Lite has no music packs)
+    srcs += ogg_srcs
     srcs += [g for g in gfx if not g.startswith("-")]  # (vkgl.c and its SPIR-V table)
     extra_defs = ["-DFURA_LITE"] if lite else []
     cflags = clang + ["-O2", "-fPIC", "-ffp-contract=off", "-std=gnu99", "-Wall", "-Wno-unused-function", "-DRC_FPT=double", "-DWMMT_EGL"] + extra_defs + \
-        [g for g in gfx if g.startswith("-")] + cpu_flags + ["-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb", "-Ithird_party/dr_libs"]
+        [g for g in gfx if g.startswith("-")] + cpu_flags + ["-Isrc", "-Iplatform/android", "-Iplatform/sdl2", "-Ithird_party/stb"] + ogg_flags
     # one object per source, compiled in parallel and only when it or a header it includes (its .d file) changed
     obj_dir = os.path.join(work, "obj", "game")
     os.makedirs(obj_dir, exist_ok=True)
@@ -342,7 +383,7 @@ def compile_native(clang, termux, work, gfx, gfx_libs, env, lite=False, abi="arm
             raise SystemExit("compiling failed: %s\n  Its own message is just above." % ", ".join(bad))
         open(key_file, "w", encoding="utf-8").write(key)
     run(clang + ["-shared"] + objs + [phys_o, "-o", so,
-         "-landroid"] + gfx_libs + ["-laaudio", "-llog", sys_lib + "/libz.so" if termux else "-lz", "-lm", "-Wl,-z,max-page-size=16384"], env=env)
+         "-landroid"] + gfx_libs + ["-laaudio", "-llog"] + ([] if lite else [sys_lib + "/libmediandk.so" if termux else "-lmediandk"]) + [sys_lib + "/libz.so" if termux else "-lz", "-lm", "-Wl,-z,max-page-size=16384"], env=env)
     return so
 
 
@@ -631,9 +672,12 @@ def main():
     ap.add_argument("--abi", choices=sorted(ABIS), default="arm64", help="arm64 (default) or armv7 (32-bit phones, Android TV boxes; OpenGL ES)")
     ap.add_argument("--prebuilt", action="store_true", help="use the ready-made parts (platform/android/prebuilt) on a PC too: only the NDK is needed")
     ap.add_argument("--make-prebuilt", action="store_true", help="remake platform/android/prebuilt (a PC with the SDK and a JDK)")
-    if "--make-prebuilt" in sys.argv:
+    ap.add_argument("--vorbis", action="store_true", help="fetch the Vorbis library and say its sources and flags (for build.sh)")
+    if "--make-prebuilt" in sys.argv or "--vorbis" in sys.argv:
         sys.argv.append("--out=-")
     a = ap.parse_args()
+    if a.vorbis:
+        return print(" ".join(sum(vorbis(), [])))
     if a.make_prebuilt:
         return make_prebuilt(a.sdk, a.jdk)
     if a.data_zip:

@@ -1233,15 +1233,7 @@ void vkgl_glPixelStorei(GLenum pname, GLint v) {
 }
 
 /* the levels after the base from it, by blits (the image's format must allow it) */
-void vkgl_glGenerateMipmap(GLenum target) {
-  vtex *t = bound_tex(target);
-  if (!t || !t->im) return;
-  vimg *im = t->im;
-  if (im->levels < 2) {
-    if (!(im = tex_image_for(t, 1, im->layers, im->fmt, im->swz, im->w >> 1 ? im->w >> 1 : 1, im->h >> 1 ? im->h >> 1 : 1, 1)))
-      return;
-  }
-  VkCommandBuffer c = up_cmd(cur_up());
+static void mip_chain(VkCommandBuffer c, const vimg *im) {
   for (int l = 1; l < im->levels; ++l) {
     int sw = im->w >> (l - 1), sh = im->h >> (l - 1), dw = im->w >> l, dh = im->h >> l;
     sw = sw ? sw : 1, sh = sh ? sh : 1, dw = dw ? dw : 1, dh = dh ? dh : 1;
@@ -1253,8 +1245,20 @@ void vkgl_glGenerateMipmap(GLenum target) {
                    VK_FILTER_LINEAR);
     barrier(c, im, l - 1, 1, 0, im->layers, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, im->rest);
     barrier(c, im, l, 1, 0, im->layers, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, im->rest);
-    im->level_mask |= 1u << l;
   }
+}
+
+static int mips_of_painted(vtex *t);
+void vkgl_glGenerateMipmap(GLenum target) {
+  vtex *t = bound_tex(target);
+  if (!t || !t->im || mips_of_painted(t)) return;
+  vimg *im = t->im;
+  if (im->levels < 2) {
+    if (!(im = tex_image_for(t, 1, im->layers, im->fmt, im->swz, im->w >> 1 ? im->w >> 1 : 1, im->h >> 1 ? im->h >> 1 : 1, 1)))
+      return;
+  }
+  mip_chain(up_cmd(cur_up()), im);
+  im->level_mask |= (1u << im->levels) - 1;
   tex_view(im);
 }
 
@@ -2297,9 +2301,9 @@ static VkDescriptorSet desc_get(const dkey *k) {
   return s;
 }
 
-/* ---- a frame's recording: its operations (passes and blits) and the passes' items ---- */
+/* ---- a frame's recording: its operations (passes, blits, a painted texture's mipmaps) and the passes' items ---- */
 
-enum { OP_PASS, OP_BLIT };
+enum { OP_PASS, OP_BLIT, OP_MIPS };
 typedef struct {
   int kind;
   /* a pass: its attachments (the screen's color stands for the swapchain image acquired at
@@ -2309,7 +2313,7 @@ typedef struct {
   int clear, discard;
   float cc[4];
   size_t first, n;
-  /* a blit: its images, rectangles (Vulkan's rows) and what of them */
+  /* a blit: its images, rectangles (Vulkan's rows) and what of them (the mipmaps: the image painted, and the one that has the levels) */
   vimg *src, *dst;
   int src_screen, dst_screen;
   int s[4], d[4];
@@ -2739,6 +2743,32 @@ void vkgl_glBlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx
   }
 }
 
+/* The mipmaps of a texture drawn to in this frame: an operation of the frame, after the drawing. The uploads' commands, where the others' are made, run before
+ * all of it: the levels came out of an image nothing was in yet (a livery was the memory's old contents). 0 if it was not drawn to. */
+static int mips_of_painted(vtex *t) {
+  vimg *im = t->im, *to = im;
+  size_t i = 0;
+  if (ctx()->loader) return 0;
+  while (i < n_ops && ops[i].color != im && ops[i].resolve != im && ops[i].dst != im) ++i;
+  if (i == n_ops) return 0;
+  if (im->levels < 2) { /* (made to be drawn to: a new image with the levels, the drawing copied over first) */
+    if (!(to = image_new(im->fmt, im->w, im->h, full_levels(im->w, im->h), im->layers, 1, 1, 0, im->swz))) return 1;
+    image_settle(to);
+    image_drop(im);
+    t->im = to;
+  }
+  close_pass();
+  vop o;
+  memset(&o, 0, sizeof o);
+  o.kind = OP_MIPS, o.src = im, o.dst = to;
+  GROW(ops, n_ops, cap_ops);
+  ops[n_ops++] = o;
+  to->serial = D.serial;
+  to->level_mask |= (1u << to->levels) - 1;
+  tex_view(to);
+  return 1;
+}
+
 /* ---- replay: the frame's operations into a command buffer, each attachment loaded and
  * stored only as what comes after needs ---- */
 
@@ -2793,7 +2823,7 @@ static int must_store(size_t i, vimg *im, int bits, int final) {
   for (size_t j = i + 1; j < RP->n_ops; ++j) {
     const vop *n = &RP->ops[j];
     if (!op_uses(n, im)) continue;
-    if (n->kind == OP_BLIT) return 1;
+    if (n->kind != OP_PASS) return 1;
     if (n->n == 0 && !n->clear) continue; /* (a pass with nothing in it is not replayed) */
     if (n->resolve == im) return 0; /* (written whole by the resolve) */
     int need = bits;
@@ -2956,12 +2986,33 @@ static void replay_blit(VkCommandBuffer cmd, vop *o) {
   serial_mark(&s->serial, RP->serial), serial_mark(&d->serial, RP->serial);
 }
 
+static void replay_mips(VkCommandBuffer cmd, vop *o) {
+  vimg *s = o->src, *d = o->dst;
+  if (s != d) {
+    barrier(cmd, s, 0, 1, 0, s->layers, s->in_rest ? s->rest : VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    barrier(cmd, d, 0, 1, 0, d->layers, d->rest, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageCopy r = { { s->aspect, 0, 0, (uint32_t)s->layers }, { 0, 0, 0 }, { d->aspect, 0, 0, (uint32_t)d->layers }, { 0, 0, 0 },
+                      { (uint32_t)s->w, (uint32_t)s->h, 1 } };
+    vkCmdCopyImage(cmd, s->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r);
+    barrier(cmd, s, 0, 1, 0, s->layers, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s->rest);
+    barrier(cmd, d, 0, 1, 0, d->layers, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, d->rest);
+    s->in_rest = 1;
+  }
+  mip_chain(cmd, d);
+  d->defined = 1;
+  serial_mark(&s->serial, RP->serial), serial_mark(&d->serial, RP->serial);
+}
+
 static void replay(VkCommandBuffer cmd, int final) {
   size_t best = 0;
   for (size_t i = 0; i < RP->n_ops; ++i) {
     vop *o = &RP->ops[i];
     if (o->kind == OP_BLIT) {
       replay_blit(cmd, o);
+      continue;
+    }
+    if (o->kind == OP_MIPS) {
+      replay_mips(cmd, o);
       continue;
     }
     replay_pass(cmd, i, final);

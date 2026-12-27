@@ -72,6 +72,8 @@
 #include "ai.h"
 #include "http.h"
 #include "cardkey.h"
+#include "livery.h"
+#include "music.h"
 #include "savedata.h"
 
 #define MAX_ARROWS 128
@@ -2396,21 +2398,16 @@ static void garage_load(void) {
     if (sscanf(line, "ccheck %d %d %199[^\n]", &a, &b, label) == 3) {
       if (garage_unknown(line, label)) continue;
       int mk, c, sl;
-      if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a < 3 && b >= 0 && b < 68)
-        G.menu.meter_car[mk][sl] = (signed char)a, G.menu.sound_car[mk][sl] = (signed char)b;
+      if (car_by_label(label, &mk, &c, &sl) && a >= 0 && a < 3 && b >= 0)
+        G.menu.meter_car[mk][sl] = (signed char)a, G.menu.sound_car[mk][sl] = (signed char)(b < 3 ? b : 0); /* (3 and up: the music of DLC packs before v1.6.0) */
       continue;
     }
-    {
-      char bkey[80];
-      if (sscanf(line, "cbgmid %79s %199[^\n]", bkey, label) == 2) {
-        if (garage_unknown(line, label)) continue;
-        int mk, c, sl;
-        if (car_by_label(label, &mk, &c, &sl)) {
-          int si = dlc_bgm_find_source(bkey);
-          G.menu.sound_car[mk][sl] = (si >= 0) ? (signed char)(3 + si) : 0;
-        }
-        continue;
-      }
+    char pack[56];
+    if (sscanf(line, "cmusic %55[^\t]\t%199[^\n]", pack, label) == 2) { /* (the car's music pack, by its folder's name: kept when the pack is away) */
+      if (garage_unknown(line, label)) continue;
+      int mk, c, sl;
+      if (car_by_label(label, &mk, &c, &sl)) G.menu.music_car[mk][sl] = (short)music_key(pack);
+      continue;
     }
     if (sscanf(line, "cbonus %d %199[^\n]", &a, label) == 2) {
       if (garage_unknown(line, label)) continue;
@@ -2491,6 +2488,12 @@ static void garage_load(void) {
           }
       continue;
     }
+    if (sscanf(line, "clivery %d %199[^\n]", &a, label) == 2) { /* (its slot is kept though it may be empty now) */
+      if (garage_unknown(line, label)) continue;
+      for (int once = 1, mk, c, sl; once; once = 0)
+          if (car_by_label(label, &mk, &c, &sl) && a > 0 && a <= LIV_SLOTS) G.menu.livery[mk][sl] = (unsigned char)a;
+      continue;
+    }
     if (sscanf(line, "vinyl %d %199[^\n]", &a, label) == 2) {
       if (garage_unknown(line, label)) continue;
       for (int once = 1, mk, c, sl; once; once = 0)
@@ -2547,7 +2550,7 @@ static void garage_load(void) {
     int mk = G.menu.own[k].maker, sl = menu_own_slot(&G.menu.own[k]);
     if (cardb_is_rival(mk, G.menu.own[k].car)) { /* (a story rival's car wears nothing, whatever the file says) */
       G.menu.dress_lv[mk][sl] = G.menu.aero[mk][sl] = G.menu.mirror[mk][sl] = G.menu.wing[mk][sl] = G.menu.bonnet[mk][sl] = G.menu.neon[mk][sl] = G.menu.ccolor[mk][sl] = 0;
-      G.menu.wheel[mk][sl] = G.menu.vinyl[mk][sl] = 0;
+      G.menu.wheel[mk][sl] = G.menu.vinyl[mk][sl] = G.menu.livery[mk][sl] = 0;
       G.menu.cage[mk][sl] = 0;
       continue;
     }
@@ -2666,10 +2669,7 @@ static void garage_save(void) {
     fprintf(f, "cbonus %d %s\n", G.menu.st_bonus_car[mk][sl], label);
     /* the card check's meter (+0x26c) and BGM sound source (plus stable pack ID for custom/DLC BGM) */
     fprintf(f, "ccheck %d %d %s\n", G.menu.meter_car[mk][sl], G.menu.sound_car[mk][sl], label);
-    if (G.menu.sound_car[mk][sl] >= 3) {
-      const char *bkey = dlc_bgm_source_key(G.menu.sound_car[mk][sl] - 3);
-      if (bkey && *bkey) fprintf(f, "cbgmid %s %s\n", bkey, label);
-    }
+    if (G.menu.music_car[mk][sl]) fprintf(f, "cmusic %s\t%s\n", music_key_id(G.menu.music_car[mk][sl]), label);
     /* (the dress-up level below is what the card has won: garage_load) */
     fprintf(f, "cdress 1 %s\n", label);
     fprintf(f, "ctitle %d %d %d %s\n", G.menu.title_car[mk][sl], G.menu.st_streak_car[mk][sl], G.menu.vs_wins_car[mk][sl], label);
@@ -2706,6 +2706,7 @@ static void garage_save(void) {
           if (G.menu.wheel[mk][sl]) fprintf(f, "wheel %d %s\n", G.menu.wheel[mk][sl], label);
           if (G.menu.neon[mk][sl]) fprintf(f, "neon %d %s\n", G.menu.neon[mk][sl], label);
           if (G.menu.vinyl[mk][sl]) fprintf(f, "vinyl %d %s\n", G.menu.vinyl[mk][sl], label);
+          if (G.menu.livery[mk][sl]) fprintf(f, "clivery %d %s\n", G.menu.livery[mk][sl], label);
           if (G.menu.cage[mk][sl]) fprintf(f, "ccage %d %s\n", G.menu.cage[mk][sl], label);
         }
       }
@@ -2994,12 +2995,8 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
       else snprintf(dlc_dir, sizeof dlc_dir, "%s/../dlc", G.data_dir);
     }
     dlc_init(dlc_dir, G.save_dir);
-    const char *env_bgm = getenv("MT3DX_BGM_DIR");
-    char bgm_dir[1100];
-    if (env_bgm && *env_bgm) snprintf(bgm_dir, sizeof bgm_dir, "%s", env_bgm);
-    else snprintf(bgm_dir, sizeof bgm_dir, "%s/../bgm", G.data_dir);
-    dlc_bgm_init(bgm_dir);
   }
+  if (getenv("MT3DX_FILE_LIST")) app_file_list(1);
   net_set_save_dir(G.save_dir);
   if (!G.save_dir[0]) snprintf(G.save_dir, sizeof G.save_dir, "%s", data_dir);
   bind_load(G.save_dir); /* the keys and buttons (bind.h), the defaults without a file */
@@ -3095,7 +3092,10 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
   }
   if (car_init(data_dir, G.error, sizeof G.error) != 0) return -1;
   hud_init(&G.hud, screen_w, screen_h);
+  snprintf(path, sizeof path, "%s/nameplate", G.save_dir);
+  hud_plate_config(path);
   if (hud_load(data_dir) != 0) fprintf(stderr, "hud.bin missing, gauges off\n");
+  music_scan();
   if (snd_init(data_dir) != 0) fprintf(stderr, "some sound files are missing\n");
   /* GroundRange, ShortBuildRange, LongBuildRange from c1_daytime.lua (ground a little
    * further than the arcade's 4000 so the road ahead never pops in) */
@@ -4000,6 +4000,7 @@ void app_input(int kind, int code, int down, int repeat) {
     return;
   }
   if (kind == BIND_KEY && (code == 0x400000E0 || code == 0x400000E4)) menu_vs_ctrl(&G.menu, down); /* (SDLK_LCTRL, SDLK_RCTRL) */
+  if (down && G.in_menu && !G.paused && menu_mods_type(&G.menu, kind, code)) return; /* (MODS' text field) */
   if (kind == BIND_KEY && down && !app_racing() && menu_vs_type(&G.menu, code)) return; /* (the online join screen's field: typed on a keyboard too) */
   int race = bind_lookup(BIND_RACE, kind, code);
   if (race == BR_QUIT) { /* QUIT GAME, anywhere: twice in two seconds (the first press says so) */
@@ -4124,7 +4125,7 @@ void app_volume_now(void) {
 float app_bgm_level(void) {
   /* (the menus' own music at MENU MUSIC VOLUME, issue 175: not a race song MUSIC TEST or the BGM select plays) */
   const float menu = G.in_menu && menu_bgm_is_menus(&G.menu) ? (float)G.menu.menu_vol * 0.1f : 1.0f;
-  return (G.in_menu ? menu : menu_bgm_level(&G.menu)) * master_level() * (float)G.menu.vol[2] * 0.1f;
+  return (G.in_menu ? menu : menu_bgm_level(&G.menu)) * master_level() * (float)G.menu.vol[2] * 0.1f * music_gain(); /* (a music pack's song: as loud as the player set it) */
 }
 
 /* the menus' songs (entry to select, the BGM select, MUSIC TEST) come up in half the time of a race's */
@@ -5326,6 +5327,61 @@ static void vinyl_off(wpk_scene *s, int i, uint32_t old) {
 static void eye_in(const mat4 *m, const float *p, float *out);
 
 #define AURA_DIR (-1.0f) /* the sign the veins run up the rings (v up the column) */
+/* ---- the player's liveries (livery.c): the page of a car's body with its paint, sticker and livery in one stands in for it while the car is drawn.
+ * It is made before the frame (livery_sync, livery_race), as that paints in a framebuffer of its own; the draw only finds it. ---- */
+int app_livery_kit(int pack, int aero) { return aero == 1 && pack >= 0 && pack < CARDB_NPACKS && !strcmp(CARDB_PACKS[pack], "gem_964_38RS"); }
+static int livery_on(wpk_scene *s, int pack, int aero, int paint, int vinyl, int slot, int small, int make, uint32_t *old) {
+  if (slot <= 0 || !s || pack < 0 || pack >= CARDB_NPACKS) return -1;
+  if (app_livery_kit(pack, aero)) return -1;
+  const int i = wpk_body_page(s);
+  if (i < 0) return -1;
+  const int what = paint | vinyl << 8 | aero << 16 | pack << 20;
+  const uint32_t tex = make ? liv_make(CARDB_PACKS[pack], slot, s->textures[i], what, small) : liv_find(CARDB_PACKS[pack], slot, s->textures[i], what, small);
+  if (!tex) return -1;
+  *old = s->textures[i], s->textures[i] = tex;
+  return i;
+}
+static void livery_make(int pack, int aero, int paint, int vinyl, int bonnet, int slot, int small) {
+  wpk_scene *s = car_pack(pack), *kit = aero ? (G.in_menu ? menu_aero(pack, aero) : &G.aero) : NULL;
+  if (slot <= 0 || !s) return;
+  wpk_paint(s, paint);
+  if (kit) s = kit, wpk_paint(kit, paint), wpk_share_sync(kit);
+  if (pack_no_bodyparts(pack)) vinyl = bonnet = 0;
+  const char *page1 = "";
+  uint32_t vold = 0, old = 0;
+  const uint32_t vt = vinyl_tex(pack, aero, paint, vinyl, bonnet, &page1, kit);
+  const int vi = vinyl_on(s, vt, page1, &vold), li = livery_on(s, pack, aero, paint, vinyl, slot, small, 1, &old);
+  vinyl_off(s, li, old);
+  vinyl_off(s, vi, vold);
+}
+static int livery_small(const menu_scene *s, int i) { return s->cars[i].cp; } /* (the garage's tiles, the MODS list's) */
+static void livery_sync(const menu_scene *s) {
+  liv_frame();
+  if (!s || !scene_ready(s)) return;
+  for (int i = 0; i < s->n; ++i) {
+    const menu_car *c = &s->cars[i];
+    livery_make(c->pack, c->aero, c->paint, c->vinyl, c->bonnet, c->livery, livery_small(s, i));
+  }
+}
+const char *app_car_file(int pack) {
+  static char p[1200];
+  snprintf(p, sizeof p, "%s/cars/%s.wpk", G.data_dir, pack >= 0 && pack < CARDB_NPACKS ? CARDB_PACKS[pack] : "");
+  return p;
+}
+float app_car_tall(int pack) {
+  const wpk_scene *s = car_pack(pack);
+  float top = 0;
+  for (uint32_t i = 0; s && i < s->n_chunk; ++i) top = fmaxf(top, s->chunks[i].hi[1]);
+  return top;
+}
+unsigned app_paint_page(int pack, int paint) {
+  wpk_scene *s = car_pack(pack);
+  const int i = s && pack < CARDB_NPACKS ? wpk_body_page(s) : -1;
+  if (i < 0) return 0;
+  wpk_paint(s, paint);
+  return s->textures[i];
+}
+
 static void menu_draw3d(void *ctx) {
   const menu_scene *s = ctx;
   scene_mask_bodyparts(s);
@@ -5450,7 +5506,10 @@ static void menu_draw3d(void *ctx) {
       uint32_t vt = vinyl_tex(s->cars[i].pack, s->cars[i].aero, s->cars[i].paint, nobody ? 0 : s->cars[i].vinyl, nobody ? 0 : s->cars[i].bonnet, &page1,
                               s->cars[i].aero ? scene[i] : NULL), vold = 0;
       int vi = vinyl_on(scene[i], vt, page1, &vold);
+      uint32_t lold = 0;
+      const int li = livery_on(scene[i], s->cars[i].pack, s->cars[i].aero, s->cars[i].paint, nobody ? 0 : s->cars[i].vinyl, s->cars[i].livery, livery_small(s, i), 0, &lold);
       wpk_draw(scene[i], &cvp, &model, eye, pass, &rp);
+      vinyl_off(scene[i], li, lold);
       vinyl_off(scene[i], vi, vold);
       draw_wheels(s->cars[i].wheel, s->cars[i].pack, s->cars[i].aero, &cvp, &model, eye, pass, &rp);
     }
@@ -6551,8 +6610,8 @@ int app_right_click(float x, float y) { return G.in_menu && !G.paused && (menu_v
 void app_mouse_right(int phase, float x, float y) {
   if (G.in_menu && !G.paused) menu_viewer_mouse(&G.menu, 1, phase, x, y);
 }
-void app_mouse_wheel(float v) {
-  if (G.in_menu && !G.paused) menu_viewer_wheel(&G.menu, v);
+void app_mouse_wheel(float v, float x, float y) {
+  if (G.in_menu && !G.paused) menu_viewer_wheel(&G.menu, v, x, y);
 }
 
 /* the screen's pending action for the platform (1 allow through the firewall, 2 open the log folder, 3 diagnostics to the clipboard), once */
@@ -8808,6 +8867,7 @@ static void menu_frame(float dt, double frame_start) {
   car_paints_trim(&want, 0);
   const double mp3 = now_ms();
   load_sync(&want);
+  livery_sync(has3d ? &scene : NULL);
   const double mp4 = now_ms();
   /* NOW LOADING: the car select's cars on show, or the race title's course */
   int waiting = (has3d && !scene_ready(&scene)) || (G.menu.screen == MENU_PRE && !G.menu.ready);
@@ -9055,9 +9115,13 @@ static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_
       uint32_t vt = vinyl_tex(G.race_pack, G.aero_set, chosen_color()->paint, pack_no_bodyparts(G.race_pack) ? 0 : G.menu.vinyl[G.menu.maker][menu_slot(&G.menu)],
                               rp->bonnet, &page1, G.aero_set ? &G.aero : NULL), vold = 0;
       int vi = vinyl_on(cs, vt, page1, &vold);
+      uint32_t lold = 0;
+      const int li = livery_on(cs, G.race_pack, G.aero_set, chosen_color()->paint, pack_no_bodyparts(G.race_pack) ? 0 : G.menu.vinyl[G.menu.maker][menu_slot(&G.menu)],
+                               G.menu.livery[G.menu.maker][menu_slot(&G.menu)], 0, 0, &lold);
       mat4 own_m = car_m;
       if (own_s != 1.0f) lab_scale_mat(&own_m, own_s);
       wpk_draw(cs, vp, &own_m, eye_car, pass, rp);
+      vinyl_off(cs, li, lold);
       vinyl_off(cs, vi, vold);
     }
     {
@@ -10074,7 +10138,10 @@ static void local_draw_race_cars(int p, const car_state *c, const mat4 *vp, cons
       rp->wheel_rot = c->tyre_rot;
       rp->braking = c->brake;
       tuned_parts(G.local_pack[p], G.local_power[p], G.local_handling[p], rp);
+      uint32_t lold = 0;
+      const int li = G.local_npc_mode && p == 0 ? livery_on(model, G.local_pack[0], body, G.local_paint[0], 0, G.menu.livery[G.menu.maker][menu_slot(&G.menu)], 0, 0, &lold) : -1;
       wpk_draw(model, vp, &car_m, eye_car, pass, rp);
+      vinyl_off(model, li, lold);
       if (wheel_id) draw_wheels(wheel_id, G.local_pack[0], body, vp, &car_m, eye_car, pass, rp);
       rp->wheels = NULL;
       rp->mirror = rp->wing = rp->bonnet = rp->wheel_custom = 0;
@@ -10502,6 +10569,8 @@ static void local_race_frame(float dt) {
   /* Render 2P/3P/4P split-screen viewports */
   double bench_t1 = now_ms();
   G.rp.time += dt;
+  liv_frame();
+  if (G.local_npc_mode) livery_make(G.local_pack[0], G.aero_set, G.local_paint[0], 0, 0, G.menu.livery[G.menu.maker][menu_slot(&G.menu)], 0); /* (1P's garage car) */
   glDisable(GL_SCISSOR_TEST);
   glViewport(0, 0, G.fb_w, G.fb_h);
   glClearColor(0, 0, 0, 1);
@@ -11836,6 +11905,10 @@ static void app_frame_body(float dt) {
     spark_blend((const float(*)[3])shift, G.interp_alpha);
   }
 
+  liv_frame();
+  if (G.race_model)
+    livery_make(G.race_pack, G.aero_set, chosen_color()->paint, G.menu.vinyl[G.menu.maker][menu_slot(&G.menu)], G.menu.bonnet[G.menu.maker][menu_slot(&G.menu)],
+                G.menu.livery[G.menu.maker][menu_slot(&G.menu)], 0);
   if (freecam_active()) freecam_apply(&G.car);
   draw_backmirror(&G.car, movie);
 
@@ -12181,16 +12254,68 @@ const char *app_exports_folder(void) {
 }
 
 /* ---- the save data screen's work (menu.h sd_act): src/savedata.h ---- */
-static void (*sd_copy_out)(const char *path), (*sd_pick)(const char *exports_dir);
-static volatile int sd_picked; /* (1: a name in sd_picked_name, from the platform's thread) */
-static char sd_picked_name[96];
-void app_savedata_hooks(void (*copy_out)(const char *path), void (*pick)(const char *exports_dir)) {
+static void (*sd_copy_out)(const char *path), (*sd_pick)(const char *dir, int many);
+static int sd_picked; /* (1: a name in sd_picked_name) */
+static char sd_picked_name[400];
+void app_savedata_hooks(void (*copy_out)(const char *path), void (*pick)(const char *dir, int many)) {
   sd_copy_out = copy_out, sd_pick = pick;
   G.menu.sd_phone = pick != NULL;
 }
-void app_savedata_picked(const char *name) {
+int app_savedata_picked(const char *name) {
+  if (sd_picked) return 0;
   snprintf(sd_picked_name, sizeof sd_picked_name, "%s", name ? name : "");
-  sd_picked = 1;
+  return sd_picked = 1;
+}
+static void (*text_ask)(const char *title, const char *text, int max);
+static volatile int text_typed; /* (1: a text in text_buf, 2: cancelled; from the platform's thread) */
+static char text_buf[1024];
+void app_text_hook(void (*ask)(const char *title, const char *text, int max)) { text_ask = ask; }
+int app_text_put(const char *text) { return G.in_menu && !G.paused && menu_mods_put(&G.menu, text); }
+void app_text_typed(const char *text) {
+  snprintf(text_buf, sizeof text_buf, "%s", text ? text : "");
+  text_typed = text ? 1 : 2;
+}
+/* MODS' files (src/modmenu.h): the kinds it wants a file of, once, for the desktop's dialog; what was chosen, or why nothing can be; one dropped on the
+ * window. The phone's picker copies its file into the mods folder's incoming first (app_savedata_picked), a song into a folder there with its pack's name */
+const char *app_file_pick(const char **pack) {
+  *pack = NULL;
+  const char *kinds = G.in_menu ? menu_mods_pick(pack) : NULL;
+  if (!kinds || !sd_pick) return kinds;
+  char dir[1300];
+  snprintf(dir, sizeof dir, "%s/incoming%s%s", s3_dir(), *pack ? "/" : "", *pack ? *pack : "");
+  s3_mkdirs(dir);
+  sd_pick(dir, *pack != NULL);
+  return NULL;
+}
+void app_file_list(int on) { menu_mods_file_list(on); }
+void app_file_song(const char *pack, const char *path) { menu_mods_add(&G.menu, pack, path); }
+void app_file_picked(const char *path, const char *error) { menu_mods_file(&G.menu, path, error); }
+void app_file_dropped(const char *path) {
+  if (G.in_menu && !G.paused) menu_mods_drop(&G.menu, path);
+}
+static void mods_frame(void) {
+  const char *title, *text, *pack;
+  if (sd_pick) app_file_pick(&pack);
+  const int most = text_ask && G.in_menu ? menu_mods_ask(&title, &text) : 0;
+  if (most) text_typed = 0, text_ask(title, text, most);
+  if (text_typed) menu_mods_typed(&G.menu, text_typed == 1 ? text_buf : NULL), text_typed = 0;
+  char said[300];
+  const int song = music_convert(said, sizeof said);
+  if (song) menu_mods_song(&G.menu, song < 0, said);
+  const char *out = menu_mods_out();
+  if (out && sd_copy_out) sd_copy_out(out);
+  char path[1500], *file = strchr(sd_picked_name, '/');
+  if (!sd_picked || (file ? !G.in_menu : !menu_mods_on(&G.menu))) return;
+  sd_picked = 0;
+  if (!sd_picked_name[0]) return;
+  snprintf(path, sizeof path, "%s/incoming/%s", s3_dir(), sd_picked_name);
+  if (file && strcmp(file, "/?")) { /* (a song, whatever the player does meanwhile) */
+    *file = 0, app_file_song(sd_picked_name, path), remove(path);
+    return;
+  }
+  if (file) sd_picked_name[0] = '?';
+  if (sd_picked_name[0] == '?') app_file_picked(NULL, "THAT FILE COULD NOT BE COPIED");
+  else app_file_picked(path, NULL), remove(path);
 }
 static void sd_caps(char *d, size_t n, const char *s) {
   snprintf(d, n, "%s", s);
@@ -12212,6 +12337,7 @@ static void sd_fill_list(menu_state *m) {
 }
 static void savedata_frame(void) {
   menu_state *m = &G.menu;
+  mods_frame();
   m->sd_folder = m->fw_row; /* (Windows: its folder opened by the shell) */
   if (sd_picked) { /* (the platform's file picker: the file is in the exports folder now) */
     sd_picked = 0;
@@ -12235,7 +12361,7 @@ static void savedata_frame(void) {
       char shown[96];
       sd_caps(shown, sizeof shown, name);
       snprintf(m->sd_msg[0], sizeof m->sd_msg[0], "EXPORTED: %s", shown);
-      snprintf(m->sd_msg[1], sizeof m->sd_msg[1], "%s", sd_copy_out ? "A COPY IS IN DOWNLOADS/SUPER3DX." : "IT IS IN THE EXPORTS FOLDER, IN THE SAVE FOLDER.");
+      snprintf(m->sd_msg[1], sizeof m->sd_msg[1], "%s", sd_copy_out ? "A COPY IS IN DOWNLOADS/FURA3DXPLUS." : "IT IS IN THE EXPORTS FOLDER, IN THE SAVE FOLDER.");
       if (sd_copy_out) {
         char path[1400];
         snprintf(path, sizeof path, "%s/exports/%s", G.save_dir, name);
@@ -12251,7 +12377,7 @@ static void savedata_frame(void) {
       snprintf(m->sd_msg[1], sizeof m->sd_msg[1], "%s", sd_pick ? "PICK ANOTHER FILE TO CHOOSE ONE FROM THIS DEVICE." : "PUT A .S3DXSAVE FILE IN THE SAVE FOLDER'S EXPORTS FOLDER.");
     }
   } else if (act == MENU_SD_ACT_PHONE_PICK) {
-    if (sd_pick) sd_pick(app_exports_folder());
+    if (sd_pick) sd_pick(app_exports_folder(), 0);
   } else if (act == MENU_SD_ACT_FOLDER) {
     app_exports_folder();
     m->net_act = 7; /* (the platform opens it) */

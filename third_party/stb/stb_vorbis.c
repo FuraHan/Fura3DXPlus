@@ -791,6 +791,7 @@ struct stb_vorbis
    unsigned int setup_memory_required;
    unsigned int temp_memory_required;
    unsigned int setup_temp_memory_required;
+   void *setup_temp[4]; // (Super3DX+: see setup_temp_malloc)
 
    char *vendor;
    int comment_list_length;
@@ -947,9 +948,16 @@ static void *make_block_array(void *mem, int count, int size)
    return p;
 }
 
-static void *setup_malloc(vorb *f, int sz)
+// (Super3DX+: songs come from other people's packs now, so a damaged or hostile
+// file has to be refused and not believed. Sizes arrive whole, no song may ask for
+// more than SETUP_LIMIT, and the memory starts out empty so that a file given up
+// half way can be closed again.)
+#define SETUP_LIMIT (128u << 20)
+
+static void *setup_malloc(vorb *f, size_t sz)
 {
-   sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
+   if (sz > SETUP_LIMIT || f->setup_memory_required > SETUP_LIMIT - sz) return NULL;
+   sz = (sz+7) & ~(size_t)7; // round up to nearest 8 for alignment of future allocs.
    f->setup_memory_required += sz;
    if (f->alloc.alloc_buffer) {
       void *p = (char *) f->alloc.alloc_buffer + f->setup_offset;
@@ -957,7 +965,7 @@ static void *setup_malloc(vorb *f, int sz)
       f->setup_offset += sz;
       return p;
    }
-   return sz ? malloc(sz) : NULL;
+   return sz ? calloc(1, sz) : NULL;
 }
 
 static void setup_free(vorb *f, void *p)
@@ -966,15 +974,22 @@ static void setup_free(vorb *f, void *p)
    free(p);
 }
 
-static void *setup_temp_malloc(vorb *f, int sz)
+static void *setup_temp_malloc(vorb *f, size_t size)
 {
+   int i, sz;
+   if (size > SETUP_LIMIT) return NULL;
+   sz = (int) size;
    sz = (sz+7) & ~7; // round up to nearest 8 for alignment of future allocs.
    if (f->alloc.alloc_buffer) {
       if (f->temp_offset - sz < f->setup_offset) return NULL;
       f->temp_offset -= sz;
       return (char *) f->alloc.alloc_buffer + f->temp_offset;
    }
-   return malloc(sz);
+   // (Super3DX+: remembered, so that vorbis_deinit gives back what an error left behind)
+   for (i=0; i < 4; ++i)
+      if (!f->setup_temp[i])
+         return f->setup_temp[i] = calloc(1, sz ? sz : 8);
+   return NULL;
 }
 
 static void setup_temp_free(vorb *f, void *p, int sz)
@@ -983,6 +998,8 @@ static void setup_temp_free(vorb *f, void *p, int sz)
       f->temp_offset += (sz+7)&~7;
       return;
    }
+   for (sz=0; sz < 4; ++sz)
+      if (f->setup_temp[sz] == p) f->setup_temp[sz] = NULL;
    free(p);
 }
 
@@ -4209,8 +4226,10 @@ static void vorbis_deinit(stb_vorbis *p)
 {
    int i,j;
 
+   if (!p->alloc.alloc_buffer)
+      for (i=0; i < 4; ++i) free(p->setup_temp[i]);
    setup_free(p, p->vendor);
-   for (i=0; i < p->comment_list_length; ++i) {
+   for (i=0; p->comment_list && i < p->comment_list_length; ++i) {
       setup_free(p, p->comment_list[i]);
    }
    setup_free(p, p->comment_list);
@@ -4233,7 +4252,7 @@ static void vorbis_deinit(stb_vorbis *p)
          Codebook *c = p->codebooks + i;
          setup_free(p, c->codeword_lengths);
          setup_free(p, c->multiplicands);
-         setup_free(p, c->codewords);
+         if (!c->sparse) setup_free(p, c->codewords); // (Super3DX+: else temporary, freed above)
          setup_free(p, c->sorted_codewords);
          // c->sorted_values[-1] is the first entry in the array
          setup_free(p, c->sorted_values ? c->sorted_values-1 : NULL);

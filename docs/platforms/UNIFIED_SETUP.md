@@ -12,7 +12,7 @@ output/                           (gitignored)
 │   ├── build-info.json           tracks region (Export/JPN) + Gemballa state
 │   ├── menu.bin, menu_extra.bin, phys.img, cars/, sound/, ...
 ├── save/                         shared desktop save folder
-├── bgm/                          optional user Custom Music folder
+├── mods/                         liveries, name plates and music packs made or imported in the game
 ├── dlc/                          installed/unpacked DLC packs
 ├── dlc_packs/                    optional staging folder for .F3DLC archives
 ├── linux/                        Fura3DXPlus + launcher referencing ../data/

@@ -60,7 +60,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   static native void nativePressStart();
   static native void nativeMemoryWarning();
   static native void nativeBack();
-  static native void nativeSavePicked(String name);
+  static native void nativeSavePicked(byte[] name); /* (a player's texts: UTF-8) */
+  static native void nativeText(byte[] text);
+  private static byte[] utf8(String s) { return s == null ? null : s.getBytes(java.nio.charset.StandardCharsets.UTF_8); }
 
   private FrameLayout root;
   private SurfaceView game;
@@ -666,7 +668,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     }
   }
 
-  /* an export to Downloads/Super3DX (Android 10 and up: through the MediaStore, no permission asked); a toast says where it is */
+  /* an export to Downloads/Fura3DXPlus (Android 10 and up: through the MediaStore, no permission asked); a toast says where it is */
   void saveCopyOut(final String path) {
     new Thread(() -> {
       String msg;
@@ -676,13 +678,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
           android.content.ContentValues v = new android.content.ContentValues();
           v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, f.getName());
           v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
-          v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Super3DX");
+          v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Fura3DXPlus");
           android.net.Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
           if (u == null) throw new IOException("no place in Downloads");
           try (java.io.OutputStream o = getContentResolver().openOutputStream(u); java.io.InputStream i = new java.io.FileInputStream(f)) {
             copyStream(i, o, 256L << 20);
           }
-          msg = "Saved to Downloads/Super3DX/" + f.getName();
+          msg = "Saved to Downloads/Fura3DXPlus/" + f.getName();
         } else
           msg = "Saved in Android/data/" + getPackageName() + "/files/wmmt/exports";
       } catch (Exception e) {
@@ -693,18 +695,69 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     }).start();
   }
 
-  /* the system's file picker; the file chosen copied into the exports folder, its name to the game (nativeSavePicked: "" none chosen, "?" not copied) */
-  void savePick(final String exportsDir) {
+  /* the system's file picker; the file chosen copied into the folder, its name to the game (nativeSavePicked: "" none chosen, "?" not copied). many: songs for
+   * a music pack, into incoming/<its id>: each as soon as it is copied, <id>/<name> */
+  void savePick(final String dir, final boolean many) {
     runOnUiThread(() -> {
-      pickTo = exportsDir;
+      pickTo = dir;
       android.content.Intent in = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
       in.addCategory(android.content.Intent.CATEGORY_OPENABLE);
       in.setType("*/*");
+      in.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, many);
       try {
         startActivityForResult(in, PICK_SAVE);
       } catch (Exception e) {
-        nativeSavePicked("?");
+        nativeSavePicked(utf8("?"));
       }
+    });
+  }
+
+  /* one line of a player's words in any alphabet, for the game's menus, whose own font has only the Latin letters (src/anytext.h): its width, its height and the row
+   * the letters stand on, four bytes each, then how strong each pixel is. From the game's thread */
+  byte[] drawText(byte[] text, int size) {
+    final String s = new String(text, java.nio.charset.StandardCharsets.UTF_8);
+    final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+    p.setTextSize(size);
+    final android.graphics.Paint.FontMetricsInt m = p.getFontMetricsInt();
+    final int pad = 2, w = Math.min((int) Math.ceil(p.measureText(s)), 4096) + 2 * pad, over = Math.max(-m.ascent, size), h = over + Math.max(m.descent, size / 3);
+    final android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+    p.setColor(0xFFFFFFFF);
+    new android.graphics.Canvas(b).drawText(s, pad, over, p);
+    final int[] px = new int[w * h];
+    b.getPixels(px, 0, w, 0, 0, w, h);
+    b.recycle();
+    final java.nio.ByteBuffer o = java.nio.ByteBuffer.allocate(12 + w * h).order(java.nio.ByteOrder.nativeOrder());
+    o.putInt(w).putInt(h).putInt(over);
+    for (int c : px) o.put((byte) (c >>> 24));
+    return o.array();
+  }
+
+  /* Android's own keyboard for one of the game's texts, at once: at most max letters; what was typed to the game (nativeText: null when it is put away).
+   * The keyboard's own Done is OK */
+  void askText(final String title, final byte[] text, final int max) {
+    runOnUiThread(() -> {
+      final android.app.AlertDialog.Builder make = new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert);
+      final android.widget.EditText in = new android.widget.EditText(make.getContext());
+      final String[] typed = { null };
+      in.setSingleLine(true);
+      in.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+      in.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+      in.setText(new String(text, java.nio.charset.StandardCharsets.UTF_8));
+      in.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(max) });
+      in.setSelection(in.length());
+      final android.app.AlertDialog box = make.setTitle(title).setView(in)
+        .setPositiveButton("OK", (d, w) -> typed[0] = in.getText().toString()).setNegativeButton("Cancel", null)
+        .setOnDismissListener(d -> { nativeText(utf8(typed[0])); hideBars(); }).create();
+      in.setOnEditorActionListener((v, act, e) -> {
+        if (act != android.view.inputmethod.EditorInfo.IME_ACTION_DONE && (e == null || e.getAction() != KeyEvent.ACTION_DOWN)) return false;
+        typed[0] = in.getText().toString();
+        box.dismiss();
+        return true;
+      });
+      box.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+      box.show();
+      in.requestFocus();
     });
   }
 
@@ -749,34 +802,47 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
       return;
     }
     if (req != PICK_SAVE) return;
-    if (res != RESULT_OK || data == null || data.getData() == null || pickTo == null) {
-      nativeSavePicked("");
+    final java.util.ArrayList<android.net.Uri> all = new java.util.ArrayList<>();
+    if (data != null && data.getClipData() != null) /* (more than one) */
+      for (int k = 0; k < data.getClipData().getItemCount(); ++k) all.add(data.getClipData().getItemAt(k).getUri());
+    else if (data != null && data.getData() != null) all.add(data.getData());
+    if (res != RESULT_OK || all.isEmpty() || pickTo == null) {
+      nativeSavePicked(utf8(""));
       return;
     }
-    final android.net.Uri u = data.getData();
     final String to = pickTo;
     new Thread(() -> {
-      String name = "imported";
-      try (android.database.Cursor c = getContentResolver().query(u, null, null, null, null)) {
-        if (c != null && c.moveToFirst()) {
-          int k = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-          if (k >= 0 && c.getString(k) != null) name = c.getString(k);
-        }
-      } catch (Exception e) { }
-      name = name.replaceAll("[^A-Za-z0-9._-]", "_");
-      if (name.length() > 80) name = name.substring(name.length() - 80);
-      if (!name.toLowerCase().endsWith(".s3dxsave")) name += ".s3dxsave";
-      File out = new File(to, name);
-      new File(to).mkdirs();
-      try (java.io.InputStream i = getContentResolver().openInputStream(u); java.io.OutputStream o = new java.io.FileOutputStream(out)) {
-        copyStream(i, o, 256L << 20);
-        out.setLastModified(System.currentTimeMillis());
-        nativeSavePicked(name);
-      } catch (Exception e) {
-        out.delete();
-        nativeSavePicked("?");
-      }
+      for (android.net.Uri u : all) copyPicked(u, to);
     }).start();
+  }
+  private void copyPicked(android.net.Uri u, String to) {
+    String name = "imported";
+    try (android.database.Cursor c = getContentResolver().query(u, null, null, null, null)) {
+      if (c != null && c.moveToFirst()) {
+        int k = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+        if (k >= 0 && c.getString(k) != null) name = c.getString(k);
+      }
+    } catch (Exception e) { }
+    final int in = to.indexOf("/incoming"); /* (the first: a pack can have that name) */
+    final boolean mods = in >= 0; /* (MODS' picks keep their ending, and their letters: a song's title comes from its name) */
+    name = name.replaceAll(mods ? "[/\\\\\\p{Cntrl}]" : "[^A-Za-z0-9._-]", "_");
+    if (mods)
+      for (int dot = name.lastIndexOf('.'); utf8(name).length > 240 && dot > 1; dot = name.lastIndexOf('.')) name = name.substring(0, name.offsetByCodePoints(dot, -1)) + name.substring(dot);
+    else if (name.length() > 80) name = name.substring(name.length() - 80);
+    if (!mods && !name.toLowerCase().endsWith(".s3dxsave")) name += ".s3dxsave";
+    final String pack = mods && to.length() > in + 10 ? to.substring(in + 10) + "/" : "";
+    File out = new File(to, name);
+    for (int k = 2, dot = Math.max(name.lastIndexOf('.'), 0); mods && out.exists(); ++k) /* (two of one name from two folders) */
+      out = new File(to, name.substring(0, dot) + "_" + k + name.substring(dot));
+    new File(to).mkdirs();
+    try (java.io.InputStream i = getContentResolver().openInputStream(u); java.io.OutputStream o = new java.io.FileOutputStream(out)) {
+      copyStream(i, o, 256L << 20);
+      out.setLastModified(System.currentTimeMillis());
+      nativeSavePicked(utf8(pack + out.getName()));
+    } catch (Exception e) {
+      out.delete();
+      nativeSavePicked(utf8(pack + "?"));
+    }
   }
 
   /* the main menu's EXIT: the activity closed and its task removed, and the process ended a moment after (the game thread runs on in it otherwise,

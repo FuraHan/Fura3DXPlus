@@ -1764,6 +1764,18 @@ void dkgl_glGenerateMipmap(GLenum target) {
   GLuint id = is_cube ? D.tex_cube[D.active_unit] : D.tex_2d[D.active_unit];
   if (!id || id >= MAX_TEX || !D.texs[id].has_image || is_cube) return;
   dk_tex *t = &D.texs[id];
+  if (t->mips <= 1 && t->is_rt) { /* made to be drawn to, with one level (a livery's page): a new image with all of them, the drawing copied over */
+    DkImage from = t->img; /* (its memory is freed only when the GPU is through with this frame) */
+    DkImageView fv = t->view;
+    fv.pImage = &from;
+    tex_alloc_image(id, t->fmt, t->w, t->h, calc_mips(t->w, t->h), 0, 0, NULL);
+    if (!t->has_image) return;
+    DkImageView tv = t->view;
+    tv.mipLevelOffset = 0; tv.mipLevelCount = 1;
+    DkImageRect all = { 0, 0, 0, (uint32_t)t->w, (uint32_t)t->h, 1 };
+    dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
+    dkCmdBufBlitImage(D.cmdbuf, &fv, &all, &tv, &all, DkBlitFlag_FilterNearest, 0);
+  }
   if (t->mips <= 1) return;
   int mw = t->w, mh = t->h;
   for (int m = 1; m < t->mips; ++m) {
