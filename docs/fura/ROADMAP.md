@@ -1,13 +1,13 @@
 # Fura3DXPlus roadmap
 
-**Current release:** `v1.5.1`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
+**Current release:** `v1.5.2`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
 
 ## What comes next
 
 | Version | What | Can it be done? | The hard part |
 |---|---|---|---|
 | `v1.6.0` | Big Lobby: versus for 8 to 10 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
-| After `v1.6.0` | DLC system rework | High | Stories (`v1.7.0`) and cars (`v1.8.0`) come as packs, so it goes first. Packs made so far should keep working |
+| No number yet | Mods: liveries, name plates and music packs, made in the game | High | They are built for Super3DX+ first and arrive here with a sync |
 | `v1.7.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
 | `v1.8.0` | Your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
 | `v1.9.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
@@ -18,12 +18,9 @@
 - [ ] Take `net.h`, `vs_host.c` and `tools/vs_server.py` past `NET_PLAYERS = 4`. The arcade's link in `phys_rc.c` stays at 4 cabinets, so the other cars need their own drawing, smoothing and collisions.
 - **Idea:** spectators in the lobby, with the camera of `v1.5.0`'s spectator mode.
 
-### After `v1.6.0`: DLC system rework
+### Mods: liveries, name plates and music
 
-No version number yet, and what else changes is still to be decided. Known bugs it has to fix:
-
-- [ ] **A damaged pack loses data (`src/dlc.c`).** If one file in a `.F3DLC` is damaged, the game still lists the pack as installed, without that file, and deletes the archive. An import has to check every file (CRC), install all of the pack or nothing, and keep the archive when it fails.
-- [ ] **A damaged collision file can crash or hang the game (`src/collide.c`).** Check the table sizes and indices of a `.wcl` once, when it is loaded. Try the `.wpk` loader (`src/render.c`) with damaged files too.
+They are built for Super3DX+ itself, so that every fork can have them. Once Super3DX+ has taken them over, they come here with a sync. The `.F3DLC` packs (music, maps, courses) stay beside them.
 
 ### `v1.7.0`: stories and a cutscene editor
 
@@ -85,13 +82,14 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | | `FPS + MS`, `SPEED UNIT`, a camera distance for each camera, `BACK UP SAVE` (the last 5 in `backups/`) | |
 | `v1.3.3` | DLC courses: routes on the stock cities (Tier A), tracks with gates and laps (Tier B). Built and checked on Linux | [`CUSTOM_COURSES.md`](../features/CUSTOM_COURSES.md) |
 | `v1.3.4` | Super3DX+ 1.3.0: hosting online without an open port | [`CROSSPLATFORM_NET.md`](../features/CROSSPLATFORM_NET.md) §7 |
-| `v1.3.5` | DLC Kit; a live minimap, sky and fog for tracks | [`DLC_KIT.md`](../features/DLC_KIT.md) |
+| `v1.3.5` | A live minimap, sky and fog for tracks (and the DLC Kit, removed in `v1.5.2`) | [`CUSTOM_COURSES.md`](../features/CUSTOM_COURSES.md) |
 | `v1.4.0` | Mini and Micro (data 3.2 GB to 507 MB), a small APK with a data zip | [`EDITIONS.md`](../features/EDITIONS.md) |
 | `v1.4.1` | PS3 (Micro, Mini) and PSP (Micro), experimental. The PSP races on a real console, at 5 to 15 fps | [Fura3DXPlus-PS3](https://github.com/FuraHan/Fura3DXPlus-PS3), [Fura3DXPlus-PSP](https://github.com/FuraHan/Fura3DXPlus-PSP) |
 | `v1.4.2` | Super3DX+ 1.3.2; first fixes from real PS3 and PSP consoles; the web version, experimental. Its versus works over LAN | [Fura3DXPlus-Web](https://github.com/FuraHan/Fura3DXPlus-Web) |
 | `v1.5.0` | CPU drivers as fast as the 3DX+ ghosts, with attack, defence, styles and a level each | [`AI_NPC.md`](../features/AI_NPC.md) |
 | | Spectator mode | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6 |
 | `v1.5.1` | Super3DX+ 1.3.3. Smoother menus with larger touch rows; the course and the CPUs' cars can be chosen in Local Multi and NPC Versus. PS3, PSP and web have their own repositories | [`LOCAL_MULTIPLAYER.md`](../features/LOCAL_MULTIPLAYER.md) |
+| `v1.5.2` | A damaged `.F3DLC` pack is refused as a whole; damaged maps and models no longer crash the game. The DLC Kit is removed | [`DLC_SYSTEM.md`](../features/DLC_SYSTEM.md) |
 
 ## Decisions
 
@@ -104,11 +102,3 @@ They will not become DLC:
 3. **As a DLC they would only get in the way:** one more thing to install, and versions that do not match.
 
 So the engine holds split-screen, LAN and ZeroTier versus, the CPU drivers (`ai.c`), the cameras, the Lab, input, the renderers and the `.F3DLC` loader. Packs hold content: music, maps, courses, later cars and stories, and perhaps extra rules such as the power-ups.
-
-### The DLC Kit is a set of tools, not a 3D editor
-
-- Blender stays the place to model (`tools/blender_export_f3map.py` and the course exporter). The Kit does the rest.
-- It is written in Rust. The Setup GUI already is, one file for each system needs no Python, `numpy`, Pillow or Blender, and it builds for Linux and Windows.
-- `tools/dlc_kit/` has a library for the formats (`manifest.json`, `WPK2`, `WCL2`, `.F3DLC`, minimap), the `f3dlc` command (`pack`, `unpack`, `validate`, `new`, `wpk info`, `wpk build`, `wcl build`, `minimap`) and a GUI.
-- Its `WPK2` and `WCL2` files must be the same, byte for byte, as those of `tools/pack_custom_map.py`.
-- Stories (`v1.7.0`), cars (`v1.8.0`) and a music pack builder will be added to it. It is a download of its own, not part of the game or of Lite.

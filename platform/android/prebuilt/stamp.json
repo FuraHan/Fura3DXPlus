@@ -1,10 +1,10 @@
 {
- "inputs": "f8cc696a6ebc1e2664a5582b8b086c8d320e2d4f3452dd2bf2cb675f70b00c53",
+ "inputs": "f8832991d1d28d4c230419d86cfdfd40b1030fbf1f4d5c03e7e04979905a2a7b",
  "apps": {
   "com.furahan.fura3dxplus": "Fura3DXPlus",
   "com.furahan.fura3dxplus.lite": "Fura3DXPlus Lite",
   "com.furahan.fura3dxplus.mini": "Fura3DXPlus Mini",
   "com.furahan.fura3dxplus.micro": "Fura3DXPlus Micro"
  },
- "version": "1.5.1-fura"
+ "version": "1.5.2-fura"
 }

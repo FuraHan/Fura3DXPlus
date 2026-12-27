@@ -525,8 +525,8 @@ def package(target, lite=False):
             '  <key>CFBundleIdentifier</key><string>%s</string>\n'
             '  <key>CFBundleExecutable</key><string>%s-launcher</string>\n'
             '  <key>CFBundlePackageType</key><string>APPL</string>\n'
-            '  <key>CFBundleVersion</key><string>1.5.1</string>\n'
-            '  <key>CFBundleShortVersionString</key><string>1.5.1</string>\n'
+            '  <key>CFBundleVersion</key><string>1.5.2</string>\n'
+            '  <key>CFBundleShortVersionString</key><string>1.5.2</string>\n'
             '  <key>NSHighResolutionCapable</key><true/>\n'
             '  <key>LSMinimumSystemVersion</key><string>10.13</string>\n'
             '</dict></plist>\n' % (title, title, "net.fura3dxplus.lite" if lite else "net.fura3dxplus.port", bin_base))
@@ -819,11 +819,12 @@ CORE_SAME = (
 )
 # The same for a core newer than CORE_NOW (CORE_NOW's entries above stay as they are: changing it would bring back the old builds' upgrades):
 # a build-info.json whose core is one of CORE_SAME_TODAY's keeps its data while the tools' core is CORE_TODAY.
-CORE_TODAY = "525cefd48b867f89f10fe78d7f28c57434cdc534f89f05088fddd1c44970b99d"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
+CORE_TODAY = "8e4382c2611568a2a9eac42c5e56a047eb9757c9db5af91e2a9f3874e433a638"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
 CORE_SAME_TODAY = (  # (Fura's own: upstream's hashes do not apply, its tools differ)
     "e24541e0e355f322026f886fce85fda3f8b3bc822a89a861ca9c0344bf9c7f96",  # v1.3.6: since then upstream 1.3.2's gull wing doors (scene.py, pack.py, jpids.json, weartexts.py: what the cars and extras steps read; upstream compared every other data file byte for byte), so only those steps are redone
     "0ef714ebfc245a8f8ca0fa6e6c46e47cdabbed7682657b0596a0b4fa151e2bf4",  # v1.4.0, v1.4.1: the same tools and mini.py, leftovers.py, edition_ribbon.py, which make no data
     "26cf0921706271354d0cc03e5ca1724a94502173d4236133da466cd08b861129",  # v1.4.2, v1.5.0: since then upstream 1.3.3 (cardb.py: the story cars' shown names, in cardb.h; pipeline.py: a dump view refused, the intro a step of its own, which every older build lacks and so makes again), mkrcfn.py (two names more in rc_fn.h, which every update makes anew), ghostpace.py (makes no data)
+    "525cefd48b867f89f10fe78d7f28c57434cdc534f89f05088fddd1c44970b99d",  # v1.5.1: since then the DLC Kit removed and a comment in pack_custom_map.py, which make no data
 )
 # Step fingerprints whose output is the same as today's step's (compared byte for byte): a build made with them does not redo the step
 STEP_SAME = {}  # (1.3.0's car packs differ from today's: today's have the black name plates)

@@ -50,7 +50,7 @@ python3 tools/pack_custom_course.py --tier-a out.F3DLC --id c1_sprint --city tok
 ```
 It reuses `tools/pack_custom_map.py` for `WPK2` / `WCL2` / minimap. A road mesh's faces looking up are ground, vertical faces are walls (same rules as maps).
 
-A Blender scene exports straight to a Tier B pack with `tools/blender_export_f3course.py` (usage in its header). Check and edit packs with the [DLC Kit](DLC_KIT.md).
+A Blender scene exports straight to a Tier B pack with `tools/blender_export_f3course.py` (usage in its header).
 
 ## Not in `v1.3.3` (planned)
 

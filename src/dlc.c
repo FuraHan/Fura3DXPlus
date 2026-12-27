@@ -222,6 +222,13 @@ static int safe_rel_path(const char *s) {
 }
 
 static void rm_rf(const char *path) {
+#ifndef _WIN32
+  struct stat st;
+  if (lstat(path, &st) == 0 && S_ISLNK(st.st_mode)) { /* a link to a folder elsewhere: the link goes, the folder stays */
+    unlink(path);
+    return;
+  }
+#endif
   DIR *d = opendir(path);
   if (!d) {
     unlink(path);
@@ -523,154 +530,194 @@ static uint32_t rd32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
-static int extract_fura_zip(const char *zip_path, const char *dest_root) {
-  FILE *f = fopen(zip_path, "rb");
-  if (!f) { fprintf(stderr, "dlc: zip fopen failed: %s\n", zip_path); return -1; }
-  if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
-  long flen = ftell(f);
-  if (flen < 22) { fprintf(stderr, "dlc: zip too small (%ld): %s\n", flen, zip_path); fclose(f); return -1; }
+/* why an archive was not installed, in the log */
+static int zip_fail(const char *zip_path, const char *why, const char *what) {
+  fprintf(stderr, "dlc: %s was not installed: %s%s%s\n", zip_path, why, *what ? ": " : "", what);
+  return -1;
+}
 
-  /* Locate End of Central Directory (PK\x05\x06) by reading only the last <=64 KB */
-  long tail_len = flen > 65557 ? 65557 : flen;
-  long tail_off = flen - tail_len;
-  uint8_t *tail = (uint8_t *)malloc((size_t)tail_len);
-  if (!tail) { fclose(f); return -1; }
-  if (fseek(f, tail_off, SEEK_SET) != 0 || fread(tail, 1, (size_t)tail_len, f) != (size_t)tail_len) {
-    free(tail); fclose(f); return -1;
-  }
-  long eocd_rel = -1;
-  for (long i = tail_len - 22; i >= 0; --i) {
-    if (rd32(tail + i) == 0x06054b50u) { eocd_rel = i; break; }
-  }
-  if (eocd_rel < 0) { fprintf(stderr, "dlc: zip EOCD not found in %s (len=%ld)\n", zip_path, flen); free(tail); fclose(f); return -1; }
-  uint16_t n_entries = rd16(tail + eocd_rel + 10);
-  uint32_t cd_size = rd32(tail + eocd_rel + 12);
-  uint32_t cd_off = rd32(tail + eocd_rel + 16);
-  free(tail);
-  if (cd_size == 0 || (long)cd_off + (long)cd_size > flen) { fclose(f); return -1; }
-
-  /* Read ONLY the Central Directory table (a few KB, never the 270+ MB payload!) */
-  uint8_t *cd = (uint8_t *)malloc(cd_size);
-  if (!cd) { fclose(f); return -1; }
-  if (fseek(f, (long)cd_off, SEEK_SET) != 0 || fread(cd, 1, cd_size, f) != cd_size) {
-    free(cd); fclose(f); return -1;
-  }
-
-  /* Determine whether entries already share a single top-level folder or sit at zip root */
-  char fallback_dir[64] = { 0 };
-  const char *base = strrchr(zip_path, '/');
-  base = base ? base + 1 : zip_path;
-  snprintf(fallback_dir, sizeof fallback_dir, "%s", base);
-  char *dot = strrchr(fallback_dir, '.');
-  if (dot) *dot = 0;
-  if (!valid_id(fallback_dir)) snprintf(fallback_dir, sizeof fallback_dir, "dlc_pack");
-
-  int has_root_manifest = 0;
-  uint32_t p = 0;
-  for (uint16_t i = 0; i < n_entries && p + 46u <= cd_size; ++i) {
-    if (rd32(cd + p) != 0x02014b50u) break;
-    uint16_t nlen = rd16(cd + p + 28), elen = rd16(cd + p + 30), clen = rd16(cd + p + 32);
-    if (nlen == 13 && p + 46u + nlen <= cd_size && !memcmp(cd + p + 46, "manifest.json", 13))
-      has_root_manifest = 1;
-    p += 46u + nlen + elen + clen;
-  }
-
+/* one entry's packed bytes from where f stands to `full`; 1 if its size and CRC are what the archive says */
+static int unpack_entry(FILE *f, const char *full, int method, uint32_t csize, uint32_t usize, uint32_t crc) {
   enum { IO_CHUNK = 65536 };
-  uint8_t *in_chunk = (uint8_t *)malloc(IO_CHUNK);
-  uint8_t *out_chunk = (uint8_t *)malloc(IO_CHUNK);
-  if (!in_chunk || !out_chunk) { free(in_chunk); free(out_chunk); free(cd); fclose(f); return -1; }
-
-  int extracted = 0;
-  p = 0;
-  for (uint16_t i = 0; i < n_entries && p + 46u <= cd_size; ++i) {
-    if (rd32(cd + p) != 0x02014b50u) break;
-    uint16_t method = rd16(cd + p + 10);
-    uint32_t csize = rd32(cd + p + 20);
-    uint16_t nlen = rd16(cd + p + 28);
-    uint16_t elen = rd16(cd + p + 30);
-    uint16_t clen = rd16(cd + p + 32);
-    uint32_t lhoff = rd32(cd + p + 42);
-    if (p + 46u + nlen > cd_size) break;
-
-    char name[256];
-    size_t copy_n = nlen < sizeof(name) - 1 ? nlen : sizeof(name) - 1;
-    memcpy(name, cd + p + 46, copy_n);
-    name[copy_n] = 0;
-    p += 46u + nlen + elen + clen;
-
-    if (!safe_rel_path(name)) continue;
-    char full[1200];
-    if (has_root_manifest) snprintf(full, sizeof full, "%s/%s/%s", dest_root, fallback_dir, name);
-    else snprintf(full, sizeof full, "%s/%s", dest_root, name);
-
-    size_t fl = strlen(name);
-    if (fl > 0 && name[fl - 1] == '/') {
-      mkdir_p(full);
+  static uint8_t in[IO_CHUNK], out[IO_CHUNK]; /* (one archive at a time) */
+  FILE *of = fopen(full, "wb");
+  if (!of) return 0;
+  z_stream zs;
+  memset(&zs, 0, sizeof zs);
+  int ok = method == 0 || inflateInit2(&zs, -MAX_WBITS) == Z_OK, rc = method == 0 ? Z_STREAM_END : Z_OK;
+  const int zs_open = ok && method != 0;
+  uLong sum = crc32(0L, Z_NULL, 0);
+  uint64_t total = 0;
+  for (uint32_t rem = csize; ok && rem > 0;) {
+    const size_t want = rem > IO_CHUNK ? IO_CHUNK : rem;
+    if (fread(in, 1, want, f) != want) { ok = 0; break; }
+    rem -= (uint32_t)want;
+    if (method == 0) {
+      total += want;
+      sum = crc32(sum, in, (uInt)want);
+      ok = total <= usize && fwrite(in, 1, want, of) == want;
       continue;
     }
-
-    char parent[1200];
-    snprintf(parent, sizeof parent, "%s", full);
-    char *sl = strrchr(parent, '/');
-    if (sl) { *sl = 0; mkdir_p(parent); }
-
-    uint8_t lh[30];
-    if ((long)lhoff + 30L > flen || fseek(f, (long)lhoff, SEEK_SET) != 0 || fread(lh, 1, 30, f) != 30) continue;
-    if (rd32(lh) != 0x04034b50u) continue;
-    uint16_t lh_nlen = rd16(lh + 26);
-    uint16_t lh_elen = rd16(lh + 28);
-    long data_off = (long)lhoff + 30L + (long)lh_nlen + (long)lh_elen;
-    if (data_off + (long)csize > flen || fseek(f, data_off, SEEK_SET) != 0) continue;
-
-    if (method != 0 && method != 8) continue;
-    FILE *of = fopen(full, "wb");
-    if (!of) { fprintf(stderr, "dlc: zip cannot create %s\n", full); continue; }
-
-    int ok = 1;
-    if (method == 0) {
-      uint32_t rem = csize;
-      while (rem > 0) {
-        size_t want = rem > IO_CHUNK ? IO_CHUNK : rem;
-        if (fread(in_chunk, 1, want, f) != want || fwrite(in_chunk, 1, want, of) != want) { ok = 0; break; }
-        rem -= (uint32_t)want;
-      }
-    } else {
-      z_stream zs;
-      memset(&zs, 0, sizeof zs);
-      if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) { ok = 0; }
-      else {
-        uint32_t rem = csize;
-        int rc = Z_OK;
-        while (rem > 0 && rc != Z_STREAM_END) {
-          size_t want = rem > IO_CHUNK ? IO_CHUNK : rem;
-          if (fread(in_chunk, 1, want, f) != want) { ok = 0; break; }
-          rem -= (uint32_t)want;
-          zs.next_in = in_chunk;
-          zs.avail_in = (uInt)want;
-          while (zs.avail_in > 0 && rc != Z_STREAM_END) {
-            zs.next_out = out_chunk;
-            zs.avail_out = IO_CHUNK;
-            rc = inflate(&zs, Z_NO_FLUSH);
-            if (rc != Z_OK && rc != Z_STREAM_END) { ok = 0; break; }
-            size_t have = IO_CHUNK - zs.avail_out;
-            if (have > 0 && fwrite(out_chunk, 1, have, of) != have) { ok = 0; break; }
-          }
-          if (!ok) break;
-        }
-        inflateEnd(&zs);
-        if (rc != Z_STREAM_END) ok = 0;
-      }
-    }
-    fclose(of);
-    if (ok) extracted++;
-    else unlink(full);
+    zs.next_in = in;
+    zs.avail_in = (uInt)want;
+    do { /* (till it has nothing more to give: the last of the output can wait after the last of the input) */
+      zs.next_out = out;
+      zs.avail_out = IO_CHUNK;
+      rc = inflate(&zs, Z_NO_FLUSH);
+      if (rc == Z_BUF_ERROR) { rc = Z_OK; break; }
+      const size_t have = IO_CHUNK - zs.avail_out;
+      total += have;
+      sum = crc32(sum, out, (uInt)have);
+      ok = (rc == Z_OK || rc == Z_STREAM_END) && total <= usize && fwrite(out, 1, have, of) == have;
+    } while (ok && rc != Z_STREAM_END && (zs.avail_in > 0 || zs.avail_out == 0));
+    if (rc == Z_STREAM_END) break;
   }
+  if (zs_open) inflateEnd(&zs);
+  if (fclose(of) != 0) ok = 0; /* (a full disk shows here) */
+  return ok && rc == Z_STREAM_END && total == usize && (uint32_t)sum == crc;
+}
 
-  free(in_chunk);
-  free(out_chunk);
+/* every file of the archive into tmp/, a folder in it for each pack (one with the manifest at its root: `folder`). 0, or -1 */
+static int unpack_zip(const char *zip_path, const char *tmp, const char *folder) {
+  FILE *f = fopen(zip_path, "rb");
+  uint8_t *tail = NULL, *cd = NULL;
+  const char *why = "DAMAGED, OR NOT A .F3DLC FILE", *what = "";
+  char name[256] = { 0 };
+  int res = -1;
+  if (!f) return zip_fail(zip_path, "CANNOT BE OPENED", "");
+  const long flen = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+  if (flen < 22) goto out;
+  const long tail_len = flen > 65557 ? 65557 : flen; /* the end of the central directory is in the last 64 KB */
+  tail = malloc((size_t)tail_len);
+  if (!tail || fseek(f, flen - tail_len, SEEK_SET) != 0 || fread(tail, 1, (size_t)tail_len, f) != (size_t)tail_len) goto out;
+  long e = tail_len - 22;
+  while (e >= 0 && rd32(tail + e) != 0x06054b50u) e--;
+  if (e < 0) goto out;
+  const uint32_t n_entries = rd16(tail + e + 10), cd_size = rd32(tail + e + 12), cd_off = rd32(tail + e + 16);
+  why = "DAMAGED";
+  if (!n_entries || !cd_size || (uint64_t)cd_off + cd_size > (uint64_t)flen) goto out;
+  cd = malloc(cd_size);
+  if (!cd || fseek(f, (long)cd_off, SEEK_SET) != 0 || fread(cd, 1, cd_size, f) != cd_size) goto out;
+
+  int at_root = 0;
+  for (int pass = 0; pass < 2; ++pass) { /* first: is there a manifest.json at the root? */
+    uint64_t p = 0;
+    for (uint32_t i = 0; i < n_entries; ++i) {
+      if (p + 46 > cd_size || rd32(cd + p) != 0x02014b50u) goto out;
+      const uint8_t *c = cd + p;
+      const uint32_t flags = rd16(c + 8), method = rd16(c + 10), crc = rd32(c + 16), csize = rd32(c + 20), usize = rd32(c + 24), nlen = rd16(c + 28), lhoff = rd32(c + 42);
+      p += 46u + nlen + rd16(c + 30) + rd16(c + 32);
+      if (p > cd_size) goto out;
+      if (pass == 0) {
+        at_root |= nlen == 13 && !memcmp(c + 46, "manifest.json", 13);
+        continue;
+      }
+      what = name;
+      if (!nlen || nlen >= sizeof name) { why = "A FILE NAME IN IT IS TOO LONG"; goto out; }
+      memcpy(name, c + 46, nlen);
+      name[nlen] = 0;
+      for (char *b = name; *b; ++b)
+        if (*b == '\\') *b = '/'; /* (made by an old Windows tool) */
+      if (strlen(name) != nlen || !safe_rel_path(name) || strchr(name, ':')) { why = "A FILE NAME IN IT IS NOT ALLOWED"; goto out; }
+      char full[1400];
+      snprintf(full, sizeof full, "%s/%s%s%s", tmp, at_root ? folder : "", at_root ? "/" : "", name);
+      if (name[nlen - 1] == '/') {
+        mkdir_p(full);
+        continue;
+      }
+      char *sl = strrchr(full, '/');
+      *sl = 0, mkdir_p(full), *sl = '/';
+      uint8_t lh[30];
+      if ((flags & 1) || (method != 0 && method != 8)) { why = "PACKED IN A WAY THE GAME CANNOT READ"; goto out; }
+      if ((uint64_t)lhoff + 30 > (uint64_t)flen || fseek(f, (long)lhoff, SEEK_SET) != 0 || fread(lh, 1, 30, f) != 30 || rd32(lh) != 0x04034b50u) goto out;
+      char twin[sizeof name]; /* (the names have no checksum, but each is there twice) */
+      if (rd16(lh + 26) != nlen || fread(twin, 1, nlen, f) != nlen || memcmp(twin, c + 46, nlen) != 0) goto out;
+      const uint64_t data = (uint64_t)lhoff + 30 + rd16(lh + 26) + rd16(lh + 28);
+      if (data + csize > (uint64_t)flen || fseek(f, (long)data, SEEK_SET) != 0) goto out;
+      if (!unpack_entry(f, full, (int)method, csize, usize, crc)) { why = "DAMAGED, OR NO SPACE LEFT"; goto out; }
+    }
+  }
+  res = 0;
+out:
+  free(tail);
   free(cd);
   fclose(f);
-  return extracted > 0 ? 0 : -1;
+  return res == 0 ? 0 : zip_fail(zip_path, why, what);
+}
+
+/* the id of the pack in dir, as load_manifest_dir has it (0: no manifest) */
+static int pack_id_of(const char *dir, const char *folder, char *id, size_t n) {
+  char buf[8192];
+  snprintf(buf, sizeof buf, "%s/manifest.json", dir);
+  FILE *f = fopen(buf, "rb");
+  if (!f) return 0;
+  buf[fread(buf, 1, sizeof buf - 1, f)] = 0;
+  fclose(f);
+  if (!json_get_str(buf, "id", id, n) || !valid_id(id)) snprintf(id, n, "%s", folder);
+  return valid_id(id);
+}
+
+static const char *base_name(const char *path) {
+  const char *a = strrchr(path, '/'), *b = strrchr(path, '\\');
+  if (!a || (b && b > a)) a = b;
+  return a ? a + 1 : path;
+}
+
+/* the folder in root that has the pack `id` now, else the one it gets */
+static void pack_home(const char *root, const char *id, char *out, size_t n) {
+  snprintf(out, n, "%s/%s", root, id);
+  DIR *d = opendir(root);
+  if (!d) return;
+  for (struct dirent *de; (de = readdir(d)) != NULL;) {
+    char dir[1200], have[64];
+    if (de->d_name[0] == '.') continue;
+    snprintf(dir, sizeof dir, "%s/%s", root, de->d_name);
+    if (!is_dir(dir) || !pack_id_of(dir, de->d_name, have, sizeof have) || strcmp(have, id) != 0) continue;
+    snprintf(out, n, "%s", dir);
+    break;
+  }
+  closedir(d);
+}
+
+/* unpacks the archive beside the packs, then moves its packs in, each over the version there is. An archive that fails changes nothing */
+static int install_zip(const char *zip_path, const char *root) {
+  char tmp[1100], old[1100], folder[64];
+  const char *base = base_name(zip_path);
+  snprintf(tmp, sizeof tmp, "%s/.unpacking", root);
+  snprintf(old, sizeof old, "%s/.replaced", root);
+  snprintf(folder, sizeof folder, "%s", base);
+  char *dot = strrchr(folder, '.');
+  if (dot) *dot = 0;
+  if (!valid_id(folder)) snprintf(folder, sizeof folder, "dlc_pack");
+  rm_rf(tmp); /* (left by a start that was cut off) */
+  mkdir_p(tmp);
+  int n = 0, bad = unpack_zip(zip_path, tmp, folder) != 0;
+  DIR *d = bad ? NULL : opendir(tmp);
+  for (struct dirent *de; d && !bad && (de = readdir(d)) != NULL;) {
+    char from[1200], to[1200], id[64];
+    if (de->d_name[0] == '.') continue;
+    snprintf(from, sizeof from, "%s/%s", tmp, de->d_name);
+    if (!is_dir(from) || !pack_id_of(from, de->d_name, id, sizeof id)) continue;
+    pack_home(root, id, to, sizeof to);
+    rm_rf(old);
+    const int had = is_dir(to);
+    char have[64];
+    if (had && pack_id_of(to, base_name(to), have, sizeof have) && strcmp(have, id) != 0) {
+      bad = zip_fail(zip_path, "ANOTHER FOLDER HAS THIS PACK'S NAME", to) != 0;
+      break;
+    }
+    if (had && rename(to, old) != 0) bad = 1;
+    else if (rename(from, to) != 0) {
+      bad = 1;
+      if (had) rename(old, to);
+    } else n++;
+    if (bad) zip_fail(zip_path, "ITS FOLDER IS IN USE OR CANNOT BE WRITTEN", to);
+    else rm_rf(old);
+  }
+  if (d) closedir(d);
+  rm_rf(tmp);
+  if (!bad && !n) bad = zip_fail(zip_path, "NO MANIFEST.JSON IN IT", "") != 0;
+  return bad ? -1 : 0;
 }
 
 static int ends_with_ci(const char *s, const char *suf) {
@@ -749,7 +796,7 @@ int dlc_scan(void) {
       if (de->d_name[0] == '.') continue;
       if (ends_with_ci(de->d_name, ".f3dlc")) {
         snprintf(full, sizeof full, "%s/%s", DLC_ROOT, de->d_name);
-        if (!is_dir(full) && extract_fura_zip(full, DLC_ROOT) == 0) {
+        if (!is_dir(full) && install_zip(full, DLC_ROOT) == 0) {
           fprintf(stderr, "dlc: auto-extracted %s\n", de->d_name);
           unlink(full);
         }
@@ -823,7 +870,7 @@ int dlc_import_file(const char *path) {
   if (!path || !*path || !DLC_ROOT[0]) return -1;
   if (!path_exists(path) || is_dir(path)) return -1;
   mkdir_p(DLC_ROOT);
-  if (extract_fura_zip(path, DLC_ROOT) != 0) {
+  if (install_zip(path, DLC_ROOT) != 0) {
     fprintf(stderr, "dlc: failed to import %s\n", path);
     return -1;
   }

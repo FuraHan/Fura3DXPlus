@@ -824,7 +824,7 @@ static int gloss_open(wpk_scene *s) {
     return 0;
   uint32_t off, n[2];
   memcpy(&off, foot, 4);
-  if (pk_read(s, n, sizeof n, off) != 0) return -1;
+  if (pk_read(s, n, sizeof n, off) != 0 || (uint64_t)n[0] * 72 + (uint64_t)n[1] * 12 > (uint64_t)st.st_size) return -1;
   s->n_cube = n[0];
   s->cubes = calloc(n[0] ? n[0] : 1, sizeof(uint32_t));
   s->cube_warm = calloc(n[0] ? n[0] : 1, 1);
@@ -986,6 +986,25 @@ static int road_texture(const char *name) {
   return 0;
 }
 
+/* every place the tables name is inside the file: a downloaded pack may be damaged */
+static int in_file(uint64_t size, uint64_t off, uint64_t n) { return off <= size && n <= size - off; }
+static int tables_ok(wpk_scene *s, const wpk_header *h, uint64_t size) {
+  wpk_tex *t = s->tex_tbl;
+  for (uint32_t i = 0; i < h->n_tex; ++i) {
+    t[i].name[sizeof t[i].name - 1] = 0;
+    if (!in_file(size, t[i].off, t[i].size)) return 0;
+  }
+  for (uint32_t i = 0; i < h->n_chunk; ++i)
+    if ((uint64_t)s->chunks[i].first + s->chunks[i].n > h->n_batch) return 0;
+  for (uint32_t i = 0; i < h->n_batch; ++i) {
+    const wpk_batch_rec *r = (const wpk_batch_rec *)((const char *)s->batch_tbl + (size_t)i * s->rec_size);
+    if ((r->tex != 0xFFFF && r->tex >= h->n_tex) || r->vtx_count > POOL_VERTS || !in_file(size, r->vtx_off, (uint64_t)r->vtx_count * s->stride) ||
+        !in_file(size, r->idx_off, (uint64_t)r->idx_count * 2))
+      return 0;
+  }
+  return 1;
+}
+
 int wpk_open(wpk_scene *s, const char *path) {
   memset(s, 0, sizeof *s);
   s->fd = -1;
@@ -999,6 +1018,14 @@ int wpk_open(wpk_scene *s, const char *path) {
     v2 = v3 || memcmp(h.magic, "WPK2", 4) == 0;
   }
   if (!v2 && (pk_read(s, &h, sizeof h, 0) != 0 || memcmp(h.magic, "WPK1", 4) != 0)) {
+    file_close(s);
+    return -1;
+  }
+  struct stat fst;
+  const uint64_t size = s->z ? s->z->size : fstat(s->fd, &fst) == 0 ? (uint64_t)fst.st_size : 0;
+  if (!in_file(size, h.tex_off, (uint64_t)h.n_tex * sizeof(wpk_tex)) || !in_file(size, h.chunk_off, (uint64_t)h.n_chunk * (v2 ? 36 : 32)) ||
+      !in_file(size, h.batch_off, (uint64_t)h.n_batch * (v3 ? 28 : 20))) {
+    fprintf(stderr, "%s: damaged\n", path);
     file_close(s);
     return -1;
   }
@@ -1039,6 +1066,11 @@ int wpk_open(wpk_scene *s, const char *path) {
     s->has_flare |= s->chunks[i].group == WPK_FLARE;
   }
   free(chunk_tbl);
+  if (!tables_ok(s, &h, size)) {
+    fprintf(stderr, "%s: damaged\n", path);
+    wpk_free(s);
+    return -1;
+  }
   for (uint32_t i = 0; i < h.n_batch; ++i) s->batches[i].gloss = s->batches[i].cube = 0xFFFF;
   if (!v3 && gloss_open(s) != 0) {
     wpk_free(s);

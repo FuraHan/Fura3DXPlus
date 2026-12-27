@@ -5,6 +5,18 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.5.2 (2026-12-26)
+
+### DLC packs
+- **A damaged pack is refused as a whole.** Every file in a `.F3DLC` is checked before anything is installed. If one is damaged, nothing is installed, the version you already have stays, and the archive is kept. It used to be listed as installed with that file missing, and the archive was deleted.
+- **Damaged maps and models can no longer crash the game.** The collision (`.wcl`) and model (`.wpk`) files are checked when they are loaded.
+- **Uninstalling removes only the pack.** If its folder holds a link to another folder, only the link goes.
+
+### Removed
+- **The DLC Kit** (`f3dlc` and its window). Packs are made with the Python tools and the Blender exporters ([maps](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md), [courses](docs/features/CUSTOM_COURSES.md), [music](docs/features/CUSTOM_BGM.md)). Packs made with the Kit still work.
+
+---
+
 ## v1.5.1 (2026-12-26)
 
 ### Menus
@@ -149,7 +161,7 @@ Everything in [`CHANGELOG.md`](CHANGELOG.md) under 1.3.2, in Full and Lite. Vers
 ## v1.3.5 (2026-12-20)
 
 ### Fura DLC Kit, custom map minimap, sky and fog
-- **DLC Kit:** `f3dlc` CLI and GUI to create, validate, pack and edit `.F3DLC` packs, mesh import without Python, BGM track lists, Blender course exporter ([`docs/features/DLC_KIT.md`](docs/features/DLC_KIT.md)).
+- **DLC Kit:** `f3dlc` CLI and GUI to create, validate, pack and edit `.F3DLC` packs, mesh import without Python, BGM track lists, Blender course exporter (`docs/features/DLC_KIT.md`).
 - **Minimap:** custom maps and tracks draw their `minimap.png` in the arcade's minimap window, with the car and the track gates.
 - **Sky and fog:** packs can carry their own day / night skies and a `fog` setting.
 - **Fixed:** the top speed could read `999` after a reset or RESTART on a custom map.
@@ -219,7 +231,7 @@ Everything in [`CHANGELOG.md`](CHANGELOG.md) under 1.3.2, in Full and Lite. Vers
 - **Free Cam in NPC Versus** (Versus Battle disc, 1P with NPC rivals), with AUTO (`PILOT` / `CPU`) driving your car against the NPC rivals.
 
 ### Planned
-- **Fura DLC Kit** (`v1.3.4`): Rust creator tools for `.F3DLC` packs. Design and the "tools, not a full editor" decision: [`docs/features/DLC_KIT.md`](docs/features/DLC_KIT.md).
+- **Fura DLC Kit** (`v1.3.4`): Rust creator tools for `.F3DLC` packs. Design and the "tools, not a full editor" decision: `docs/features/DLC_KIT.md`.
 
 ### Build Speedups
 - **Switch:** `build.py switch` runs `make -j<cpus>` (header-touch rebuild 28 s → 14 s).

@@ -55,6 +55,31 @@ static void unmap_file(void *p, size_t size) {
 #endif
 }
 
+static int fits(size_t size, uint32_t off, uint64_t n, uint32_t rec) { return off % 4 == 0 && off <= size && n <= (size - off) / rec; }
+
+/* the whole file checked once, so that no query can leave it: a downloaded map may be damaged */
+static int wcl_ok(const void *p, size_t size) {
+  const wcl_header *h = (const wcl_header *)p;
+  if (!(h->cell >= 1.0f && h->cell < 1e7f && fabsf(h->x0) < 1e7f && fabsf(h->z0) < 1e7f) || !h->gw || !h->gh || h->gw > 1u << 20 || h->gh > 1u << 20) return 0;
+  const uint64_t n_cell = (uint64_t)h->gw * h->gh;
+  if (!fits(size, h->cell_off, n_cell, 8) || !fits(size, h->tri_off, h->n_tri, sizeof(col_tri)) || h->list_off % 4 || h->list_off > size) return 0;
+  const uint32_t *cells = (const uint32_t *)((const char *)p + h->cell_off), *list = (const uint32_t *)((const char *)p + h->list_off);
+  const uint64_t room = (size - h->list_off) / 4;
+  uint64_t end = 0;
+  for (uint64_t i = 0; i < n_cell; ++i) {
+    const uint64_t e = (uint64_t)cells[2 * i] + cells[2 * i + 1];
+    if (e > room) return 0;
+    if (cells[2 * i + 1] && e > end) end = e;
+  }
+  for (uint64_t i = 0; i < end; ++i)
+    if (list[i] >= h->n_tri) return 0;
+  const col_tri *t = (const col_tri *)((const char *)p + h->tri_off);
+  for (uint32_t i = 0; i < h->n_tri; ++i)
+    for (int k = 0; k < 9; ++k)
+      if (!(fabsf(t[i].v[k]) < 1e8f)) return 0; /* (NaN too) */
+  return 1;
+}
+
 int col_load(col_world *w, const char *path) {
   memset(w, 0, sizeof *w);
   size_t size;
@@ -66,8 +91,8 @@ int col_load(col_world *w, const char *path) {
     if (memcmp(h->magic, "WCL1", 4) == 0) ver = 1;
     else if (memcmp(h->magic, "WCL2", 4) == 0) ver = 2;
   }
-  if (!ver || h->cell <= 0.0f || h->gw == 0 || h->gh == 0 ||
-      h->cell_off >= size || h->tri_off >= size || h->list_off >= size) {
+  if (!ver || !wcl_ok(p, size)) {
+    fprintf(stderr, "%s: not a collision file, or damaged\n", path);
     unmap_file(p, size);
     return -1;
   }

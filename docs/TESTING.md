@@ -116,6 +116,7 @@ Desktop programs that exercise the physics and the story's start without a windo
 `story_start_test.c`, `story_rival_race.c`, `rival_test.c`, `ten_test.c`, `vs_test.c`, and `hudshot.c` / `menushot.c` (screenshots through a stub GL).
 They are built by hand against `src/` (see the head of each file) and need the generated sources.
 `ai_path_test.c` (the CPU drivers' path search on made-up roads) needs neither game data nor generated sources.
+`dlc_test.c` and `wpk_test.c` check that damaged packs, collision files and models are refused or harmless.
 
 ## Manual checklist (step and expected output)
 
@@ -206,20 +207,6 @@ Screen ids for `MT3DX_*` hooks differ from vanilla: `MENU_TENCLR`, `MENU_GHOST`,
 | U9 | PC, 3 instances | LAN race, SIGKILL one client before the Tonbori junction | The others keep racing; no `0.00 km` (CROSSPLATFORM_NET §9.3) |
 | U10 | Android | ONLINE SERVICES on; SAVE DATA export and import | The server answers; the file picker saves and loads the save |
 | U11 | All | Ghost Versus Battle offline: challenge a starter ghost and finish | The result screens show; coins and the card are kept after restart |
-
-### DLC Kit (`v1.3.5`, PC only; `cargo build --release -p dlc_kit`)
-
-| # | Platform | Step | Expected |
-|---|---|---|---|
-| K1 | Linux, Windows | `f3dlc validate` on each installed pack | `OK` for every one |
-| K2 | Linux, Windows | Open a track in `Fura3DXPlus-DLC-Kit`; drag a gate, then drag its arrow tip | The gate moves along the road and turns; the list below stays green; a gate dragged off the road shows an error naming it |
-| K3 | Linux, Windows | Save, then **Test in game** and press START | The game opens on that map or course with the change; the real `dlc/` folder is unchanged |
-| K4 | Linux, Windows | **New** > `map`, then **Pack…** before adding any files | Errors for the missing `map.wpk` / `map.wcl`; nothing is written |
-| K5 | Linux, Windows | **New** > `track`, **Import mesh…** (a `.glb` / `.obj` road), drag the gates from the edge onto the road, **Test in game** | The road, its textures and collision appear; the errors clear once the gates are on the road |
-| K6 | PC with Blender | Export a scene with a moved and rotated road object and two `GATE_` Empties | The road and gates line up in the kit's top-down view |
-| K7 | Windows | Double-click `setup.bat` after `cargo build --release` | The Setup GUI still opens (its build output moved to `target/` at the root) |
-| K8 | Linux, Windows | **New** > `bgm`, **Add music…** two files, reorder them, **Pack…**, install the pack, pick it in Meter & BGM > BGM sound source | Both tracks are listed in that order and play |
-| K9 | Linux, Windows | **Import mesh…** a big textured map you made (`.glb` with JPEG textures) | It finishes (the window waits); textures and collision are right in the game |
 
 ### Custom map minimap, sky and fog (`v1.3.5`, Full)
 
@@ -352,6 +339,17 @@ LOCAL MULTI, `PLAYERS: 4P`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`, 10 km.
 | SP6 | All | Watch to the end | It goes on until the last car is in, then asks for RESTART, NEW RACE or EXIT |
 | SP7 | All | NPC Versus with 3 rivals: pause, FREE CAM, scene running, change the car, EXIT, CONTINUE | The rivals can be followed; afterwards you drive your own car with your own camera and sound |
 | SP8 | All | Time attack: pause, FREE CAM | As before: no `CAR` pill, D-pad left / right rolls |
+
+### Damaged DLC packs (`v1.5.2`, Full)
+
+Seen on Linux by script: DP1 (when the game starts) and DP2 (with ten packs). Nothing ran on a phone or a Switch.
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| DP1 | All | Change some bytes in the middle of a copy of a `.F3DLC`, put it in `dlc/`, `OPTIONS > DLC MANAGER > RESCAN` | It is not in the list, the archive stays, and `log.txt` says `was not installed` and why. An older version of the pack still works |
+| DP2 | All | Start with the packs you have; drive a map and a course, choose a music pack | As in `v1.5.1` |
+| DP3 | **HW** Switch, Android | Install a large map from its `.F3DLC` | It installs and opens; needs free space for a second copy while it unpacks |
+| DP4 | PC | `IMPORT .F3DLC FILE` with a damaged pack, then with a good one | The first is refused, the second is installed |
 
 ### Super3DX+ 1.3.3 (`v1.5.1`)
 

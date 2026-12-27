@@ -1,0 +1,167 @@
+/* dlc_test.c: what a damaged download may not do (src/dlc.c, src/collide.c; the models: wpk_test.c).
+ * cc -g -O1 -fsanitize=address,undefined -Isrc test/dlc_test.c src/dlc.c src/collide.c -lz -lm -o /tmp/dlc_test
+ * /tmp/dlc_test <an empty folder> [<a .wcl> <its number of damaged copies>] */
+#include <assert.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <zlib.h>
+
+#include "collide.h"
+#include "dlc.h"
+
+int car_area_city(int area) { return area; } /* (car.c's) */
+
+static char ROOT[600];
+static const char *at(const char *rel) {
+  static char b[4][1200];
+  static int k;
+  k = (k + 1) & 3;
+  snprintf(b[k], sizeof b[k], "%s/%s", ROOT, rel);
+  return b[k];
+}
+static void put(const char *rel, const char *text) {
+  char p[1200];
+  snprintf(p, sizeof p, "%s", at(rel));
+  for (char *s = p + strlen(ROOT) + 1; (s = strchr(s, '/')) != NULL; ++s) *s = 0, mkdir(p, 0755), *s = '/';
+  FILE *f = fopen(p, "wb");
+  assert(f);
+  fputs(text, f);
+  fclose(f);
+}
+static int there(const char *rel) { return access(at(rel), F_OK) == 0; }
+static int has(const char *rel, const char *text) {
+  char b[256] = { 0 };
+  FILE *f = fopen(at(rel), "rb");
+  if (!f) return 0;
+  b[fread(b, 1, sizeof b - 1, f)] = 0;
+  fclose(f);
+  return !strcmp(b, text);
+}
+
+/* a ZIP of n files; method 8 packed, 0 stored. `hurt`: one bit of the last file's bytes turned */
+static void w16(FILE *f, unsigned v) { fputc((int)(v & 255), f), fputc((int)(v >> 8 & 255), f); }
+static void w32(FILE *f, unsigned long v) { w16(f, (unsigned)(v & 65535)), w16(f, (unsigned)(v >> 16 & 65535)); }
+static void zip(const char *rel, const char *const (*file)[2], int n, int method, int hurt) {
+  FILE *f = fopen(at(rel), "wb");
+  unsigned long off[8], crc[8], cs[8], us[8];
+  for (int i = 0; i < n; ++i) {
+    static unsigned char out[200000];
+    us[i] = strlen(file[i][1]), crc[i] = crc32(0, (const Bytef *)file[i][1], (uInt)us[i]), off[i] = (unsigned long)ftell(f);
+    if (method == 8) {
+      z_stream z;
+      memset(&z, 0, sizeof z);
+      assert(deflateInit2(&z, 9, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) == Z_OK);
+      z.next_in = (Bytef *)(uintptr_t)file[i][1], z.avail_in = (uInt)us[i], z.next_out = out, z.avail_out = sizeof out;
+      assert(deflate(&z, Z_FINISH) == Z_STREAM_END);
+      cs[i] = z.total_out;
+      deflateEnd(&z);
+    } else memcpy(out, file[i][1], cs[i] = us[i]);
+    if (hurt && i == n - 1) out[cs[i] / 2] ^= 4;
+    w32(f, 0x04034b50), w16(f, 20), w16(f, 0), w16(f, (unsigned)method), w32(f, 0), w32(f, crc[i]), w32(f, cs[i]), w32(f, us[i]), w16(f, (unsigned)strlen(file[i][0])), w16(f, 0);
+    fputs(file[i][0], f), fwrite(out, 1, cs[i], f);
+  }
+  const unsigned long cd = (unsigned long)ftell(f);
+  for (int i = 0; i < n; ++i) {
+    w32(f, 0x02014b50), w16(f, 20), w16(f, 20), w16(f, 0), w16(f, (unsigned)method), w32(f, 0), w32(f, crc[i]), w32(f, cs[i]), w32(f, us[i]), w16(f, (unsigned)strlen(file[i][0]));
+    w16(f, 0), w16(f, 0), w16(f, 0), w16(f, 0), w32(f, 0), w32(f, off[i]);
+    fputs(file[i][0], f);
+  }
+  const unsigned long end = (unsigned long)ftell(f);
+  w32(f, 0x06054b50), w16(f, 0), w16(f, 0), w16(f, (unsigned)n), w16(f, (unsigned)n), w32(f, end - cd), w32(f, cd), w16(f, 0);
+  fclose(f);
+}
+
+static void test_zip(void) {
+  static char big[100001];
+  for (int i = 0; i < 100000; ++i) big[i] = (char)('a' + (i * 7919 >> 5) % 26);
+  const char *const ok[3][2] = { { "manifest.json", "{\"id\":\"pack\"}" }, { "data/", "" }, { "data\\x.wav", big } };
+  const char *const v2[2][2] = { { "top/manifest.json", "{\"id\":\"pack\",\"version\":\"2\"}" }, { "top/new.txt", "new" } };
+  const char *const evil[2][2] = { { "manifest.json", "{\"id\":\"evil\"}" }, { "../../evil.txt", "x" } };
+  const char *const none[1][2] = { { "readme.txt", "x" } };
+  for (int method = 0; method <= 8; method += 8) {
+    zip("dlc/a.F3DLC", ok, 3, method, 0);
+    dlc_scan();
+    assert(there("dlc/pack/data/x.wav") && !there("dlc/a.F3DLC"));
+    zip("dlc/b.F3DLC", v2, 2, method, 1); /* damaged: the archive and the old version stay */
+    dlc_scan();
+    assert(there("dlc/b.F3DLC") && there("dlc/pack/data/x.wav") && !there("dlc/pack/new.txt") && !there("dlc/top") && !there("dlc/.unpacking"));
+    zip("dlc/b.F3DLC", v2, 2, method, 0); /* whole: it takes the old one's place, whatever its folder's name */
+    dlc_scan();
+    assert(!there("dlc/b.F3DLC") && has("dlc/pack/new.txt", "new") && !there("dlc/pack/data/x.wav") && !there("dlc/.replaced"));
+    zip("e.zip", evil, 2, method, 0);
+    assert(dlc_import_file(at("e.zip")) != 0 && !there("evil.txt") && !there("dlc/e") && there("e.zip"));
+    zip("n.zip", none, 1, method, 0);
+    assert(dlc_import_file(at("n.zip")) != 0);
+    put("t.zip", "not a zip at all, but long enough to look for its end");
+    assert(dlc_import_file(at("t.zip")) != 0);
+  }
+  /* cut short anywhere, or with a byte changed anywhere: no crash, and never half a pack */
+  zip("c.zip", ok, 3, 8, 0);
+  static unsigned char z[300000];
+  FILE *f = fopen(at("c.zip"), "rb");
+  const size_t n = fread(z, 1, sizeof z, f);
+  fclose(f);
+  for (int k = 0; k < 300; ++k) {
+    const size_t p = k < 150 ? n - 1 - (size_t)k : (size_t)rand() % n;
+    const unsigned char was = z[p];
+    if (k >= 150) z[p] = (unsigned char)rand();
+    f = fopen(at("c.zip"), "wb"), fwrite(z, 1, k < 150 ? p : n, f), fclose(f);
+    z[p] = was;
+    const int r = dlc_import_file(at("c.zip"));
+    assert(!there("dlc/.unpacking") && (r != 0 || there("dlc/pack/data/x.wav") || there("dlc/c")));
+  }
+}
+
+/* copies of a real collision file with bytes changed: refused, or safe to drive on */
+static void test_wcl(const char *path, int copies) {
+  FILE *f = fopen(path, "rb");
+  assert(f && fseek(f, 0, SEEK_END) == 0);
+  const size_t n = (size_t)ftell(f);
+  unsigned char *b = malloc(n), *c = malloc(n);
+  rewind(f);
+  assert(b && c && fread(b, 1, n, f) == n);
+  fclose(f);
+  col_world w;
+  assert(col_load(&w, path) == 0);
+  col_free(&w);
+  int kept = 0;
+  for (int k = 0; k < copies; ++k) {
+    memcpy(c, b, n);
+    for (int j = 0; j < 1 + k % 8; ++j) c[k % 3 ? (size_t)rand() % n : (size_t)rand() % 40] = (unsigned char)rand();
+    f = fopen(at("t.wcl"), "wb"), fwrite(c, 1, k % 7 ? n : (size_t)rand() % n, f), fclose(f);
+    if (col_load(&w, at("t.wcl")) != 0) continue;
+    kept++;
+    for (int q = 0; q < 400; ++q) {
+      float y, nn[3];
+      int s;
+      col_ground_ex(&w, w.x0 + w.cell * (float)w.gw * (float)(rand() % 1000) / 1000.0f, w.z0 + w.cell * (float)w.gh * (float)(rand() % 1000) / 1000.0f, 1e6f, -1e6f, &y, nn, &s);
+    }
+    col_free(&w);
+  }
+  printf("wcl: %d damaged copies, %d refused\n", copies, copies - kept);
+  free(b), free(c);
+}
+
+int main(int argc, char **argv) {
+  assert(argc > 1);
+  snprintf(ROOT, sizeof ROOT, "%s", argv[1]);
+  mkdir(at("save"), 0755), mkdir(at("dlc"), 0755);
+  if (!freopen(at("log.txt"), "w", stderr)) return 1; /* (a failed assert is its last line) */
+  dlc_init(at("dlc"), at("save"));
+  test_zip();
+  /* a pack with a link in it: the link goes, not what it points to */
+  put("own/mine.txt", "mine"), put("dlc/linked/manifest.json", "{\"id\":\"linked\"}");
+  assert(symlink(at("own"), at("dlc/linked/there")) == 0);
+  dlc_scan();
+  for (int i = 0; i < dlc_count(); ++i)
+    if (!strcmp(dlc_get(i)->id, "linked")) assert(dlc_uninstall(i) == 0);
+  assert(!there("dlc/linked") && has("own/mine.txt", "mine"));
+  if (argc > 3) test_wcl(argv[2], atoi(argv[3]));
+  puts("dlc_test: all passed");
+  return 0;
+}

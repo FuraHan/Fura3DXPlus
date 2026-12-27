@@ -16,7 +16,7 @@ The loader (`src/dlc.h`, `src/dlc.c`) reads music, map and course packs. Players
 A pack comes in one of two forms:
 
 1. **A folder:** `<dlc_root>/<pack_id>/manifest.json`. The game finds it when it starts and on `RESCAN`.
-2. **A `.F3DLC` file (a ZIP):** drop it in the DLC folder. The next scan unpacks it into `<dlc_root>/<pack_id>/` with `zlib` (`extract_fura_zip()`). Upper and lower case both work (`.F3DLC`, `.f3dlc`).
+2. **A `.F3DLC` file (a ZIP):** drop it in the DLC folder. The next scan unpacks it into `<dlc_root>/<pack_id>/` with `zlib` (`install_zip()`). Upper and lower case both work (`.F3DLC`, `.f3dlc`). Every file is checked first. If one is damaged, nothing is installed, the installed version stays, and the archive is kept (`log.txt` says why).
 
 ## 2. The DLC Manager (`OPTIONS > DLC MANAGER`, `MENU_DLC`)
 

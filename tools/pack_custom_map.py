@@ -191,7 +191,7 @@ def write_wpk2(out_path: str, meshes: list, textures: dict, chunk_m: float = 200
         nw = min(512, 1 << max(2, int(round(math.log2(max(4, w))))))
         nh = min(512, 1 << max(2, int(round(math.log2(max(4, h))))))
         if (nw, nh) != (w, h):
-            # width, then height: Pillow picks the order itself by shape and version, and the DLC Kit must match
+            # width, then height: Pillow picks the order itself by shape and version, and packs must come out the same everywhere
             im = im.convert("RGBa").resize((nw, im.height), Image.Resampling.LANCZOS)
             im = im.resize((nw, nh), Image.Resampling.LANCZOS).convert("RGBA")
         raw = im.tobytes()

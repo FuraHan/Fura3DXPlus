@@ -1,5 +1,5 @@
 [workspace]
-members = ["tools/setup_gui", "tools/dlc_kit"]
+members = ["tools/setup_gui"]
 resolver = "2"
 
 [profile.release]
