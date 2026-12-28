@@ -1,7 +1,7 @@
 # Fura3DXPlus
 
 ![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Switch%201%20%7C%20Android-2F80ED?style=flat-square)
-![Release](https://img.shields.io/badge/Release-v1.6.1-brightgreen?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v1.6.2-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
 An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, macOS, Nintendo Switch 1 and Android. It is FuraHan's fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus) (in step with `v1.3.3`), which builds on [Re3DX+](NOTICE.md), and it adds split-screen, CPU drivers, open roads, custom maps and more.

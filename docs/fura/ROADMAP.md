@@ -1,6 +1,6 @@
 # Fura3DXPlus roadmap
 
-**Current release:** `v1.6.1`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
+**Current release:** `v1.6.2`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
 
 ## What comes next
 
@@ -60,6 +60,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 - [ ] `v1.5.1`: UX1-UX23 and UP1-UP12 in [`TESTING.md`](../TESTING.md), on Switch and Android first.
 - [ ] `v1.6.0`: MO1-MO33 in [`TESTING.md`](../TESTING.md), on Switch first: the mods have never run there.
 - [ ] `v1.6.1`: UX24-UX26 in [`TESTING.md`](../TESTING.md), also on Switch and Android.
+- [ ] `v1.6.2`: FC1-FC27 in [`TESTING.md`](../TESTING.md), on Switch handheld and a phone first.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
 
 ## Released
@@ -89,6 +90,8 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | `v1.5.2` | A damaged `.F3DLC` pack is refused as a whole; damaged maps and models no longer crash the game. The DLC Kit is removed | [`DLC_SYSTEM.md`](../features/DLC_SYSTEM.md) |
 | `v1.6.0` | Mods: liveries, name plates and music packs, made in the game and shared as `.f3mod`. The DLC Manager is in EXTRAS, and DLC music is gone | [`MODS.md`](../features/MODS.md) |
 | `v1.6.1` | One button look in every menu, and DLC cards that slide | |
+| `v1.6.2` | A new Free Cam: 14 cameras in groups, a drone with weight, a chase car driven by an ACE, collision with the map | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §5 |
+| | SHOWCASE, film shots of a standing car | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §3 |
 
 ## Decisions
 

@@ -5,6 +5,23 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.6.2 (2026-12-28)
+
+### Free Cam, replay and spectator mode
+- **A new screen:** the cameras are in four groups at the top, the scene's buttons on the left, zoom at the bottom, and the shutter where a phone has it. The keys are on the buttons.
+- **Fourteen cameras in place of five.** New: a **drone** with real weight, an **FPV** racing drone, cameras **mounted** on the car, a **chase car**, a **helicopter**, a **tripod**, a camera **path** you lay out yourself, a **director** that changes the camera for you, and **showcase**. The old `DRONE` is now `FREE`, with arrows on a touch screen.
+- **The chase car has an ACE at the wheel.** Nobody sees it, it touches nothing, and it keeps pace beside, ahead of or behind your car.
+- **Cameras no longer go through things.** The flying ones slide along the road, walls and cars; the others come closer when something is in the way. `COLLISION` in the settings switches it off or on for each camera; it starts off for the helicopter only.
+- **Trackside** stays 6 to 8 seconds at a place, however fast you go. It used to change places every second or two.
+- **Settings:** a drone pilot's sticks, inverted sticks for the drones, and a hand's sway over any camera. All are remembered.
+- **Changed buttons:** on a pad `X` opens the list of cameras, `LB` + `RB` opens the settings (it was auto drive) and `ZL` + `ZR` is the camera's own button (it was the CPU's level). In a replay the D-pad up and down is the speed.
+- Not run on a Switch or a phone yet. [Cameras](docs/features/CAMERA_MODES.md)
+
+### The camera of a standing car
+- **SHOWCASE:** stop for 6 seconds (or press `B` / `SELECT`) and slow film shots show off your car, with soft fades, black bars and its name. It used to turn round the car, very close. `OPTIONS > GAMEPLAY > SHOWCASE CAR NAME` hides the name.
+
+---
+
 ## v1.6.1 (2026-12-28)
 
 ### Menus
