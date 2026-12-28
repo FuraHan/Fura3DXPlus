@@ -24,6 +24,8 @@ float replay_length(void);
 /* The scene at t seconds (0 .. replay_length) put into c: the poses blended between the two frames round t, the lamps, the traffic and the rivals; the camera as it was driven.
  * What the HUD and the sound read is not touched. */
 void replay_unpack(float t, car_state *c);
+/* Where the player's car was at t (as units, and the way it pointed); held at the recording's two ends. 0: nothing recorded */
+int replay_place(float t, float p[3], float *yaw);
 #endif
 
 #endif

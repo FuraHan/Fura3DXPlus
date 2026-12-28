@@ -92,13 +92,14 @@ and the CAR VIEWER read the stick itself.
 
 ## 4. Free Cam
 
-Keyboard (`fc_key_of` in `platform/sdl2/main_sdl.c`): W A S D fly, E / Q up / down, arrows look, Shift fast, Z / C roll, `+` / `-` zoom,
-F mode, Space scene (freeze / run), G AUTO, H hide the pills, Backspace reset, **Tab** exit, `[` `]` scrub the replay, in a race of several cars the previous / next car (spectator, NPC Versus), Home start,
-P photo, R record. While the Free Cam is up, these also reach the bindings (Space and Backspace are menu keys, Tab / C the camera).
+Keyboard (`fc_key_of` in `platform/sdl2/main_sdl.c`): W A S D fly, E / Q up / down, arrows look, Shift fast, Z / C tilt, `+` / `-` zoom,
+F next camera, Shift + F next group, O SETTINGS (then the arrows and Enter), K the camera's own button, Space scene (freeze / run), G AUTO DRIVE (in a replay its speed), H hide the UI, Backspace reset, **Tab** exit,
+`[` `]` scrub the replay, in a race of several cars the previous / next car (spectator, NPC Versus), Home start, P photo, R record.
+While the Free Cam is up, these also reach the bindings (Space and Backspace are menu keys, Tab / C the camera).
 
-Pad (`freecam_button`): L / R zoom (both: AUTO), ZL / ZR down / up (held; both: CPU level, in a replay FROM START), d-pad left / right roll (held; in a race of several cars
-the previous / next car, with L stick held roll), d-pad up / down speed, A scene, X mode,
-Y hide, B exit, `+` photo, `-` record, L stick fast (held), R stick reset. A spectator has no AUTO and no CPU level.
+Pad (`freecam_button`): L / R zoom (both: SETTINGS), ZL / ZR down / up (held; both: the camera's own button), d-pad left / right tilt (held; in a replay scrub; in a race of several cars
+the previous / next car, with L stick held tilt), d-pad up / down speed (in a replay its speed), A scene, X the cameras' row,
+Y hide, B exit, `+` photo, `-` record, L stick fast (held), R stick reset. With the row or SETTINGS open the d-pad, A and B belong to it.
 
 ## 5. Touch and mouse
 

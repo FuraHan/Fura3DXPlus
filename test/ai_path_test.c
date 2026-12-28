@@ -38,50 +38,63 @@ static void look(const world *w, float odo, float sx, car_road_info *r) {
 typedef struct { float odo, sx, v, min_v; int wall, hit, brake; float gap; ai_slot a; } result; /* wall, hit, brake: frames; gap: to the nearest car ahead at the end */
 
 static result drive(world w, int diff, float sx, float v, float secs) {
-  static ai_slot a;
-  static car_state c;
+  static ai_ghost g;
   result r = { 0 };
-  float odo = 0.0f, lat = 0.0f, nose = 0.0f, rate = 0.0f, force = 0.0f, asked[3] = { 0 };
-  memset(&c, 0, sizeof c);
-  ai_reset(&a, 0, diff, 7u + (unsigned)diff);
-  if (w.wild > 0.0f) a.wild = w.wild;
-  c.race.play_state = 2, c.race.jct_state = w.jct, c.race.remain = 9000.0f;
-  a.last_sx = sx * M;
+  ai_ghost_put(&g, diff, 0.0f, sx, v, 0.0f);
+  if (w.wild > 0.0f) g.ai.wild = w.wild;
+  g.jct = w.jct;
   r.min_v = v;
   for (int f = 0; f < (int)(secs * 60.0f); ++f) {
     car_road_info road;
     car_ai_obs obs[4];
     car_input in;
-    look(&w, odo, sx, &road);
-    road.nose = nose, road.nose_rate = rate;
+    look(&w, g.odo, g.sx, &road);
     for (int i = 0; i < w.n; ++i) obs[i] = (car_ai_obs){ w.car[i].odo * M, w.car[i].sx * M, w.car[i].v, w.car[i].half * M, w.car[i].len * M, w.car[i].rival, w.car[i].rival ? 1 : -1 };
-    const float slip = nose + lat / fmaxf(v, 10.0f);
-    c.speed = v * cosf(slip), c.phys.lat = v * sinf(slip); /* (the arcade's speed is along the nose) */
-    ai_step(&a, &c, &road, obs, w.n, &in);
-    /* the car: the nose TURN_S after the wheel, the slide's force 3 frames and LAG_S after that */
-    const float k = k_at(&w, odo), most = fminf(TURN, TURN_V / fmaxf(v, 10.0f));
-    rate += (-in.steer * most - rate) / (60.0f * TURN_S);
-    nose += (rate - v * k) / 60.0f;
-    force += (asked[f % 3] - force) / 7.0f;
-    asked[f % 3] = force_of(nose + (lat + 2.0f * rate * clampf(0.1f * (40.0f - v), 0.0f, 1.0f)) / fmaxf(v, 10.0f));
-    lat += (v * v * k - force) / 60.0f;
-    v = fmaxf(0.0f, v + (in.brake > 0.0f ? -0.25f * in.brake : in.throttle > 0.0f ? 0.07f * in.throttle : -0.05f));
-    sx += lat / 60.0f, odo += v / 60.0f;
+    ai_ghost_step(&g, &road, k_at(&w, g.odo), obs, w.n, 0.07f, 1e9f, &in);
     r.brake += in.brake > 0.0f;
-    r.min_v = fminf(r.min_v, v), r.gap = 1e9f;
-    r.wall += sx < w.lo + 0.9f || sx > hi_at(&w, odo) - 0.9f || (odo > w.isl_from - 2.3f && odo < w.isl_to && fabsf(sx) < w.isl_half + 0.9f);
+    r.min_v = fminf(r.min_v, g.v), r.gap = 1e9f;
+    r.wall += g.sx < w.lo + 0.9f || g.sx > hi_at(&w, g.odo) - 0.9f || (g.odo > w.isl_from - 2.3f && g.odo < w.isl_to && fabsf(g.sx) < w.isl_half + 0.9f);
     for (int i = 0; i < w.n; ++i) {
-      if (w.car[i].chase) w.car[i].v = v + (float)w.car[i].chase;
+      if (w.car[i].chase) w.car[i].v = g.v + (float)w.car[i].chase;
       w.car[i].odo += w.car[i].v / 60.0f;
-      const float dz = w.car[i].odo - odo, near = 0.5f * (w.car[i].len + 4.6f), dx = w.car[i].sx - sx, wide = w.car[i].half + 0.9f;
+      const float dz = w.car[i].odo - g.odo, near = 0.5f * (w.car[i].len + 4.6f), dx = w.car[i].sx - g.sx, wide = w.car[i].half + 0.9f;
       if (dz > 0.0f) r.gap = fminf(r.gap, dz - near);
       if (fabsf(dz) >= near || fabsf(dx) >= wide) continue;
       r.hit++;
-      if (near - fabsf(dz) < wide - fabsf(dx)) { if (dz > 0.0f) odo = w.car[i].odo - near, v = fminf(v, w.car[i].v); } /* (it stops there) */
-      else sx = w.car[i].sx - copysignf(wide, dx), lat = 0.0f;
+      if (near - fabsf(dz) < wide - fabsf(dx)) { if (dz > 0.0f) g.odo = w.car[i].odo - near, g.v = fminf(g.v, w.car[i].v); } /* (it stops there) */
+      else g.sx = w.car[i].sx - copysignf(wide, dx), g.lat = 0.0f;
     }
   }
-  r.odo = odo, r.sx = sx, r.v = v, r.a = a;
+  r.odo = g.odo, r.sx = g.sx, r.v = g.v, r.a = g.ai;
+  return r;
+}
+
+/* The camera car by a car that goes along at v, weaving by weave m every 6 s. Its place: fwd, left; from sw s on fwd2, left2. */
+typedef struct { float dz, left, off, most; int behind; ai_pace p; } paced; /* where it is at the end; the mean and the most it was off its place in the last half; steps in it behind the car */
+static paced pace(world w, float v, float weave, float fwd, float left, float sw, float fwd2, float left2, float secs) {
+  static ai_pace p;
+  paced r = { 0 };
+  memset(&p, 0, sizeof p);
+  float odo = 0.0f, sx = 0.0f;
+  int n = 0;
+  for (int f = 0; f < (int)(secs * 60.0f); ++f) {
+    const float t = (float)f / 60.0f;
+    car_road_info road;
+    car_ai_obs obs[4];
+    float at_sx;
+    if (t >= sw) fwd = fwd2, left = left2;
+    const float at = ai_pace_at(&p, odo, fwd, &at_sx, sx, left);
+    look(&w, at, at_sx, &road);
+    for (int i = 0; i < w.n; ++i) obs[i] = (car_ai_obs){ w.car[i].odo * M, w.car[i].sx * M, w.car[i].v, w.car[i].half * M, w.car[i].len * M, 0, -1 };
+    odo += v / 60.0f, sx = weave * sinf(t * 6.2831853f / 6.0f); /* (as in the game: the car first) */
+    ai_pace_step(&p, &road, obs, w.n, odo, sx, v, fwd, left);
+    for (int i = 0; i < w.n; ++i) w.car[i].odo += w.car[i].v / 60.0f;
+    r.dz = p.g.odo - odo, r.left = sx - p.g.sx;
+    if (t < 0.5f * secs) continue;
+    const float off = hypotf(r.dz - fwd, r.left - left);
+    r.off += off, r.most = fmaxf(r.most, off), r.behind += r.dz < -4.5f, n++;
+  }
+  r.off /= (float)n, r.p = p;
   return r;
 }
 
@@ -93,7 +106,53 @@ static void check(int ok, const char *what, int diff, result r) {
   printf("FAILED %s, %s: odo %.0f sx %.1f v %.0f min %.0f wall %d hit %d brake %d gap %.1f\n", what, ai_diff_name(diff), r.odo, r.sx, r.v, r.min_v, r.wall, r.hit, r.brake, r.gap);
 }
 
+static void check_pace(int ok, const char *what, paced r) {
+  if (!ok || getenv("SHOW")) printf("%s %s: ahead %.1f left %.1f off %.2f most %.2f behind %d walls %d hits %d starts %d over %d\n", ok ? "ok" : "FAILED", what, r.dz, r.left, r.off, r.most, r.behind, r.p.walls, r.p.hits, r.p.starts, r.p.over);
+  bad += !ok;
+}
+static void test_pace(void) {
+  const world road = { .lo = -7, .hi = 7, .isl_from = 1e9f };
+  static const float PLACE[4][2] = { { 0.8f, 3.5f }, { 6.1f, 1.2f }, { 0.8f, -3.5f }, { -5.5f, 1.1f } };
+  static const char *const NAME[4] = { "LEFT", "AHEAD", "RIGHT", "BEHIND" };
+  char what[64];
+  paced r;
+  world w;
+  for (int i = 0; i < 4; ++i)
+    for (int v = 10; v <= 90; v += 20) {
+      const float f = PLACE[i][0], l = PLACE[i][1];
+      r = pace(road, (float)v, 0.0f, f, l, 1e9f, 0, 0, 20);
+      snprintf(what, sizeof what, "%s at %d m/s", NAME[i], v), check_pace(r.most < (i == 1 ? 2.0f : 0.8f) && r.p.starts == 1 && !r.p.walls, what, r);
+      r = pace(road, (float)v, 1.0f, f, l, 1e9f, 0, 0, 20);
+      snprintf(what, sizeof what, "%s at %d m/s, weaving", NAME[i], v), check_pace(r.most < 2.6f && r.p.starts == 1 && !r.p.walls, what, r);
+      w = road, w.s_from = 60, w.s_len = 250, w.s_k = v > 60 ? 0.003f : 0.006f;
+      r = pace(w, (float)v, 0.0f, f, l, 1e9f, 0, 0, 12);
+      snprintf(what, sizeof what, "%s at %d m/s, bends", NAME[i], v), check_pace(r.most < (i == 1 ? 4.2f : 3.0f) && r.p.starts == 1 && !r.p.walls, what, r);
+      for (int j = 0; j < 4; ++j) { /* from each place to each other */
+        if (i == j) continue;
+        r = pace(road, (float)v, 0.0f, f, l, 2, PLACE[j][0], PLACE[j][1], 24);
+        snprintf(what, sizeof what, "%s to %s at %d m/s", NAME[i], NAME[j], v), check_pace(r.most < (j == 1 ? 2.0f : 1.2f) && r.p.starts == 1 && !r.p.walls, what, r);
+      }
+    }
+  for (int v = 20; v <= 80; v += 30) { /* the car swerves 2.5 m to and fro: the camera car gives way, never into it */
+    r = pace(road, (float)v, 2.5f, 0.8f, 3.5f, 1e9f, 0, 0, 24), check_pace(!r.p.over && r.p.starts == 1, "LEFT, a car that swerves", r);
+    r = pace(road, (float)v, 2.5f, 0.8f, -3.5f, 1e9f, 0, 0, 24), check_pace(!r.p.over && r.p.starts == 1, "RIGHT, a car that swerves", r);
+  }
+  w = road, w.lo = -3;
+  r = pace(w, 60, 0, 0.8f, 3.5f, 1e9f, 0, 0, 10);
+  check_pace(r.behind > 280 && !r.p.walls, "LEFT with a wall there: behind", r);
+  w = road, w.wide_from = 100, w.wide_to = 500, w.wide_hi = 2.5f;
+  r = pace(w, 60, 0, 0.8f, -3.5f, 1e9f, 0, 0, 34);
+  check_pace(!r.behind && r.most < 0.8f && !r.p.walls, "RIGHT, a wall for a while: back again", r);
+  w = road, w.n = 1, w.car[0] = (other){ 200, -3.5f, 25, 5, 1.02f };
+  r = pace(w, 60, 0, 0.8f, 3.5f, 1e9f, 0, 0, 24);
+  check_pace(!r.p.hits && !r.behind && r.most < 0.8f, "LEFT, a car in its lane", r);
+  w.car[0].sx = 0;
+  r = pace(w, 60, 0, 6.1f, 1.2f, 1e9f, 0, 0, 24);
+  check_pace(!r.p.hits && r.most < 2.0f, "AHEAD, a car in its lane", r);
+}
+
 int main(void) {
+  test_pace();
   for (int d = 0; d < AI_DIFF_COUNT; ++d) {
     result r, q;
     /* nobody spares the gas: a straight, and a bend the fast ones take flat */

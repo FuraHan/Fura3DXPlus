@@ -19,6 +19,7 @@ typedef struct {
   int lean, lean_t, lean_cd;                    /* the racer it leans on (seat + 1) */
   int guard_t, guard_cd, threat_f; /* covering one behind: frames left, wait, how long that one has been a threat */
   float guard_x;                   /* ... the place it covers (mm) */
+  float hold_x, hold_w; /* the pace car's: a place across the road to keep (mm), and how much it gives for it (0: its own choice) */
   int react_timer;     /* frames until the next look at the road ahead */
   int jct_side;        /* -1 left, +1 right, 0 undecided */
 #define AI_PATH_ROWS 14
@@ -97,6 +98,35 @@ void ai_reset(ai_slot *a, int seat, int difficulty, unsigned seed);
 /* One 60 Hz step: wheel, gas and brake for the traffic and the racers in obs (places in the road's own odo, sx). */
 void ai_step(ai_slot *a, const car_state *c, const car_road_info *road,
              const car_ai_obs *obs, int n_obs, car_input *in);
+
+/* A driver in a car that is not there: no physics slot, the way the real one goes round (measured), touching nothing. */
+typedef struct {
+  ai_slot ai;
+  float odo, sx, v;                        /* its place on the road (m, m + right), its speed (m/s) */
+  float lat, nose, rate, force, asked[3];  /* how it moves across, points, turns; the slide's force on its way */
+  int f, jct;                              /* jct: a split's vote (car_race.jct_state) */
+} ai_ghost;
+void ai_ghost_put(ai_ghost *g, int diff, float odo, float sx, float v, float k); /* k: the road's bend there */
+/* One 60 Hz step on the road at its place (nose and nose_rate are filled in here), k: its bend there; up: its engine (m/s a step), want: no faster than this */
+void ai_ghost_step(ai_ghost *g, car_road_info *road, float k, const car_ai_obs *obs, int n_obs, float up, float want, car_input *in);
+
+/* The Free Cam's camera car: an ACE that keeps its place by the car it films. */
+#define AI_PACE_LINE 24
+typedef struct {
+  ai_ghost g;
+  float k;                                 /* the bend where it is (the road's list starts with the 10 m ahead) */
+  int on;                                  /* it drives (0: put at its place at the next step) */
+  int back_t, late_t, round_t;             /* steps left behind the car as its own place is not free, how long it is late, how long it waits to go round the car */
+  int wide, wide_t;                        /* how far beside the car it goes now (WIDE in ai.c), and for how many steps it stays there */
+  float own_sx;                            /* where the car was at the last step */
+  float line[AI_PACE_LINE][2], own_odo;    /* where the car went: odo, sx (m), 5 m apart */
+  int n_line;
+  int walls, hits, starts, over;           /* counted for the tests (over: steps in the car it films) */
+} ai_pace;
+/* One step. road: at the pace car's place (own_odo + fwd when it is not on yet: ai_pace_at); obs: the traffic, the other racers as traffic too; the car filmed: its place (m), speed (m/s);
+ * fwd, left: where the camera car is to be from it (m) */
+float ai_pace_at(const ai_pace *p, float own_odo, float fwd, float *sx, float own_sx, float left);
+void ai_pace_step(ai_pace *p, car_road_info *road, const car_ai_obs *obs, int n_obs, float own_odo, float own_sx, float own_v, float fwd, float left);
 
 /* Pick a random standard car (excluding hidden/secret cars) and course-meta / difficulty-scaled
  * power/handling tune (used_mask prevents duplicate models across CPU seats).

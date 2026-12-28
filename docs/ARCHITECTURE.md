@@ -86,7 +86,7 @@ See [`docs/README.md`](README.md) for the complete documentation index:
   - [Open Free Roam & Custom `.F3DLC` Open-World Maps (`v1.3.0`)](features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md) (§1a: overriding recompiled functions through `RC_ENTRY` / `rc_fn.h`)
   - [Local Split-Screen Multiplayer (2P–4P)](features/LOCAL_MULTIPLAYER.md)
   - [Experimental Lab (`v1.2.0`)](features/EXPERIMENTAL_LAB.md)
-  - [Custom Camera Modes, Stationary Cinematic Cam & Free Cam](features/CAMERA_MODES.md)
+  - [Custom Camera Modes, SHOWCASE (the camera of a standing car) & Free Cam](features/CAMERA_MODES.md)
   - [Replay](features/REPLAY_SYSTEM.md)
   - [DLC Courses: custom routes and tracks](features/CUSTOM_COURSES.md)
   - [Cross-Platform DLC System (`.F3DLC`)](features/DLC_SYSTEM.md)

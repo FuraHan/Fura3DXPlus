@@ -1102,6 +1102,8 @@ void hud_set_tune(int hp, int grade) {
   plate_grade = grade < CAR_GRADE_DG ? CAR_GRADE_DG : grade > CAR_GRADE_HG ? CAR_GRADE_HG : grade;
 }
 
+int hud_tune_hp(void) { return plate_hp; }
+
 void hud_set_steps(int power, int handling) {
   plate_power = power > 99 ? 99 : power;
   plate_handling = handling < 0 ? 0 : handling > 99 ? 99 : handling;
@@ -4138,6 +4140,8 @@ static void ui_quad(float x, float y, float w, float h) {
   v[0] = x, v[1] = y, v[2] = x + w, v[3] = y, v[4] = x, v[5] = y + h;
   v[6] = x + w, v[7] = y, v[8] = x + w, v[9] = y + h, v[10] = x, v[11] = y + h;
 }
+
+float hud_ui_edge(void) { return EDGE; }
 
 void hud_ui_begin(float screen_w, float screen_h) {
   glUseProgram(prog);

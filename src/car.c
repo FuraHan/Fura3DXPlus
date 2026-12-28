@@ -2,6 +2,9 @@
  * sequence (the player's car, the traffic and what they hit), recompiled to C
  * (src/phys/phys_rc.c). This file sets the race up and reads back what to draw. */
 #include "car.h"
+#ifndef FURA_LITE
+#include "showcase.h"
+#endif
 #include "collide.h"
 #include "cmapphys.h"
 #include "netdiag.h"
@@ -246,6 +249,7 @@ static struct {
   float steer_held;
   int ai_on;
   uint16_t ai_yaw; /* car_read_road: where the nose pointed the last step */
+  int traffic_read; /* ... read since the last step already */
   float traffic_odo[CAR_TRAFFIC], traffic_mps[CAR_TRAFFIC]; /* car_read_traffic_road: last step's place and the speed from it */
   /* Dynamic Chase, Action, Drift & Drone Cam state (per-sim so 2P-4P split-screen is independent) */
   float chase_yaw, chase_yaw_v, chase_dist, chase_fov;
@@ -254,7 +258,9 @@ static struct {
   int drone_init;
   float hood_max_y, hood_max_z;
   int idle_frames, cine_on;
-  float cine_t, last_kmh;
+  float cine_t, last_kmh, cine_bar; /* SHOWCASE: its seconds (< 0: the race's picture still, fading), how far its bars are in */
+  int cine_wait;                    /* ... steps it stayed black for the map to be read */
+  int cine_k, cine_shot, cine_flip; /* ... the shot's number, which one it is, its side */
   int chase_init;
   struct { uint32_t hit, orig_poly, scaled_poly; float scale; } lab_hb[64];
   uint32_t lab_hb_pool;
@@ -513,9 +519,13 @@ int car_cinematic_toggle(void) { return -1; }
 void car_chase_feel(int feel) { chase_feel_mode = feel < 0 ? 0 : feel > 2 ? 2 : feel; }
 void car_chase_dist(int dist) { chase_dist_mode = dist < 0 ? 0 : dist > 3 ? 3 : dist; }
 void car_hood_bounds(float max_y, float max_z) { P.hood_max_y = max_y; P.hood_max_z = max_z; }
+static float (*cine_way)(const float a[3], const float b[3], float r);
+static int (*cine_ready)(const float p[3], float r);
+void car_showcase_way(float (*way)(const float a[3], const float b[3], float r), int (*ready)(const float p[3], float r)) { cine_way = way, cine_ready = ready; }
+static void cine_start(void) { P.cine_on = 1, P.cine_t = -SC_LEAD, P.cine_k = -1, P.cine_wait = 0; }
 int car_cinematic_toggle(void) {
   if (P.cine_on) { P.cine_on = 0; P.idle_frames = 0; return 0; }
-  if (P.last_kmh < 4.5f) { P.cine_on = 1; P.cine_t = 0.0f; return 1; }
+  if (P.last_kmh < 4.5f) { cine_start(); return 1; }
   return -1; /* moving too fast */
 }
 #endif
@@ -2191,6 +2201,11 @@ static void cam_build_lookat(float V[16], float eye_out[3], const float eye[3], 
 }
 
 #ifndef FURA_LITE
+static sc_car showcase_car(const car_state *c) {
+  const float w = fabsf(c->tyre[CAR_FL][12]), zf = c->tyre[CAR_FL][14], zr = c->tyre[CAR_RL][14];
+  return (sc_car){ w > 2.0f ? w : 7.5f, zf > 4.0f ? zf : 13.0f, zr < -4.0f ? zr : -13.0f, car_body_top() };
+}
+float car_body_top(void) { return P.hood_max_y > 8.0f ? P.hood_max_y : 13.0f; }
 void car_cam_lookat(float V[16], float eye_out[3], const float eye[3], const float at[3], const float up[3]) { cam_build_lookat(V, eye_out, eye, at, up); }
 #endif
 
@@ -2246,7 +2261,7 @@ static void read_camera(car_state *c) {
 }
 
 static void apply_custom_cameras(car_state *c, int from_arcade) {
-  /* Stationary Cinematic Cam: auto-triggers after 6s idle (kmh < 2.5) or manually via B / SELECT when stationary */
+  /* SHOWCASE (src/showcase.h), the idle camera: starts after 6s idle (kmh < 2.5) or manually via B / SELECT when stationary */
   float abs_kmh = fabsf(car_kmh(c));
   float gas_in = (from_arcade && P.m) ? MF(P.m + 0xb04u + 4) : c->phys.in_gas;
   P.last_kmh = abs_kmh;
@@ -2254,8 +2269,7 @@ static void apply_custom_cameras(car_state *c, int from_arcade) {
   if ((!from_arcade || M32(STATE) < 4) && c->race.state == CAR_RACE_RUN) {
     if (abs_kmh < 2.5f && gas_in < 0.05f) {
       if (!P.cine_on && ++P.idle_frames >= 360) {
-        P.cine_on = 1;
-        P.cine_t = 0.0f;
+        cine_start();
       }
     } else if (abs_kmh >= 4.0f || gas_in > 0.12f) {
       P.cine_on = 0;
@@ -2269,66 +2283,36 @@ static void apply_custom_cameras(car_state *c, int from_arcade) {
   P.cine_on = 0;
   P.idle_frames = 0;
 #endif
-  c->cinematic = P.cine_on;
+  c->cinematic = P.cine_on && P.cine_t >= 0.0f;
 
-  if (P.cine_on) {
-    const float *B = c->body;
-    const float pos[3] = { B[12], B[13], B[14] };
-    const float rgt[3] = { B[0], B[1], B[2] };
-    const float upv[3] = { B[4], B[5], B[6] };
-    const float fwd[3] = { B[8], B[9], B[10] };
-    float my = P.hood_max_y > 8.0f ? P.hood_max_y : 13.0f;
-    float tall_add = my > 15.0f ? (my - 13.0f) * 0.55f : 0.0f;
-    P.cine_t += 1.0f / 60.0f;
-    const float shot_len = 6.5f;
-    int shot = ((int)(P.cine_t / shot_len)) % 4;
-    float lt = fmodf(P.cine_t, shot_len);
-    float ang, dist, hgt, fov;
-    if (shot == 0) {
-      /* Low Hero Orbit */
-      ang = 0.65f + lt * 0.42f;
-      dist = 33.0f + sinf(lt * 0.7f) * 2.0f;
-      hgt = 9.8f + tall_add;
-      fov = 0.88f;
-    } else if (shot == 1) {
-      /* Front 3/4 Low Headlight Sweep */
-      ang = -0.78f + lt * 0.24f;
-      dist = 27.5f;
-      hgt = 7.6f + tall_add * 0.7f;
-      fov = 0.84f;
-    } else if (shot == 2) {
-      /* Rear 3/4 Exhaust & Wing Sweep */
-      ang = 2.38f + lt * 0.24f;
-      dist = 28.5f;
-      hgt = 8.4f + tall_add * 0.8f;
-      fov = 0.86f;
-    } else {
-      /* High Crane Orbit */
-      ang = 1.15f + lt * 0.36f;
-      dist = 38.0f;
-      hgt = 22.0f + tall_add;
-      fov = 0.96f;
+#ifndef FURA_LITE
+  P.cine_bar = fmaxf(0.0f, fminf(1.0f, P.cine_bar + (P.cine_on ? 1.0f / 50.0f : -1.0f / 20.0f)));
+  c->cine_t = P.cine_t, c->cine_bar = sc_smooth(P.cine_bar);
+  c->cine_soon = P.cine_on || P.idle_frames > 200;
+  if (P.cine_on && !(P.cine_t < 0.0f && P.cine_t + 1.0f / 60.0f >= 0.0f && cine_ready && !cine_ready(c->body + 12, 150.0f) && ++P.cine_wait < 120)) P.cine_t += 1.0f / 60.0f;
+  if (c->cinematic) {
+    const float *B = c->body, wup[3] = { 0.0f, 1.0f, 0.0f };
+    const sc_frame at_car = { { B[12], B[13], B[14] }, atan2f(B[8], B[10]), B[1], B[9] };
+    const sc_car car = showcase_car(c);
+    sc_when s = sc_at_time(P.cine_t);
+    sc_shot o;
+    float eye[3], at[3];
+    if (P.cine_k != s.k) { /* (a shot with a wall in its way is another one, for all of it) */
+      P.cine_k = s.k;
+      sc_pick(&s, &at_car, &car, cine_way);
+      P.cine_shot = s.shot, P.cine_flip = s.flip;
     }
-    float ca = cosf(ang), sa = sinf(ang);
-    float eye[3] = {
-      pos[0] + (fwd[0] * ca + rgt[0] * sa) * dist + upv[0] * hgt,
-      pos[1] + (fwd[1] * ca + rgt[1] * sa) * dist + upv[1] * hgt,
-      pos[2] + (fwd[2] * ca + rgt[2] * sa) * dist + upv[2] * hgt
-    };
-    float at[3] = {
-      pos[0] + upv[0] * (6.2f + tall_add * 0.5f),
-      pos[1] + upv[1] * (6.2f + tall_add * 0.5f),
-      pos[2] + upv[2] * (6.2f + tall_add * 0.5f)
-    };
-    const float wup[3] = { 0.0f, 1.0f, 0.0f };
+    sc_place(P.cine_shot, P.cine_flip, s.t / s.len, &car, &o);
+    sc_world(&at_car, o.eye, eye), sc_world(&at_car, o.at, at);
     cam_build_lookat(c->cam_view, c->cam_pos, eye, at, wup);
-    c->cam_fov = fov;
+    c->cam_fov = sc_lens(&o, eye, at);
     c->cam_near = 1.5f;
     lab_scale_cam(c);
     c->view = P.view;
     c->mirror = 0;
     return;
   }
+#endif
 
   /* Custom camera overrides (Hood, Dynamic Chase, Action, No Hesi 360, Drift & FPV Drone) during active driving */
   if ((P.view == CAR_VIEW_HOOD || P.view == CAR_VIEW_CHASE || P.view == CAR_VIEW_ACTION ||
@@ -3520,6 +3504,7 @@ static void lab_sync_hitboxes(void) {
 
 void car_update(car_state *c, const car_input *in) {
   if (!P.ready) return;
+  P.traffic_read = 0;
 #ifdef WMMT_EGL
   car_input test_in;
   if ((P.cmap_on || P.freeroam_unchained) && getenv("MT3DX_CMAP_STEER")) { /* test: MT3DX_CMAP_STEER=<steer>[,<from s>[,<for s>]]: a steady analog steer on a custom map, from that many s of driving, for that long */
@@ -4450,24 +4435,28 @@ static void read_islands(car_road_info *out, int i, uint32_t area, const road_pl
   }
 }
 
-static void read_road_ahead(car_road_info *out) {
+static uint32_t road_sect(float odo, road_place *at, float *lo, float *hi) { /* the course at an odometer; the area it is in */
   const uint32_t slit = P.m + 0x7b4u, info = RC_STACK_TOP - 0x140u; /* SSectInfo: the area, the section, the way to the next one */
+  call(fn_sect_info, 3, info, slit, fbits(odo));
+  const uint32_t s = M32(M32(info) + 0x24u) + 0x28u * M32(info + 4u);
+  const float t = MF(info + 8u), u = 1.0f - t;
+  at->odo = u * MF(s) + t * MF(s + 0x28u);
+  at->x = u * MF(s + 4u) + t * MF(s + 0x2cu), at->z = u * MF(s + 8u) + t * MF(s + 0x30u);
+  at->rx = u * MF(s + 0xcu) + t * MF(s + 0x34u), at->rz = u * MF(s + 0x10u) + t * MF(s + 0x38u);
+  const uint32_t near = t < 0.5f ? s : s + 0x28u; /* (a wall juts out at a section, not between two: that one's own too, or a car sees it from some places only) */
+  *lo = fmaxf(u * MF(s + 0x14u) + t * MF(s + 0x3cu), MF(near + 0x14u));
+  *hi = fminf(u * MF(s + 0x18u) + t * MF(s + 0x40u), MF(near + 0x18u));
+  return M32(info);
+}
+static void read_road_ahead(car_road_info *out, float from) { /* from: past the car (its phi is asked for from there) */
   road_place at;
-  uint16_t phi = road_phi_ahead(0.0f);
+  uint16_t phi = road_phi_ahead(from);
   for (int i = 0; i < CAR_ROAD_AHEAD; ++i) {
-    call(fn_sect_info, 3, info, slit, fbits(out->odo + (float)i * CAR_ROAD_STEP));
-    const uint32_t s = M32(M32(info) + 0x24u) + 0x28u * M32(info + 4u);
-    const float t = MF(info + 8u), u = 1.0f - t;
-    at.odo = u * MF(s) + t * MF(s + 0x28u);
-    at.x = u * MF(s + 4u) + t * MF(s + 0x2cu), at.z = u * MF(s + 8u) + t * MF(s + 0x30u);
-    at.rx = u * MF(s + 0xcu) + t * MF(s + 0x34u), at.rz = u * MF(s + 0x10u) + t * MF(s + 0x38u);
-    const uint32_t near = t < 0.5f ? s : s + 0x28u; /* (a wall juts out at a section, not between two: that one's own too, or a car sees it from some places only) */
-    out->lo[i] = fmaxf(u * MF(s + 0x14u) + t * MF(s + 0x3cu), MF(near + 0x14u));
-    out->hi[i] = fminf(u * MF(s + 0x18u) + t * MF(s + 0x40u), MF(near + 0x18u));
+    const uint32_t area = road_sect(out->odo + (float)i * CAR_ROAD_STEP, &at, &out->lo[i], &out->hi[i]);
     out->k[i] = 0.0f;
-    read_islands(out, i, M32(info), &at);
+    read_islands(out, i, area, &at);
     if (i > 0) { /* (the sections' own directions to the right are up to 4 degrees off what the car meets) */
-      const uint16_t on = road_phi_ahead((float)i * CAR_ROAD_STEP);
+      const uint16_t on = road_phi_ahead(from + (float)i * CAR_ROAD_STEP);
       out->k[i - 1] = phi_diff_rad(phi, on) / (CAR_ROAD_STEP * 0.001f);
       phi = on;
     }
@@ -4475,7 +4464,8 @@ static void read_road_ahead(car_road_info *out) {
 }
 #else /* (no names in phys_rc.c: a straight road, today's walls) */
 static uint16_t road_phi_ahead(float ahead_mm) { (void)ahead_mm; return 0; }
-static void read_road_ahead(car_road_info *out) {
+static void read_road_ahead(car_road_info *out, float from) {
+  (void)from;
   for (int i = 0; i < CAR_ROAD_AHEAD; ++i) out->lo[i] = out->sx_min, out->hi[i] = out->sx_max;
 }
 #endif
@@ -4500,7 +4490,7 @@ int car_read_road(car_road_info *out) {
     for (int i = 0; i < CAR_ROAD_AHEAD; ++i) out->lo[i] = out->sx_min, out->hi[i] = out->sx_max;
     return 0;
   }
-  read_road_ahead(out);
+  read_road_ahead(out, 0.0f);
   uint16_t p0 = road_phi_ahead(0.0f);
   const uint16_t yaw = (uint16_t)(M16(P.m + 0xa94u) + 0x8000u);
   out->nose = phi_diff_rad(p0, yaw);
@@ -4509,6 +4499,36 @@ int car_read_road(car_road_info *out) {
   out->valid = 1;
   return 1;
 }
+
+#ifndef FURA_LITE
+int car_road_from(float odo, float sx, car_road_info *out) {
+  memset(out, 0, sizeof *out);
+  if (!P.ready || !P.m || !isfinite(MF(P.m + 0x970u))) return 0;
+  out->odo = odo, out->sx = sx;
+  read_road_ahead(out, odo - MF(P.m + 0x970u));
+  out->sx_min = out->lo[0], out->sx_max = out->hi[0], out->valid = 1;
+  return 1;
+}
+int car_road_own(float *odo, float *sx) {
+  if (!P.ready || !P.m) return 0;
+  *odo = MF(P.m + 0x970u), *sx = MF(P.m + 0x96cu);
+  return isfinite(*odo) && isfinite(*sx);
+}
+#if defined(RCF_ALL) && RCF_ALL
+int car_road_place(float odo, float sx, float *x, float *z, float *yaw) {
+  road_place at;
+  float lo, hi;
+  if (!P.ready || !P.m) return 0;
+  road_sect(odo, &at, &lo, &hi);
+  sx = fmaxf(lo, fminf(hi, sx));
+  *x = (at.z + at.rz * sx) * 0.01f, *z = (at.x + at.rx * sx) * 0.01f; /* (the course's x is the world's z) */
+  *yaw = atan2f(at.rx, -at.rz);
+  return isfinite(*x) && isfinite(*z) && isfinite(*yaw);
+}
+#else
+int car_road_place(float odo, float sx, float *x, float *z, float *yaw) { (void)odo, (void)sx, (void)x, (void)z, (void)yaw; return 0; }
+#endif
+#endif
 
 int car_read_traffic_road(car_ai_obs *out, int max_out) {
   if (!P.ready || !P.gen || !out || max_out <= 0) return 0;
@@ -4527,7 +4547,7 @@ int car_read_traffic_road(car_ai_obs *out, int max_out) {
     /* its real speed, from how far it came since the last step: the one it has stored is not true while it is pushed */
     const float mv = (odo - P.traffic_odo[i]) * 0.06f;
     if (P.traffic_odo[i] == 0.0f || mv < -10.0f || mv > 110.0f) P.traffic_mps[i] = spd; /* (new, or put elsewhere) */
-    else P.traffic_mps[i] += (mv - P.traffic_mps[i]) * 0.3f;
+    else if (!P.traffic_read) P.traffic_mps[i] += (mv - P.traffic_mps[i]) * 0.3f;
     P.traffic_odo[i] = odo;
     spd = P.traffic_mps[i];
     const int mdl = P.traffic_model[i], big = mdl == CAR_TRAFFIC_KZH100G || mdl == CAR_TRAFFIC_TRUCK; /* (their outlines, 8 corners at +0xb4: 4.3 x 1.6 m, 4.7 x 1.8, 6.6 x 2.4, 3.4 x 1.4) */
@@ -4540,5 +4560,6 @@ int car_read_traffic_road(car_ai_obs *out, int max_out) {
     out[n].seat = -1;
     n++;
   }
+  P.traffic_read = 1;
   return n;
 }

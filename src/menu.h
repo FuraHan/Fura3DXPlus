@@ -1045,6 +1045,10 @@ void menu_ghost_crown_test(menu_state *m, int area); /* (MT3DX_GHOST_CROWN=<area
 void menu_ghost_look(const ghost *g, int *pack, int *paint);
 /* Open the pause menu over the race. */
 void menu_pause_open(menu_state *m);
+#ifndef FURA_LITE
+/* a car's name (a colour can be a model of its own) in the letters the screen has: TOYOTA as Toyota, RZ and GT-R as they are */
+void menu_car_name(int maker, int car, int color, char *name, size_t cap);
+#endif
 /* Open the authentic arcade pause panel for Local Match / NPC Versus (post_race=1 shows RESTART/EXIT only; paused_by=1..4 shows "PAUSED BY 1P..4P"). */
 void menu_pause_open_local(menu_state *m, int post_race, int paused_by);
 /* (a test: choice k decided at once) */

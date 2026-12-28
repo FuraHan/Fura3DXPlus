@@ -15,13 +15,13 @@ A new race clears the recording by itself: `replay_record` sees the countdown go
 
 ## Playback is the Free Cam in replay mode
 
-The replay is not a second camera system. `freecam_begin_replay()` opens the Free Cam with `F.replay` set, and the app unpacks `freecam_replay_t()` into `G.car` after each `freecam_step()`. Everything the Free Cam already does (pad, keyboard, mouse and twin-stick touch input, the pill layout, `HIDE UI`, the photo and record buttons, the held scene: `freecam_frozen()` is always 1 in a replay) applies as it is.
+The replay is not a second camera system. `freecam_begin_replay()` opens the Free Cam with `F.replay` set, and the app unpacks `freecam_replay_t()` into `G.car` after each `freecam_step()`. Everything the Free Cam already does (pad, keyboard, mouse and touch input, the buttons, `HIDE UI`, the photo and record buttons, the held scene: `freecam_frozen()` is always 1 in a replay) applies as it is.
 
 Changes in replay mode (`src/freecam.c`):
 
-- Two cameras more: `DRIVEN` (the recorded camera, first) and `TRACKSIDE` (a long lens put about 55 m ahead and 13 m aside, put again on the other side once the car has gone by).
-- `SCENE` is `PLAYING` / `PAUSED`, `AUTO` is the speed (`0.5X` / `1X` / `2X`), `CPU` is `FROM START`. A timeline bar (tap or drag to scrub) sits above the hints.
-- Pad: `A` play / pause, D-pad left / right scrub (8 s a second), `LB` + `RB` the speed, `ZL` + `ZR` from the start. Keyboard: `Space`, `[` `]`, `G`, `Home`. The first camera mode after the three Free Cam ones is the replay's own.
+- It starts with `DRIVEN` (the recorded camera). All the Free Cam's cameras are there ([`CAMERA_MODES.md`](CAMERA_MODES.md) §5). `DIRECTOR` and `SHOWCASE` give the same shot for the same moment each time, and a `PATH` point belongs to the moment it was put at (a mark on the timeline).
+- On the left `REPLAY` (`PLAYING` / `PAUSED`), `REPLAY SPEED` (`0.5X` / `1X` / `2X`) and `START`. The timeline (tap or drag) is above the bottom buttons. `MOVE SPEED` is in SETTINGS.
+- Pad: `A` play / pause, D-pad left / right scrub (8 s a second), D-pad up / down the speed, from the start in SETTINGS (`LB` + `RB`). Keyboard: `Space`, `[` `]`, `G`, `Home`.
 - At the end it pauses; `PLAYING` there starts again.
 
 ## Files and symbols
@@ -41,7 +41,7 @@ SDL_VIDEODRIVER=offscreen MT3DX_AUTOSTART=1 MT3DX_GOTO=60 MT3DX_FR_MAP=0 MT3DX_A
   MT3DX_SHOT_DIR=/tmp/shots MT3DX_AUTOQUIT=30 build/linux/Fura3DXPlus output/data --save /tmp/test_save --size 1280x720
 ```
 
-`MT3DX_REPLAY=<frame>[:camera[:seconds]]` opens the replay at a race's frame (camera 0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside), paused at that second; `MT3DX_REPLAY_LEAVE=<n>` leaves it n frames later. Use a copy of `output/save/`.
+`MT3DX_REPLAY=<frame>[:camera[:seconds]]` opens the replay at a race's frame (camera: the numbers in [`TESTING.md`](../TESTING.md)), paused at that second; `MT3DX_REPLAY_LEAVE=<n>` leaves it n frames later. Use a copy of `output/save/`.
 
 ## Not built yet (Theoretical / Planned)
 

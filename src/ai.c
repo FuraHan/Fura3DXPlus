@@ -622,6 +622,8 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
     lane_x = mid + (float)side * half * 0.70f;
     lane_w = 0.4f;
     a->foe = a->lean = a->guard_t = 0;
+  } else if (a->hold_w > 0.0f) {
+    lane_x = clampf(a->hold_x, lo, hi), lane_w = a->hold_w;
   } else {
     a->jct_side = 0;
     tactics(a, pr, road, obs, n_obs, v, odo, sx, mid, half, &lane_x, &lane_w);
@@ -661,7 +663,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   else a->prog_mps = v;
   a->last_odo = odo;
   if (a->escape_frames <= 0) {
-    const int slow = !over && a->ticks > 110 && a->back_off <= 0 && gap > 3.0f && a->prog_mps < fminf(12.0f, 0.4f * a->path_v[0]);
+    const int slow = !over && a->hold_w <= 0.0f && a->ticks > 110 && a->back_off <= 0 && gap > 3.0f && a->prog_mps < fminf(12.0f, 0.4f * a->path_v[0]);
     a->stuck_frames = slow ? a->stuck_frames + 1 : 0;
     if (a->stuck_frames >= 30) a->escape_frames = 90, a->escape_count++, a->stuck_frames = 0;
   }
@@ -700,6 +702,134 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
     if (a->wild < 0.25f && g < 0.5f + 0.2f * fmaxf(closing, 0.0f) && closing > -0.5f) in->throttle = 0.0f;
   }
   if (!over) a->gas_ticks += in->throttle >= 1.0f;
+}
+
+/* ---- a driver without a car ---- */
+void ai_ghost_put(ai_ghost *g, int diff, float odo, float sx, float v, float k) {
+  memset(g, 0, sizeof *g);
+  ai_reset(&g->ai, 0, diff, 7u + (unsigned)diff);
+  g->odo = odo, g->sx = sx, g->v = v;
+  g->ai.last_sx = 1000.0f * sx;
+  g->force = v * v * k, g->nose = slide_for(g->force), g->rate = v * k; /* (going round already) */
+  g->asked[0] = g->asked[1] = g->asked[2] = g->force;
+}
+
+void ai_ghost_step(ai_ghost *g, car_road_info *road, float k, const car_ai_obs *obs, int n_obs, float up, float want, car_input *in) {
+  static car_state c; /* (what ai_step asks of a car: that it races, and how fast) */
+  const float slip = g->nose + g->lat / fmaxf(g->v, 10.0f), most = fminf(TURN, TURN_V / fmaxf(g->v, 10.0f));
+  road->nose = g->nose, road->nose_rate = g->rate;
+  c.race.play_state = 2, c.race.jct_state = g->jct, c.race.remain = 9000.0f;
+  c.speed = g->v * cosf(slip), c.phys.lat = g->v * sinf(slip); /* (the arcade's speed is along the nose) */
+  ai_step(&g->ai, &c, road, obs, n_obs, in);
+  /* the nose TURN_S after the wheel, the slide's force 3 frames and LAG_S after that */
+  g->rate += (-in->steer * most - g->rate) / (60.0f * TURN_S);
+  g->nose += (g->rate - g->v * k) / 60.0f;
+  g->force += (g->asked[g->f % 3] - g->force) / 7.0f;
+  g->asked[g->f++ % 3] = force_of(g->nose + (g->lat + 2.0f * g->rate * clampf(0.1f * (40.0f - g->v), 0.0f, 1.0f)) / fmaxf(g->v, 10.0f));
+  g->lat += (g->v * g->v * k - g->force) / 60.0f;
+  const float v = g->v + (in->brake > 0.0f ? -0.25f * in->brake : in->throttle > 0.0f ? up * in->throttle : -0.05f);
+  g->v = fmaxf(0.0f, v > want ? fmaxf(want, g->v - 0.25f) : v);
+  g->sx += g->lat / 60.0f, g->odo += g->v / 60.0f;
+}
+
+/* ---- the camera car ---- */
+#define PACE_CLEAR 2.1f  /* m beside the car it films: past it, not through it */
+#define PACE_LONG 5.2f   /* m ahead of or behind it: free of it */
+#define PACE_BEHIND -5.6f
+#define PACE_DOOR 2.2f   /* m from middle to middle, side by side */
+static float pace_line(const ai_pace *p, float odo, float own_sx) { /* where the car was across the road at that odometer */
+  for (int i = p->n_line - 1; i > 0; --i) {
+    const float *a = p->line[i - 1], *b = p->line[i];
+    if (odo >= a[0]) return odo >= b[0] ? own_sx + (b[1] - own_sx) * clampf((p->own_odo - odo) / fmaxf(p->own_odo - b[0], 0.1f), 0.0f, 1.0f) : a[1] + (b[1] - a[1]) * (odo - a[0]) / (b[0] - a[0]);
+  }
+  return p->n_line ? p->line[0][1] : own_sx;
+}
+#define PACE_WIDES 6
+static const float WIDE[PACE_WIDES] = { 1.0f, 0.83f, 0.68f, 1.22f, 1.48f, 1.75f }; /* of its own distance: the nearest to it first */
+/* is there room at sx (m) beside the car: walls, islands and traffic there now or in secs */
+static int pace_free(const car_road_info *road, const car_ai_obs *obs, int n_obs, float own_odo, float sx, float own_v, float secs) {
+  const int far = (int)clampf(0.1f * own_v * secs, 3.0f, (float)(CAR_ROAD_AHEAD - 1));
+  for (int i = 0; i <= far; ++i) {
+    if (sx < 0.001f * road->lo[i] + 0.95f || sx > 0.001f * road->hi[i] - 0.95f) return 0;
+    for (int n = 0; n < CAR_ROAD_ISLANDS; ++n)
+      if (sx > 0.001f * road->isl_lo[n][i] - 0.95f && sx < 0.001f * road->isl_hi[n][i] + 0.95f) return 0;
+  }
+  for (int i = 0; i < n_obs; ++i) {
+    const float d = 0.001f * obs[i].odo - own_odo, closing = secs * (own_v - obs[i].speed_mps), reach = 0.0005f * obs[i].len_mm + 4.5f;
+    if (fabsf(0.001f * obs[i].sx - sx) < 1.2f + 0.001f * obs[i].half_w_mm && d > -reach + fminf(closing, 0.0f) && d < reach + fmaxf(closing, 0.0f)) return 0;
+  }
+  return 1;
+}
+float ai_pace_at(const ai_pace *p, float own_odo, float fwd, float *sx, float own_sx, float left) {
+  *sx = p->on ? p->g.sx : own_sx - left;
+  return p->on ? p->g.odo : own_odo + fwd;
+}
+void ai_pace_step(ai_pace *p, car_road_info *road, const car_ai_obs *obs, int n_obs, float own_odo, float own_sx, float own_v, float fwd, float left) {
+  ai_ghost *g = &p->g;
+  car_input in;
+  if (fabsf(own_odo - p->own_odo) > 20.0f) p->n_line = 0, p->on = 0; /* (put elsewhere) */
+  p->own_odo = own_odo;
+  if (!p->n_line || own_odo - p->line[p->n_line - 1][0] >= 5.0f) {
+    if (p->n_line == AI_PACE_LINE) memmove(p->line, p->line + 1, sizeof p->line - sizeof p->line[0]), p->n_line--;
+    p->line[p->n_line][0] = own_odo, p->line[p->n_line++][1] = own_sx;
+  }
+  const float lo = 0.001f * road->lo[0] + 0.95f, hi = 0.001f * road->hi[0] - 0.95f;
+  if (!p->on) {
+    float sx;
+    const float odo = ai_pace_at(p, own_odo, fwd, &sx, own_sx, left);
+    ai_ghost_put(g, AI_ACE, odo, lo < hi ? clampf(sx, lo, hi) : 0.5f * (lo + hi), own_v, road->k[0]);
+    p->on = 1, p->own_sx = own_sx, p->k = road->k[0], p->back_t = p->late_t = p->round_t = p->wide = p->wide_t = 0;
+    p->starts++;
+  }
+  /* beside the car: closer or further out where a wall or traffic is in its place; nothing free there: behind the car till there is */
+  const int want_side = left > 0.0f ? -1 : 1;
+  const float dz = g->odo + g->v / 60.0f - own_odo, rel = g->sx - own_sx; /* (the car has made this step already, it has not) */
+  int bad = 0;
+  if (fabsf(fwd) < PACE_LONG && fabsf(left) > 0.5f) {
+    if (p->wide_t > 0) p->wide_t--;
+    if (p->wide_t <= 0 || !pace_free(road, obs, n_obs, own_odo, own_sx - left * WIDE[p->wide], own_v, 1.0f)) {
+      int i = 0;
+      while (i < PACE_WIDES && !pace_free(road, obs, n_obs, own_odo, own_sx - left * WIDE[i], own_v, 1.8f)) ++i;
+      if (i < PACE_WIDES) p->wide = i, p->wide_t = i ? 60 : 0;
+      else bad = p->back_t > 0 || !pace_free(road, obs, n_obs, own_odo, own_sx - left * WIDE[p->wide], own_v, 1.0f);
+    }
+    left *= WIDE[p->wide];
+  }
+  p->late_t = fwd > 0.0f && dz < fwd - 4.0f && g->ai.block_gap < 1e8f ? p->late_t + 1 : 0; /* (held up by traffic) */
+  if (p->back_t > 0) p->back_t--;
+  if (bad || p->late_t > 20) p->back_t = p->back_t > 8 ? p->back_t : p->back_t ? 8 : 40;
+  if (p->back_t > 0) fwd = PACE_BEHIND, left = 0.0f;
+  /* round the car, not through it: aside first, then past, and to its other side behind it; no room for a while: straight on (the camera goes over its roof) */
+  float x = fwd < 0.0f && fabsf(left) < PACE_CLEAR && dz < 0.0f ? pace_line(p, g->odo + 0.5f * g->v, own_sx) - left : own_sx - left;
+  const float own_lat = 60.0f * (own_sx - p->own_sx), side = rel > 0.0f ? 1.0f : -1.0f;
+  const int sided = fabsf(left) > PACE_CLEAR && fabsf(fwd) < PACE_LONG, clear = sided ? rel * (float)want_side > PACE_CLEAR : fabsf(rel) > PACE_CLEAR;
+  const int past = (dz < -PACE_LONG + 0.5f && fwd > -PACE_LONG + 0.5f) || (dz > PACE_LONG - 0.5f && fwd < PACE_LONG - 0.5f);
+  const int s = fabsf(left) > PACE_CLEAR ? want_side : fabsf(rel) > 0.5f ? (rel > 0.0f ? 1 : -1) : hi - own_sx > own_sx - lo ? 1 : -1;
+  float hold = fwd > PACE_LONG ? 0.2f : 0.6f; /* (ahead it takes more of a line of its own) */
+  if (past && !clear && p->round_t < 180) p->round_t++, x = own_sx + 3.4f * (float)s, fwd = dz < 0.0f ? -PACE_LONG : PACE_LONG;
+  else if (!past) p->round_t = 0;
+  if (fabsf(dz) < PACE_LONG - 0.5f && fabsf(rel) > 1.2f) { /* at its side */
+    if (sided && !clear && rel * (float)want_side < 0.0f) fwd = PACE_BEHIND; /* (the wrong one) */
+    const float least = fabsf(fwd) >= PACE_LONG ? fmaxf(fabsf(rel), 3.2f) : 2.6f;
+    if ((x - own_sx) * side < least) x = own_sx + least * side;
+    if (own_lat * side > 0.0f) x += 0.5f * own_lat; /* it comes over */
+    if (fabsf(rel) < 2.6f) hold = 1.2f;
+  }
+  if (fabsf(dz) < PACE_LONG - 0.5f && fwd <= PACE_BEHIND) fwd -= 6.0f; /* (out of its way at once) */
+  g->ai.hold_x = 1000.0f * x, g->ai.hold_w = hold;
+  p->k += (road->k[0] - p->k) * (1.0f - expf(-g->v / 300.0f)); /* (5 m) */
+  ai_ghost_step(g, road, p->k, obs, n_obs, 0.25f, fmaxf(own_v + clampf(1.6f * (fwd - dz), -12.0f, 10.0f), 0.0f), &in);
+  const float x2 = own_sx + PACE_DOOR * side;
+  if (fabsf(dz) < 4.4f && fabsf(rel) > 1.2f && (g->sx - x2) * side < 0.0f && x2 > lo && x2 < hi) { /* too fast for that: pushed aside */
+    g->sx += clampf(x2 - g->sx, -0.1f, 0.1f);
+    if ((g->lat - own_lat) * side < 0.0f) g->lat = own_lat;
+  }
+  p->over += fabsf(g->odo - own_odo) < 4.4f && fabsf(g->sx - own_sx) < 1.8f;
+  p->own_sx = own_sx;
+  if (lo < hi && (g->sx < lo || g->sx > hi)) g->sx = clampf(g->sx, lo, hi), g->lat = 0.0f, p->walls++;
+  for (int i = 0; i < n_obs; ++i)
+    p->hits += fabsf(0.001f * obs[i].odo - g->odo) < 0.0005f * (obs[i].len_mm + MY_LEN) && fabsf(0.001f * obs[i].sx - g->sx) < 0.001f * (obs[i].half_w_mm + MY_HALF_W);
+  if (fabsf(g->odo - own_odo - fwd) > 25.0f) p->on = 0; /* (lost) */
 }
 
 /* The power step the fastest fully tuned 3DX+ ghosts of each start drive (ghosts.bin, tools/ghostpace.py prints them), one of the two at random.

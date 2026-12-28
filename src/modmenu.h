@@ -419,16 +419,9 @@ static const struct { const char *name; int rgb; } MD_FILL[] = {
 
 static const cardb_color *md_car(const menu_state *m) { return color_of(md.lv.mk, md.lv.cr, md.lv.col, md.lv.own >= 0 ? m->ccolor[md.lv.mk][md_slot(&m->own[md.lv.own])] : 0); }
 static void viewer_label(const char *in, char *out, size_t cap);
-static const char *md_car_name(void) { /* (in the letters the screen has: TOYOTA as Toyota, RZ and GT-R as they are) */
+static const char *md_car_name(void) {
   static char name[96];
-  viewer_label(cardb_trim(&CARDB_CARS[md.lv.mk][md.lv.cr], md.lv.col), name, sizeof name);
-  for (char *c = name; *c;) {
-    size_t n = strspn(c, "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
-    if (n > 3 && !(c[n] >= '0' && c[n] <= '9'))
-      for (size_t k = 1; k < n; ++k) c[k] = (char)(c[k] + 32);
-    for (c += n; *c && !(*c >= 'A' && *c <= 'Z'); ++c)
-      while (*c >= '0' && *c <= '9' && c[1] >= 'A' && c[1] <= 'Z') ++c;
-  }
+  menu_car_name(md.lv.mk, md.lv.cr, md.lv.col, name, sizeof name);
   return name;
 }
 static const char *md_car_id(const menu_state *m) { return CARDB_PACKS[md_car(m)->pack]; }

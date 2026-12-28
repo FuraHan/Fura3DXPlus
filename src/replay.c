@@ -131,6 +131,19 @@ static void to_pose(const rep_frame *f, car_pose *p) {
   }
 }
 
+int replay_place(float t, float p[3], float *yaw) {
+  if (R.n < 2) return 0;
+  const float u = fminf(fmaxf(t * (float)REPLAY_HZ, 0.0f), (float)(R.n - 1));
+  const int i = (int)u < R.n - 1 ? (int)u : R.n - 2;
+  const float fr = u - (float)i;
+  float a[16], b[16], f[2];
+  mat_unpack(&frame(i)->m[Q_BODY], a), mat_unpack(&frame(i + 1)->m[Q_BODY], b);
+  for (int k = 0; k < 3; ++k) p[k] = a[12 + k] + (b[12 + k] - a[12 + k]) * fr;
+  for (int k = 0; k < 2; ++k) f[k] = a[8 + 2 * k] + (b[8 + 2 * k] - a[8 + 2 * k]) * fr;
+  *yaw = atan2f(f[0], f[1]);
+  return 1;
+}
+
 void replay_unpack(float t, car_state *c) {
   if (R.n < 2) return;
   float u = t * (float)REPLAY_HZ;

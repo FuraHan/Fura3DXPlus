@@ -17,6 +17,7 @@
 #include "battle.h"
 #include "car.h"
 #include "cardb.h"
+#include "freecam.h"
 #include "gl.h"
 #include "hud.h"
 #include "bind.h"
@@ -2970,7 +2971,7 @@ static int OPT_PAIR_ID = 1;
 #ifndef FURA_LITE
 static int OPT_BACKUP_ID = 2;
 #endif
-static int option_rows(menu_state *m, orow r[16]) {
+static int option_rows(menu_state *m, orow r[OPTL_MAX]) {
   int n = 0;
   r[n++] = (orow){ "GAMEPLAY", "Change options for the game itself.", OK_PAGE, NULL, MENU_PAGE_GAMEPLAY };
   r[n++] = (orow){ "NETWORK OPTIONS", "Online services, the server, and tools for fixing network connection problems.", OK_NET, NULL };
@@ -2997,7 +2998,7 @@ static const char *const CMAPPHYS_NAME[2] = { "CLASSIC", "NATIVE" };
 #endif
 
 /* a page of the game options (MENU_GRAPHICS, m->opt_page): GAMEPLAY how the game plays, DISPLAY how the picture reaches the screen, GRAPHICS what costs the GPU */
-static int page_rows(menu_state *m, int page, orow r[16]) { /* (GAMEPLAY in Full has all 16: one row more needs every orow r[16] larger) */
+static int page_rows(menu_state *m, int page, orow r[OPTL_MAX]) { /* (GAMEPLAY in Full has 17, OPTL_MAX is 18) */
   int n = 0;
   if (page == MENU_PAGE_GAMEPLAY) {
     r[n++] = (orow){ "TIME LIMIT", "Toggle the original game's session time limit. VS lobby has its own setting.", OK_SWITCH, &m->timer_on };
@@ -3012,6 +3013,9 @@ static int page_rows(menu_state *m, int page, orow r[16]) { /* (GAMEPLAY in Full
     r[n++] = (orow){ "REPLAY RECORDING", "Record single player races for the pause menu's replay (up to 10 minutes, about 1.6 MB a minute).", OK_SWITCH, &m->replay_on };
     r[n++] = (orow){ "CHASE CAM FEEL", "Spring stiffness of the dynamic chase and action cams: loose swings wider in drifts.", OK_STEP, &m->chase_feel, 2, CHASEFEEL_NAME };
     r[n++] = (orow){ "BACK MIRROR", "The rear-view mirror shown in bumper and hood cams. Disabling can improve performance.", OK_SWITCH, &m->bm_on };
+#endif
+#ifndef FURA_LITE
+    r[n++] = (orow){ "SHOWCASE CAR NAME", "The car's name and power when the camera shows off your car\n(6 seconds after you stop, or with B / SELECT, and in the Free Cam).", OK_SWITCH, &showcase_name };
 #endif
     r[n++] = (orow){ "BUMPER CAMERA FOV", "The bumper camera's vertical field of view.", OK_STEP, &m->roof_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
     r[n++] = (orow){ "CHASE CAMERA FOV", "The chase camera's vertical field of view.", OK_STEP, &m->chase_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
@@ -3075,7 +3079,7 @@ static int page_rows(menu_state *m, int page, orow r[16]) { /* (GAMEPLAY in Full
   }
   return n;
 }
-static int graphics_rows(menu_state *m, orow r[16]) { return page_rows(m, m->opt_page, r); } /* (the page open) */
+static int graphics_rows(menu_state *m, orow r[OPTL_MAX]) { return page_rows(m, m->opt_page, r); } /* (the page open) */
 
 static int debug_rows(menu_state *m, orow r[8]) {
   r[0] = (orow){ "INPUT READOUT", "Show steering, gas, brake, and raw axis values while driving.", OK_SWITCH, &m->readout_on };
@@ -3420,7 +3424,7 @@ static void rumble_enter(menu_state *m) {
 
 /* back to the game options, with the cursor on the row of the screen just left (a button: OK_SUB, OK_INFO or OK_RUMBLE) */
 static void option_back_to(menu_state *m, int kind) {
-  orow o[16];
+  orow o[OPTL_MAX];
   int n = option_rows(m, o);
   option_enter(m);
   for (int i = 0; i < n; ++i)
@@ -3435,7 +3439,7 @@ static void graphics_enter(menu_state *m, int page) {
 }
 
 static void graphics_back_to(menu_state *m, int kind) { /* (the cursor on the row of the screen just left) */
-  orow o[16];
+  orow o[OPTL_MAX];
   int n = graphics_rows(m, o);
   graphics_enter(m, m->opt_page);
   for (int i = 0; i < n; ++i)
@@ -3451,7 +3455,7 @@ static void graphics_step(menu_state *m, const menu_in *in) {
     option_back_to(m, OK_PAGE);
     return;
   }
-  orow r[16];
+  orow r[OPTL_MAX];
   int n = graphics_rows(m, r);
   if (optl_step(m, r, n, &m->gfx_row, in)) {
     snd_menu(SND_SELECT);
@@ -3468,7 +3472,7 @@ static const char *const SD_PICK_BTN[1] = { "PICK" };
 static const char *const SD_YES_BTN[1] = { "IMPORT" };
 static const char *const SD_NO_BTN[1] = { "BACK" };
 static const char *const SD_GO_BTN[1] = { "RESTART" };
-static int savedata_rows(menu_state *m, orow r[16]) {
+static int savedata_rows(menu_state *m, orow r[OPTL_MAX]) {
   int n = 0;
   if (m->sd_mode == MENU_SD_MAIN) {
     r[n++] = (orow){ "EXPORT SAVE DATA", m->sd_phone ? "Save everything to one file in Downloads/Fura3DXPlus: your cars, records, ghosts, online cards and settings.\nKeep it private: it holds your online card keys."
@@ -3504,14 +3508,14 @@ static void savedata_step(menu_state *m, const menu_in *in) {
       return;
     }
     graphics_enter(m, MENU_PAGE_GAMEPLAY);
-    orow o[16];
+    orow o[OPTL_MAX];
     const int n = graphics_rows(m, o);
     for (int i = 0; i < n; ++i)
       if (o[i].kind == OK_ACT && *o[i].v == 7) m->gfx_row = i;
     return;
   }
   if (m->sd_act) return; /* (the app at work) */
-  orow r[16];
+  orow r[OPTL_MAX];
   const int n = savedata_rows(m, r);
   if (!optl_step(m, r, n, &m->sd_row, in) || m->sd_row < 0 || m->sd_row >= n) return;
   snd_menu(SND_SELECT);
@@ -4291,7 +4295,7 @@ static void draw_npc_vs(const menu_state *m, int clock, int bars, float screen_w
 }
 
 static void option_step(menu_state *m, const menu_in *in) {
-  orow r[16];
+  orow r[OPTL_MAX];
   int n = option_rows(m, r);
   if (optl_step(m, r, n, &m->focus, in)) {
     snd_menu(SND_SELECT);
@@ -16608,6 +16612,18 @@ static void viewer_label(const char *in, char *out, size_t cap) {
   char *e = strstr(out, " ()");
   if (e) memmove(e, e + 3, strlen(e + 3) + 1);
 }
+#ifndef FURA_LITE
+void menu_car_name(int maker, int car, int color, char *name, size_t cap) {
+  viewer_label(cardb_trim(&CARDB_CARS[maker][car], color), name, cap);
+  for (char *c = name; *c;) {
+    size_t n = strspn(c, "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    if (n > 3 && !(c[n] >= '0' && c[n] <= '9'))
+      for (size_t k = 1; k < n; ++k) c[k] = (char)(c[k] + 32);
+    for (c += n; *c && !(*c >= 'A' && *c <= 'Z'); ++c)
+      while (*c >= '0' && *c <= '9' && c[1] >= 'A' && c[1] <= 'Z') ++c;
+  }
+}
+#endif
 
 static void draw_viewer(const menu_state *m, int clock, void (*draw3d)(void *), void *ctx, float screen_w, float screen_h) {
   const int bg = m->vw.bg >= 0 && m->vw.bg < MENU_VW_BGS ? m->vw.bg : 0;

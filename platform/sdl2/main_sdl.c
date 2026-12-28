@@ -317,6 +317,9 @@ static int fc_key_of(int sym) {
   case SDLK_HOME: return FC_K_START;
   case SDLK_p: return FC_K_PHOTO;
   case SDLK_r: return FC_K_REC;
+  case SDLK_o: return FC_K_SETTINGS;
+  case SDLK_k: return FC_K_ACTION;
+  case SDLK_RETURN: case SDLK_KP_ENTER: return FC_K_OK;
   }
   return -1;
 }
@@ -2236,6 +2239,7 @@ int main(int argc, char **argv) {
       }
       if (app_freecam_active() && !e.key.repeat) { /* the Free Cam's keys */
         int fk = fc_key_of(sym);
+        if (fk == FC_K_MODE && (e.key.keysym.mod & KMOD_SHIFT)) fk = FC_K_GROUP;
         if (fk >= 0) push_ev(16, fk, down ? 1.0f : 0.0f, 0);
       }
       if (down && !e.key.repeat && sym == SDLK_F3 && !app_bind_capturing()) push_ev(4, 0, 0, 0); /* F3: the input readout on and off */

@@ -175,6 +175,8 @@ Cards never jump: they slide over `AREA_MOVE` steps. Set `m->from` to the card l
 
 ### E. A screen of your own (`hud_ui_*`)
 
+The Free Cam (`src/freecam.c`) is an example: one `layout()` lists every button with its place, and both the drawing and the touch use that list, so they cannot differ. `hud_ui_edge()` tells how far the screen goes past the 1024 points.
+
 For sliders, columns or pages of text, start from `draw_portinfo`, `draw_volume`, `draw_bindings`, `draw_vs` or `draw_display` in `src/menu.c`.
 
 ### Checklist for a new `MENU_*` screen

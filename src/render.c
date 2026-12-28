@@ -1450,6 +1450,34 @@ int wpk_page_mesh(const char *path, float **out, int *own, int *all) {
   return bad ? 0 : of_page;
 }
 
+#ifndef FURA_LITE
+/* a cut-out texture that is air: leaves, light, the paint on the road */
+static int airy(const char *name) {
+  static const char *const AIR[] = { "tree", "leaf", "leaves", "grass", "bush", "plant", "weed", "light", "glow", "shadow", "line" };
+  char low[49] = { 0 };
+  for (int i = 0; i < 48 && name[i]; ++i) low[i] = (char)(name[i] | (name[i] >= 'A' && name[i] <= 'Z' ? 32 : 0));
+  for (unsigned i = 0; i < sizeof AIR / sizeof *AIR; ++i)
+    if (strstr(low, AIR[i])) return 1;
+  return 0;
+}
+int wpk_solid(wpk_scene *s, uint32_t b, uint32_t *nv, uint32_t *nt, float *xyz, uint32_t *tri, int *fence) {
+  if (b >= s->n_batch || !s->batch_tbl || s->lit) return 0;
+  const wpk_batch_rec *r = (const wpk_batch_rec *)((const char *)s->batch_tbl + (size_t)b * s->rec_size);
+  *fence = r->tex < s->n_tex && s->tex_alpha[r->tex];
+  if ((r->flags & WPK_BLEND_MASK) || !r->vtx_count || r->idx_count < 3 || (*fence && airy(((const wpk_tex *)s->tex_tbl)[r->tex].name))) return 0;
+  *nv = r->vtx_count, *nt = r->idx_count / 3;
+  const size_t vb = (size_t)r->vtx_count * s->stride, ib = (size_t)r->idx_count * 2;
+  if (!xyz) return (int)(vb + ib);
+  char *p = scratch(s, vb + ib); /* (the faces after the corners) */
+  if (!p || pk_read(s, p, vb, r->vtx_off) || pk_read(s, p + vb, ib, r->idx_off)) return -1;
+  for (uint32_t i = 0; i < *nv; ++i) memcpy(xyz + 3 * i, p + (size_t)i * s->stride, 12);
+  const uint16_t *idx = (const uint16_t *)(p + vb);
+  for (uint32_t i = 0; i < 3 * *nt; ++i)
+    if ((tri[i] = idx[i]) >= *nv) return -1;
+  return (int)(vb + ib);
+}
+#endif
+
 uint32_t wpk_texture_over(wpk_scene *s, int i, const uint8_t *over, int ow, int oh, const uint8_t *rgb) {
   if (i < 0 || (uint32_t)i >= s->n_tex || !s->path) return 0;
   const wpk_tex *t = (const wpk_tex *)s->tex_tbl + i;

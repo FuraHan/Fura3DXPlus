@@ -84,14 +84,14 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_LOCAL_TEST=4:watch` | the same four in a watched race (SPECTATE), at the clock's speed |
 | `MT3DX_BENCH_BOOST=0\|1` | VERSUS BOOST of that race (else off in `cpu_bench` and `watch`, on in the others) |
 | `MT3DX_BENCH_ME=<level>[:<tune>]` | with `4:npc_race` and `MT3DX_BENCH_LEVELS`: a CPU driver in your seat, with that tune (power + handling, 0 to 34) |
-| `MT3DX_WATCH=<car>[:<mode>]` | what the Free Cam follows from the race's frame 300 on: the car (0 is 1P) and the camera (0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside). With `4:watch`, or `4:npc_race` and `MT3DX_FREECAM` |
+| `MT3DX_WATCH=<car>[:<mode>]` | what the Free Cam follows from the race's frame 300 on: the car (0 is 1P) and the camera (numbers as `MT3DX_FREECAM`). With `4:watch`, or `4:npc_race` and `MT3DX_FREECAM` |
 | `MT3DX_LOCAL_PICK=0\|1` | with `MT3DX_LOCAL_TEST`: `COURSE` and `CPU CARS` / `RIVAL CARS` both on CHOOSE (1) or RANDOM (0). `4:npc_setup` opens NPC Versus' page. 1P's keys in these menus: `56:@K13` and so on (`docs/INPUT.md`) |
 | `MT3DX_LOCAL_HUMANS=n` | with `MT3DX_LOCAL_TEST=4:setup`: HUMAN PLAYERS on that page (0 to 4) |
 | `MT3DX_BENCH_RAMP=n` `MT3DX_BENCH_KM=n` `MT3DX_BENCH_SEED=n` | that race: its start (0 to 21), its length, the same drivers again |
 | `MT3DX_BENCH_FAST=n` `MT3DX_BENCH_SECS=n` | n steps a picture, so faster than the clock (60 works); it ends when every car is in, or after that many seconds of race |
 | `MT3DX_PAUSEAT=<n>[:<k>]` | the pause pressed at a race's frame n; k 0 CONTINUE, 1 RESTART, 2 EXIT decided 3 s later, 10 + k chosen and left up (for screenshots); none: it stays up |
-| `MT3DX_FREECAM=<n>[:<mode>[:<moving>[:<hidden>]]]` | the Free Cam opened at a race's frame n (Full, a race of one's own): mode 0 drone, 1 orbit, 2 follow; moving 1 runs the scene (it starts frozen); hidden 1 hides its controls. `MT3DX_FREECAM_AUTO=1\|2` sets AUTO to PILOT or CPU (needs moving 1 and a stock road). Shots: `docs/features/CAMERA_MODES.md` §5 |
-| `MT3DX_REPLAY=<frame>[:camera[:seconds]]` / `MT3DX_REPLAY_LEAVE=<n>` | the replay ([`REPLAY_SYSTEM.md`](features/REPLAY_SYSTEM.md)) opened at a race's frame (Full, a race of one's own, 2 s or more recorded): camera 0 drone, 1 orbit, 2 follow, 3 driven, 4 trackside; paused at that second; `_LEAVE` presses EXIT n frames after it opened |
+| `MT3DX_FREECAM=<n>[:<mode>[:<moving>[:<hidden>]]]` | the Free Cam opened at a race's frame n (Full, a race of one's own): mode 0 free, 1 orbit, 2 follow, 3 driven, 4 trackside, 5 drone, 6 FPV, 7 mount, 8 chase car, 9 helicopter, 10 tripod, 11 path, 12 director, 13 showcase; moving 1 runs the scene (it starts frozen); hidden 1 hides its controls. `MT3DX_FREECAM_AUTO=1\|2` sets AUTO to PILOT or CPU (needs moving 1 and a stock road). Shots: `docs/features/CAMERA_MODES.md` §5 |
+| `MT3DX_REPLAY=<frame>[:camera[:seconds]]` / `MT3DX_REPLAY_LEAVE=<n>` | the replay ([`REPLAY_SYSTEM.md`](features/REPLAY_SYSTEM.md)) opened at a race's frame (Full, a race of one's own, 2 s or more recorded): camera as `MT3DX_FREECAM`'s mode; paused at that second; `_LEAVE` presses EXIT n frames after it opened |
 | `MT3DX_FREECAM_PHOTO=<n>` / `MT3DX_FREECAM_REC=<a>:<b>` | with the Free Cam open: take a photo n frames after it opened; start recording at frame a and stop at b. Files land in `<save>/captures/photos\|videos` (use a copy of the save). |
 | `MT3DX_TIMER=0\|1` | TIME LIMIT for this run, GAMEPLAY's and versus' own (0: the time held at 999; a versus host's goes to every player: the log's `race: TIME LIMIT off`) |
 | `MT3DX_ALLOUT=0\|1`, `MT3DX_VSTRAFFIC=n` | a versus host's GO ALL OUT; its traffic: 0 none, 1 ARCADE, 2 LIGHT, 3 NORMAL, 4 HEAVY, 5 EXTREME (every player's log has `versus: no traffic` or `versus: traffic density`) |
@@ -116,7 +116,7 @@ Per-player variables go in `-Host_` / `-Client` / `-Client2` (`'MT3DX_AUTODRIVE_
 Desktop programs that exercise the physics and the story's start without a window: `physics_sweep.c` (every car on three courses),
 `story_start_test.c`, `story_rival_race.c`, `rival_test.c`, `ten_test.c`, `vs_test.c`, and `hudshot.c` / `menushot.c` (screenshots through a stub GL).
 They are built by hand against `src/` (see the head of each file) and need the generated sources.
-`ai_path_test.c` (the CPU drivers' path search on made-up roads) needs neither game data nor generated sources.
+`ai_path_test.c` (the CPU drivers' path search and the Free Cam's camera car on made-up roads) needs neither game data nor generated sources.
 `dlc_test.c` and `wpk_test.c` check that damaged packs, collision files and models are refused or harmless.
 
 `s3mod_test.c` checks the mods' files ([guide](features/MODS.md)) and needs none of the game's data: a mod of each type goes out and comes back the same, and damaged or changed files, names that lead out of their folder and liveries with a broken seal are refused.
@@ -124,6 +124,10 @@ They are built by hand against `src/` (see the head of each file) and need the g
 `song_test.c` checks the songs of music packs: the same song in every kind of file has to come out as an `.ogg` as long, as loud and at the same place, and thousands of damaged ones must not crash the player. Its head says how to make the songs with `ffmpeg`. With `-DTOOGG_WRITER` it checks the writer Android uses.
 
 `vkgl_test.c` checks Android's Vulkan layer on a PC: a texture that is painted and gets its smaller copies in the same frame, as a livery does.
+
+`freecam_test.c` checks the Free Cam's cameras and its screen without the game: the same flight at 30, 60 and 144 pictures a second, the drones' weight, the path, DIRECTOR, a car that jumps, every button by touch, pad and keyboard, that no two buttons share a place or stand too close, the camera car, walls, and SHOWCASE.
+
+`camhit_test.c` checks what the cameras cannot pass through in a made-up room; with a map's file named (`output/data/tokyo.wpk`) also how long reading it takes.
 
 ## Manual checklist (step and expected output)
 
@@ -135,12 +139,12 @@ Setup: PC, a time attack or story race (the `REPLAY` pill needs 2 s of recording
 | # | Step | Expected |
 |---|---|---|
 | R1 | Race 10 s, pause (P / START), look at the pause menu | Two pills side by side: `FREE CAM` and `REPLAY`; left / right switches between them |
-| R2 | Select `REPLAY`, press OK | Toast `REPLAY`; the race freezes at the start of the recording; bottom timeline `0:00 / 0:10`; pills `PLAYING`, `1X`, `FROM START` |
-| R3 | Press the PLAYING pill (or Space) | Becomes `PAUSED`; the picture stops; press again and it moves |
-| R4 | Press the speed pill 3 times | `0.5X`, `1X`, `2X` in turn; the car moves slower / faster |
+| R2 | Select `REPLAY`, press OK | Toast `REPLAY`; the race freezes at the start of the recording; bottom timeline `0:00 / 0:10`; on the left `PLAYING`, `1X`, `START` |
+| R3 | Press `PLAYING` (or Space) | Becomes `PAUSED`; the picture stops; press again and it moves |
+| R4 | Press `REPLAY SPEED` 3 times (pad: D-pad up / down) | `0.5X`, `1X`, `2X` in turn; the car moves slower / faster |
 | R5 | Drag the timeline with the mouse (pad: D-pad left / right; keys `[` `]`) | The car jumps to that time; the clock on the bar follows |
-| R6 | Press `FROM START` (Home) | Back to `0:00` |
-| R7 | Cycle the camera (C / Y) | `DRIVEN` (as you drove), `TRACKSIDE`, then the Free Cam's `DRONE`, `ORBIT`, `FOLLOW`; the car, tyres, rivals and traffic are all drawn |
+| R6 | Press `START` (Home; pad: `LB` + `RB`, `FROM THE START`) | Back to `0:00` |
+| R7 | Go through the cameras (F, or `X` and the D-pad) | All 14 of the Free Cam; `DRIVEN` as you drove; the car, tyres, rivals and traffic are all drawn |
 | R8 | Leave (Esc / B) | The pause menu returns with both pills; CONTINUE resumes the race from where you paused, car state unchanged |
 | R9 | Pause in the first 2 s of a race | No `REPLAY` pill |
 | R10 | OPTION > GAMEPLAY: `REPLAY RECORDING` OFF, race, pause | No `REPLAY` pill |
@@ -258,7 +262,7 @@ Use the pad only: no touch, mouse or keyboard.
 | PC2 | All (Full) | OPEN ROAM's area select: press UP, then OK | `DLC MAPS` lights, then opens. There DOWN lights `SPAWN`, the view button lights `TIME`, OK changes the lit one |
 | PC3 | All (Full) | Time attack's course select with a DLC course installed: UP, OK, then DOWN and OK on a Tier A route | `DLC COURSES` lights, then opens; `TRAFFIC` lights, then turns ON and OFF |
 | PC4 | All (Full) | EXTRAS > DLC MANAGER: LEFT / RIGHT, then OK on a pack | The filter tab changes; the pack turns ON / OFF |
-| PC5 | Switch, Android | Free Cam from the pause menu: hold ZL, press ZR; then the same in a replay | `CPU LEVEL` changes once a press; the replay starts FROM THE START once and plays on |
+| PC5 | Switch, Android | Free Cam from the pause menu: hold ZL, press ZR; then the same in a replay | With `MOUNT` on, the place changes once a press, in the replay too |
 | PC6 | Android, Switch handheld (touch HUD) | TOUCH LAYOUT: OK, LEFT twice, OK, UP, a direction | `DONE` lights, then `+`; the size grows; UP goes back to moving the group |
 | PC7 | All | FREE DRIVE, BACK on the area select, then a story race | The story's own distance, not 999 km |
 
@@ -332,6 +336,40 @@ NPC Versus, 20 km or more, so that the race crosses splits. VERSUS BOOST off, un
 | AI13 | All | The same race with `VERSUS BOOST: OFF`; then Local Multi with 2 humans, ARCADE and OFF | OFF: the gaps grow, and a car far behind gets no extra speed, a human's too. ARCADE: the car behind catches up |
 | AI14 | Two machines | Host a LAN game with the rule `TRAFFIC` off and race it. Leave it, then start an NPC Versus race without closing the game | There is traffic in the NPC Versus race |
 
+### Free Cam: new screen and cameras (`v1.6.2`, Full)
+
+Time attack on any course: drive, pause, `FREE CAM`. The scene is frozen until `SCENE` is pressed.
+
+| # | Platform | Step | Expected |
+|---|---|---|---|
+| FC1 | All | Look at the screen; then use the keyboard, a pad, a finger in turn | Groups at the top, scene buttons left, zoom at the bottom, record and shutter right. The keys on the buttons change with what you use; a help line shows for 5 s |
+| FC2 | PC | `F` 14 times; `Shift` + `F` 4 times | Every camera once and back at `FREE`; then the first camera of each group |
+| FC3 | Pad | `X`, D-pad, `A`; again `X`, `B` | The row opens, the orange one moves, the camera changes; the second time nothing changes |
+| FC4 | **HW** touch | `FREE`: hold each arrow, two at a corner, `UP`, `DOWN`, `< TILT`, `TILT >`; drag the view with the right thumb at the same time | It moves as the arrows say, the view follows the thumb. Buttons large enough, none hit by mistake |
+| FC5 | Pad, touch | `DRONE`: full forward, let go; then sideways, let go; turn while flying | Soft start, drifts on for 1 to 2 s and stops. Sideways the picture leans, the nose turns a little and comes back. **Tell how the weight feels** |
+| FC6 | Pad | `LB` + `RB`, `DRONE STICKS: REAL`, `B`, fly; leave the game, start it, look again | Left stick climbs and turns, right stick flies. `REAL` is still set |
+| FC7 | Pad, touch | `FPV`: throttle, bends, dive, let go | Always forward, leans into the bend, levels itself |
+| FC8 | All | Scene running, `AUTO DRIVE: PILOT`: `MOUNT`, then its own button (`K`, `ZL` + `ZR`) 6 times | Front, front wheel, rear wheel, side, roof, rear; it leans with the car. Try a very low and a very high car: nothing of the body fills the picture |
+| FC9 | All | The same with `CHASE CAR` and its button 4 times; then `HELICOPTER` | It drives over to each side without cutting; the helicopter follows late and smoothly |
+| FC10 | All | `TRIPOD`, `TO THE CAR`, let the car drive past; `TRACKSIDE` | The tripod stands still and turns with the car. `TRACKSIDE` stays 6 to 8 s at a place, at any speed |
+| FC11 | All | `PATH`: `ADD POINT` at 4 places; `SETTINGS`, `PLAY PATH`; again with 30 S; `DELETE LAST POINT` | One smooth way through the 4 places, in the time chosen |
+| FC12 | All | Replay: `PATH`, pause at 3 moments and add a point at each, `START`, play | 3 marks on the timeline; the camera is at each place at its moment |
+| FC13 | All | Replay: `DIRECTOR`, watch 30 s, `START`, watch again | A new shot every 4 to 8 s; the second time the same shots |
+| FC14 | All | `HANDHELD: STRONG` with `FOLLOW` and `TRIPOD` | The picture sways like a camera in the hand; `OFF` stops it |
+| FC15 | All | Photo and (PC) a video with each kind of camera | No button in the picture |
+| FC16 | All | `HIDE UI`; tap twice (pad `Y`) ; `EXIT`, CONTINUE | The buttons come back; the race goes on with your own camera |
+| FC17 | **HW** Switch handheld, Android | `HELICOPTER`, `FPV` and `DIRECTOR` with the scene running | Smooth, as with `FOLLOW` |
+| FC18 | All | NPC Versus with 3 rivals, and `SPECTATE`: change the car with `MOUNT`, `CHASE CAR` and `TRIPOD` on | The camera is at the new car at once |
+| FC19 | All | A stock road, `AUTO DRIVE: CPU`, `CHASE CAR`: `AHEAD`, `BEHIND`, `LEFT`, `RIGHT`, half a minute each | It drives like a real car and stays with yours. `LEFT` / `RIGHT` drop behind at walls and traffic and come back. Never inside your car for more than a moment. **Tell how it feels** |
+| FC20 | All | `HELICOPTER` with the scene running, zoom in; for a minute under bridges and roads. Then SETTINGS, `COLLISION: ON`, the same again | The car stands still in the picture, no shaking. `OFF` (as it starts): the camera never jumps. `ON`: it comes down behind the car where something is over the road |
+| FC21 | Pad, touch | SETTINGS, `INVERT STICK`: each of the four, with `DRONE` and `FPV`; leave the game and start it again | The stick turns the way it says, the mouse is not changed; the setting is kept |
+| FC22 | All | `FREE`, `DRONE`, `FPV`: fly into the road, a wall, a building, a traffic car, at full speed and at an angle | It slides along and never goes through. **On Switch: no stutter when flying fast and far** |
+| FC23 | All | `ORBIT` and `FOLLOW` with a wall or a pillar between the camera and the car | The camera comes closer, softly, and goes back out |
+| FC24 | All | Stand still for 6 s on a road (and once with `B` / `SELECT`); watch for a minute; then accelerate | Black bars, a wide shot first with the car's name, then slow shots with soft fades. No wall fills the picture. The race's own camera is back at once |
+| FC25 | All | `OPTIONS > GAMEPLAY > SHOWCASE CAR NAME: OFF`, again; then leave SAVE DATA with BACK | No name. The page scrolls to its last row, nothing crashes |
+| FC26 | All | FC24 in split screen, one player standing and one driving; then `SHOWCASE` in the Free Cam, a replay and `SPECTATE` | The bars stay in that player's part. In a replay the same moment has the same shot |
+| FC27 | All | `FREE`: SETTINGS, `COLLISION: OFF`, fly through a wall; change to `DRONE`; leave the game, start it, look again | `FREE` goes through, `DRONE` does not. Each camera still has its own setting |
+
 ### Spectator (`v1.5.0`)
 
 LOCAL MULTI, `PLAYERS: 4P`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`, 10 km.
@@ -339,13 +377,13 @@ LOCAL MULTI, `PLAYERS: 4P`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`, 10 km.
 | # | Platform | Step | Expected |
 |---|---|---|---|
 | SP1 | All | Start it | The screens before the race are split; the race is one full picture behind `1P`, a line at the bottom with its place, speed and way left |
-| SP2 | PC | `]` and `[` a few times; then `F` through the five cameras; `[` `]` in each | The camera goes to the next / previous car at once, the sound with it; TRACKSIDE stands by the road; no jump back to an old car |
+| SP2 | PC | `]` and `[` a few times; then `F` through the cameras; `[` `]` in each | The camera goes to the next / previous car at once, the sound with it; TRACKSIDE stands by the road; no jump back to an old car |
 | SP3 | All, pad | The same with D-pad left / right and `X`; then hold `L3` and D-pad left | The car changes; with `L3` held the picture rolls instead |
-| SP4 | **HW** Switch handheld, Android | Tap the `CAR` pill, `MODE`, `HIDE UI`; fly with both thumbs in DRONE | The same as with a pad; the picture runs smoothly |
+| SP4 | **HW** Switch handheld, Android | Tap `CAR`, a group and a camera, `HIDE UI`; fly with both thumbs in DRONE | The same as with a pad; the picture runs smoothly |
 | SP5 | All | `Tab` / `B` / `PAUSE`, then CONTINUE; again, then RESTART; again, then NEW RACE; again, then EXIT | It goes on where it was; the same race again from `1P`; new cars and course; back in the menus |
 | SP6 | All | Watch to the end | It goes on until the last car is in, then asks for RESTART, NEW RACE or EXIT |
 | SP7 | All | NPC Versus with 3 rivals: pause, FREE CAM, scene running, change the car, EXIT, CONTINUE | The rivals can be followed; afterwards you drive your own car with your own camera and sound |
-| SP8 | All | Time attack: pause, FREE CAM | As before: no `CAR` pill, D-pad left / right rolls |
+| SP8 | All | Time attack: pause, FREE CAM | No `CAR` button, D-pad left / right tilts |
 
 ### Damaged DLC packs (`v1.5.2`, Full)
 

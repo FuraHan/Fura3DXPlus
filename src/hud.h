@@ -116,6 +116,7 @@ void hud_set_refusing(int on); /* the "Refusing challengers" pill shown or not (
 int hud_warm(float screen_w, float screen_h, int n);
 /* The car's tune on its plate: horsepower (car_tune_hp) and handling grade (car_tune_grade). */
 void hud_set_tune(int hp, int grade);
+int hud_tune_hp(void); /* the power set last */
 /* An R35's plate shows its tune's steps in their place (clMeterConsole's cons_g_speed_ph); power -1: the horsepower and the grade. */
 void hud_set_steps(int power, int handling);
 /* The race's course (car_start's), for the time attack console: its name on the route map,
@@ -266,6 +267,7 @@ void hud_draw_menu_erase(float screen_w, float screen_h, int held, int armed);
 void hud_ui_begin(float screen_w, float screen_h);
 /* Pixel-exact UI pass in [0..w] x [0..h] ignoring wide-screen EDGE offset (for split-screen viewports/overlays). */
 void hud_ui_begin_px(float w, float h);
+float hud_ui_edge(void); /* how far the screen goes past the 1024 points, on each side (hud_wide) */
 void hud_ui_rect(float x, float y, float w, float h, float r, float g, float b, float a);
 void hud_ui_tri(float x0, float y0, float x1, float y1, float x2, float y2, float r, float g, float b, float a); /* a solid triangle (its corners) */
 void hud_ui_button(float x, float y, float w, float h, int held);

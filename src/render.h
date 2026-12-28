@@ -295,6 +295,11 @@ int wpk_body_page(const wpk_scene *s);
  * The first *own of them are the car as it is bought, the others its other mirrors, wings and bonnets. After them the rest of the car's (the glass, the lamps;
  * not its wheels): *all with those. */
 int wpk_page_mesh(const char *path, float **out, int *own, int *all);
+#ifndef FURA_LITE
+/* Batch b's faces where it is solid (not blended; fence: cut out of its texture, a guard rail or a mesh, and not a tree's leaves), read from the file of a scene that is open but not uploaded: how many corners and
+ * faces, and with xyz and tri their places and the corners of each. The bytes read; 0: there is nothing solid in it, -1: damaged. */
+int wpk_solid(wpk_scene *s, uint32_t b, uint32_t *nv, uint32_t *nt, float *xyz, uint32_t *tri, int *fence);
+#endif
 /* which of the page is paint, not trim or lamps: what differs from one colour of the car to the next, 0..255 a pixel (its bottom row first; free it),
  * NULL if its colours cannot be compared (one alone, or compressed ones) */
 uint8_t *wpk_page_mask(const char *path, int *w, int *h);

@@ -14,7 +14,7 @@ How each Fura3DXPlus feature works, written so that other Super3DX+ forks can po
 | [`CUSTOM_COURSES.md`](features/CUSTOM_COURSES.md) | DLC courses: routes on the stock cities (Tier A), tracks built from scratch with gates, laps and splits (Tier B), `pack_custom_course.py` |
 | [`DLC_SYSTEM.md`](features/DLC_SYSTEM.md) | The `.F3DLC` loader and `manifest.json`, the DLC Manager screen, the file picker on PC, `dlc_state.cfg` |
 | [`MODS.md`](features/MODS.md) | Liveries, name plates and music packs with their editors, the `.f3mod` format, the file list on Switch |
-| [`CAMERA_MODES.md`](features/CAMERA_MODES.md) | The 8 cameras, camera distance (`V`), the Stationary Cinematic Cam (`B` / `SELECT`), the Free Cam and spectator mode |
+| [`CAMERA_MODES.md`](features/CAMERA_MODES.md) | The 8 cameras, camera distance (`V`), SHOWCASE, the camera of a standing car (`B` / `SELECT`), the Free Cam and spectator mode |
 | [`REPLAY_SYSTEM.md`](features/REPLAY_SYSTEM.md) | Replay from the pause menu: a 30 Hz recording of a single-player race, with a timeline and the Free Cam's cameras (saved files are planned) |
 | [`EXPERIMENTAL_LAB.md`](features/EXPERIMENTAL_LAB.md) | The Lab: presets and sliders for car, traffic and camera size, speed penalty, power, grip, turning and game speed |
 

@@ -202,7 +202,9 @@ typedef struct {
   float cam_near;
   float cam_blur;     /* the radial blur's strength (clGraphicFrame::setBlur clamps it to 0..1) */
   int view;           /* the play view now (CAR_VIEW_ROOF or CAR_VIEW_BEHIND): the HUD's dials sit by it */
-  int cinematic;      /* 1 when Stationary Cinematic Cam (idle or manual toggle) is active */
+  int cinematic;      /* 1 while SHOWCASE (idle or by B / SELECT) has the camera */
+  int cine_soon;      /* ... or will have before long: the map round the car is to be read */
+  float cine_t, cine_bar; /* ... its seconds (showcase.h; less than 0 just before), how far its black bars are in (0 .. 1, also just after) */
   int mirror;         /* the back mirror's camera below is this frame's (the roof view only) */
   float mirror_view[16], mirror_fov, mirror_near; /* as cam_view, cam_fov (horizontal), cam_near */
   int jct_block[2];   /* junction blocks to show (ids for car_jct_block_name, 0 = none) */
@@ -453,8 +455,13 @@ void car_chase_dist(int dist);
 void car_hood_bounds(float max_y, float max_z);
 int car_cinematic_toggle(void);
 /* a look-at view matrix (GL column-major, the camera's eye returned too), as the cinematic cam builds it (Free Cam) */
+float car_body_top(void); /* the car's roof over its ground, units (car_hood_bounds) */
 void car_cam_lookat(float V[16], float eye_out[3], const float eye[3], const float at[3], const float up[3]);
 void car_cinematic_clear(void);
+#ifndef FURA_LITE
+/* what tells SHOWCASE whether something is in a shot's way (camhit_view), and whether that is known yet round a place (camhit_ready) */
+void car_showcase_way(float (*way)(const float a[3], const float b[3], float r), int (*ready)(const float p[3], float r));
+#endif
 /* how much of the camera's shake shows, in tenths 0..10 (10 the arcade's own, less is a camera smoothed over the car's own frame, 0 steady) */
 void car_shake(int tenths);
 void car_cam_split(int on);
@@ -527,6 +534,14 @@ typedef struct {
 } car_ai_obs;
 
 int car_read_road(car_road_info *out);
+#ifndef FURA_LITE
+/* The same for a car that is not there (the Free Cam's pace car): at this place on the active slot's road, near its own car (nose and nose_rate are the caller's) */
+int car_road_from(float odo, float sx, car_road_info *out);
+/* A place on the course (mm) in the world: x and z in display units, and the way the road goes there (yaw 0 along +z, toward +x). The odometer stops at the area's end till a
+ * split is decided. 0: no road */
+int car_road_place(float odo, float sx, float *x, float *z, float *yaw);
+int car_road_own(float *odo, float *sx); /* where the active slot's car is on it */
+#endif
 /* Read all active COtherCar highway traffic cars from the active slot's COtherGen in native road (odo, sx) coordinates. */
 int car_read_traffic_road(car_ai_obs *out, int max_out);
 /* The active physics slot is a CPU driver's: car_input's steer goes to the car as it is, without a player's filters. */

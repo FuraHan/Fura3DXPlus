@@ -39,7 +39,7 @@ An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, ma
 ### Cameras and replays
 
 - **Eight cameras:** arcade chase, dynamic chase, action, mounted, drift, drone, hood (with the mirror) and bumper. `V` changes the camera distance, and a cinematic camera shows the car from four angles when you stand still for a few seconds.
-- **Free Cam:** open it from the pause menu to fly around the scene, frozen or moving, and take photos. [Cameras](docs/features/CAMERA_MODES.md)
+- **Free Cam:** open it from the pause menu to fly around the scene, frozen or moving, with fourteen cameras (drone, helicopter, mounted on the car, a camera path and more), and take photos. [Cameras](docs/features/CAMERA_MODES.md)
 - **Replay:** watch the race so far from the pause menu, with a timeline and the Free Cam's cameras. Saving replays to a file is planned. [Replay](docs/features/REPLAY_SYSTEM.md)
 
 ### Experimental Lab
