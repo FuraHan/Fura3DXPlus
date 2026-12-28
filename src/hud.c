@@ -4321,10 +4321,15 @@ void hud_ui_srrect(float x, float y, float w, float h, float radius, float width
   stroke_rrect((rect){ x, y, w, h }, radius, width);
 }
 
-void hud_ui_button(float x, float y, float w, float h, int held) {
+void hud_ui_button_fade(float x, float y, float w, float h, int held, float a) {
+  const float was = key_mul;
   ui_flush();
+  key_mul *= a;
   button((rect){ x, y, w, h }, held);
+  key_mul = was;
 }
+
+void hud_ui_button(float x, float y, float w, float h, int held) { hud_ui_button_fade(x, y, w, h, held, 1.0f); }
 
 static int glyph(char c) {
   if (c >= 'a' && c <= 'z') c = (char)(c - 32);

@@ -1974,8 +1974,8 @@ static void md_help(const char *s, float x, float y, float room) {
   const float w = fminf(hud_ui_text_width(s, MD_BODY), room - 24.0f);
   md_strip(x - 0.5f * w - 12.0f, y - 14.0f, w + 24.0f, 28.0f, 2), md_text(s, x, y, MD_BODY, MD_NOTE, 1, w + 1.0f, 1);
 }
-static void md_sign(int sign, float x, float y, float a) { /* the options' arrows; play, stop */
-  const float s = 9.0f, r = 1.0f, g = 0.55f, b = 0.15f;
+static void md_sign(int sign, float x, float y, float a, int hot) { /* the options' arrows; play, stop (white on an orange button) */
+  const float s = 9.0f, r = 1.0f, g = hot ? 1.0f : 0.55f, b = hot ? 1.0f : 0.15f;
   if (sign == SIGN_LEFT) hud_ui_tri(x - s, y, x + s, y - s, x + s, y + s, r, g, b, a);
   if (sign == SIGN_RIGHT) hud_ui_tri(x + s, y, x - s, y - s, x - s, y + s, r, g, b, a);
   if (sign == SIGN_UP) hud_ui_tri(x, y - s, x - s, y + s, x + s, y + s, r, g, b, a);
@@ -2036,7 +2036,7 @@ static void md_draw_button(const menu_state *m, const md_btn *q) {
     break;
   }
   case BT_TAB:
-    md_box(x, y, w, h, q->on ? MD_ORANGE : md_dark ? 0x8C8C8C : 0, q->on ? 0.9f : md_dark ? 0.42f : 0.5f);
+    hud_ui_button(x, y, w, h, q->on || (md.keys && q->id == md.focus));
     md_text(q->text, x + 0.5f * w, cy, MD_TEXT, MD_WHITE, 1, w - 8.0f, 1);
     break;
   case BT_LAYER: {
@@ -2077,7 +2077,7 @@ static void md_draw_button(const menu_state *m, const md_btn *q) {
     const s3_info *info = md.mode == MD_EDIT_MUSIC ? &music_at(md.mu)->info : md.mode == MD_EDIT_LIVERY ? &md.lv.l.info : &md.info;
     const char *v = q->id == MB_NAME ? info->name : q->id == MB_MAKER ? info->maker : info->note;
     md_strip(x, y, w, h, 0), md_text(q->text, x + 16.0f, cy, MD_BODY, MD_HEAD, 1, 100.0f, 0);
-    md_text(*v ? v : "Nothing yet", x + 122.0f, cy, MD_TEXT, MD_WHITE, *v ? 1 : 0.55f, w - 172.0f, 0), md_sign(SIGN_RIGHT, x + w - 26.0f, cy, 1);
+    md_text(*v ? v : "Nothing yet", x + 122.0f, cy, MD_TEXT, MD_WHITE, *v ? 1 : 0.55f, w - 172.0f, 0), md_sign(SIGN_RIGHT, x + w - 26.0f, cy, 1, 0);
     break;
   }
   default: {
@@ -2088,13 +2088,14 @@ static void md_draw_button(const menu_state *m, const md_btn *q) {
       md_strip(x - tw, y, tw, h, 2), md_text("LOUDNESS", mid, cy - 14.0f, 1.6f, MD_NOTE, 1, tw - 2.0f, 1), md_text(t[1] == '0' ? "0 dB" : t, mid, cy + 11.0f, MD_BODY, MD_WHITE, 1, tw - 2.0f, 1);
     }
     const int swatch = q->id == MB_FILL && !md.lv.colors, order = q->sign == SIGN_UP || q->sign == SIGN_DOWN;
-    if (q->look == BT_RED) md_box(x, y, w, h, 0x4D1A21, 0.95f * (q->dim ? 0.55f : 1.0f));
-    else if (!order || q->text[0]) md_chip(x, y, w, h, q->look == BT_MAIN || q->on, q->dim ? 0.55f : 1); /* (a row's arrows lie on the row) */
+    const int hot = q->on || (md.keys && q->id == md.focus);
+    if (q->look == BT_RED && !hot) hud_ui_rrect(x, y, w, h, 12.0f, 0.55f, 0.05f, 0.08f, q->dim ? 0.5f : 0.9f);
+    if (!order || q->text[0] || hot) hud_ui_button_fade(x, y, w, h, hot, q->dim ? 0.55f : 1.0f); /* (a row's arrows lie on the row) */
     const int key = q->id >= MB_KEY && q->id < MB_PART;
     const float iw = !q->text[0] ? 0.0f : q->sign ? 28.0f : swatch ? 34.0f : 0.0f, px = key ? 3.2f : MD_TEXT, room = w - iw - 10.0f, tw = hud_ui_text_width(q->text, px);
     const float at = x + 0.5f * (w - iw - fminf(tw, room)) - (q->sign || swatch ? 0.0f : 1.4f * px);
     if (swatch) md_box(at, cy - 13.0f, 26.0f, 26.0f, MD_WHITE, 1), md_box(at + 2.0f, cy - 11.0f, 22.0f, 22.0f, md.lv.l.fill ? (unsigned)md.lv.l.fill & 0xFFFFFF : 0x9CA0A6, 1);
-    else md_sign(q->sign, q->text[0] ? at + 9.0f : x + 0.5f * w, cy, dim);
+    else md_sign(q->sign, q->text[0] ? at + 9.0f : x + 0.5f * w, cy, dim, hot);
     const char *gap = strchr(q->text, ' ');
     if (tw > room && gap && h > 50.0f && !iw) { /* (two words over each other rather than small) */
       char one[64];
@@ -2112,7 +2113,7 @@ static void md_draw_buttons(const menu_state *m) {
   for (int pass = 0; pass < 3; ++pass) /* (a row's arrows after it, the frame over all) */
     for (int i = 0; i < n; ++i) {
       if (pass < 2 && ((b[i].id == MB_UP || b[i].id == MB_DOWN) == pass)) md_draw_button(m, &b[i]);
-      if (pass == 2 && md.keys && b[i].id == md.focus) md_frame(b[i].x - 5.0f, b[i].y - 5.0f, b[i].w + 10.0f, b[i].h + 10.0f, 2.0f, 0), md_frame(b[i].x - 3.0f, b[i].y - 3.0f, b[i].w + 6.0f, b[i].h + 6.0f, 4.0f, MD_HEAD);
+      if (pass == 2 && md.keys && b[i].id == md.focus && (b[i].look > BT_TAB || b[i].look == BT_ROW)) md_frame(b[i].x - 5.0f, b[i].y - 5.0f, b[i].w + 10.0f, b[i].h + 10.0f, 2.0f, 0), md_frame(b[i].x - 3.0f, b[i].y - 3.0f, b[i].w + 6.0f, b[i].h + 6.0f, 4.0f, MD_HEAD);
     }
 }
 /* the bar's title, with the red light round it the arcade's have */

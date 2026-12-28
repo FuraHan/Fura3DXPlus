@@ -145,6 +145,7 @@ static void draw_bottom(int bars, float fade) {
 #define MOVE_MODE 4   /* clMenuSpinBoxStd: 1/5 of the way a frame, at rest on the fifth */
 #define DECIDE_MODE 10
 #define MOVE_COURSE 10
+#define AREA_MOVE 5 /* the versus' areas, the DLC maps and courses */
 #define DECIDE_COURSE 15
 #define FADE 20
 /* NOW LOADING from the VS title page's bottom right to the middle of the car select's carousel */
@@ -2923,17 +2924,13 @@ static void draw_pill(const menu_state *m, const pill *p, int on) {
   const int dir = optl_big() ? 0 : p->dir;
   pill at;
   const int held = m->fg.on && m->fg.kind == FG_PILL && !m->fg.moved && pill_at(m, m->fg.x0, m->fg.y0, &at) && at.id == p->id;
-  hud_ui_button(x, y, w, h, held);
-  if (on && !held) { /* highlighted: the lists' brown chip with the orange bar and underline */
-    hud_ui_rect(x, y, w, h, 0.35f, 0.15f, 0.0f, 0.9f);
-    hud_ui_rect(x, y, 5.0f, h, 1.0f, 0.42f, 0.05f, 1.0f);
-    hud_ui_rect(x, y + h - 3.0f, w, 3.0f, 1.0f, 0.42f, 0.05f, 1.0f);
-  }
+  const int hot = on || held; /* (highlighted looks as pressed does: the same button by pad, mouse and touch) */
+  hud_ui_button(x, y, w, h, hot);
   const float in = dir ? 24.0f : 0.0f, px = fit_px(p->name, 3.0f, w - in - 16.0f);
-  hud_ui_text(p->name, x + in + 0.5f * (w - in) - 0.5f * hud_ui_text_width(p->name, px), mid - 3.5f * px, px, 1, p->lit ? 0.8f : 1, p->lit ? 0.3f : 1, 1);
+  hud_ui_text(p->name, x + in + 0.5f * (w - in) - 0.5f * hud_ui_text_width(p->name, px), mid - 3.5f * px, px, 1, p->lit && !hot ? 0.8f : 1, p->lit && !hot ? 0.3f : 1, 1);
   if (dir) {
     const float ax = x + 19.0f, d = (float)dir;
-    hud_ui_tri(ax, mid + 7.0f * d, ax - 8.0f, mid - 6.0f * d, ax + 8.0f, mid - 6.0f * d, 1.0f, 0.55f, 0.15f, 1);
+    hud_ui_tri(ax, mid + 7.0f * d, ax - 8.0f, mid - 6.0f * d, ax + 8.0f, mid - 6.0f * d, 1.0f, hot ? 1.0f : 0.55f, hot ? 1.0f : 0.15f, 1); /* (white on the orange) */
   }
 }
 static void draw_pills(const menu_state *m, float screen_w, float screen_h) {
@@ -4012,6 +4009,7 @@ static void freeroam_enter(menu_state *m, int ret_screen, int kind) {
   go(m, MENU_FREEROAM);
   m->bars = 1;
   m->fr_launch_req = 0;
+  m->slide = 0;
   int nc = fr_count(m);
   if (m->fr_row < 0 || m->fr_row >= nc) m->fr_row = 0;
   m->fr_spawn = 0;
@@ -4019,6 +4017,7 @@ static void freeroam_enter(menu_state *m, int ret_screen, int kind) {
 
 static void freeroam_back(menu_state *m) {
   snd_menu(SND_CANCEL);
+  m->slide = 0;
   if (FR_RETURN_SCREEN == MENU_COURSE) car_select_enter(m, MENU_COURSE);
   else go(m, FR_RETURN_SCREEN);
 }
@@ -4061,6 +4060,10 @@ static void freeroam_step(menu_state *m, const menu_in *in) {
   const dlc_pack *pk = fr_get(m, m->fr_row);
   int nsp = (!m->fr_kind && pk && pk->n_spawns > 0) ? pk->n_spawns : 1;
   if (m->fr_spawn < 0 || m->fr_spawn >= nsp) m->fr_spawn = 0;
+  if (m->slide) { /* (the strip on its way; not by m->t, which is the screen's fade from black) */
+    if (!--m->slide) m->from = -1;
+    return;
+  }
 
   if (in->select >= 0 && in->select < nc) {
     if (in->select == m->fr_row) {
@@ -4069,6 +4072,7 @@ static void freeroam_step(menu_state *m, const menu_in *in) {
       m->fr_launch_req = 1;
       return;
     }
+    m->from = m->fr_row, m->slide = AREA_MOVE;
     m->fr_row = in->select;
     m->fr_spawn = 0;
     snd_menu(SND_CURSOR);
@@ -4077,6 +4081,7 @@ static void freeroam_step(menu_state *m, const menu_in *in) {
   if (in->dx) {
     int to = m->fr_row + (in->dx > 0 ? 1 : -1);
     if (to >= 0 && to < nc) {
+      m->from = m->fr_row, m->slide = AREA_MOVE;
       m->fr_row = to;
       m->fr_spawn = 0;
       snd_menu(SND_CURSOR);
@@ -4090,6 +4095,43 @@ static void freeroam_step(menu_state *m, const menu_in *in) {
   }
 }
 
+static float fr_mix(float a, float b, float t) { return a + (b - a) * t; }
+/* a card of the strip, d cards right of the middle: the chosen one large there, the others small (menu_pointer has the places at rest), between the two on its way */
+static void fr_card(const menu_state *m, int i, float d) {
+  const float k = 1.6f, far = fabsf(d), big = far < 1.0f ? 1.0f - far : 0.0f, a = far > 3.0f ? 4.0f - far : 1.0f; /* (three each side; the next fades in) */
+  if (a <= 0.0f) return;
+  const float w = fr_mix(84.0f, 144.0f, big), h = fr_mix(86.0f, 148.0f, big), y = fr_mix(108.0f, 86.0f, big);
+  const float mid = 320.0f + (d < 0.0f ? -1.0f : 1.0f) * (far < 1.0f ? 128.0f * far : 128.0f + 92.0f * (far - 1.0f)), x = mid - 0.5f * w;
+  const float edge = fr_mix(2.0f, 3.0f, big), rim = fr_mix(0.55f, 0.95f, big), body = fr_mix(0.04f, 0.02f, big), head = fr_mix(0.14f, 0.08f, big);
+  hud_ui_rect((x - edge) * k, (y - edge) * k, (w + 2.0f * edge) * k, (h + 2.0f * edge) * k, rim, rim, rim, fr_mix(0.85f, 0.95f, big) * a);
+  hud_ui_rect(x * k, y * k, w * k, h * k, body, body, body + 0.01f, fr_mix(0.92f, 0.98f, big) * a);
+  hud_ui_rect(x * k, y * k, w * k, fr_mix(18.0f, 26.0f, big) * k, head, head, fr_mix(0.17f, 0.10f, big), fr_mix(0.95f, 0.98f, big) * a);
+  /* Thumbnail fallback: "DLC" on black */
+  const float dpx = fr_mix(2.6f, 5.2f, big), dc = fr_mix(0.78f, 1.0f, big);
+  hud_ui_text("DLC", mid * k - 0.5f * hud_ui_text_width("DLC", dpx), (y + fr_mix(44.0f, 70.0f, big)) * k, dpx, dc, dc, fr_mix(0.82f, 1.0f, big), fr_mix(0.9f, 1.0f, big) * a);
+  const dlc_pack *pk = fr_get(m, i);
+  if (!pk) return;
+  float px = 1.5f, bpx = 2.2f;
+  while (px > 1.0f && hud_ui_text_width(pk->name, px) > 78.0f * k) px -= 0.1f;
+  while (bpx > 1.2f && hud_ui_text_width(pk->name, bpx) > 134.0f * k) bpx -= 0.15f;
+  px = fr_mix(px, bpx, big);
+  const float nc = fr_mix(0.9f, 1.0f, big);
+  hud_ui_text(pk->name, mid * k - 0.5f * hud_ui_text_width(pk->name, px), (y + fr_mix(5.0f, 7.0f, big)) * k, px, nc, nc, nc, fr_mix(0.95f, 1.0f, big) * a);
+  if (!m->fr_kind || big <= 0.0f) return;
+  /* the course's kind, its length or laps, and the best time kept */
+  char l1[64], l2[64];
+  if (pk->wcl[0]) snprintf(l1, sizeof l1, pk->track_laps > 0 ? "TRACK  %d LAPS" : "TRACK  POINT TO POINT", pk->track_laps);
+  else snprintf(l1, sizeof l1, "%s  %.1f KM", fr_tier_a_city(pk->route_city), (double)pk->route_len_m * 0.001);
+#ifndef FURA_LITE
+  int lap_ms = 0, best = app_dlc_best_ms(pk->id, &lap_ms);
+#else
+  int best = 0;
+#endif
+  if (best > 0) snprintf(l2, sizeof l2, "BEST %d'%02d\"%03d", best / 60000, best / 1000 % 60, best % 1000);
+  else snprintf(l2, sizeof l2, "NO TIME YET");
+  hud_ui_text(l1, mid * k - 0.5f * hud_ui_text_width(l1, 1.5f), (y + 112.0f * h / 148.0f) * k, 1.5f, 0.85f, 0.95f, 1.0f, big);
+  hud_ui_text(l2, mid * k - 0.5f * hud_ui_text_width(l2, 1.5f), (y + 128.0f * h / 148.0f) * k, 1.5f, 1.0f, 0.72f, 0.25f, big);
+}
 static void draw_freeroam(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
   const float k = 1.6f;
   draw_back(ID.bg, clock % 600, 1);
@@ -4109,67 +4151,15 @@ static void draw_freeroam(const menu_state *m, int clock, int bars, float screen
     hud_ui_text(sub, 320.0f * k - 0.5f * sw, 200.0f * k, 1.8f, 0.85f, 0.85f, 0.85f, 1);
   } else {
     int sel = m->fr_row < 0 ? 0 : (m->fr_row >= nc ? nc - 1 : m->fr_row);
-    /* Arcade-style horizontal card strip (matches MENU_VS_AREA layout) */
-    const float big_w = 144.0f, big_h = 148.0f, big_y = 86.0f;
-    const float sm_w = 84.0f, sm_h = 86.0f, sm_y = 108.0f;
-    const float cx = 320.0f;
+    /* the strip, between the card left and the one chosen while it moves */
+    const float at = m->from >= 0 ? (float)m->from + (float)(sel - m->from) * (float)(AREA_MOVE + 1 - m->slide) / (float)(AREA_MOVE + 1) : (float)sel;
+    for (int i = 0; i < nc; ++i)
+      if (i != sel) fr_card(m, i, (float)i - at);
+    fr_card(m, sel, (float)sel - at);
 
-    /* Draw unselected neighbor cards left and right */
-    for (int i = 0; i < nc; ++i) {
-      if (i == sel) continue;
-      int d = i - sel;
-      if (d < -3 || d > 3) continue;
-      float x = cx + (d < 0 ? -0.5f * big_w - 14.0f + (d + 1) * (sm_w + 8.0f) - sm_w
-                            :  0.5f * big_w + 14.0f + (d - 1) * (sm_w + 8.0f));
-      const dlc_pack *pk = fr_get(m, i);
-      hud_ui_rect((x - 2.0f) * k, (sm_y - 2.0f) * k, (sm_w + 4.0f) * k, (sm_h + 4.0f) * k, 0.55f, 0.55f, 0.55f, 0.85f);
-      hud_ui_rect(x * k, sm_y * k, sm_w * k, sm_h * k, 0.04f, 0.04f, 0.05f, 0.92f);
-      hud_ui_rect(x * k, sm_y * k, sm_w * k, 18.0f * k, 0.14f, 0.14f, 0.17f, 0.95f);
-      float dw = hud_ui_text_width("DLC", 2.6f);
-      hud_ui_text("DLC", (x + 0.5f * sm_w) * k - 0.5f * dw, (sm_y + 44.0f) * k, 2.6f, 0.78f, 0.78f, 0.82f, 0.9f);
-      if (pk) {
-        float px = 1.5f;
-        while (px > 1.0f && hud_ui_text_width(pk->name, px) > (sm_w - 6.0f) * k) px -= 0.1f;
-        float nw = hud_ui_text_width(pk->name, px);
-        hud_ui_text(pk->name, (x + 0.5f * sm_w) * k - 0.5f * nw, (sm_y + 5.0f) * k, px, 0.9f, 0.9f, 0.9f, 0.95f);
-      }
-    }
-
-    /* Draw large selected card in center (matching MENU_VS_AREA) */
-    const dlc_pack *pk = fr_get(m, sel);
-    float bx = cx - 0.5f * big_w;
-    hud_ui_rect((bx - 3.0f) * k, (big_y - 3.0f) * k, (big_w + 6.0f) * k, (big_h + 6.0f) * k, 0.95f, 0.95f, 0.95f, 0.95f);
-    hud_ui_rect(bx * k, big_y * k, big_w * k, big_h * k, 0.02f, 0.02f, 0.03f, 0.98f);
-    hud_ui_rect(bx * k, big_y * k, big_w * k, 26.0f * k, 0.08f, 0.08f, 0.10f, 0.98f);
-    if (pk) {
-      float tpx = 2.2f;
-      while (tpx > 1.2f && hud_ui_text_width(pk->name, tpx) > (big_w - 10.0f) * k) tpx -= 0.15f;
-      float tw = hud_ui_text_width(pk->name, tpx);
-      hud_ui_text(pk->name, cx * k - 0.5f * tw, (big_y + 7.0f) * k, tpx, 1, 1, 1, 1);
-    }
-    /* Thumbnail fallback: crisp "DLC" text on black background */
-    float dlc_w = hud_ui_text_width("DLC", 5.2f);
-    hud_ui_text("DLC", cx * k - 0.5f * dlc_w, (big_y + 70.0f) * k, 5.2f, 1, 1, 1, 1);
-
-    if (m->fr_kind && pk) { /* the course's kind, its length or laps, and the best time kept */
-      char l1[64], l2[64];
-      if (pk->wcl[0]) snprintf(l1, sizeof l1, pk->track_laps > 0 ? "TRACK  %d LAPS" : "TRACK  POINT TO POINT", pk->track_laps);
-      else snprintf(l1, sizeof l1, "%s  %.1f KM", fr_tier_a_city(pk->route_city), (double)pk->route_len_m * 0.001);
-#ifndef FURA_LITE
-      int lap_ms = 0, best = app_dlc_best_ms(pk->id, &lap_ms);
-#else
-      int best = 0;
-#endif
-      if (best > 0) snprintf(l2, sizeof l2, "BEST %d'%02d\"%03d", best / 60000, best / 1000 % 60, best % 1000);
-      else snprintf(l2, sizeof l2, "NO TIME YET");
-      float w1 = hud_ui_text_width(l1, 1.5f), w2 = hud_ui_text_width(l2, 1.5f);
-      hud_ui_text(l1, cx * k - 0.5f * w1, (big_y + 112.0f) * k, 1.5f, 0.85f, 0.95f, 1.0f, 1);
-      hud_ui_text(l2, cx * k - 0.5f * w2, (big_y + 128.0f) * k, 1.5f, 1.0f, 0.72f, 0.25f, 1);
-    }
-
-    /* Red chevrons if multiple DLC maps exist */
-    if (sel > 0) hud_ui_text("<<", (bx - 24.0f) * k, (big_y + 66.0f) * k, 2.8f, 1.0f, 0.25f, 0.20f, 0.95f);
-    if (sel < nc - 1) hud_ui_text(">>", (bx + big_w + 6.0f) * k, (big_y + 66.0f) * k, 2.8f, 1.0f, 0.25f, 0.20f, 0.95f);
+    /* Red chevrons if multiple DLC maps exist (at rest only, as the arcade's strips) */
+    if (m->from < 0 && sel > 0) hud_ui_text("<<", 224.0f * k, 152.0f * k, 2.8f, 1.0f, 0.25f, 0.20f, 0.95f);
+    if (m->from < 0 && sel < nc - 1) hud_ui_text(">>", 398.0f * k, 152.0f * k, 2.8f, 1.0f, 0.25f, 0.20f, 0.95f);
 
     /* Route area below card strip intentionally left EMPTY when map has no routes! */
   }
@@ -4464,7 +4454,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   for (int fi = 0; fi < 3; ++fi) {
     float fx = (24.0f + fi * 92.0f) * k, fy = 68.0f * k, fw = 84.0f * k, fh = 20.0f * k;
     int active = (m->dlc_filter == fi);
-    hud_ui_rect(fx, fy, fw, fh, active ? 0.85f : 0.12f, active ? 0.42f : 0.14f, active ? 0.08f : 0.20f, active ? 0.95f : 0.72f);
+    hud_ui_button(fx, fy, fw, fh, active);
     float tw = hud_ui_text_width(FILT_NAMES[fi], 1.7f);
     hud_ui_text(FILT_NAMES[fi], fx + 0.5f * (fw - tw), fy + 4.5f * k, 1.7f, 1, 1, 1, active ? 1.0f : 0.78f);
   }
@@ -4507,23 +4497,24 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
       hud_ui_text(lbl, 32.0f * k, y * k - 3.5f * lpx, lpx, 1, 1, 1, is_sel ? 1.0f : 0.82f);
       const int old = pk->type == DLC_TYPE_BGM, on = pk->enabled && !old;
       const char *st = old ? "NOT USED" : on ? "ON" : "OFF";
-      hud_ui_rect(460.0f * k, (y - bh) * k, 74.0f * k, 2.0f * bh * k, on ? 0.12f : 0.25f, on ? 0.42f : 0.12f, on ? 0.18f : 0.12f, 0.92f);
+      hud_ui_rect(460.0f * k, (y - bh) * k, 74.0f * k, 2.0f * bh * k, on ? 0.35f : 0.0f, on ? 0.15f : 0.0f, 0.0f, on ? 0.9f : 0.4f);
+      if (on) hud_ui_rect(460.0f * k, (y + bh) * k - 2.0f, 74.0f * k, 2.0f, 1.0f, 0.42f, 0.05f, 1.0f);
       const float spx = fit_px(st, 2.0f * z, 70.0f * k), tw = hud_ui_text_width(st, spx);
       hud_ui_text(st, 497.0f * k - 0.5f * tw, y * k - 3.5f * spx, spx, 1, 1, 1, 1);
       int armed = (m->dlc_confirm == idx + 1);
       const char *dl = armed ? "DEL?" : "DEL";
-      hud_ui_rect(542.0f * k, (y - bh) * k, 68.0f * k, 2.0f * bh * k,
-                  armed ? 0.72f : 0.30f, armed ? 0.12f : 0.10f, armed ? 0.12f : 0.12f, 0.94f);
+      hud_ui_rrect(542.0f * k, (y - bh) * k, 68.0f * k, 2.0f * bh * k, 12.0f, armed ? 0.9f : 0.55f, 0.05f, 0.08f, 0.9f);
+      hud_ui_button(542.0f * k, (y - bh) * k, 68.0f * k, 2.0f * bh * k, 0);
       float dw = hud_ui_text_width(dl, 1.9f * z);
       hud_ui_text(dl, 576.0f * k - 0.5f * dw, y * k - 3.5f * 1.9f * z, 1.9f * z, 1, armed ? 0.95f : 0.85f, armed ? 0.85f : 0.85f, 1);
     } else if (idx == import_row) {
-      hud_ui_text("IMPORT .F3DLC FILE", 32.0f * k, y * k - 3.5f * 2.2f * z, 2.2f * z, 0.55f, 1.0f, 0.72f, 1);
-      hud_ui_rect(510.0f * k, (y - bh) * k, 96.0f * k, 2.0f * bh * k, 0.12f, 0.36f, 0.22f, 0.92f);
+      hud_ui_text("IMPORT .F3DLC FILE", 32.0f * k, y * k - 3.5f * 2.2f * z, 2.2f * z, 1, 1, 1, 1);
+      hud_ui_button(510.0f * k, (y - bh) * k, 96.0f * k, 2.0f * bh * k, is_sel || idx == held);
       float tw = hud_ui_text_width("BROWSE", 2.0f * z);
       hud_ui_text("BROWSE", 558.0f * k - 0.5f * tw, y * k - 3.5f * 2.0f * z, 2.0f * z, 1, 1, 1, 1);
     } else {
-      hud_ui_text("LIVE RELOAD DLC PACKS", 32.0f * k, y * k - 3.5f * 2.2f * z, 2.2f * z, 0.65f, 0.92f, 1.0f, 1);
-      hud_ui_rect(510.0f * k, (y - bh) * k, 96.0f * k, 2.0f * bh * k, 0.12f, 0.22f, 0.38f, 0.92f);
+      hud_ui_text("LIVE RELOAD DLC PACKS", 32.0f * k, y * k - 3.5f * 2.2f * z, 2.2f * z, 1, 1, 1, 1);
+      hud_ui_button(510.0f * k, (y - bh) * k, 96.0f * k, 2.0f * bh * k, is_sel || idx == held);
       float tw = hud_ui_text_width("RELOAD", 2.0f * z);
       hud_ui_text("RELOAD", 558.0f * k - 0.5f * tw, y * k - 3.5f * 2.0f * z, 2.0f * z, 1, 1, 1, 1);
     }
@@ -5488,8 +5479,7 @@ static void draw_bindings(const menu_state *m, int clock, int bars, float screen
   if (!tb) hud_ui_text("KEY BINDINGS", 24.0f * k, 40.0f * k, 4.0f, 1, 1, 1, 1);
   for (int c = 0; c < BIND_TABS; ++c) { /* the lists */
     float x = BIND_X_NAME + BIND_TAB_STEP * (float)c, w = BIND_TAB_W;
-    hud_ui_rect(x * k, BIND_Y_TAB * k, w * k, 20.0f * k, c == ctx ? 1.0f : 0.0f, c == ctx ? 0.42f : 0.0f, c == ctx ? 0.05f : 0.0f,
-                c == ctx ? 0.9f : 0.45f);
+    hud_ui_button(x * k, BIND_Y_TAB * k, w * k, 20.0f * k, c == ctx);
     const float tpx = fminf(2.2f, (w - 6.0f) * k / hud_ui_text_width(BIND_TAB[c], 1.0f));
     hud_ui_text(BIND_TAB[c], (x + 0.5f * w) * k - 0.5f * hud_ui_text_width(BIND_TAB[c], tpx), (BIND_Y_TAB + 10.0f) * k - 3.5f * tpx, tpx, 1, 1, 1, 1);
   }
@@ -8662,18 +8652,14 @@ void menu_pause_draw(const menu_state *m) {
     if (p->sel == 2) anm_tint(1.0f, 0.0f);
   }
 #ifndef FURA_LITE
-  if (p->free_cam) { /* the FREE CAM (and REPLAY) pill under the box, in the port's list style (ui-reference): a brown chip with the orange bar and underline when chosen */
+  if (p->free_cam) { /* the FREE CAM (and REPLAY) pill under the box, orange when chosen */
     const float k = 1024.0f / 640.0f, w = PILL_W * k, h = PILL_H * k, y = PILL_Y * k - 0.5f * h;
     hud_ui_begin(1024.0f, 768.0f);
     for (int q = 1; q <= (p->replay ? 2 : 1); ++q) {
       const float x = pill_cx(p, q) * k - 0.5f * w;
       const int on = p->pill == q;
       const char *label = q == 1 ? "FREE CAM" : "REPLAY";
-      hud_ui_rect(x, y, w, h, on ? 0.35f : 0.0f, on ? 0.15f : 0.0f, 0.0f, (on ? 0.9f : 0.5f) * a);
-      if (on) {
-        hud_ui_rect(x, y, 4.0f, h, 1.0f, 0.42f, 0.05f, a);
-        hud_ui_rect(x, y + h - 2.0f, w, 2.0f, 1.0f, 0.42f, 0.05f, 0.85f * a);
-      }
+      hud_ui_button_fade(x, y, w, h, on, a);
       const float tw = hud_ui_text_width(label, 2.6f);
       hud_ui_text(label, x + 0.5f * (w - tw), y + 0.5f * (h - 7.0f * 2.6f), 2.6f, 1.0f, 1.0f, 1.0f, (on ? 1.0f : 0.8f) * a);
     }
@@ -15033,7 +15019,6 @@ vs_names:
  * The vote rides each player's lobby status (menu_vs_status); the host decides and starts the
  * race on a random ramp of the area (app.c vs_menu). */
 #define AREA_TIME (20 * 60)
-#define AREA_MOVE 5
 #define AREA_SCROLL 17.6f
 #define AREA_DECIDE 10 /* the decided frames the result plays (k*100+60..69) */
 #define AREA_VOTED 16  /* this player's own vote: k*100+60..75, then held on 80 (the strip, no arrows) */
@@ -16669,7 +16654,7 @@ static void draw_viewer(const menu_state *m, int clock, void (*draw3d)(void *), 
     float x, y, w, h;
     viewer_chip(i, &x, &y, &w, &h);
     const int on = i == 1 && m->vw.panel;
-    hud_ui_rrect(x, y, w, h, 8.0f, on ? 0.92f : 0.0f, on ? 0.55f : 0.0f, on ? 0.08f : 0.0f, on ? 0.95f : 0.55f);
+    hud_ui_button(x, y, w, h, on);
     const float tw = hud_ui_text_width(CHIP[i], 2.2f);
     hud_ui_text(CHIP[i], x + 0.5f * (w - tw), y + 0.5f * h - 7.7f, 2.2f, 1, 1, 1, 1);
   }

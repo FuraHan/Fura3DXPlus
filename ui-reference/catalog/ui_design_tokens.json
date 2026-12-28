@@ -81,7 +81,7 @@
   "bottom_bar_pills": {
     "source_file": "src/menu.c",
     "functions": ["pills", "pill_step", "pill_press", "draw_pills"],
-    "look": "Black outlined chip in the bottom bar; highlighted: brown chip, orange bar at the left and orange line under it",
+    "look": "hud_ui_button(): rounded grey glass with a silver rim; highlighted and pressed: the same shape in orange, letters and arrow white",
     "input": "Up, Down and VIEW highlight, OK presses, a tap presses at once"
   },
   "reusable_disc_selector_selmenu": {

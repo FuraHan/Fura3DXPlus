@@ -165,9 +165,13 @@ The main menu (`PLAY / SETTINGS / EXIT`), Settings (`GAME / CONTROLS / SOUND`), 
 
 Add it to the `PILL_*` list, to `pills()` (when it shows, where, its text) and to `pill_press()` (what it does) in `src/menu.c`. The highlight, the arrows, the tap and the drawing come with it. Up, Down and VIEW only light a pill, `OK` presses it. Never let a direction or VIEW change something at once.
 
+Draw every button with `hud_ui_button()`: rounded grey, and rounded orange when highlighted. `hud_ui_button_fade()` is the same with an opacity: for a screen fading in, or a button that cannot be pressed now. One that deletes something has a dark red `hud_ui_rrect()` under it (`draw_dlc()`, `md_draw_button()`). Highlighted by a pad and pressed by a mouse or finger look the same, so the shape never changes. Letters and arrows on the orange are white. The square brown chip is for values in a list (ON / OFF), not for buttons.
+
 ### D. A strip of cards
 
 A sideways swipe moves a card strip one card per 88 units; a short quick one moves one card. Add the screen to `card_strip()`. It goes through the same left / right path as the pad, so the arcade's slide and sound stay.
+
+Cards never jump: they slide over `AREA_MOVE` steps. Set `m->from` to the card left and `m->slide` to the steps, count `m->slide` down in the step function, take no other move until it is 0, then set `m->from` to -1 (swipes over several cards wait for that). Do not reset `m->t` for it: on most screens that starts the fade from black again. Example: `freeroam_step()` and `fr_card()`.
 
 ### E. A screen of your own (`hud_ui_*`)
 

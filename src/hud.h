@@ -269,6 +269,7 @@ void hud_ui_begin_px(float w, float h);
 void hud_ui_rect(float x, float y, float w, float h, float r, float g, float b, float a);
 void hud_ui_tri(float x0, float y0, float x1, float y1, float x2, float y2, float r, float g, float b, float a); /* a solid triangle (its corners) */
 void hud_ui_button(float x, float y, float w, float h, int held);
+void hud_ui_button_fade(float x, float y, float w, float h, int held, float a); /* the same, its opacity times a (fading in, or not to be pressed now) */
 /* a rounded outline (corner radius, line width) */
 void hud_ui_srrect(float x, float y, float w, float h, float radius, float width, float r, float g, float b, float a);
 /* a filled rounded rectangle (corner radius r) */

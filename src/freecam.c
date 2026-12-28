@@ -674,16 +674,11 @@ void freecam_apply(car_state *c) {
   c->cinematic = 0;
 }
 
-/* ---- the screen: the port's list style (ui-reference/README.md, docs/dev/UI_REFERENCE.md §3): translucent dark strips, a brown chip with an orange underline
- * for what is on, white outlined text, the footer note in 1.7 px ---- */
+/* ---- the screen (docs/dev/UI_REFERENCE.md §3 and §4C): the port's rounded buttons, orange for what is on, white outlined text, the footer note in 1.7 px on a
+ * translucent dark strip ---- */
 static void draw_chip(float x, float y, float w, float h, const char *label, int on, int dis) {
   const float a = dis ? 0.45f : 1.0f;
-  if (on) {
-    hud_ui_rect(x, y, w, h, 0.35f, 0.15f, 0.0f, 0.9f);
-    hud_ui_rect(x, y + h - 2.0f, w, 2.0f, 1.0f, 0.42f, 0.05f, 1.0f);
-  } else {
-    hud_ui_rect(x, y, w, h, 0.0f, 0.0f, 0.0f, 0.5f * a + 0.1f);
-  }
+  hud_ui_button_fade(x, y, w, h, on, a);
   hud_ui_text(label, x + 0.5f * (w - hud_ui_text_width(label, PILL_PX)), y + 0.5f * (h - 7.0f * PILL_PX), PILL_PX, 1.0f, 1.0f, 1.0f, on ? 1.0f : 0.9f * a);
 }
 static void draw_pill(const pill *p, int on) { draw_chip(p->x, p->y, p->w, p->h, p->label, on, p->dis); }
