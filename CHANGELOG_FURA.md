@@ -5,6 +5,15 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.6.1 (2026-12-28)
+
+### Menus
+- **Highlighted buttons keep their shape:** with a controller, `FREE DRIVE`, `TRAFFIC`, `START` and the other buttons in the bottom bar turn orange just as they do under a mouse or finger. They used to become a square brown box.
+- **One button look:** the pause menu's `FREE CAM` and `REPLAY`, the Free Cam, Mods, the DLC Manager, the key bindings' tabs and the car viewer have the same rounded grey buttons as the other screens. Nothing has moved.
+- **DLC maps and courses slide** when you go to another card, as the normal areas do. They used to jump.
+
+---
+
 ## v1.6.0 (2026-12-27)
 
 ### Mods
