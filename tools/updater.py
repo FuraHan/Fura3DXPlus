@@ -1,4 +1,4 @@
-"""The setup's update check: is there a newer Super3DX+ on GitHub, and if so, bring this folder up to date (build.py calls it at the start of the guided setup).
+"""The setup's update check: is there a newer Fura3DXPlus on GitHub, and if so, bring this folder up to date (build.py calls it at the start of the guided setup).
 
 A git checkout is updated with git (fetch, then a fast-forward pull). A folder from a downloaded zip has no git: the latest sources are downloaded as a zip, each file is compared
 with the one here, and the files that differ are replaced (the old ones are kept in build/update-backup/<time>/, so a change of your own is not lost). Only the program's own files
@@ -15,7 +15,7 @@ import tempfile
 import time
 import zipfile
 
-REPO = "smolderyguest/Super3DXPlus"
+REPO = "FuraHan/Fura3DXPlus"
 BRANCH = "main"
 KEEP = ("data/", "build/", ".super3dx/", ".git/")  # never replaced or removed by an update (the zip has none of them, but a rule is safer than a hope)
 SELF_SAFE_MARK = b"updater-safe"  # setup.bat with this in it can be replaced while it runs (its tail is one block that exits); an older one is saved as setup.bat.new instead
@@ -143,9 +143,9 @@ def check(root, say, yes, which, get_json, download):
         _git(root, "fetch", "--quiet", "origin", BRANCH)
         rc, n = _git(root, "rev-list", "--count", "HEAD..origin/" + BRANCH)
         if rc != 0 or n in ("", "0"):
-            say("\nSuper3DX+ is up to date (%s)." % sha[:7])
+            say("\nFura3DXPlus is up to date (%s)." % sha[:7])
             return "none"
-        say("\nA newer Super3DX+ is available: %s commit(s) ahead, the latest \"%s\" (%s)." % (n, subject, date))
+        say("\nA newer Fura3DXPlus is available: %s commit(s) ahead, the latest \"%s\" (%s)." % (n, subject, date))
         if not yes("Download the update from GitHub now? (git pull)"):
             return "none"
         r = subprocess.run(["git", "pull", "--ff-only"], cwd=root)
@@ -155,7 +155,7 @@ def check(root, say, yes, which, get_json, download):
         return "updated"
     state = _read_state(root)
     if state.get("commit") == sha:
-        say("\nSuper3DX+ is up to date (%s, %s)." % (sha[:7], state.get("when", "")))
+        say("\nFura3DXPlus is up to date (%s, %s)." % (sha[:7], state.get("when", "")))
         return "none"
     tmp = tempfile.mkdtemp(prefix="super3dx-update-")
     try:
@@ -167,10 +167,10 @@ def check(root, say, yes, which, get_json, download):
             todo, new = _changes(root, z)
         if not todo:
             _write_state(root, sha, subject)
-            say("\nSuper3DX+ is up to date (%s)." % sha[:7])
+            say("\nFura3DXPlus is up to date (%s)." % sha[:7])
             return "none"
         top = sorted({r.split("/")[0] for r in todo})
-        say("\nA newer Super3DX+ is available: the latest is \"%s\" (%s)." % (subject, date))
+        say("\nA newer Fura3DXPlus is available: the latest is \"%s\" (%s)." % (subject, date))
         say("%d file(s) differ from yours (%d new): %s" % (len(todo), new, ", ".join(top[:8]) + (", ..." if len(top) > 8 else "")))
         say("The files are replaced by the new ones; the old ones are kept in build/update-backup/ in case you changed any yourself. Your game, saves and data are not touched.")
         if not yes("Update now?"):
