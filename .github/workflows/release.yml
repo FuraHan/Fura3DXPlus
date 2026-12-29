@@ -1,0 +1,100 @@
+# A pushed version tag (v1.8.0) becomes a GitHub release with a setup package for each kind of computer. No game files, and no finished
+# game: its sources are partly made from the player's own dump, which is not here. Started by hand it makes a draft to try. Steps: docs/dev/RELEASE.md
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.notes.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: notes
+        run: |
+          version="$(python3 tools/release_notes.py --version)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; fi
+          python3 tools/release_notes.py "$version" > notes.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: No ignored file is tracked (generated sources, agent files)
+        run: test -z "$(git ls-files -ci --exclude-standard | tee /dev/stderr)"
+      - name: The setup fits build.py, data that is up to date counts as such, the Setup app's tests
+        run: |
+          python3 tools/test/check_setup.py
+          python3 tools/test/check_core.py
+          python3 tools/test/dumps_test.py
+          cargo test --locked
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
+  build:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64, pack: zip }
+          - { os: ubuntu-22.04, name: linux-x64, pack: tar.gz } # an older glibc: runs on more systems
+          - { os: macos-latest, name: macos-universal, pack: tar.gz }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      FOLDER: Fura3DXPlus-Setup-${{ needs.check.outputs.version }}
+      PACKAGE: Fura3DXPlus-Setup-${{ needs.check.outputs.version }}-${{ matrix.name }}.${{ matrix.pack }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the Setup app
+        run: |
+          case "$RUNNER_OS" in
+            Windows) RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked ;; # no Visual C++ runtime to install
+            macOS)
+              rustup target add x86_64-apple-darwin aarch64-apple-darwin
+              cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
+              mkdir -p target/release
+              lipo -create -output target/release/Fura3DXPlus-Setup target/{x86_64,aarch64}-apple-darwin/release/Fura3DXPlus-Setup ;;
+            *) cargo build --release --locked ;;
+          esac
+      - name: Pack it with the sources
+        run: |
+          mkdir out
+          git archive --prefix="$FOLDER/" HEAD | tar -x -C out
+          cp target/release/Fura3DXPlus-Setup* "out/$FOLDER/"
+          rm -f "out/$FOLDER"/*.d "out/$FOLDER"/*.pdb
+          "$(command -v python3 || command -v python)" tools/leftovers.py "out/$FOLDER"
+          cd out
+          if [ "$RUNNER_OS" = Windows ]; then 7z a -tzip "../$PACKAGE" "$FOLDER"; else tar -czf "../$PACKAGE" "$FOLDER"; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ env.PACKAGE }}
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            gh release create "$VERSION" Fura3DXPlus-Setup-* --verify-tag --title "Fura3DXPlus $VERSION" --notes-file notes.md
+          else
+            gh release create "test-$GITHUB_RUN_NUMBER" Fura3DXPlus-Setup-* --draft --target "$GITHUB_SHA" --title "Test of $VERSION (do not publish)" --notes-file notes.md
+          fi

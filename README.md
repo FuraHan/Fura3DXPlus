@@ -69,10 +69,18 @@ Details and build options: [`EDITIONS.md`](docs/features/EDITIONS.md).
 - **Switch:** Atmosphère. Hold `R` while you start a title to open the Homebrew Menu with Title Takeover; Applet Mode is not supported.
 - **Android:** a 64-bit (`arm64-v8a`) device with Vulkan 1.1 or OpenGL ES 3. For 32-bit devices, build with `--abi armv7`.
 
+## Download
+
+Every version since `v1.7.2` comes with setup files for Windows, Linux and macOS on the [releases page](https://github.com/FuraHan/Fura3DXPlus/releases). The table there says which one you need for the platform you want to play on. They hold the setup, not the finished game: it builds the game from your own dump. On an Android device without a PC, use [Termux](docs/ANDROID_ON_DEVICE.md).
+
+![The Setup app](docs/images/setup-app-build.png)
+
+You already have an earlier Fura3DXPlus or Super3DX+? The app can [take over its converted data, saves and mods](docs/features/EDITIONS.md#taking-over-a-build-you-already-have).
+
 ## Build
 
-1. Clone this repository.
-2. Run `./setup.sh` on Linux or macOS, or double-click `setup.bat` on Windows. If the Setup GUI has been built, it opens; otherwise you get a text menu.
+1. Unpack a file from the releases page, or clone this repository.
+2. Run `./setup.sh` on Linux or macOS, or double-click `setup.bat` on Windows. The files from the releases page open the [Setup app](docs/features/EDITIONS.md#4-setup-app-toolssetup_gui): choose your game folder, switch on the platforms, press `Build`. In a clone you get a text menu until you build the app.
 3. In the text menu, choose what to do:
 
    | Choice | What it does |

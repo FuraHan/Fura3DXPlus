@@ -6,18 +6,28 @@
 
 | Version | What | Can it be done? | The hard part |
 |---|---|---|---|
-| `v1.7.x` | Big Lobby: LAN and online versus for up to 12 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
+| `v1.7.2` | A new Setup app, a setup script for Android devices without a PC, and the first release on GitHub | High | Windows and macOS packages can only be tested on such computers |
+| `v1.7.3` | Team battles, 2 or 4 teams | High | CPU drivers that do not block their own team, and the rule for winning |
+| Later `v1.7.x` | Big Lobby: LAN and online versus for up to 12 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
 | `v1.8.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
 | `v1.9.0` | Your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
 | `v1.10.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
 | `v2.0.0` and later | Long-term research | Open | |
+
+### `v1.7.2`: Setup app and GitHub releases
+
+- [x] **The Setup app, made new** ([guide](../features/EDITIONS.md#4-setup-app-toolssetup_gui)): a side menu (Game, Build, Tools, Log), real progress with the time left, and what to do next when a build is done. Not tested on real Windows and macOS computers yet.
+- [x] **Earlier builds taken over:** converted data, saves and mods of an earlier Fura3DXPlus or Super3DX+, so nothing is converted twice.
+- [x] **Android without a PC** ([guide](../ANDROID_ON_DEVICE.md)): the Termux script asks for the edition and the dumps, follows releases, and has a menu to update and clean up. Not tested on a phone yet.
+- [ ] **GitHub releases:** every version tag publishes setup packages for Windows, Linux and macOS with a table of what to download. No game files and no finished game in them.
+- [ ] Fixes: touch and key layout in NPC Versus and split screen, the music choice.
 
 ### `v1.7.x`: Big Lobby (up to 12 cars)
 
 - [x] `v1.7.0`: NPC Versus and Local Multi with up to 12 cars ([`BIG_LOBBY.md`](../features/BIG_LOBBY.md)). Not tested on Switch yet.
 - [x] `v1.7.1`: the cars drive in on the list before a race, each with a lane in its paint behind it, and NPC Versus is a disc in `Versus battle`. Not tested on Switch and phones yet.
 - [ ] More polish: speed on Switch and phones, the traffic.
-- [ ] `v1.7.2`: **team battles**, 2 teams or 4 teams, in NPC Versus and Local Multi first.
+- [ ] `v1.7.3`: **team battles**, 2 teams or 4 teams, in NPC Versus and Local Multi first.
   - The list before the race already comes in from two sides: with 2 teams a side each, with 4 teams a corner each. The lanes take the team's colour, with its name or letter, never the colour alone.
   - To do: choosing the teams in the setup (4 teams need 4 cars or more), how a team wins, the team on the HUD, the minimap and the result page, and CPU drivers that do not block their own team.
   - How a team wins is still open, to be chosen when work on it starts: points for each place, an HP battle, or the first car home.
