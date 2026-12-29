@@ -591,7 +591,7 @@ enum { SELMENU_VS, SELMENU_MAIN, SELMENU_SETTINGS, SELMENU_TUNE, SELMENU_TRANS /
 /* the main menu's EXTRAS disc (its picture baked in menu_extra.bin, extrapack.py DISCS' "Extras"): PLAY, SETTINGS, EXTRAS, EXIT; a data folder from
  * before it keeps PLAY, SETTINGS, EXIT */
 static int main_has_extras(void);
-#define SEL_N(m) (SEL_TWO(m) ? 2 : (m)->sel_menu == SELMENU_CAR || ((m)->sel_menu == SELMENU_MAIN && main_has_extras()) ? 4 : 3)
+#define SEL_N(m) (SEL_TWO(m) ? 2 : (m)->sel_menu == SELMENU_CAR || ((m)->sel_menu == SELMENU_MAIN && main_has_extras()) ? 4 : (m)->sel_menu == SELMENU_VS ? MENU_VS_DISCS : 3)
 #define MAIN_EXIT() (main_has_extras() ? 3 : 2)
 static void selmenu_enter(menu_state *m, int kind, int sel);
 static void tg_select_open(menu_state *m);
@@ -736,6 +736,9 @@ static int game_slot(int game) {
   return 0;
 }
 
+/* the versus select's disc used last */
+static int vs_disc(const menu_state *m) { return MENU_VS_KIND_DISC(MENU_VS_DISC_NPC && m->npc_disc ? MENU_VS_NPC : m->vs.browse ? MENU_VS_BROWSE : m->vs.kind); }
+
 static void car_select_enter(menu_state *m, int screen) {
   go(m, screen);
   /* the car screens have the entry music (mseqEntry), the mode select on the select music:
@@ -757,7 +760,7 @@ static void car_select_enter(menu_state *m, int screen) {
     m->music = 1;
   }
   if (screen == MENU_VS_SEL) {
-    m->sel = MENU_VS_KIND_DISC(m->vs.browse ? MENU_VS_BROWSE : m->vs.kind);
+    m->sel = vs_disc(m);
     m->music = 1;
   }
   if (screen == MENU_MODE) {
@@ -3788,7 +3791,6 @@ static void draw_net(const menu_state *m, int clock, int bars, float screen_w, f
 /* ---- Local split-screen multiplayer setup lobby (MENU_LOCAL_SETUP) ---- */
 static int LOCAL_START_ID = 1;
 static int LOCAL_PAIR_ID = 2;
-static int LOCAL_NPC_ID = 3;
 static const char *const CPU_LEVEL[6] = { "EASY", "NORMAL", "HARD", "EXPERT", "ACE", "RANDOM" };
 static const char *const OPEN_BTN[1] = { "OPEN >" };
 static const char *const PICK_CHOOSE[2] = { "CHOOSE", "RANDOM" };
@@ -3813,7 +3815,7 @@ static int level_rows(orow *r, int lv[2]) {
   r[1] = (orow){ "HIGHEST CPU LEVEL", r[0].note, OK_STEP, &lv[1], 4, CPU_LEVEL };
   return 2;
 }
-/* (7 cars: 4 controllers, 3 levels; both of CONTROLLERS' and NPC VERSUS', START: 19 at most, OPTL_MAX) */
+/* (7 cars: 4 controllers, 3 levels; PAIR CONTROLLERS, START: 18 at most, OPTL_MAX) */
 static int local_setup_rows(menu_state *m, orow r[OPTL_MAX]) {
 #ifdef FURA_LITE
   static const char CARS[] = "PLAYERS", *const PL[3] = { "2P", "3P", "4P" };
@@ -3853,7 +3855,6 @@ static int local_setup_rows(menu_state *m, orow r[OPTL_MAX]) {
   r[n++] = (orow){ "TOUCH GAS", "AUTO: FULL GAS ON THE TOUCH CONTROLS UNLESS YOU BRAKE", OK_STEP, &m->local_auto_gas, 1, GAS };
   if (m->pad_pair_row)
     r[n++] = (orow){ "PAIR CONTROLLERS", "OPEN THE SYSTEM'S CONTROLLER PAIRING SCREEN", OK_ACT, &LOCAL_PAIR_ID, 0, OPEN_BTN };
-  r[n++] = (orow){ "NPC VERSUS", "ONE PLAYER, FULL SCREEN: RACE CPU RIVALS WITH YOUR GARAGE CAR", OK_ACT, &LOCAL_NPC_ID, 0, OPEN_BTN };
   r[n++] = (orow){ "START", "PICK THE CARS AND THE COURSE, TUNE, AND RACE", OK_ACT, &LOCAL_START_ID };
   return n;
 }
@@ -3888,11 +3889,6 @@ static void local_setup_step(menu_state *m, const menu_in *in) {
         if (m->pad_pair_min > npl) m->pad_pair_min = npl;
         m->pad_pair_max = npl;
         m->pad_pair_req = 1;
-      } else if (r[m->local_row].v == &LOCAL_NPC_ID) { /* the car first, as Single Player picks it; mode_menu_enter goes on to MENU_NPC_VS */
-        m->npc_flow = 1;
-        m->sel_menu = SELMENU_VS;
-        if (m->n_own) have_enter(m);
-        else car_select_enter(m, MENU_MAKER), m->bars = 1;
       } else {
         m->local_start_req = 1;
       }
@@ -4299,7 +4295,7 @@ static void npc_vs_step(menu_state *m, const menu_in *in) {
   if (in->back) {
     snd_menu(SND_CANCEL);
     if (m->lab_active) menu_lab_open(m);
-    else local_setup_enter(m);
+    else m->sel_menu = SELMENU_VS, car_select_enter(m, MENU_VS_SEL); /* (its disc) */
     return;
   }
   orow r[OPTL_MAX];
@@ -6522,6 +6518,11 @@ static float disc4_cx(int sel, int i) {
   return x + 0.5f * (i == sel ? D4_BIG : D4_SMALL);
 }
 
+#ifdef FURA_LITE
+#define VS_DESC "Race other players over LAN or online."
+#else
+#define VS_DESC "Race CPU rivals, or other players over LAN or online."
+#endif
 /* the selector's discs (sel_menu): at the layout's places for this frame, a ring and a disc, lit for the one on, its text in the middle */
 static void draw_selmenu(const menu_state *m, int clock, int frame, float fade, float screen_w, float screen_h) {
   static const int ICON[3] = { JID(2825), JID(2824), JID(2826) }, PIC[3] = { JID(3224), JID(3223), JID(3225) }, LINE[3] = { JID(2317), JID(2316), JID(2318) };
@@ -6535,7 +6536,7 @@ static void draw_selmenu(const menu_state *m, int clock, int frame, float fade, 
     { "Configure graphics and the game's options.", "Configure the controller, keyboard, and axis inputs.", "Configure the volume of cars, music and sound effects.", "" },
     { "Win races and tune up your car.\nRecommended for new players.", "Your car is fully upgraded, and all parts are unlocked.\nStory mode starts on Ch. 101.", "", "" },
     { "", "", "", "" }, /* (the arcade's Select transmission has no line) */
-    { "Story mode, 10 out run, and time attack.", "Race other players over LAN or online.", "Change your car's transmission, parts, meter, and more.", "" },
+    { "Story mode, 10 out run, and time attack.", VS_DESC, "Change your car's transmission, parts, meter, and more.", "" },
     { "Choose between automatic and manual shifting.", "Change the look of this car.", "Choose the meter and music for this car.", "Remove this car from your garage." },
     { "Cancel the operation.", "Delete this car and its records.\nThis action cannot be undone.", "", "" },
     { "Exchange the visual parts on this car.", "Change the paint color of this car.", "", "" },
@@ -6881,7 +6882,6 @@ static void selmenu_enter(menu_state *m, int kind, int sel) {
     m->lab_active = 0;
     car_lab_reset();
   }
-  if (kind == SELMENU_MAIN || kind == SELMENU_PLAY_TYPE) m->npc_flow = 0;
   m->sel_menu = kind;
   go(m, MENU_VS_SEL);
   m->sel_age = 0;
@@ -6892,7 +6892,6 @@ static void selmenu_enter(menu_state *m, int kind, int sel) {
 
 /* after the car's card: SOLO, VERSUS / BATTLE and CAR / SETTINGS */
 static void mode_menu_enter(menu_state *m, int sel) {
-  if (m->npc_flow && !m->lab_active) { npc_vs_enter(m); return; }
   if (m->lab_active) {
     if (m->lab_mode == 1) { npc_vs_enter(m); return; }
     if (m->lab_mode == 2) { m->game = MENU_GAME_TA; car_select_enter(m, MENU_COURSE); m->course_pos = 0; return; }
@@ -6945,7 +6944,6 @@ static void main_menu_enter(menu_state *m) {
 static void cars_back(menu_state *m) {
   if (m->lab_active) menu_lab_open(m);
 #ifndef FURA_LITE
-  else if (m->npc_flow) m->npc_flow = 0, local_setup_enter(m); /* (Local Multi's NPC VERSUS) */
   else selmenu_enter(m, SELMENU_PLAY_TYPE, 0);
 #else
   else main_menu_enter(m);
@@ -10523,6 +10521,7 @@ void menu_init(menu_state *m) {
   m->local_row = 0;
   m->local_start_req = 0;
   m->npc_rivals = 2; /* 3 rivals (4 cars) */
+  m->npc_disc = 1;
   lab_reset_defaults(m);
   m->npc_boost = 1; /* ARCADE */
   m->npc_km = 1; /* 5 KM */
@@ -10904,13 +10903,13 @@ static float course_dx(const menu_state *m) {
  * layouts as draw_selmenu puts them, the three-disc as menu_layout_mode_sel_3's) */
 static int disc_hit(const menu_state *m) {
   if (m->tap_y > 330.0f || m->tap_y < 80.0f) return -1;
-  int n = m->screen == MENU_GAME ? game_slots() : SEL_N(m), sel = m->sel >= 0 && m->sel < n ? m->sel : 0, best = -1; /* (the versus select: the three-disc layout's places) */
+  int n = m->screen == MENU_GAME ? game_slots() : SEL_N(m), sel = m->sel >= 0 && m->sel < n ? m->sel : 0, best = -1;
   float bd = 1e9f;
   for (int k = 0; k < n; ++k) {
     float cx, r;
     int on = k == sel;
     if (n == 2) cx = k == 0 ? (on ? 192.0f : 212.0f) : (on ? 448.0f : 428.0f), r = on ? 118.0f : 59.0f;
-    else if (n == 4 && m->screen == MENU_GAME) { /* (menu_layout_mode_sel's own places) */
+    else if (n == 4 && (m->screen == MENU_GAME || m->sel_menu == SELMENU_VS)) { /* (menu_layout_mode_sel's own places) */
       static const float AT4[4][4] = { { 139, 326, 440, 554 }, { 84, 260, 440, 554 }, { 84, 198, 380, 554 }, { 84, 198, 312, 503 } };
       cx = AT4[sel][k], r = on ? 70.0f : 42.0f;
     } else if (n == 4) cx = disc4_cx(sel, k), r = on ? 0.5f * D4_BIG : 0.5f * D4_SMALL;
@@ -10925,8 +10924,8 @@ static int disc_hit(const menu_state *m) {
 }
 
 static int tap_dir(const menu_state *m) {
-  if (m->screen == MENU_VS_SEL && m->sel_menu == SELMENU_CAR) {
-    /* the four discs of the Car / Settings select (menu_layout_mode_sel's places: the chosen one 128 round, the others' 64) */
+  if (m->screen == MENU_VS_SEL && (m->sel_menu == SELMENU_CAR || (m->sel_menu == SELMENU_VS && MENU_VS_DISCS == 4))) {
+    /* the four discs of the Car / Settings and the versus select (menu_layout_mode_sel's places: the chosen one 128 round, the others' 64) */
     static const float AT[4][4] = { { 139, 326, 440, 554 }, { 84, 260, 440, 554 }, { 84, 198, 380, 554 }, { 84, 198, 312, 503 } };
     if (m->tap_y > 300.0f) return 0;
     const float *at = AT[m->sel >= 0 && m->sel < 4 ? m->sel : 0];
@@ -13386,7 +13385,7 @@ void menu_glyphs_ascii(const short name[5], char *out, int n) {
 #define VS_TEXT 107000
 #define VS_ICON 107010
 #define VS_LINE 107020
-/* the versus select's discs and lines: menu_extra.bin's three (tools/extrapack.py VS_DISCS), else menu.bin's LAN and ONLINE (after BLUETOOTH's) */
+/* the versus select's discs and lines: menu_extra.bin's three (tools/extrapack.py VS_DISCS; the fourth, NPC VERSUS', built in: tools/pack_fura_discs.py), else menu.bin's LAN and ONLINE (after BLUETOOTH's) */
 #define VS_DISC(k) (anm_sprite(EX_DISC + 40 + (k)) >= 0 ? anm_sprite(EX_DISC + 40 + (k)) : anm_sprite(VS_ICON + 1 + ((k) < 2 ? (k) : 1)))
 #define VS_DISC_LINE(k) (anm_sprite(EX_DISC + 50 + (k)) >= 0 ? anm_sprite(EX_DISC + 50 + (k)) : anm_sprite(VS_LINE + 1 + ((k) < 2 ? (k) : 1)))
 enum { VS_KEYS = 12, VS_CONNECT = VS_KEYS, VS_RAMP_L, VS_RAMP_R, VS_KM_L, VS_KM_R, VS_START, VS_HOSTNET /* (online: host a game here) */, VS_AUTO /* (a player's: ready by itself each round) */,
@@ -15609,6 +15608,22 @@ static void match_car(const menu_state *m, int i, menu_car *mc) {
   mc->cage = m->vs.match[i].cage;
 }
 
+/* the corners' spin and steer (TIRE_ROT_k * TIRE_k), mirrored with the car */
+static void match_wheels(menu_car *mc, const battle_frame *bf, int flip) {
+  mc->turned = 1;
+  for (int w = 0; w < 4; ++w) {
+    float *t = mc->tyre[w];
+    memset(t, 0, sizeof mc->tyre[w]);
+    for (int col3 = 0; col3 < 3; ++col3)
+      for (int r = 0; r < 3; ++r) {
+        float v = bf->wheel[w][3 * col3 + r];
+        if (flip && (col3 == 0) != (r == 0)) v = -v;
+        t[4 * col3 + r] = v;
+      }
+    t[15] = 1;
+  }
+}
+
 #ifndef FURA_LITE
 static int match_r35(int maker, int car);
 static int match_overlay_frame(int since);
@@ -15646,20 +15661,8 @@ static int match_scene3d(const menu_state *m, menu_scene *s) {
       for (int r = 0; r < 16 && flip; ++r)
         if ((r / 4 == 0) != (r % 4 == 0)) mc->model[r] = -mc->model[r];
     } else match_car_matrix(m, i, bf->body, mc->model);
-    /* the corners' spin and steer (TIRE_ROT_k * TIRE_k), mirrored with the car */
-    mc->turned = 1;
     mc->driver = !gh;
-    for (int w = 0; w < 4; ++w) {
-      float *t = mc->tyre[w];
-      memset(t, 0, sizeof mc->tyre[w]);
-      for (int col3 = 0; col3 < 3; ++col3)
-        for (int r = 0; r < 3; ++r) {
-          float v = bf->wheel[w][3 * col3 + r];
-          if (flip && (col3 == 0) != (r == 0)) v = -v;
-          t[4 * col3 + r] = v;
-        }
-      t[15] = 1;
-    }
+    match_wheels(mc, bf, flip);
   }
   return 1;
 }
@@ -17364,7 +17367,7 @@ static void step(menu_state *m) {
     snd_menu(SND_CANCEL);
     if (from == MENU_ST_RIVAL) st_rival_enter(m);
     else if (from == MENU_TEN_LEVEL) ten_level_enter(m);
-    else if (from == MENU_VS_SEL) go(m, MENU_VS_SEL), m->sel = MENU_VS_KIND_DISC(m->vs.browse ? MENU_VS_BROWSE : m->vs.kind);
+    else if (from == MENU_VS_SEL) go(m, MENU_VS_SEL), m->sel = vs_disc(m);
     else go(m, MENU_BGM), m->sel = m->bgm, m->slide = m->card_t = 0, m->bars = 1;
     return;
   }
@@ -17587,7 +17590,7 @@ static void step(menu_state *m) {
   int spin = m->screen == MENU_MODE || m->screen == MENU_GAME || m->screen == MENU_VS_SEL;
   int move_len = spin ? MOVE_MODE : MOVE_COURSE;
   int count = m->screen == MENU_GAME     ? game_slots()
-              : m->screen == MENU_VS_SEL ? (m->sel_menu == SELMENU_VS ? MENU_VS_KINDS : SEL_N(m))
+              : m->screen == MENU_VS_SEL ? SEL_N(m)
               : m->screen == MENU_MODE   ? 2
               : ten                      ? TEN_COURSES
                                          : N_COURSES;
@@ -17840,6 +17843,11 @@ int menu_update(menu_state *m, float dt) {
         selmenu_decide(m);
       } else if (m->screen == MENU_VS_SEL) {
         const int kd = MENU_VS_DISC_KIND(m->sel);
+        m->npc_disc = kd == MENU_VS_NPC;
+        if (m->npc_disc) {
+          npc_vs_enter(m);
+          return 0;
+        }
         if (kd == MENU_VS_BROWSE && MENU_SRV_VS(m) && MENU_GATED(m, MENU_OFF_VS)) { /* (the server turns the game away: its notice, and the versus select stays) */
           m->srv.gate_open = MENU_GATE_ASK_RETURN, m->srv.gate_btn = 0, m->srv.gate_why = m->srv.gate ? 0 : MENU_OFF_VS;
           return 0;
@@ -18585,6 +18593,21 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
     if (m->from < 0 && !m->deciding && m->t < 60) anm_draw(ID.vs_sel_ring, m->sel * 100 + m->t, fade);
   } else if (m->screen == MENU_VS_SEL && m->sel_menu) {
     draw_selmenu(m, clock, f, 1.0f, screen_w, screen_h);
+  } else if (m->screen == MENU_VS_SEL && MENU_VS_DISCS == 4) {
+    /* NPC VERSUS, LAN, SERVER BROWSER and DIRECT CONNECT on the arcade's four-disc mode select, the ghost versus battle's picture behind each; the
+     * layouts' own discs and lines are found by their size, in the discs' order */
+    static const int ART[4] = { 3, 0, 1, 2 }; /* (NPC VERSUS' is behind the others': tools/pack_fura_discs.py) */
+    int ic[16], im[16], k = 0, l = 0, q = 0;
+    const int ni = anm_sprites(ID.game, ic, 16), nm = anm_sprites(ID.game_image, im, 16);
+    anm_swap dsw[4], sw[8];
+    for (int i = 3; i < ni && k < 4; ++i) /* (0 to 2: the glow, the disc, its rim) */
+      if (anm_sprite_width(ic[i]) == 256) dsw[k] = (anm_swap){ ic[i], VS_DISC(ART[k]) }, ++k;
+    for (int i = 0; i < nm && q < 8; ++i)
+      if (anm_sprite_width(im[i]) == 1024) sw[q++] = (anm_swap){ im[i], anm_sprite(JID(3226)) };
+      else if (l < 4) sw[q++] = (anm_swap){ im[i], VS_DISC_LINE(ART[l]) }, ++l;
+    anm_draw_ex(ID.game_image, f, fade, 0, 0, sw, q);
+    anm_draw_ex(ID.game, f, fade, 0, 0, dsw, k);
+    if (m->from < 0 && !m->deciding && m->t < 60) anm_draw(ID.game_ring, m->sel * 100 + m->t, fade);
   } else if (m->screen == MENU_VS_SEL) {
     /* LAN, SERVER BROWSER and DIRECT CONNECT on the story's, 10 out run's and time attack's discs (the arcade's three-disc layout as it is), the ghost
      * versus battle's picture behind each, the port's lines under it (menu_extra.bin's: tools/extrapack.py VS_DISCS; a data folder from before has
@@ -18653,7 +18676,7 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
 
 /* ---- Local split-screen multiplayer & NPC Versus seat lifecycle helpers ---- */
 void menu_local_setup_open(menu_state *m) { local_setup_enter(m); }
-void menu_npc_vs_open(menu_state *m) { m->npc_flow = 1; npc_vs_enter(m); }
+void menu_npc_vs_open(menu_state *m) { m->npc_disc = 1; npc_vs_enter(m); }
 void menu_local_play_type_open(menu_state *m, int sel) { selmenu_enter(m, SELMENU_PLAY_TYPE, sel); }
 
 void menu_local_init_seat(menu_state *m, int seat, int n_players) {

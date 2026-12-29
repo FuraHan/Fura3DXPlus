@@ -15,7 +15,7 @@ A race of 2 to 4 cars does not use any of this. It drives exactly as before.
 | CPU cars: `CHOOSE` | You pick every one, one after another (`CPU 7 / 11`) |
 | `RANDOM` on the brand select, far right | The game picks that car: a standard one that nobody else has. The next CPU starts on `RANDOM` too, so the rest takes one press each. It is there for humans as well, and in races of up to 4 cars |
 | The three boxes at the top | The leader, the car ahead of you and the car behind you. The word under the distance says which: `1ST`, `AHEAD`, `BEHIND`. If you lead or are last, one box shows another car, with its place (`3RD`) |
-| Before the race | The course's page, then all cars on one screen with name, brand, model and HP. NPC Versus: your car large on the left, the rivals in a list on the right. Local Multi: two columns, cars coming in from the left and the right in turn. About 4 s; OK, `START` or a tap skips it |
+| Before the race | The course's page, then all cars on one screen, each driving in as on the arcade's VS screen. A lane in the car's paint follows it and shows who drives, the car's logo and its HP. NPC Versus: your car large on the left, the rivals in a list on the right. Local Multi: two columns, cars coming in from the left and the right in turn. About 3.5 s with 12 cars; OK, `START` or a tap skips it |
 | Free Cam, `SPECTATE` | `CAR` goes through all 12. `AUTO FOCUS` in SETTINGS changes the car by itself ([`CAMERA_MODES.md`](CAMERA_MODES.md) §6) |
 
 The race ends for everybody when the first car passes the goal, as in the arcade. There is no replay of a race with more than 4 cars, and no big race on a DLC map.
@@ -38,6 +38,9 @@ Each car has its own copy of the arcade's physics in memory, as split screen alw
 
 - Up to 4 cars, and in Lite: the arcade's own screen.
 - From 5 cars on: the list of `src/vslist.h`, as the arcade has places for four. `big_cell()` (`src/biglobby.h`) says where each row, car and text goes. The small cars are drawn as the garage's.
+  - The cars move as in the arcade's own animation (`BATTLE[]`, `src/battle.h`). Only the way in is longer, so that they start outside a wide screen too.
+  - `vsl_lane()` takes the end of the lane from the car's place in that frame, so the lane is always behind the car. It slides on under the car while that one turns and stops. The words come when the lane has passed them.
+  - The lane's colour is the car's paint chip, made darker for the white words (at least 4.5:1).
 - The course loads meanwhile. If it is not ready at the end, the list stays, with `NOW LOADING`. Then the race starts.
 
 `local_n` (`src/app.c`) is the number of cars in the race. `local_views()` is the number of views on the screen (1 to 4). `car_unseen()` leaves out what is only for drawing in the copies of cars without a view.

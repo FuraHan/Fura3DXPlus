@@ -59,6 +59,8 @@ void anm_draw_sprite_add(int sprite, const float xf[6], float alpha); /* the sam
 void anm_draw_part(int sprite, const float src[4], const float dst[4], float alpha);
 /* The same in a colour: c * mul + add (an anim record's, anm_sprite_xf) */
 void anm_draw_part_col(int sprite, const float src[4], const float dst[4], const float mul[4], const float add[4]);
+/* The same (c * mul) with slanted sides: dst's upper edge moved lean[0] along, its lower one lean[1] */
+void anm_draw_part_lean(int sprite, const float src[4], const float dst[4], const float lean[2], const float mul[4]);
 /* Where a frame draws packed sprite `sprite`: r = x0, y0, x1, y1 on the 640x480 screen.
  * Returns 0 if the frame has no such sprite. */
 int anm_sprite_rect(int anim, int frame, int sprite, float r[4]);

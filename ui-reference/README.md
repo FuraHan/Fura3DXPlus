@@ -43,7 +43,7 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 |---|---|---|
 | `16_play_mode_select.png` | `MENU_VS_SEL` (37, `SELMENU_MODE`) | 3-disc Solo / Versus Battle / Car Settings |
 | `17_solo_game_mode.png` | `MENU_GAME` (10) | 4-disc Story / Ghost Versus Battle / 10 Outrun / Time Attack, with the `OPEN ROAM` and `FREE DRIVE` pills |
-| `57_versus_discs.png` | `MENU_VS_SEL` (37, `SELMENU_VS`) | 3-disc LAN Versus / Server Browser / Direct Connect |
+| `57_versus_discs.png` | `MENU_VS_SEL` (37, `SELMENU_VS`) | 4 discs: NPC Versus / LAN Versus / Server Browser / Direct Connect (Lite: the last three) |
 | `18_car_settings_discs.png` | `MENU_VS_SEL` (37, `SELMENU_CAR`) | 4-disc Transmission / Customize / Meter & BGM / Delete |
 | `19_customize_discs.png` | `MENU_VS_SEL` (37, `SELMENU_CUSTOM`) | 2-disc Dress-up Parts / Paint Color |
 | `20_dressup_select.png` | `MENU_TG_SELECT` (32) | Dress-up category wheel + 3D car |
@@ -100,6 +100,8 @@ See [`docs/dev/UI_REFERENCE.md`](../docs/dev/UI_REFERENCE.md) for the full archi
 | `52_local_multi_setup.png` | `MENU_LOCAL_SETUP` (56) | Local Multi's setup list with the `START` pill |
 | `53_local_multi_setup_touch.png` | `MENU_LOCAL_SETUP` (56, `--hud touch`) | The same with 40 unit rows |
 | `54_npc_versus_setup.png` | `MENU_NPC_VS` (57) | NPC Versus' setup list and match summary |
+| `73_vs_list_npc.png` | `MENU_VS_MATCH` (39, NPC Versus, 5 cars or more) | The cars before a big race: yours large, the rivals on lanes in their paint |
+| `74_vs_list_local.png` | `MENU_VS_MATCH` (39, Local Multi, 5 cars or more) | The same in two columns |
 | `55_start_roll.png` | `MENU_VS_AREA` (38, NPC Versus) | The start roll on the arcade's plate |
 | `47_race_hud_track_laps.png` | In-Race, DLC track (Tier B circuit) | Time attack boxes with `LAP n / N` in place of "till goal", `TOTAL TIME`, `LAP TIME` rows, `RECORD TIME` / `YOUR RECORD` |
 | `48_race_hud_track_gates.png` | In-Race, DLC track (point to point) | The same with `GATE n / N` and `SECTION TIME` rows |

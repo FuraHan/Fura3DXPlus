@@ -17,43 +17,6 @@ EX_DISC_BASE = 116000
 EX_TITLE_BASE = 116100
 
 
-def draw_picto_npc(w, h, car_fn):
-    """Black CPU microchip linked to a sports car silhouette (matches LAN/Server versus style)."""
-    im = Image.new("L", (w, h), 255)
-    d = ImageDraw.Draw(im)
-    lw = int(2.6 * SS)
-    cy = h * 0.50
-
-    # Left: CPU microchip with pins on all 4 sides
-    cx = w * 0.27
-    cs = h * 0.44
-    x0, y0, x1, y1 = cx - cs * 0.5, cy - cs * 0.5, cx + cs * 0.5, cy + cs * 0.5
-    pin = h * 0.13
-    for i in (-0.30, 0.0, 0.30):
-        px = cx + i * cs
-        py = cy + i * cs
-        d.line([(px, y0 - pin), (px, y0)], fill=0, width=lw)
-        d.line([(px, y1), (px, y1 + pin)], fill=0, width=lw)
-        d.line([(x0 - pin, py), (x0, py)], fill=0, width=lw)
-        d.line([(x1, py), (x1 + pin, py)], fill=0, width=lw)
-    d.rounded_rectangle((x0, y0, x1, y1), radius=cs * 0.15, fill=0)
-    # Inner white circuit square + "AI" dot matrix
-    pad = cs * 0.22
-    d.rounded_rectangle((x0 + pad, y0 + pad, x1 - pad, y1 - pad), radius=cs * 0.08, fill=255)
-    ip = cs * 0.36
-    d.rounded_rectangle((x0 + ip, y0 + ip, x1 - ip, y1 - ip), radius=cs * 0.05, fill=0)
-
-    # Link bar connecting CPU chip to car
-    d.line([(x1 + pin, cy), (w * 0.50, cy)], fill=0, width=lw)
-
-    # Right: sleek Wangan coupe silhouette (reusing extrapack.car scaled into right half)
-    car_w, car_h = int(w * 0.48), int(h * 0.78)
-    car_im = Image.new("L", (car_w, car_h), 255)
-    car_fn(ImageDraw.Draw(car_im), car_w, car_h, tuned=True)
-    im.paste(car_im, (int(w * 0.48), int((h - car_h) * 0.52)))
-    return im
-
-
 def draw_picto_single(w, h, car_fn):
     """Single tuned sports car silhouette."""
     im = Image.new("L", (w, h), 255)
@@ -148,7 +111,7 @@ def draw_picto_lab(w, h):
     return im
 
 
-def render_disc_two_line(picto_im, line1, line2, font_path, is_sub=False):
+def render_disc_two_line(picto_im, line1, line2, font_path):
     """256x256 transparent disc overlay matching vsdiscs.icon() and extrapack.disc()."""
     out = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
     x0, y0, x1, y1 = vsdiscs.BOX
@@ -165,25 +128,30 @@ def render_disc_two_line(picto_im, line1, line2, font_path, is_sub=False):
     out.paste(black, inner[:2], Image.eval(p, lambda v: 255 - v))
 
     big = Image.new("RGBA", (256 * SS, 256 * SS), (0, 0, 0, 0))
-    if is_sub:
-        vsdiscs.text_edge(big, (128 * SS, vsdiscs.TITLE_Y * SS), line1,
-                          vsdiscs.fit_font(font_path, line1, 36 * SS, 170 * SS), width=2 * SS)
-        vsdiscs.text_edge(big, (128 * SS, vsdiscs.SUB_Y * SS), line2,
-                          ImageFont.truetype(font_path, 21 * SS), width=int(1.5 * SS))
-    else:
-        f = vsdiscs.fit_font(font_path, max(line1, line2, key=len), 30 * SS, 168 * SS)
-        vsdiscs.text_edge(big, (128 * SS, 82 * SS), line1, f, width=2 * SS)
-        vsdiscs.text_edge(big, (128 * SS, 108 * SS), line2, f, width=2 * SS)
+    f = vsdiscs.fit_font(font_path, max(line1, line2, key=len), 30 * SS, 168 * SS)
+    vsdiscs.text_edge(big, (128 * SS, 82 * SS), line1, f, width=2 * SS)
+    vsdiscs.text_edge(big, (128 * SS, 108 * SS), line2, f, width=2 * SS)
     out.alpha_composite(big.resize((256, 256), Image.LANCZOS))
     return out
 
 
-def render_npc_txt(font_path, line):
-    """512x64 translucent gradient description band copied from tools/vsdisc/txt_1.png."""
-    ref = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsdisc", "txt_1.png")
-    band = Image.open(ref).convert("RGBA")
-    f = vsdiscs.fit_font(font_path, line, 18 * SS, 330 * SS)
-    return vsdiscs.txt(band, line, f)
+def npc_versus(font_path):
+    """NPC VERSUS on the versus select, before extrapack.py's VS_DISCS (LAN versus and on) and in the same lettering: its disc and the line under it. The
+    line's band is drawn here, not taken from the arcade's, so that both can be built into the program."""
+    import extrapack
+    line = "Race against up to 11 CPU rivals."
+    disc = extrapack.vs_words(Image.new("RGBA", (256, 256)), "NPC\nversus", None, font_path)
+    band = Image.new("RGBA", (512, 64), (0, 0, 0, 0))
+    d = ImageDraw.Draw(band)
+    for x in range(86, 448):  # (black, a quarter opaque and more behind the words, fading out on the right)
+        a = min(1.0, (448 - x) / 98.0)
+        d.line([(x, 2), (x, 61)], fill=(0, 0, 0, round(64 * a)))
+        d.line([(x, 16), (x, 47)], fill=(0, 0, 0, round(112 * a)))
+    f = min((vsdiscs.fit_font(font_path, text, 18 * SS, vsdiscs.LINE_W * SS) for _, _, text in extrapack.VS_DISCS), key=lambda f: f.size)
+    big = Image.new("RGBA", (512 * SS, 64 * SS), (0, 0, 0, 0))
+    ImageDraw.Draw(big).text((vsdiscs.LINE_X * SS, 34 * SS), line, font=f, fill=(255, 255, 255, 255), anchor="lm")
+    band.alpha_composite(big.resize((512, 64), Image.LANCZOS))
+    return disc, band
 
 
 def patch_menu_extra(path, new_sprites):
@@ -214,7 +182,7 @@ def patch_menu_extra(path, new_sprites):
     print(f"patched {path}: {len(kept)} sprites (+{len(new_sprites)} custom)")
 
 
-def build_fura_sprites(font=None, car_fn=None, pause_word_fn=None, ex_disc_base=EX_DISC_BASE, ex_title_base=EX_TITLE_BASE, save_ref=False):
+def build_fura_sprites(font=None, car_fn=None, pause_word_fn=None, ex_disc_base=EX_DISC_BASE, ex_title_base=EX_TITLE_BASE):
     """Build all Fura3DXPlus custom discs, topbar titles, NPC band, and NEW RACE pause word."""
     if font is None:
         font = vsdiscs.default_font()
@@ -226,25 +194,18 @@ def build_fura_sprites(font=None, car_fn=None, pause_word_fn=None, ex_disc_base=
             pause_word_fn = extrapack.pause_word
     iw, ih = (vsdiscs.BOX[2] - vsdiscs.BOX[0] - 8) * SS, (vsdiscs.BOX[3] - vsdiscs.BOX[1] - 8) * SS
 
-    im_single = render_disc_two_line(draw_picto_single(iw, ih, car_fn), "Single", "Player", font, is_sub=False)
-    im_local = render_disc_two_line(draw_picto_local(iw, ih), "Local", "Multi", font, is_sub=False)
-    im_lab = render_disc_two_line(draw_picto_lab(iw, ih), "Experimental", "Lab", font, is_sub=False)
-    im_npc = render_disc_two_line(draw_picto_npc(iw, ih, car_fn), "NPC", "versus", font, is_sub=True)
-    im_npc_txt = render_npc_txt(font, "Race against 1 to 3 CPU rivals.")
-
-    if save_ref:
-        vsdisc_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vsdisc")
-        im_npc.save(os.path.join(vsdisc_dir, "icon_npc.png"))
-        im_npc_txt.save(os.path.join(vsdisc_dir, "txt_npc.png"))
-
+    im_single = render_disc_two_line(draw_picto_single(iw, ih, car_fn), "Single", "Player", font)
+    im_local = render_disc_two_line(draw_picto_local(iw, ih), "Local", "Multi", font)
+    im_lab = render_disc_two_line(draw_picto_lab(iw, ih), "Experimental", "Lab", font)
+    im_npc, im_npc_txt = npc_versus(font)
     im_new_race = pause_word_fn("NEW RACE", font)
 
     return [
         (ex_disc_base + 19, im_single),
         (ex_disc_base + 20, im_local),
-        (ex_disc_base + 21, im_npc),
-        (ex_disc_base + 22, im_npc_txt),
         (ex_disc_base + 23, im_lab),
+        (ex_disc_base + 43, im_npc),
+        (ex_disc_base + 53, im_npc_txt),
         (ex_title_base + 35, headline.render_title_sprite("Select play mode")),
         (ex_title_base + 36, headline.render_title_sprite("Local multiplayer")),
         (ex_title_base + 37, headline.render_title_sprite("NPC versus battle")),
@@ -262,14 +223,16 @@ def write_c_header(path, font=None):
     import extrapack
     iw, ih = (vsdiscs.BOX[2] - vsdiscs.BOX[0] - 8) * SS, (vsdiscs.BOX[3] - vsdiscs.BOX[1] - 8) * SS
     # Only embed 100% original PIL-generated assets (zero arcade-derived files):
-    # - 116030 Single Player, 116031 Local Multi, 116032 NPC versus, 116033 Experimental Lab
+    # - 116030 Single Player, 116031 Local Multi, 116033 Experimental Lab, 116043 and 116053 NPC versus and its line
     # - 116160..116163 glowing red topbar titles (SIL OFL Libre Franklin)
     # - 123014 NEW RACE pause word
+    npc_disc, npc_txt = npc_versus(font)
     items = [
-        (EX_DISC_BASE + 30, render_disc_two_line(draw_picto_single(iw, ih, extrapack.car), "Single", "Player", font, is_sub=False)),
-        (EX_DISC_BASE + 31, render_disc_two_line(draw_picto_local(iw, ih), "Local", "Multi", font, is_sub=False)),
-        (EX_DISC_BASE + 32, render_disc_two_line(draw_picto_npc(iw, ih, extrapack.car), "NPC", "versus", font, is_sub=True)),
-        (EX_DISC_BASE + 33, render_disc_two_line(draw_picto_lab(iw, ih), "Experimental", "Lab", font, is_sub=False)),
+        (EX_DISC_BASE + 30, render_disc_two_line(draw_picto_single(iw, ih, extrapack.car), "Single", "Player", font)),
+        (EX_DISC_BASE + 31, render_disc_two_line(draw_picto_local(iw, ih), "Local", "Multi", font)),
+        (EX_DISC_BASE + 33, render_disc_two_line(draw_picto_lab(iw, ih), "Experimental", "Lab", font)),
+        (EX_DISC_BASE + 43, npc_disc),
+        (EX_DISC_BASE + 53, npc_txt),
         (EX_TITLE_BASE + 60, headline.render_title_sprite("Select play mode")),
         (EX_TITLE_BASE + 61, headline.render_title_sprite("Local multiplayer")),
         (EX_TITLE_BASE + 62, headline.render_title_sprite("NPC versus battle")),
@@ -321,7 +284,7 @@ def main():
         write_c_header(sys.argv[2])
         return
 
-    sprites = build_fura_sprites(save_ref=True)
+    sprites = build_fura_sprites()
 
     for rel in (
         "output/data/menu_extra.bin",

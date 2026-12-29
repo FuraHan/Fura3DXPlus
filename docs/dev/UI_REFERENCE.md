@@ -219,9 +219,9 @@ BACK returns to the screen that opened this one, with the disc or row it was ope
 | Screen | BACK goes to |
 |---|---|
 | Play type discs (Single Player / Local Multi / Lab), Settings, Extras | The main menu |
-| Garage; maker select of a save without a car | The play type discs. Local Multi, if `NPC VERSUS` opened it; the Lab, if the Lab did. Lite: the main menu |
+| Garage; maker select of a save without a car | The play type discs; the Lab, if the Lab opened it. Lite: the main menu |
 | Local Multi, Experimental Lab | The play type discs |
-| NPC Versus | Local Multi |
+| NPC Versus | The versus select, on its disc; the Lab, if the Lab opened it |
 | Car viewer, MODS, DLC Manager | Extras, on their row. An editor or a page of MODS goes back to its tab first |
 | Local modes, 1P's maker select | The setup page. On a CPU's maker select: the car chosen before it |
 | Local modes, course cards | A vote is taken back first. Then the cars: the last CPU's if you choose them, otherwise every player's. The setup page if there is no car to choose. Only 1P's BACK leaves the page |
@@ -262,7 +262,7 @@ The hooks used most (all of them: [`docs/TESTING.md`](../TESTING.md)):
 
 ## 7. Baked discs and headlines
 
-The discs `Single Player`, `Local Multi`, `NPC versus` and `Experimental Lab`, and the red headlines `"Select play mode"`, `"Local multiplayer"`, `"NPC versus battle"` and `"Experimental lab"`, are Fura3DXPlus's own pictures. [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py) puts them into `output/data/menu_extra.bin`:
+The discs `Single Player`, `Local Multi`, `NPC versus` and `Experimental Lab`, and the red headlines `"Select play mode"`, `"Local multiplayer"`, `"NPC versus battle"` and `"Experimental lab"`, are Fura3DXPlus's own pictures. [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py) puts them into `output/data/menu_extra.bin`, and with `--gen-header src/fura_discs_bin.h` into the program itself, for data without them (`NPC versus` and its line are in the lettering of `LAN versus`, drawn by `npc_versus()`):
 
 - `build_fura_sprites()` draws the discs, the strips behind the descriptions and the headlines at a larger size (`SS = vsdiscs.SS`) and scales them down. Their ids start at `EX_DISC_BASE` (`116000+`) and `EX_TITLE_BASE` (`116100+`).
 - [`tools/extrapack.py`](../../tools/extrapack.py) calls it, so they are still there after you convert the data again, with an Export, Japan or Gemballa dump. While you work on the pictures, `tools/pack_fura_discs.py` can also change an existing `menu_extra.bin`.

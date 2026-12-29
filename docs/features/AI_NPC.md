@@ -176,7 +176,7 @@ The power steps: `14` = 680 HP, `15` 700, `16` 720, `17` 740, `18` 760, `19` 780
 
 ## 5. Single-Player `NPC VERSUS` Mode
 
-- Added as the **3rd disc** in `MENU_VS_SEL` alongside `LAN versus` and `Server versus` (with matching baked disc art via [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py)).
+- The **first disc** of `Versus battle` (`MENU_VS_SEL`), left of `LAN versus`, `Server browser` and `Direct connect`: choose a car, then `VERSUS BATTLE`. BACK, also after a race, returns to this disc. The picture is made by [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py) and built into the program. From `v1.3.4` to `v1.7.0` the mode was a row of Local Multi.
 - Opens `MENU_NPC_VS` (`draw_optlist`) to choose:
   - `RIVALS`: 1 to 11 CPU opponents (Lite: 1 to 3). More than 3: [`BIG_LOBBY.md`](BIG_LOBBY.md)
   - `RIVAL 1 LEVEL` to `RIVAL 3 LEVEL`, one row for each: `EASY` to `ACE`, or `RANDOM`

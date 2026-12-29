@@ -53,18 +53,19 @@ int main(void) {
   LABEL(second, 0, "1ST"), LABEL(second, 1, "BEHIND"), LABEL(second, 2, "4TH");
   on[4] = 0, LABEL(g, 3, "AHEAD"), LABEL(g, 5, "BEHIND"), LABEL(g, 6, "7TH"), on[4] = 1; /* (one gone) */
 
-  /* the list before a race: every row on the screen, its car and text inside it and apart, no two rows over each other */
+  /* the list before a race: every row on the screen, its car (22 units long) and words inside it and apart, no two rows over each other */
   for (int n = 5; n <= 12; ++n)
     for (int duel = 0; duel < 2; ++duel)
       for (int i = 0; i < n; ++i) {
         const big_place p = big_cell(n, i, duel);
-        assert(p.x >= 0 && p.x + p.w <= 1024 && p.y >= BIG_LIST_TOP - 0.01f && p.y + p.h <= BIG_LIST_TOP + BIG_LIST_H + 0.01f);
-        assert(p.car > p.x && p.car < p.x + p.w && p.h > 50);
-        const float a = p.x + p.text, b = a + p.text_w;
-        if (!duel || i) assert(p.text_w > 200 && a >= p.x && b <= p.x + p.w && (p.car < a - 60 || p.car > b + 60));
+        const float half = 11.0f * p.size * 0.554f, a = p.text, b = a + p.text_w;
+        assert(p.y >= BIG_LIST_TOP - 0.01f && p.y + p.h <= BIG_LIST_TOP + BIG_LIST_H + 0.01f && p.h > 36);
+        assert(p.car - half >= 0 && p.car + half <= 640 && (p.right ? p.end < p.car - half : p.end > p.car + half)); /* (the lane goes past the car) */
+        if (!duel || i) assert(p.text_w > 180 && a >= 0 && b <= 640 && (p.right ? a > p.car + half : b < p.car - half));
         for (int k = 0; k < i; ++k) {
           const big_place q = big_cell(n, k, duel);
-          assert(p.x + p.w <= q.x || q.x + q.w <= p.x || q.y + q.h <= p.y + 0.01f);
+          if (p.right != q.right) assert(p.right ? p.end > q.end : p.end < q.end);
+          else assert(q.y + q.h <= p.y + 0.01f);
         }
       }
 

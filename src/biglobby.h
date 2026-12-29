@@ -45,25 +45,18 @@ static inline void big_label(const float *gap, const unsigned char *on, int n, i
   out[k] = 0;
 }
 
-/* the place of car i of n (5 .. 12) on the list before a big race (src/vslist.h; 1024 x 768 points): its row, the middle of its car, its text; right: it
- * comes in from the right. Two columns in turn, or (duel) car 0 large on the left and the others under each other. */
-#define BIG_LIST_TOP 84.0f
-#define BIG_LIST_H 650.0f
-typedef struct { float x, y, w, h, car, text, text_w; int right; } big_place;
+/* the place of car i of n (5 .. 12) on the list before a big race (src/vslist.h; 640 x 480 points): its row, the middle of its car and that one's size,
+ * the inner end of its lane, its words; right: it comes in from the right. Two columns in turn, or (duel) car 0 large on the left and the others under
+ * each other. */
+#define BIG_LIST_TOP 56.0f
+#define BIG_LIST_H 402.0f
+typedef struct { float y, h, car, size, end, text, text_w; int right; } big_place;
 static inline big_place big_cell(int n, int i, int duel) {
-  const int rows = duel ? n - 1 : (n + 1) / 2, row = duel ? i - 1 : i / 2;
-  const float most = duel ? 92.0f : 124.0f;
-  big_place p = { 0 };
-  if (duel && !i) return (big_place){ 12, BIG_LIST_TOP, 390, BIG_LIST_H, 207, 0, 0, 0 };
-  p.h = BIG_LIST_H / (float)rows < most ? BIG_LIST_H / (float)rows : most;
-  p.y = BIG_LIST_TOP + 0.5f * (BIG_LIST_H - p.h * (float)rows) + p.h * (float)row;
-  p.right = duel || i % 2;
-  p.w = duel ? 520.0f : 490.0f;
-  p.x = p.right ? 1012.0f - p.w : 12.0f;
-  const float car = duel ? 144.0f : 178.0f, in = duel ? 16.0f : 42.0f; /* (what the car takes; the inner end, free for the VS) */
-  p.text = duel ? car : p.right ? in : car;
-  p.text_w = p.w - car - in;
-  p.car = duel || !p.right ? p.x + 0.5f * car : p.x + p.w - 0.5f * car;
+  if (duel && !i) return (big_place){ BIG_LIST_TOP, BIG_LIST_H, 126, 11.5f, 268, 0, 0, 0 };
+  const int rows = duel ? n - 1 : (n + 1) / 2, row = duel ? i - 1 : i / 2, right = duel || i % 2;
+  const float most = duel ? 66.0f : 76.0f, all = BIG_LIST_H / (float)rows, h = all < most ? all : most, size = h * 0.098f;
+  big_place p = { BIG_LIST_TOP + 0.5f * (BIG_LIST_H - h * (float)rows) + h * (float)row, h, 322, size < 6.2f ? size : 6.2f, 276, 392, 238, right };
+  if (!duel) p.car = right ? 372 : 268, p.end = right ? 326 : 314, p.text = right ? 440 : 14, p.text_w = 186;
   return p;
 }
 

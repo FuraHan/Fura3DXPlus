@@ -696,7 +696,7 @@ void anm_draw_part(int sprite, const float src[4], const float dst[4], float alp
   anm_draw_part_col(sprite, src, dst, mul, add);
 }
 
-void anm_draw_part_col(int sprite, const float src[4], const float dst[4], const float mul[4], const float add[4]) {
+static void part(int sprite, const float src[4], const float dst[4], const float lean[2], const float mul[4], const float add[4]) {
   if (sprite < 0 || (uint32_t)sprite >= A.nsprites || (mul[3] <= 0.0f && add[3] <= 0.0f)) return;
   use_prog();
   glUniform1i(A.u_tex, 0);
@@ -712,13 +712,24 @@ void anm_draw_part_col(int sprite, const float src[4], const float dst[4], const
   float u0 = src[0] / A.size[sprite][0], v0 = src[1] / A.size[sprite][1];
   float u1 = src[2] / A.size[sprite][0], v1 = src[3] / A.size[sprite][1];
   float x0 = dst[0] * SCALE, y0 = dst[1] * SCALE, x1 = dst[2] * SCALE, y1 = dst[3] * SCALE;
-  const float v[16] = { x0, y0, u0, v0, x1, y0, u1, v0, x0, y1, u0, v1, x1, y1, u1, v1 };
+  const float t = lean[0] * SCALE, b = lean[1] * SCALE;
+  const float v[16] = { x0 + t, y0, u0, v0, x1 + t, y0, u1, v0, x0 + b, y1, u0, v1, x1 + b, y1, u1, v1 };
   glUniform4f(A.u_mul, mul[0], mul[1], mul[2], mul[3]);
   glUniform4f(A.u_add, add[0], add[1], add[2], add[3]);
   glBindTexture(GL_TEXTURE_2D, texture(sprite));
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
   glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
   glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void anm_draw_part_col(int sprite, const float src[4], const float dst[4], const float mul[4], const float add[4]) {
+  static const float upright[2] = { 0, 0 };
+  part(sprite, src, dst, upright, mul, add);
+}
+
+void anm_draw_part_lean(int sprite, const float src[4], const float dst[4], const float lean[2], const float mul[4]) {
+  static const float add[4] = { 0, 0, 0, 0 };
+  part(sprite, src, dst, lean, mul, add);
 }
 
 static void sprite_xf(int sprite, const float xf[6], float alpha, int add) {

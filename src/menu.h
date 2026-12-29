@@ -803,7 +803,7 @@ typedef struct {
   int npc_cars;
   int npc_row;           /* focused row on MENU_NPC_VS */
   int npc_start_req;     /* set to 1 when START is pressed on MENU_NPC_VS */
-  int npc_flow;          /* NPC VERSUS picked in the Local Multi hub: the car first, then MENU_NPC_VS */
+  int npc_disc;          /* the versus select's disc used last is NPC VERSUS (vs.kind and vs.browse tell the others) */
   /* Experimental Lab (MENU_LAB: sandboxed local mode launcher with physics/scale presets & sliders) */
   int lab_active;        /* 1 while launched from Experimental Lab (blocks TA records / garage save writes) */
   int lab_mode;          /* 0 SPLIT-SCREEN, 1 1P VS AI, 2 TIME ATTACK, 3 FREE DRIVE */
@@ -861,10 +861,16 @@ typedef struct {
   } fg;
 } menu_state;
 enum { MENU_VS_OFF, MENU_VS_CONNECTING, MENU_VS_LOBBY, MENU_VS_LOADING, MENU_VS_RACE };
-enum { MENU_VS_LAN, MENU_VS_NET, MENU_VS_BROWSE /* (MENU_VS_NET with vs.browse) */, MENU_VS_KINDS };
-/* the versus select's discs, left to right: LAN, SERVER BROWSER, DIRECT CONNECT (menu_extra.bin's EX_DISC + 40 + k in that order) */
-#define MENU_VS_DISC_KIND(k) ((k) == 1 ? MENU_VS_BROWSE : (k) == 2 ? MENU_VS_NET : MENU_VS_LAN)
-#define MENU_VS_KIND_DISC(kd) ((kd) == MENU_VS_BROWSE ? 1 : (kd) == MENU_VS_NET ? 2 : 0)
+enum { MENU_VS_LAN, MENU_VS_NET, MENU_VS_BROWSE /* (MENU_VS_NET with vs.browse) */, MENU_VS_NPC /* (no versus screen: MENU_NPC_VS; not in Lite) */ };
+/* the versus select's discs, left to right: NPC VERSUS (not in Lite), LAN, SERVER BROWSER, DIRECT CONNECT */
+#ifdef FURA_LITE
+#define MENU_VS_DISC_NPC 0
+#else
+#define MENU_VS_DISC_NPC 1 /* (one more in front) */
+#endif
+#define MENU_VS_DISCS (3 + MENU_VS_DISC_NPC)
+#define MENU_VS_DISC_KIND(k) ((k) < MENU_VS_DISC_NPC ? MENU_VS_NPC : (k) == MENU_VS_DISC_NPC ? MENU_VS_LAN : (k) == MENU_VS_DISC_NPC + 1 ? MENU_VS_BROWSE : MENU_VS_NET)
+#define MENU_VS_KIND_DISC(kd) ((kd) == MENU_VS_NPC ? 0 : MENU_VS_DISC_NPC + ((kd) == MENU_VS_BROWSE ? 1 : (kd) == MENU_VS_NET ? 2 : 0))
 #define MENU_VS_RAMPS 22
 
 /* The attract loop (mseqDemo) runs MOVIE, TITLE, RANKING, LOGO, PROLOGUE and round again; a tap

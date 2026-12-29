@@ -56,8 +56,7 @@ Sizes are for a 1280×720 screen.
 ## 3. From the menu to the finish
 
 1. **Play mode (`SELMENU_PLAY_TYPE`):** after the title, choose `Single Player`, `Local Multi` or `Experimental Lab`. The discs are baked into `menu_extra.bin` ([`UI_REFERENCE.md`](../dev/UI_REFERENCE.md)).
-2. **Setup (`MENU_LOCAL_SETUP`):** an option list (`draw_optlist()`, `orow`), for pad, touch and mouse alike.
-   - `NPC VERSUS` (here since `v1.3.4`; it was a disc on the versus select): one human against CPU rivals ([`AI_NPC.md`](AI_NPC.md)). BACK returns to this screen
+2. **Setup (`MENU_LOCAL_SETUP`):** an option list (`draw_optlist()`, `orow`), for pad, touch and mouse alike. One person against CPUs with a garage car is NPC Versus, in `Single Player > Versus battle` ([`AI_NPC.md`](AI_NPC.md) §5).
    - `CARS`: 2 to 12 (Lite: `PLAYERS`, `2P` to `4P`). More than 4: [`BIG_LOBBY.md`](BIG_LOBBY.md)
    - `HUMAN PLAYERS`: 0 to 4, not more than the cars. CPUs take the other seats; with `0` you watch
    - `1P CPU LEVEL` to `4P CPU LEVEL` (`v1.5.0`), one row for each CPU seat: `EASY`, `NORMAL`, `HARD`, `EXPERT`, `ACE`, `RANDOM` (one of the five, shown nowhere; drawn again for `NEW RACE`, kept for `RESTART`)
