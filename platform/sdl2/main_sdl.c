@@ -2086,7 +2086,8 @@ int main(int argc, char **argv) {
         char r = 0;
         if (k < ci || sscanf(s, "%lf:%d,%d,%c", &at, &x, &y, &r) < 3 || t < at) continue; /* (",r" after the place: the right button) */
         ci = k + 1;
-        SDL_Event ev = { 0 };
+        SDL_Event ev;
+        SDL_zero(ev); /* (= { 0 } clears only the first member of a union since GCC 15) */
         ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = r == 'r' ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT, ev.button.x = x, ev.button.y = y;
         SDL_PushEvent(&ev);
         ev.type = SDL_MOUSEBUTTONUP;
@@ -2103,7 +2104,8 @@ int main(int argc, char **argv) {
         int x0, y0, x1, y1, ms = 0;
         if (k < di || sscanf(s, "%lf:%d,%d,%d,%d,%d", &at, &x0, &y0, &x1, &y1, &ms) < 5 || t < at) continue;
         const double part = ms > 0 && t < at + 0.001 * ms ? (t - at) / (0.001 * ms) : 1.0;
-        SDL_Event ev = { 0 };
+        SDL_Event ev;
+        SDL_zero(ev); /* (= { 0 } clears only the first member of a union since GCC 15) */
         if (!down) {
           ev.type = SDL_MOUSEBUTTONDOWN, ev.button.button = SDL_BUTTON_LEFT, ev.button.x = x0, ev.button.y = y0;
           SDL_PushEvent(&ev);
@@ -2112,7 +2114,8 @@ int main(int argc, char **argv) {
         if (part < 1.0 && t < moved + 0.008) break; /* (a move each 8 ms: the queue is short) */
         moved = t;
         for (int j = ms > 0 ? 10 : 1; j <= 10; ++j) {
-          SDL_Event mv = { 0 };
+          SDL_Event mv;
+          SDL_zero(mv); /* (= { 0 } clears only the first member of a union since GCC 15) */
           const double f = ms > 0 ? part : j / 10.0;
           mv.type = SDL_MOUSEMOTION, mv.motion.x = x0 + (int)((x1 - x0) * f), mv.motion.y = y0 + (int)((y1 - y0) * f);
           SDL_PushEvent(&mv);
@@ -2132,7 +2135,8 @@ int main(int argc, char **argv) {
         char name[48];
         if (k < ki || sscanf(s, "%lf:%47[^;]", &at, name) != 2 || t < at) continue;
         ki = k + 1;
-        SDL_Event ev = { 0 };
+        SDL_Event ev;
+        SDL_zero(ev); /* (= { 0 } clears only the first member of a union since GCC 15) */
         ev.type = SDL_KEYDOWN, ev.key.keysym.sym = SDL_GetKeyFromName(name), ev.key.state = SDL_PRESSED;
         SDL_PushEvent(&ev);
         ev.type = SDL_KEYUP, ev.key.state = SDL_RELEASED;

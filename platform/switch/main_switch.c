@@ -1235,6 +1235,17 @@ int main(int argc, char **argv) {
   fprintf(stderr, "cwd:      %s\n", cwd[0] ? cwd : "(none)");
   fprintf(stderr, "data_dir: %s\n", P.data_dir);
   fprintf(stderr, "save_dir: %s\n", P.save_dir);
+  { /* tests: <save>/test.env, KEY=VALUE lines set as environment variables, as on Android (docs/TESTING.md) */
+    char tp[1200], ln[200];
+    snprintf(tp, sizeof tp, "%s/test.env", P.save_dir);
+    FILE *f = fopen(tp, "r");
+    while (f && fgets(ln, sizeof ln, f)) {
+      char *e = strchr(ln, '=');
+      ln[strcspn(ln, "\r\n")] = 0;
+      if (e && ln[0] != '#') *e = 0, setenv(ln, e + 1, 1), fprintf(stderr, "test env %s=%s\n", ln, e + 1);
+    }
+    if (f) fclose(f);
+  }
 #ifdef __SWITCH__
   if (!nifm_ok) fprintf(stderr, "net: nifmInitialize failed (0x%08x), continuing\n", (unsigned)nifm_rc);
   if (!sock_ok) fprintf(stderr, "net: socketInitialize failed (0x%08x)\n", (unsigned)sock_rc);
