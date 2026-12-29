@@ -3,12 +3,16 @@
 # Paste this one line into Termux:
 #
 #     curl -fsSL https://raw.githubusercontent.com/FuraHan/Fura3DXPlus/main/setup-termux.sh | bash
-# (Fura3DXPlus Lite: end the line with `| bash -s -- --lite`)
 #
-# (or, in a copy of the code: bash setup-termux.sh). Run it again after an update: it redoes only what changed.
+# (or, in a copy of the code: bash setup-termux.sh). It takes the newest release. Run it again for an update, another edition or game, more free space, or
+# to remove it. Options, after `bash -s --`: --edition full|lite|mini|micro (--lite is short for the second), --main (the code as it is now, for testing),
+# and the game's folder if it is not found by itself.
 set -e
-REPO=https://github.com/FuraHan/Fura3DXPlus
+REPO=${FURA_REPO:-https://github.com/FuraHan/Fura3DXPlus}
 DIR="$HOME/Fura3DXPlus"
+main=""
+args=()
+for a in "$@"; do if [ "$a" = --main ]; then main=1; else args+=("$a"); fi; done
 
 case "$PREFIX" in
   */com.termux/*) ;;
@@ -72,13 +76,32 @@ fi
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 if [ -n "$here" ] && [ -f "$here/build.py" ] && [ -f "$here/tools/setup_termux.py" ]; then
   DIR="$here"
-elif [ -d "$DIR/.git" ]; then
-  echo "Updating the code in $DIR"
-  git -C "$DIR" pull --ff-only || echo "!! could not update the code (carrying on with the copy there)"
 else
-  echo "Downloading the code to $DIR"
-  git clone --depth 1 "$REPO" "$DIR"
+  # the newest release (v1.7.2, not a test one); nothing when there is no connection
+  new=$(git ls-remote --tags --refs "$REPO" 'v*' 2>/dev/null | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+(\.[0-9]+)*$' | sort -V | tail -n 1 || true)
+  [ -n "$main" ] && new=main
+  if [ -d "$DIR/.git" ]; then
+    have=v$(sed -n 's/^version = "\(.*\)"/\1/p' "$DIR/tools/setup_gui/Cargo.toml" 2>/dev/null | head -n 1)
+    if [ -z "$new" ]; then
+      echo "Could not look for a new version (no connection?): carrying on with $have"
+    elif [ "$new" != main ] && [ "$(printf '%s\n%s\n' "$new" "$have" | sort -V | tail -n 1)" = "$have" ]; then
+      echo "Fura3DXPlus $have is here, the newest release"   # (or newer than it: never back to an older one)
+    else
+      echo "Updating Fura3DXPlus: $have to $new"
+      { git -C "$DIR" fetch --depth 1 origin "$new" && git -C "$DIR" checkout -q FETCH_HEAD; } || echo "!! could not update the code (carrying on with $have)"
+    fi
+  elif [ -z "$new" ]; then
+    echo "Could not reach $REPO. Check the connection, then run this again."
+    exit 1
+  elif [ -e "$DIR" ]; then
+    echo "$DIR is there already but is not a copy this script made. Move it away, then run this again."
+    exit 1
+  else
+    echo "Downloading Fura3DXPlus $new to $DIR"
+    git -c advice.detachedHead=false clone -q --depth 1 --branch "$new" "$REPO" "$DIR"
+  fi
+  mkdir -p "$DIR/.super3dx" && touch "$DIR/.super3dx/termux-copy"   # (this script's own copy: "remove everything" takes away nothing else)
 fi
 cd "$DIR"
 # (a pipe gave this script its input: the questions below are read from the keyboard)
-exec python tools/setup_termux.py "$@" </dev/tty
+exec python tools/setup_termux.py ${args[@]+"${args[@]}"} </dev/tty

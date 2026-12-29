@@ -23,10 +23,11 @@ Open Termux, paste this line, and press Enter:
 curl -fsSL https://raw.githubusercontent.com/FuraHan/Fura3DXPlus/main/setup-termux.sh | bash
 ```
 
-For **Fura3DXPlus Lite**, end the line with `| bash -s -- --lite`.
-
 - Tap **Allow** when it asks to see your files.
-- Answer its questions. It finds your game folder by itself.
+- Choose the edition. **Full** has every feature. **Lite** is Super3DX+ with only the fixes for each platform. **Mini** and **Micro** are the same two with
+  smaller data (about 0.5 GB instead of 3), and experimental.
+- It finds your game folder by itself. With both versions on the device it asks what you want: English with the three Gemballa cars, English without them,
+  or Japanese.
 - Leave it plugged in. The first time takes about half an hour.
 
 ## Step 3: Install the app
@@ -37,7 +38,24 @@ The first start takes a minute or two.
 
 ## Updating
 
-Run the same line again. Your saves are kept.
+Run the same line again. It takes the newest release and offers a menu:
+
+| Choice | What it does |
+|---|---|
+| Update it | The same edition and game as last time. Only what changed is made again. Your saves are kept |
+| Another edition or another game | Asks the questions of the first time again. Each edition is an app of its own, with its own save |
+| Free some space | Shows how big each part is and what happens without it, and deletes the one you choose |
+| Remove everything | Deletes what the setup made in Termux, after you type `yes`. The installed app, its saves and the signing key stay |
+
+Without a connection it carries on with the version that is there.
+
+### Options
+
+Write them after `| bash -s --`, for example `| bash -s -- --edition mini`:
+
+- `--edition full`, `lite`, `mini` or `micro`: no question about the edition. `--lite` is short for `--edition lite`.
+- `--main`: the code as it is now instead of the newest release, for testing.
+- a folder: your game, if it is not found by itself.
 
 ## Japan version to English
 
