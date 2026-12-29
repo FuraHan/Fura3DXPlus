@@ -66,7 +66,7 @@ static const rect MENU_HIDDEN = { 568, 652, 392, 56 }; /* the bottom bar's third
  * screen's sides and grow by KEY_K about their corner there (a phone's are small). */
 static float EDGE, KEY_K = 1;
 static float KEY_EDGE; /* (hud_key_edge: the touch keys' own EDGE, when the picture has black bars beside it and they go out into those; 0: EDGE) */
-static float key_edge(void) { return KEY_EDGE > EDGE ? KEY_EDGE : EDGE; }
+static float key_edge(void) { return EDGE >= 0 && KEY_EDGE > EDGE ? KEY_EDGE : EDGE; } /* (below 0: a split view narrower than 4:3) */
 static int STYLE; /* HUD_STYLE_TOUCH (0) or HUD_STYLE_ARCADE (hud_set_style) */
 enum { KEY_TOP, KEY_LEFT, KEY_RIGHT, KEY_SHIFT_UP, KEY_SHIFT_DOWN }; /* (hud.h's HUD_KEYS_*: the shift keys hang from the right corner) */
 /* the player's own layout (hud_layout_set): each group of keys scaled about its corner, moved */

@@ -3273,6 +3273,7 @@ void app_touch(void *id, int phase, float x, float y) {
   }
   if (G.local_phase != 0 && (G.local_paused || G.local_phase == 5)) {
     menu_touch(&G.menu, id, phase, x, y);
+    for (int p = 0; phase == TOUCH_ENDED && p < local_views(); ++p) hud_touch(&G.local_hud[p], id, phase, x, y); /* (a pedal held as the pause came) */
     return;
   }
   if (G.local_phase == 6) {
@@ -3368,6 +3369,10 @@ void app_touch(void *id, int phase, float x, float y) {
       menu_wide(orig_edge);
       hud_wide(orig_edge, orig_edge > 0 ? 1.2f : 1.0f);
     }
+    return;
+  }
+  if (G.local_phase == 4) { /* (NPC Versus, or one player at the full screen: the race's own keys) */
+    hud_touch(&G.local_hud[0], id, phase, x, y);
     return;
   }
   if (G.in_menu || G.paused || (G.menu.finish && phase == TOUCH_BEGAN))
@@ -9909,6 +9914,8 @@ static void local_race_start(void) {
   freecam_close(&G.local_car[freecam_car()]); /* (a spectator's RESTART) */
   if (!G.track_ready) track_set(wpk_upload(&G.track, (size_t)-1));
 
+  hud_options(); /* (the player's steering and key layout: without a race of one's own before, they are not set yet) */
+
   /* Gather each player's car, paint, and tune (difficulty-scaled for CPUs, real garage tune for NPC Versus P1). */
   const cardb_color *cols[CAR_VERSUS_MAX];
   car_spec specs[CAR_VERSUS_MAX];
@@ -10815,6 +10822,7 @@ static void local_race_frame(float dt) {
       } else {
         car_set_ai_pilot(0);
         G.local_hud[p].kb = G.local_kb[p];
+        G.local_hud[p].tilt = G.tilt;
         if (autodrive) G.local_hud[p].kb |= HUD_KB_ACCEL;
         G.local_hud[p].ax_steer = bind_axis_value(BA_STEER, G.local_hud[p].ax_raw);
         G.local_hud[p].ax_gas = bind_axis_value(BA_GAS, G.local_hud[p].ax_raw);
