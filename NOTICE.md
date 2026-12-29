@@ -25,6 +25,13 @@ The Android app writes the songs of music packs with **libogg** and **libvorbis*
 The letters of the MODS screens' titles (`src/uifont.h`) are drawn from **Libre Franklin** by the Libre Franklin Project Authors: SIL Open Font License 1.1
 (`tools/headline/fonts/OFL-librefranklin.txt`).
 
+## What the licence covers
+
+The MIT licence in [`LICENSE`](LICENSE) covers only the port's own source code and tools in this
+repository. It does not cover WANGAN MIDNIGHT MAXIMUM TUNE 3DX+ or any of its
+content (names, trademarks, characters, art, music, sound, vehicle brands and
+other protected material), whose rights belong to their respective owners.
+
 ## Copyright & Trademarks
 
 *Wangan Midnight Maximum Tune 3DX+* and all related names, assets, and trademarks belong to **Bandai Namco Entertainment** and their respective owners. This repository is an independent, non-commercial homebrew project and distributes **source code only**—no original game files or copyrighted assets are included.
