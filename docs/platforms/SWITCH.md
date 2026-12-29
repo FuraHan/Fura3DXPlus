@@ -22,38 +22,35 @@ yourself from your own legally obtained dump; see
 
 ## 2. What you need to build it yourself
 
-Build on Linux, macOS or Windows with devkitPro's MSYS2 shell (not plain
-PowerShell):
+**64-bit Linux and Windows:** nothing but Python. The setup downloads devkitPro (the
+Switch compiler and its libraries, about 500 MB unpacked) into `platform/switch/.devkitpro/`.
+You need no installer, no MSYS2 and no administrator rights.
 
-1. Install devkitPro with **devkitA64** and **libnx**:
-   <https://devkitpro.org/wiki/Getting_Started/devkitPro>
-2. In the MSYS2 shell, install the Switch toolchain and the SDL2/GLES2/zlib ports:
+**macOS, other Linux computers, or your own devkitPro:**
 
-   ```bash
-   pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib switch-curl
-   ```
-
-   If you prefer not to run the elevated Windows installer, you can extract the
-   `msys-<version>.7z` named in `https://downloads.devkitpro.org/devkitProUpdate.ini`
-   into `C:\devkitPro`, replace `#{DEVKITPRO}` and `#{PROFILES_ROOT}` in
-   `msys2/etc/fstab` with `C:/devkitPro` and your Windows profile directory, then
-   run `pacman -Syu` from that MSYS2 shell before the command above.
-
-3. Export `DEVKITPRO` (the devkitPro installer normally does this in its shell):
+1. Install devkitPro: <https://devkitpro.org/wiki/Getting_Started/devkitPro>
+2. Install the Switch compiler and libraries (in devkitPro's MSYS2 shell on Windows the
+   command is `pacman`, without `sudo`):
 
    ```bash
-   export DEVKITPRO=/opt/devkitpro      # Linux/macOS; MSYS2 uses /c/devkitPro
+   sudo dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib switch-curl
    ```
 
-4. Generate the game-derived tables and physics from **your own** dump first,
-   on any machine that has already run the normal setup:
+3. On Linux and macOS, set `DEVKITPRO`:
 
    ```bash
-   python build.py refresh "<your 3DX+ dump folder>"
+   export DEVKITPRO=/opt/devkitpro
    ```
 
-   The `make` build needs the generated `src/phys/phys_rc.c`, `src/cardb.h`,
-   etc. No game data goes into the NRO.
+**Everywhere:** the build needs tables and physics made from **your own** dump
+(`src/phys/phys_rc.c`, `src/cardb.h` and others). The setup makes them. By hand, on a
+computer that has already run the setup:
+
+```bash
+python build.py refresh "<your 3DX+ dump folder>"
+```
+
+No game data goes into the NRO.
 
 ## 3. Build
 
@@ -78,15 +75,15 @@ make -C platform/switch
 python build.py switch
 ```
 
-On Linux x86_64 without a `DEVKITPRO`, `python3 build.py switch`
-(or `python3 platform/switch/build_switch.py`) downloads devkitPro into
+On 64-bit Linux and Windows without devkitPro, `python3 build.py switch`
+(or `python3 platform/switch/build_switch.py`) downloads it into
 `platform/switch/.devkitpro/`. `python3 platform/switch/build_switch.py clean-dkp`
 deletes it again.
 
-On Windows, `python build.py switch` launches devkitPro's MSYS2 shell itself
-(`C:\devkitPro\msys2\usr\bin\bash.exe` by default), so `make` does not have to be
-on your normal PATH. Set `DEVKITPRO` to your install folder if you used another
-location.
+On Windows the build needs neither MSYS2 nor `make`: `build_switch.py` starts the
+compiler itself, with the files and options from `platform/switch/Makefile`. If you
+have devkitPro in `C:\devkitPro` with all the Switch packages, it uses that one. Only
+`--debug` and `--mesa` still go through devkitPro's own MSYS2 shell.
 
 The result is:
 

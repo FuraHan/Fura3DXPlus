@@ -9,7 +9,7 @@ stay mostly unmodified.
   `./scripts/setup-switch.sh [path/to/Fura3DXPlus-Export]` (or `scripts\setup-switch.bat` on Windows)
 - **Direct NRO build (devkitPro `make` — Windows MSYS2 / Linux / macOS):**
   `make -C platform/switch` (requires `DEVKITPRO`, `switch-sdl2`, `switch-mesa`, `switch-zlib`)
-- **Direct NRO build (portable Linux x86_64 toolchain — no system devkitPro required):**
+- **Direct NRO build (64-bit Linux and Windows; downloads devkitPro if there is none, needs no `make`):**
   `python3 platform/switch/build_switch.py`
 - **Full instructions, controls, and SD-card layout:** [`docs/platforms/SWITCH.md`](../../docs/platforms/SWITCH.md)
 - **Output:** `platform/switch/Fura3DXPlus.nro`, installed as `sdmc:/switch/Fura3DXPlus/Fura3DXPlus.nro`

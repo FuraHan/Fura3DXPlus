@@ -11,13 +11,15 @@ ready to copy to the Switch SD card."""
 import argparse
 import json
 import os
-import platform
 import shutil
 import subprocess
 import sys
 import time
 
 from setupkit import ROOT, say, ask, yes, step, which, game_from, browse_folder, run_logged, explain_failure
+
+sys.path.insert(0, os.path.join(ROOT, "platform", "switch"))
+import build_switch  # noqa: E402
 
 # Generated C sources required to compile the Switch NRO (created by `build.py gensrc` / `./setup.sh`).
 REQUIRED_GEN = [
@@ -32,7 +34,6 @@ REQUIRED_GEN = [
 ]
 REQ_MODULES = ("capstone", "unicorn", "PIL", "numpy")
 SWITCH_DKP_PKGS = ["switch-dev", "switch-sdl2", "switch-mesa", "switch-zlib", "switch-curl"]
-LOCAL_DKP = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
 
 
 def _confirm(question, auto_yes=False):
@@ -248,100 +249,30 @@ def ensure_zig(py_exe, build_py, log, auto_yes=False):
     return True
 
 
-def _missing_dkp_components(root):
-    exe = ".exe" if os.name == "nt" else ""
-    checks = [
-        ("devkitA64", os.path.join(root, "devkitA64", "bin", "aarch64-none-elf-gcc" + exe)),
-        ("libnx", os.path.join(root, "libnx", "lib", "libnx.a")),
-        ("switch-sdl2", os.path.join(root, "portlibs", "switch", "lib", "libSDL2.a")),
-        ("switch-mesa", os.path.join(root, "portlibs", "switch", "include", "GLES2", "gl2.h")),
-        ("switch-zlib", os.path.join(root, "portlibs", "switch", "include", "zlib.h")),
-        ("switch-curl", os.path.join(root, "portlibs", "switch", "lib", "libcurl.a")),
-        ("switch-tools", os.path.join(root, "tools", "bin", "elf2nro" + exe)),
-    ]
-    return [name for name, path in checks if not os.path.isfile(path)]
-
-
-def _find_msys2_bash():
-    for root in (os.environ.get("DEVKITPRO"), r"C:\devkitPro", r"C:\devkitpro"):
-        if not root:
-            continue
-        bash = os.path.join(root, "msys2", "usr", "bin", "bash.exe")
-        if os.path.isfile(bash):
-            return root, bash
-    return None, None
-
-
 def ensure_devkitpro(auto_yes=False):
-    """Find devkitPro + Switch portlibs, or interactively offer to install them."""
-    candidates = []
-    if os.environ.get("DEVKITPRO"):
-        candidates.append(os.environ["DEVKITPRO"])
-    candidates.append(LOCAL_DKP)
-    if os.name == "nt":
-        candidates.extend([r"C:\devkitPro", r"C:\devkitpro"])
-    else:
-        candidates.append("/opt/devkitpro")
+    """Find devkitPro + Switch portlibs, or interactively offer to download them."""
+    dkp = build_switch.find_dkp()
+    if dkp:
+        say("devkitPro ready: %s" % dkp)
+        return True
 
-    partial_root = None
-    partial_missing = None
-    for cand in candidates:
-        if not cand or not os.path.isdir(cand):
-            continue
-        missing = _missing_dkp_components(cand)
-        if not missing:
-            say("devkitPro ready: %s" % cand)
-            return True
-        if partial_root is None:
-            partial_root, partial_missing = cand, missing
-
-    # Case 1: Windows MSYS2 devkitPro is installed, just missing Switch portlibs
-    if os.name == "nt":
-        dkp_root, bash = _find_msys2_bash()
-        if bash:
-            miss_list = ", ".join(partial_missing or SWITCH_DKP_PKGS)
-            say("\ndevkitPro MSYS2 was found at %s, but these Switch components are missing: %s" % (dkp_root, miss_list))
-            if _confirm("Install required Switch packages (%s) via devkitPro pacman now?" % " ".join(SWITCH_DKP_PKGS), auto_yes):
-                r = subprocess.run([bash, "--login", "-c", "pacman -S --needed --noconfirm " + " ".join(SWITCH_DKP_PKGS)])
-                if r.returncode == 0 and not _missing_dkp_components(dkp_root):
-                    say("devkitPro Switch packages installed.")
-                    return True
-                say("[ERROR] pacman installation failed. Try running inside devkitPro MSYS2 manually:")
-                say("  pacman -S %s" % " ".join(SWITCH_DKP_PKGS))
-                return False
-            say("Skipped. Install them inside devkitPro MSYS2 with: pacman -S %s" % " ".join(SWITCH_DKP_PKGS))
-            return False
-
-        say("\ndevkitPro was not found on this Windows PC.")
-        say("Install devkitPro from: https://devkitpro.org/wiki/Getting_Started/devkitPro")
-        say("Then open devkitPro MSYS2 and run:")
-        say("  pacman -S %s" % " ".join(SWITCH_DKP_PKGS))
-        return False
-
-    # Case 2: Linux x86_64 — offer self-contained portable devkitPro download (no sudo needed)
-    if platform.system() == "Linux" and platform.machine() in ("x86_64", "AMD64"):
-        if partial_root:
-            say("\ndevkitPro at %s is missing components: %s" % (partial_root, ", ".join(partial_missing)))
-        else:
-            say("\ndevkitPro Switch toolchain was not found.")
+    # Case 1: 64-bit Linux and Windows: a download of its own (no sudo, no installer, no MSYS2)
+    if build_switch.HOST in build_switch.DKP_HOSTS:
+        say("\ndevkitPro with everything the Switch build needs was not found.")
         if _confirm("Download portable devkitPro (~250 MB: devkitA64, libnx, switch-sdl2, switch-mesa, switch-zlib, switch-curl)\n"
                     "into platform/switch/.devkitpro/ now?", auto_yes):
-            builder = os.path.join(ROOT, "platform", "switch", "build_switch.py")
-            r = subprocess.run([sys.executable, builder, "setup-dkp"], cwd=ROOT)
-            if r.returncode == 0 and not _missing_dkp_components(LOCAL_DKP):
-                say("Portable devkitPro ready: %s" % LOCAL_DKP)
+            r = subprocess.run([sys.executable, build_switch.__file__, "setup-dkp"], cwd=ROOT)
+            if r.returncode == 0:
                 return True
             say("[ERROR] Portable devkitPro setup failed (check your internet connection and retry).")
             return False
-        say("Skipped. You can install devkitPro manually (https://devkitpro.org/wiki/Getting_Started/devkitPro)")
-        say("or run: python3 platform/switch/build_switch.py setup-dkp")
+        say("Skipped. You can get it later with: %s platform/switch/build_switch.py setup-dkp" % ("python" if os.name == "nt" else "python3"))
         return False
 
-    # Case 3: Linux (non-x86_64) or macOS with dkp-pacman installed
+    # Case 2: other Linux computers or macOS with dkp-pacman installed
     dkp_pacman = which("dkp-pacman")
     if dkp_pacman:
-        miss_list = ", ".join(partial_missing or SWITCH_DKP_PKGS)
-        say("\ndkp-pacman is installed, but these Switch components are missing: %s" % miss_list)
+        say("\ndkp-pacman is installed, but some of its Switch packages are missing.")
         if _confirm("Run `sudo dkp-pacman -S --needed %s` now?" % " ".join(SWITCH_DKP_PKGS), auto_yes):
             r = subprocess.run(["sudo", dkp_pacman, "-S", "--needed"] + SWITCH_DKP_PKGS)
             if r.returncode == 0:

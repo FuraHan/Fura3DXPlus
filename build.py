@@ -1547,6 +1547,8 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
         if not os.path.isfile(os.path.join(ROOT, f)):
             die("missing %s: run `python build.py data <arcade root>` first" % f)
     mkrcfn.ensure(ROOT)
+    sys.path.insert(0, os.path.join(ROOT, "platform", "switch"))
+    import build_switch
     # the recompiled physics' object goes with its source and the headers that shape every function's entry (rc_runtime.h,
     # rc_fn.h): make sees only phys_rc.c when a build folder lost its .d files, so a stale one is removed here
     phys_in = [f for f in (os.path.join(ROOT, "src", "phys", n) for n in ("phys_rc.c", "rc_runtime.h", "rc_fn.h")) if os.path.isfile(f)]
@@ -1561,7 +1563,7 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
         newest = max([os.path.getmtime(os.path.join(vkprogs, x)) for x in os.listdir(vkprogs) if x.endswith(".txt")] + [os.path.getmtime(vkglsl)])
         if not os.path.isfile(dksh_c) or os.path.getmtime(dksh_c) < newest:
             say("Compiling Maxwell .dksh shader table -> %s ..." % dksh_c)
-            run([sys.executable, vkglsl, "dksh", vkprogs, dksh_c], cwd=ROOT)
+            run([sys.executable, vkglsl, "dksh", vkprogs, dksh_c], cwd=ROOT, env=build_switch.tool_env(build_switch.setup_dkp()) if os.name == "nt" else None)
 
     if icon_arg:
         install_switch_icon(icon_arg)
@@ -1596,14 +1598,15 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
             os.makedirs(dst_phys_dir, exist_ok=True)
             shutil.copy2(src_phys_o, dst_phys_o)
 
-    bash = msys2_bash() if os.name == "nt" else None
+    own = deko3d and not debug  # (the builds that build_switch.py can do without make)
+    bash = msys2_bash() if os.name == "nt" and not own else None
     local_dkp = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
     if bash:
         project = msys2_path(ROOT)
         icon_msys = msys2_path(icon_path)
         extra_str = (" " + " ".join(make_extra)) if make_extra else ""
         run([bash, "--login", "-c", 'cd "%s" && make -j%d -C platform/switch%s ICON="%s"' % (project, os.cpu_count() or 2, extra_str, icon_msys)], cwd=ROOT)
-    elif which("make") and (os.environ.get("DEVKITPRO") or os.path.isdir(os.path.join(local_dkp, "libnx"))):
+    elif os.name != "nt" and which("make") and (os.environ.get("DEVKITPRO") or os.path.isdir(os.path.join(local_dkp, "libnx"))):
         env = dict(os.environ)
         if not env.get("DEVKITPRO"):
             env["DEVKITPRO"] = local_dkp
@@ -1616,9 +1619,9 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
                 + env.get("PATH", "")
             )
         run(["make", "-j%d" % (os.cpu_count() or 2), "-C", os.path.join(ROOT, "platform", "switch")] + make_extra + ["ICON=" + icon_path], cwd=ROOT, env=env)
-    elif platform.system() == "Linux" and platform.machine() in ("x86_64", "AMD64"):
+    elif own and (os.name == "nt" or build_switch.HOST in build_switch.DKP_HOSTS):
         env = dict(os.environ, FURA_SWITCH_ICON=icon_path)
-        run([sys.executable, os.path.join(ROOT, "platform", "switch", "build_switch.py"), "build"], cwd=ROOT, env=env)
+        run([sys.executable, os.path.join(ROOT, "platform", "switch", "build_switch.py"), "build"] + (["--lite"] if lite else []), cwd=ROOT, env=env)
     else:
         if not which("make"):
             die("make not found: use devkitPro's MSYS2 shell, or build on Linux/macOS (see docs/SWITCH.md)")

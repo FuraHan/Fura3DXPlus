@@ -65,7 +65,7 @@ Details and build options: [`EDITIONS.md`](docs/features/EDITIONS.md).
 ## Requirements
 
 - Your own legal dump of *Wangan Midnight Maximum Tune 3DX+* (Export or Japan): the `main` file and the `data/` folder.
-- A PC to build on, with [Python 3.9 or newer](https://www.python.org/downloads/). The setup downloads the rest: a Python environment, Zig for Windows builds, and devkitPro for Switch builds on 64-bit Linux.
+- A PC to build on, with [Python 3.9 or newer](https://www.python.org/downloads/). The setup downloads the rest: a Python environment, Zig for Windows builds, and devkitPro for Switch builds on 64-bit Linux and Windows.
 - **Switch:** Atmosphère. Hold `R` while you start a title to open the Homebrew Menu with Title Takeover; Applet Mode is not supported.
 - **Android:** a 64-bit (`arm64-v8a`) device with Vulkan 1.1 or OpenGL ES 3. For 32-bit devices, build with `--abi armv7`.
 

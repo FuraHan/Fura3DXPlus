@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Self-contained Nintendo Switch (.nro) builder for Fura3DXPlus.
 Uses system DEVKITPRO if available, or downloads a portable devkitPro toolchain
-into platform/switch/.devkitpro/ on Linux x86_64.
+into platform/switch/.devkitpro/ on 64-bit Linux and Windows. Its build needs no make and no MSYS2.
 
 Usage:
     python3 platform/switch/build_switch.py                 # build Fura3DXPlus.nro and stage SD card folder
@@ -15,6 +15,7 @@ import concurrent.futures
 import glob
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -33,10 +34,14 @@ APP_AUTHOR = "FuraHan"
 APP_VERSION = "1.7.2"
 APP_TITLEID = "0100F4A03D000000"
 
-DKP_LINUX_BASE = "https://pkg.devkitpro.org/packages/linux/x86_64"
 DKP_LIBS_BASE = "https://pkg.devkitpro.org/packages"
 
-LINUX_PKGS = [
+HOST = (platform.system(), platform.machine())
+DKP_HOSTS = {("Linux", "x86_64"): ("linux/x86_64", "dkp-linux.db"), ("Windows", "AMD64"): ("windows/x86_64", "dkp-windows.db")}
+WINDOWS = os.name == "nt"
+EXE = ".exe" if WINDOWS else ""
+
+HOST_PKGS = [
     "devkita64-binutils",
     "devkita64-gcc",
     "general-tools",
@@ -55,43 +60,6 @@ LIBS_PKGS = [
     "switch-sdl2",
 ]
 
-SRCS = [
-    "platform/switch/main_switch.c",
-    "platform/sdl2/wheel.c",
-    "platform/sdl2/bgm.c",
-    "platform/sdl2/movie.c",
-    "src/app.c",
-    "src/render.c",
-    "src/hud.c",
-    "src/car.c",
-    "src/collide.c",
-    "src/cmapphys.c",
-    "src/sound.c",
-    "src/anm.c",
-    "src/menu.c",
-    "src/bind.c",
-    "src/lights.c",
-    "src/spark.c",
-    "src/stagefx.c",
-    "src/trail.c",
-    "src/haptic.c",
-    "src/ffb.c",
-    "src/net.c",
-    "src/vs_host.c",
-    "src/nat.c",
-    "src/http.c",
-    "src/cardkey.c",
-    "src/tarank.c",
-    "src/lobby.c",
-    "src/stun.c",
-    "src/punch.c",
-    "src/savedata.c",
-    "src/ghost.c",
-    "src/title.c",
-    "src/ai.c",
-    "src/dlc.c",
-    "src/phys/rc_runtime.c",
-]
 GENERATED = ["src/phys/phys_rc.c", "src/phys/rc_addr.h", "src/cardb.h"]
 
 
@@ -161,8 +129,34 @@ def parse_pacman_db(db_path):
     return pkgs
 
 
+def open_pkg(path):
+    """a devkitPro package (.xz or .zst) as a tarfile"""
+    if not path.endswith(".zst"):
+        return tarfile.open(path)
+    if sys.version_info >= (3, 14):  # (the first Python that reads .zst itself)
+        return tarfile.open(path, "r:zst")
+    try:
+        import zstandard
+    except ImportError:
+        run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "zstandard"])
+        import importlib
+        importlib.invalidate_caches()
+        import zstandard
+    return tarfile.open(fileobj=zstandard.ZstdDecompressor().stream_reader(open(path, "rb"), read_across_frames=True, closefd=True), mode="r|")
+
+
 def extract_pkg(archive_path, dest_root):
     os.makedirs(dest_root, exist_ok=True)
+    if WINDOWS:  # (its own tar cannot read .zst before Windows 11)
+        with open_pkg(archive_path) as t:
+            for m in t:
+                if "/include/c++/" in m.name:  # (the build is all C; these are the paths that pass Windows' 260 letters)
+                    continue
+                if m.name.startswith("opt/") and m.islnk():  # (as, ld and others; a copy, because not every drive has links)
+                    shutil.copy2(os.path.join(dest_root, m.linkname), os.path.join(dest_root, m.name))
+                elif m.name.startswith("opt/") and (m.isdir() or m.isfile()):
+                    t.extract(m, dest_root, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+        return
     r = subprocess.run(
         ["tar", "-xf", archive_path, "-C", dest_root, "--exclude=.PKGINFO", "--exclude=.BUILDINFO", "--exclude=.MTREE", "--exclude=.INSTALL"],
         stdout=subprocess.DEVNULL,
@@ -173,51 +167,47 @@ def extract_pkg(archive_path, dest_root):
         die("failed to extract %s: %s" % (archive_path, r.stderr.strip()))
 
 
+NEEDED = ["devkitA64/bin/aarch64-none-elf-gcc", "tools/bin/elf2nro", "tools/bin/uam", "libnx/lib/libnx.a", "libnx/lib/libdeko3d.a",
+          "portlibs/switch/lib/libSDL2.a", "portlibs/switch/lib/libcurl.a", "portlibs/switch/lib/libz.a", "portlibs/switch/include/GLES2/gl2.h"]
+
+
+def complete(dkp):
+    """whether everything the build needs is in this devkitPro folder"""
+    return all(os.path.isfile(os.path.join(dkp, *n.split("/")) + (EXE if "/bin/" in n else "")) for n in NEEDED)
+
+
 def find_dkp():
-    env_dkp = os.environ.get("DEVKITPRO")
-    candidates = ([env_dkp] if env_dkp else []) + [LOCAL_DKP, "/opt/devkitpro"]
-    for candidate in candidates:
-        if not candidate:
-            continue
-        gcc = os.path.join(candidate, "devkitA64", "bin", "aarch64-none-elf-gcc")
-        sdl = os.path.join(candidate, "portlibs", "switch", "lib", "libSDL2.a")
-        nx = os.path.join(candidate, "libnx", "lib", "libnx.a")
-        elf2nro = os.path.join(candidate, "tools", "bin", "elf2nro")
-        if all(os.path.isfile(p) for p in (gcc, sdl, nx, elf2nro)):
-            return candidate
-    return None
+    # (on Windows devkitPro's installer sets DEVKITPRO to /opt/devkitpro, a path only its MSYS2 knows)
+    places = [os.environ.get("DEVKITPRO"), LOCAL_DKP, "C:\\devkitPro" if WINDOWS else "/opt/devkitpro"]
+    return next((p for p in places if p and complete(p)), None)
+
+
+def tool_env(dkp):
+    path = [os.path.join(dkp, "devkitA64", "bin"), os.path.join(dkp, "tools", "bin"), os.environ.get("PATH", "")]
+    return dict(os.environ, DEVKITPRO=dkp, DEVKITA64=os.path.join(dkp, "devkitA64"), PATH=os.pathsep.join(path))
 
 
 def setup_dkp():
     existing = find_dkp()
     if existing:
-        has_dk = (
-            os.path.isfile(os.path.join(existing, "libnx", "include", "deko3d.h"))
-            or os.path.isfile(os.path.join(existing, "portlibs", "switch", "include", "deko3d.h"))
-            or os.path.isfile(os.path.join(existing, "libnx", "lib", "libdeko3d.a"))
-        )
-        has_uam = os.path.isfile(os.path.join(existing, "tools", "bin", "uam"))
-        has_curl = os.path.isfile(os.path.join(existing, "portlibs", "switch", "lib", "libcurl.a"))
-        if has_dk and has_uam and has_curl:
-            say("devkitPro ready at:", existing)
-            return existing
-        if existing != LOCAL_DKP:
-            say("devkitPro ready at:", existing, "(note: install deko3d, uam and switch-curl via dkp-pacman)")
-            return existing
-        say("Updating portable devkitPro at %s with the missing packages (deko3d, uam, switch-curl)..." % existing)
-
-    if platform.system() != "Linux" or platform.machine() not in ("x86_64", "AMD64"):
-        die("portable devkitPro download is supported on Linux x86_64 only; install devkitPro manually and set DEVKITPRO (see docs/SWITCH.md)")
+        say("devkitPro ready at:", existing)
+        return existing
+    if HOST not in DKP_HOSTS:
+        die("devkitPro can only be downloaded on 64-bit Linux and Windows PCs; install it yourself with its Switch packages (docs/platforms/SWITCH.md)")
+    if WINDOWS and len(ROOT) > 120:  # (the compiler adds up to 131 letters, and Windows stops at 260)
+        die("this folder's path is too long for the Switch compiler: move the folder to a shorter one, such as C:\\Fura3DXPlus (now: %s)" % ROOT)
+    host_dir, host_name = DKP_HOSTS[HOST]
+    host_base = "%s/%s" % (DKP_LIBS_BASE, host_dir)
 
     cache_dir = os.path.join(LOCAL_DKP_ROOT, "cache")
     os.makedirs(cache_dir, exist_ok=True)
 
-    linux_db = os.path.join(cache_dir, "dkp-linux.db")
+    host_db = os.path.join(cache_dir, host_name)
     libs_db = os.path.join(cache_dir, "dkp-libs.db")
-    download("%s/dkp-linux.db" % DKP_LINUX_BASE, linux_db)
+    download("%s/%s" % (host_base, host_name), host_db)
     download("%s/dkp-libs.db" % DKP_LIBS_BASE, libs_db)
 
-    linux_index = parse_pacman_db(linux_db)
+    host_index = parse_pacman_db(host_db)
     libs_index = parse_pacman_db(libs_db)
 
     wanted_libs = []
@@ -236,12 +226,12 @@ def setup_dkp():
             die("package %s not found in dkp-libs.db" % p)
         add_lib(p)
 
-    for p in LINUX_PKGS:
-        if p not in linux_index:
-            die("package %s not found in dkp-linux.db" % p)
-        fn = linux_index[p]["filename"]
+    for p in HOST_PKGS:
+        if p not in host_index:
+            die("package %s not found in %s" % (p, host_name))
+        fn = host_index[p]["filename"]
         pkg_file = os.path.join(cache_dir, fn)
-        download("%s/%s" % (DKP_LINUX_BASE, fn), pkg_file)
+        download("%s/%s" % (host_base, fn), pkg_file)
         say("unpacking", p, "...")
         extract_pkg(pkg_file, LOCAL_DKP_ROOT)
 
@@ -261,23 +251,6 @@ def setup_dkp():
     return dkp
 
 
-def make_icon_jpg(dest_jpg, dkp):
-    """Uses a user-supplied platform/switch/icon.jpg if present, else generates a placeholder or copies libnx default."""
-    custom_jpg = os.path.join(SWITCH_DIR, "icon.jpg")
-    if os.path.isfile(custom_jpg) and os.path.getsize(custom_jpg) > 0:
-        os.makedirs(os.path.dirname(dest_jpg), exist_ok=True)
-        shutil.copy2(custom_jpg, dest_jpg)
-        return
-    if os.path.isfile(dest_jpg) and os.path.getsize(dest_jpg) > 0:
-        return
-    os.makedirs(os.path.dirname(dest_jpg), exist_ok=True)
-    default_jpg = os.path.join(dkp, "libnx", "default_icon.jpg")
-    if os.path.isfile(default_jpg):
-        shutil.copy2(default_jpg, dest_jpg)
-        return
-    die("could not find an icon.jpg (add platform/switch/icon.jpg or ensure libnx/default_icon.jpg exists)")
-
-
 def newer(src, dst):
     return not os.path.exists(dst) or os.path.getmtime(src) > os.path.getmtime(dst)
 
@@ -288,140 +261,101 @@ def run(cmd, **kw):
         die("command failed (exit %d): %s" % (r.returncode, " ".join(str(c) for c in cmd[:6])))
 
 
-def build_nro(opt="-O3", jobs=None):
+def make_var(mk, name, **known):
+    """a variable of the Makefile, with the others in it filled in; of several definitions the first (deko3d's, Full's)"""
+    if name in known:
+        return known[name]
+    m = re.search(r"(?m)^%s[ \t]*(?::=|\?=|=)[ \t]*(.*)$" % name, mk)
+    value = m.group(1) if m else ""
+    return re.sub(r"\$\((\w+)\)", lambda v: make_var(mk, v.group(1), **known), value)
+
+
+def plan(dkp, lite=False):
+    """what the Makefile would run for the deko3d build: {srcs, cflags, ldflags, libs}. It is read from the Makefile, so that there is one list
+    (tools/test/switch_build_test.py compares the two)"""
+    with open(os.path.join(SWITCH_DIR, "Makefile"), encoding="utf-8") as f:
+        mk = f.read().replace("\\\n", " ")
+    slash = lambda p: p.replace(os.sep, "/")  # noqa: E731 (gcc takes / on Windows too)
+    dkp, here = slash(dkp), slash(SWITCH_DIR)
+    ports, nx = dkp + "/portlibs/switch", dkp + "/libnx"
+    known = {"DEFINES": "-DFURA_LITE" if lite else "", "SDL_CFLAGS": "-D_REENTRANT"}
+    # (split into words before the folders are filled in: those may have spaces)
+    dirs = {k: "$(%s)" % k for k in ("TOPDIR", "DEVKITPRO")}
+    words = lambda name: [w.replace("$(TOPDIR)", here).replace("$(DEVKITPRO)", dkp) for w in make_var(mk, name, **dict(known, **dirs)).split()]  # noqa: E731
+    skip = words("EXCL_CFILES") + (re.search(r"(?m)^EXCL_CFILES[ \t]*\+=(.*)$", mk).group(1).split() if lite else [])
+    srcs = [c for d in words("SOURCES") for c in sorted(glob.glob(os.path.join(os.path.normpath(os.path.join(SWITCH_DIR, d)), "*.c"))) if os.path.basename(c) not in skip]
+    inc = ["-I" + slash(os.path.normpath(os.path.join(SWITCH_DIR, d))) for d in words("INCLUDES")] + ["-I%s/include" % ports, "-I%s/include" % nx, "-I%s/include/SDL2" % ports]
+    return {"srcs": srcs, "cflags": words("CFLAGS") + inc,
+            "ldflags": ["-specs=%s/switch.specs" % nx, "-g"] + words("ARCH") + ["-Wl,--gc-sections"] + words("WRAP_FLAGS"),
+            "libs": ["-L%s/lib" % ports, "-L%s/lib" % nx] + words("GFX_LIBS")}
+
+
+def build_nro(lite=False, jobs=None):
+    """the deko3d build without make (Windows, or a Linux without it)"""
     for f in GENERATED:
         if not os.path.isfile(os.path.join(ROOT, f)):
-            die("missing %s: run `python3 build.py data <arcade dump>` or `./scripts/setup-switch.sh <arcade dump>` first" % f)
-
+            die("missing %s: convert the game's data first (setup.py --mode data)" % f)
     dkp = setup_dkp()
-    gcc = os.path.join(dkp, "devkitA64", "bin", "aarch64-none-elf-gcc")
-    gxx = os.path.join(dkp, "devkitA64", "bin", "aarch64-none-elf-g++")
-    nacptool = os.path.join(dkp, "tools", "bin", "nacptool")
-    elf2nro = os.path.join(dkp, "tools", "bin", "elf2nro")
-    specs = os.path.join(dkp, "libnx", "switch.specs")
+    env = tool_env(dkp)
+    tool = lambda *p: os.path.join(dkp, *p) + EXE  # noqa: E731
+    gcc = tool("devkitA64", "bin", "aarch64-none-elf-gcc")
+    p = plan(dkp, lite)
 
-    env = dict(os.environ)
-    env["DEVKITPRO"] = dkp
-    env["DEVKITA64"] = os.path.join(dkp, "devkitA64")
-    env["PATH"] = (
-        os.path.join(dkp, "devkitA64", "bin")
-        + os.pathsep
-        + os.path.join(dkp, "tools", "bin")
-        + os.pathsep
-        + env.get("PATH", "")
-    )
-
-    obj_dir = os.path.join(OUT_DIR, "obj")
+    obj_dir = os.path.join(OUT_DIR, "obj-lite" if lite else "obj")
     os.makedirs(obj_dir, exist_ok=True)
-
-    arch = ["-march=armv8-a+crc+crypto", "-mtune=cortex-a57", "-mtp=soft", "-fPIE", "-fomit-frame-pointer", "-ffunction-sections", "-fdata-sections"]
-    inc = [
-        "-I" + os.path.join(SWITCH_DIR, "include"),
-        "-I" + SWITCH_DIR,
-        "-I" + os.path.join(ROOT, "src"),
-        "-I" + os.path.join(ROOT, "src", "phys"),
-        "-I" + os.path.join(ROOT, "platform", "sdl2"),
-        "-I" + os.path.join(ROOT, "third_party", "stb"),
-        "-I" + os.path.join(dkp, "portlibs", "switch", "include", "SDL2"),
-        "-I" + os.path.join(dkp, "portlibs", "switch", "include"),
-        "-I" + os.path.join(dkp, "libnx", "include"),
-    ]
-    cflags = (
-        [opt, "-std=gnu99", "-Wall", "-Wno-unused-function", "-ffp-contract=off"]
-        + arch
-        + ["-D__SWITCH__", "-DRC_FPT=double", "-DWMMT_EGL", "-DNDEBUG", "-include", os.path.join(SWITCH_DIR, "nxport.h")]
-        + inc
-    )
-
-    key = " ".join([gcc] + cflags)
-    kf = os.path.join(OUT_DIR, "cflags.txt")
-    if not os.path.exists(kf) or open(kf).read() != key:
+    key = "\n".join([gcc] + p["cflags"])
+    kf = os.path.join(obj_dir, "cflags.txt")
+    if not os.path.isfile(kf) or open(kf, encoding="utf-8").read() != key:
         for o in glob.glob(os.path.join(obj_dir, "*.o")):
             os.remove(o)
-        open(kf, "w").write(key)
+        with open(kf, "w", encoding="utf-8") as f:
+            f.write(key)
 
-    jobs_list = []
-    phys_src = os.path.join(ROOT, "src", "phys", "phys_rc.c")
-    phys_obj = os.path.join(obj_dir, "phys_rc.o")
-    if newer(phys_src, phys_obj) or any(newer(os.path.join(ROOT, "src", "phys", h), phys_obj) for h in ("rc_runtime.h", "rc_fn.h") if os.path.isfile(os.path.join(ROOT, "src", "phys", h))):
-        say("compiling recompiled arcade physics for Switch (ARMv8 Cortex-A57)...")
-        jobs_list.append((phys_src, phys_obj, ["-w"]))
-
-    objs = [phys_obj]
-    hdrs = (
-        glob.glob(os.path.join(ROOT, "src", "*.h"))
-        + glob.glob(os.path.join(ROOT, "platform", "sdl2", "*.h"))
-        + glob.glob(os.path.join(ROOT, "src", "phys", "*.h"))
-        + glob.glob(os.path.join(SWITCH_DIR, "*.h"))
-        + glob.glob(os.path.join(SWITCH_DIR, "include", "sys", "*.h"))
-    )
-    newest_hdr = max(os.path.getmtime(h) for h in hdrs)
-
-    for s in SRCS:
-        src_path = os.path.join(ROOT, s)
-        o = os.path.join(obj_dir, os.path.splitext(os.path.basename(s))[0] + ".o")
+    phys_deps = [os.path.join(ROOT, "src", "phys", n) for n in ("phys_rc.c", "rc_runtime.h", "rc_fn.h")]
+    hdrs = [h for d in ("src", "src/phys", "platform/sdl2", "platform/switch", "platform/switch/include/sys") for h in glob.glob(os.path.join(ROOT, *d.split("/"), "*.h"))]
+    old = lambda o, deps: not os.path.isfile(o) or any(newer(d, o) for d in deps if os.path.isfile(d))  # noqa: E731
+    objs, todo = [], []
+    for src in p["srcs"]:
+        name = os.path.splitext(os.path.basename(src))[0]
+        o = os.path.join(obj_dir, name + ".o")
         objs.append(o)
-        if newer(src_path, o) or os.path.getmtime(o) < newest_hdr:
-            jobs_list.append((src_path, o, []))
+        phys = name == "phys_rc"
+        if old(o, phys_deps if phys else [src] + hdrs):
+            other = os.path.join(OUT_DIR, "obj" if lite else "obj-lite", name + ".o")  # (the same in both editions, and it takes minutes)
+            if phys and not old(other, phys_deps):
+                shutil.copy2(other, o)
+            else:
+                todo.append((src, o))
+    todo.sort(key=lambda t: not t[1].endswith("phys_rc.o"))  # (the long one first)
 
-    if jobs_list:
-        say("compiling %d source file(s)..." % len(jobs_list))
+    def compile_one(src, o):
+        run([gcc] + p["cflags"] + ["-c", src, "-o", o + ".part"], cwd=ROOT, env=env)
+        os.replace(o + ".part", o)  # (one cut off is not taken for done)
+
+    if todo:
+        say("compiling %d files for the Switch (the arcade's physics alone takes several minutes)..." % len(todo))
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs or os.cpu_count() or 4) as ex:
-            futs = [
-                ex.submit(run, [gcc] + cflags + extra + ["-c", src, "-o", dst], cwd=ROOT, env=env)
-                for src, dst, extra in jobs_list
-            ]
-            for fut in concurrent.futures.as_completed(futs):
-                fut.result()
+            futs = {ex.submit(compile_one, *t): t for t in todo}
+            try:
+                for i, fut in enumerate(concurrent.futures.as_completed(futs), 1):
+                    fut.result()
+                    say("[%d/%d] %s" % (i, len(todo), os.path.basename(futs[fut][0])))
+            except BaseException:
+                ex.shutdown(cancel_futures=True)
+                raise
 
-    elf_path = os.path.join(OUT_DIR, "Fura3DXPlus.elf")
-    nacp_path = os.path.join(OUT_DIR, "Fura3DXPlus.nacp")
-    custom_icon = os.environ.get("FURA_SWITCH_ICON") or os.path.join(SDCARD_DIR, "custom_icon.jpg")
-    icon_path = custom_icon if os.path.isfile(custom_icon) else os.path.join(SWITCH_DIR, "icon.jpg")
-    if not os.path.isfile(icon_path):
-        icon_path = os.path.join(OUT_DIR, "icon.jpg")
-    nro_path = os.path.join(SWITCH_DIR, NRO_NAME)
-
-    ldflags = (
-        ["-specs=" + specs, "-g"]
-        + arch
-        + [
-            "-Wl,--gc-sections",
-            "-Wl,--wrap=bind_name",
-            "-Wl,--wrap=bind_axis_name",
-            "-Wl,--wrap=render_screen_env",
-            "-Wl,--wrap=fopen",
-            "-Wl,--wrap=rename",
-            "-L" + os.path.join(dkp, "portlibs", "switch", "lib"),
-            "-L" + os.path.join(dkp, "libnx", "lib"),
-        ]
-    )
-    libs = [
-        "-lSDL2",
-        "-lEGL",
-        "-lGLESv2",
-        "-lglapi",
-        "-ldrm_nouveau",
-        "-lz",
-        "-lnx",
-        "-lm",
-        "-lpthread",
-        "-lstdc++",
-    ]
-
-    say("linking", elf_path, "...")
-    run([gxx] + objs + ldflags + libs + ["-o", elf_path], cwd=ROOT, env=env)
-
-    say("creating NACP metadata and icon (%s)..." % icon_path)
-    if not os.path.isfile(icon_path):
-        make_icon_jpg(icon_path, dkp)
-    run([nacptool, "--create", APP_TITLE, APP_AUTHOR, APP_VERSION, nacp_path, "--titleid=" + APP_TITLEID], cwd=ROOT, env=env)
-
-    say("building", nro_path, "...")
-    run([elf2nro, elf_path, nro_path, "--icon=" + icon_path, "--nacp=" + nacp_path], cwd=ROOT, env=env)
-    size_mb = os.path.getsize(nro_path) / (1024.0 * 1024.0)
-    say("DONE: %s (%.2f MB)" % (nro_path, size_mb))
-    return nro_path
+    name = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
+    elf, nacp, nro = (os.path.join(OUT_DIR, name + ".elf"), os.path.join(OUT_DIR, name + ".nacp"), os.path.join(SWITCH_DIR, name + ".nro"))
+    say("linking", name, "...")
+    run([tool("devkitA64", "bin", "aarch64-none-elf-g++")] + p["ldflags"] + objs + p["libs"] + ["-o", elf], cwd=ROOT, env=env)
+    icon = os.environ.get("FURA_SWITCH_ICON") or os.path.join(SWITCH_DIR, "icon.jpg")
+    if not os.path.isfile(icon):
+        icon = os.path.join(dkp, "libnx", "default_icon.jpg")
+    run([tool("tools", "bin", "nacptool"), "--create", "Fura3DXPlus Lite" if lite else APP_TITLE, APP_AUTHOR, APP_VERSION, nacp,
+         "--titleid=" + ("0100F4A03D000001" if lite else APP_TITLEID)], cwd=ROOT, env=env)
+    run([tool("tools", "bin", "elf2nro"), elf, nro, "--icon=" + icon, "--nacp=" + nacp], cwd=ROOT, env=env)
+    say("DONE: %s (%.2f MB)" % (nro, os.path.getsize(nro) / (1024.0 * 1024.0)))
+    return nro
 
 
 def package_sdcard():
@@ -469,20 +403,20 @@ def clean_dkp():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="all", choices=("all", "setup-dkp", "build", "package", "clean-dkp"))
-    ap.add_argument("-O", dest="opt", default="-O3", help="optimization level (default: -O3)")
+    ap.add_argument("--lite", action="store_true", help="the Lite edition")
     ap.add_argument("-j", "--jobs", type=int, default=None, help="parallel compile jobs")
     args = ap.parse_args()
 
     if args.cmd == "setup-dkp":
         setup_dkp()
     elif args.cmd == "build":
-        build_nro(args.opt, args.jobs)
+        build_nro(args.lite, args.jobs)
     elif args.cmd == "package":
         package_sdcard()
     elif args.cmd == "clean-dkp":
         clean_dkp()
     else:
-        build_nro(args.opt, args.jobs)
+        build_nro(args.lite, args.jobs)
         package_sdcard()
 
 

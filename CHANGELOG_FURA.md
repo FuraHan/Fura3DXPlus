@@ -29,6 +29,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **The music page** could open on `NO BGM` after a car with a longer list of songs, and the race was silent.
 - **Updating the data** of an earlier version converted the whole game again since `v1.7.0`. Now only the parts that changed are made again.
 - The old Setup app forgot your game folder, and an update with an empty Gemballa field took those cars out.
+- **Switch builds on Windows** need nothing installed by hand any more. The setup downloads the compiler and the Switch libraries itself, as on Linux, and builds without MSYS2 or `make`. Before, it named a command that Windows does not have (`dkp-pacman`).
 - `build.py update`, and the notice that your game is too old for an online server, led to Super3DX+ instead of Fura3DXPlus. `setup.bat --cli` ended with an error.
 
 Tested on Linux: the Export version with and without the Japan one, and the Japan version alone, each converted and built from a fresh copy. Windows, Switch and Android builds compile. The Windows Setup app ran in Wine only. Not tried yet: the setup on real Windows and macOS computers, the Termux script on a phone, and the touch fixes on a phone.

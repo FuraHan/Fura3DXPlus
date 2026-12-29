@@ -49,7 +49,7 @@ A release is the source code of its tag, as GitHub packs it, and the text of the
 
 - **Python:** its own environment in `.super3dx/venv/`.
 - **Windows builds on Linux or macOS:** Zig, handled by `build.py`.
-- **Switch on Linux x86_64 (`platform/switch/build_switch.py`):** without a `DEVKITPRO` in the environment it downloads devkitPro with `libnx`, `deko3d`, `uam`, `switch-sdl2` and `switch-zlib` into `platform/switch/.devkitpro/`. `python3 platform/switch/build_switch.py clean-dkp` removes it.
+- **Switch on 64-bit Linux and Windows (`platform/switch/build_switch.py`):** if there is no devkitPro, it downloads one with `libnx`, `deko3d`, `uam`, `switch-sdl2` and `switch-zlib` into `platform/switch/.devkitpro/`. `python3 platform/switch/build_switch.py clean-dkp` removes it.
 - **Android (`platform/android/build_apk.py`):** builds the APK, `--embed` with the data inside or `--no-embed` without, and always signs it with the same key ([`ANDROID.md`](ANDROID.md)). It needs the Android SDK, which it does not download.
 
 > Keep the program (`Fura3DXPlus`, `Fura3DXPlus.nro`, `Fura3DXPlus.apk`) and `output/data/phys.img` from the same `gensrc`, or races crash with `rc: bad address`. If you move the project folder, delete the old `.d` files (`rm -rf platform/switch/build`) before you build again.
@@ -61,5 +61,5 @@ A release is the source code of its tag, as GitHub packs it, and the text of the
 | [`setup.py`](../../setup.py), [`setup.sh`](../../setup.sh), [`setup.bat`](../../setup.bat), [`build.py`](../../build.py) | The setup, the `output/` folder, the `--icon` conversion |
 | [`tools/setup_adopt.py`](../../tools/setup_adopt.py) | Takes over the data, saves and mods of an earlier build |
 | [`tools/setup_gui/`](../../tools/setup_gui/) | The Setup app ([guide](../features/EDITIONS.md#4-setup-app-toolssetup_gui)) |
-| [`platform/switch/build_switch.py`](../../platform/switch/build_switch.py) | Downloads devkitPro and puts the Switch build in place |
+| [`platform/switch/build_switch.py`](../../platform/switch/build_switch.py) | Downloads devkitPro, builds without `make`, and puts the Switch build in place |
 | [`platform/android/build_apk.py`](../../platform/android/build_apk.py) | Builds the Android APK (`arm64-v8a`, or 32-bit with `--abi armv7`; `--embed` / `--no-embed` / `--novk`) |

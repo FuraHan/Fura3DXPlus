@@ -27,6 +27,7 @@ jobs:
           python3 tools/test/check_setup.py
           python3 tools/test/check_core.py
           python3 tools/test/dumps_test.py
+          python3 tools/test/switch_build_test.py
           python3 tools/test/updater_test.py
           cargo test --locked
       - name: The ready-made Setup apps are built from these sources

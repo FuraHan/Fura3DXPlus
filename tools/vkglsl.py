@@ -85,7 +85,7 @@ def preprocess(src, stage, tmp):
     if shutil.which(CC):
         cmd = [CC, '-E', '-std=310es', '-fshader-stage=' + stage, path] if GLSLC else [CC, '-E', path]
     else:
-        cmd = ['gcc', '-E', '-P', '-x', 'c', path]
+        cmd = ['gcc' if shutil.which('gcc') else 'aarch64-none-elf-gcc', '-E', '-P', '-x', 'c', path]  # (Windows has only devkitPro's)
     out = subprocess.run(cmd, capture_output=True, text=True)
     if out.returncode:
         raise SystemExit('preprocess failed (%s): %s%s' % (stage, out.stdout, out.stderr))

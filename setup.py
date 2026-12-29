@@ -38,8 +38,10 @@ DATA_DIR = os.path.join(OUTPUT_DIR, "data")
 SAVE_DIR = os.path.join(OUTPUT_DIR, "save")
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, os.path.join(ROOT, "platform", "switch"))
 
 import build as B  # noqa: E402
+import build_switch  # noqa: E402
 from setupkit import ask, yes, step, run_logged, explain_failure, find_game, game_from, browse_folder, identify, find_other, DATA_WEIGHTS  # noqa: E402
 import gemballa  # noqa: E402
 import setup_adopt  # noqa: E402
@@ -213,11 +215,10 @@ def tool_status(target):
         row("SDL2", _sdl2_dev(), "Install it with Homebrew.", "brew install sdl2")
     elif target == "switch":
         local_dkp = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
-        have = bool(os.environ.get("DEVKITPRO")) or os.path.isdir(os.path.join(local_dkp, "libnx")) or (hp == "windows" and bool(B.msys2_bash()))
-        fetch = script(os.path.join(ROOT, "platform", "switch", "build_switch.py"), "setup-dkp") if hp == "linux" and platform.machine() in ("x86_64", "AMD64") else None
+        have = bool(os.environ.get("DEVKITPRO")) or os.path.isdir(os.path.join(local_dkp, "libnx"))
+        fetch = script(os.path.join(ROOT, "platform", "switch", "build_switch.py"), "setup-dkp") if build_switch.HOST in build_switch.DKP_HOSTS else None
         if hp == "windows":
-            row("devkitPro", have, "Install devkitPro (github.com/devkitPro/installer/releases) with \"Nintendo Switch Development\", then run this in its MSYS2 window.",
-                "dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib switch-curl")
+            row("devkitPro", build_switch.find_dkp(), "It needs a 64-bit PC.", get=fetch, size="about 500 MB unpacked")
         else:
             row("devkitPro", have, "Install devkitPro (devkitpro.org), then these packages.",
                 "sudo dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib switch-curl", fetch, "about 500 MB unpacked")
