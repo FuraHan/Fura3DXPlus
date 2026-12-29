@@ -273,7 +273,12 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
     say("Game dump: %s (%s)" % (game, region))
 
     ready, info = data_status()
-    jp = B.ask_gemballa(info if info and info.get("main_md5") == md5 else None, gem_arg) if region == "Export" else None
+    jp = None
+    if region == "Export":  # (may end with another copy of the game: a damaged one is refused there; the last build's Japan dump is offered first)
+        picked = B.choose_game(game, gem_arg, [B.gemballa_of(info)])
+        if not picked:
+            return 1
+        game, md5, region, jp = picked
     if jp:
         os.environ["SUPER3DX_GEMBALLA"] = jp
     else:
