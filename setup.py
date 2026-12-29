@@ -792,6 +792,8 @@ def main():
             if args.icon:
                 B.install_switch_icon(args.icon)
                 sys.exit(0)
+            if not data_status()[0]:
+                B.ensure_modules()  # (starts this script again when it installs something: before the questions, not after)
             if offer_release():
                 sys.exit(subprocess.call([sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env=dict(os.environ, SUPER3DX_NO_UPDATE="1")))
             sys.exit(interactive_main(args))
