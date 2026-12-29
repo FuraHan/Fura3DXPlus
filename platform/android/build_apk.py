@@ -102,7 +102,7 @@ def obj_stale(src, obj):
     return False
 
 
-VERSION_CODE, VERSION_NAME = "28", "1.6.2-fura"
+VERSION_CODE, VERSION_NAME = "29", "1.7.0-fura"
 
 # The parts of the app that are the port's own and the same on every build, made once on a PC (--make-prebuilt) and kept in the code: the Java side
 # (classes.dex), the resources and manifest for the two usual apps, and the Vulkan programs as SPIR-V. With them a build on the phone needs only

@@ -5,6 +5,31 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.7.0 (2026-12-29)
+
+### Races of up to 12 cars
+- **NPC Versus and Local Multi race up to 12 cars,** at most 4 of them driven by people. All cars meet the same traffic and take the same way at a junction. LAN and online rooms still hold 4; more comes in a later `v1.7.x` ([Big races](docs/features/BIG_LOBBY.md)).
+- **The three boxes at the top** show the leader, the car ahead of you and the car behind you, each with a word that says which.
+- **CPU levels:** with 4 CPUs or more you set the lowest and the highest level, and each CPU draws one between them.
+- **`RANDOM` on the brand select:** the game picks the car. Choose a few CPU cars yourself and leave the rest to it.
+- A race of up to 4 cars drives as before. There is no replay of a bigger one, and none on DLC maps.
+- Not run on a Switch yet, and the speed with 12 cars is not measured on Switch or a phone.
+
+### Before a local race
+- **No more frozen picture.** The course's page and the cars coming in cover the loading, in split screen too. Up to 4 cars have the arcade's screen; with more, all are on one screen with name, brand, model and HP. OK or a tap skips it.
+- **With CPUs only,** the menus before the race are one full screen, whatever `VIEW MODE` says.
+
+### Spectator mode and Free Cam
+- **`AUTO FOCUS`** in the camera's settings changes the car by itself: the first, the last, the next every 10 seconds, or any.
+
+### Fixed
+- **NPC Versus: the controls were dead after `NEW RACE`.**
+- **Android: a phone's own sensor could count as a controller,** take the first player's seat and lock touch out. Now a device needs real buttons and a stick, or a button press, to get a seat.
+- **Android: touch in split screen** works for each player by itself. A controller hides the touch keys of its own view only, and a touch there brings them back.
+- **Android: the phone's BACK** goes back in the local menus and pauses a local race.
+
+---
+
 ## v1.6.2 (2026-12-28)
 
 ### Free Cam, replay and spectator mode

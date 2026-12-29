@@ -1,7 +1,7 @@
 # Fura3DXPlus
 
 ![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Switch%201%20%7C%20Android-2F80ED?style=flat-square)
-![Release](https://img.shields.io/badge/Release-v1.6.2-brightgreen?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v1.7.0-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
 An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, macOS, Nintendo Switch 1 and Android. It is FuraHan's fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus) (in step with `v1.3.3`), which builds on [Re3DX+](NOTICE.md), and it adds split-screen, CPU drivers, open roads, custom maps and more.
@@ -27,6 +27,7 @@ An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, ma
 - **Local split-screen for 2 to 4 players:** Versus on one screen, up to 50 km, each player with the full arcade HUD and their own engine, shift and turbo sounds. You can pause at any time, then restart or set up a new race. Tabletop mode turns the views so players can sit across from each other. [How it works](docs/features/LOCAL_MULTIPLAYER.md)
 - **LAN and online versus:** PC, Switch and Android race each other, without `ldn_mitm` or Nintendo Switch Online. ZeroTier works too, and a Switch can host over it. Everyone needs the same versus protocol (`VS_BUILD 182`). [How it works](docs/features/CROSSPLATFORM_NET.md)
 - **CPU drivers:** they drive real cars with the arcade's physics, and at the top level they are as fast as the ghosts recorded in the game. They attack, block and lean on you, each with its own style and a level from `EASY` to `ACE`. Race them alone in NPC Versus, mix them with people in split-screen, or let them race and watch in spectator mode. [How they drive](docs/features/AI_NPC.md)
+- **Races of up to 12 cars** in NPC Versus and split-screen, with up to 4 people and CPUs in the rest. Not measured on Switch and phones yet. [Big races](docs/features/BIG_LOBBY.md)
 
 ### Roads, maps and packs
 

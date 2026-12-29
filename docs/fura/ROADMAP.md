@@ -1,21 +1,25 @@
 # Fura3DXPlus roadmap
 
-**Current release:** `v1.6.2`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
+**Current release:** `v1.7.0`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
 
 ## What comes next
 
 | Version | What | Can it be done? | The hard part |
 |---|---|---|---|
-| `v1.7.0` | Big Lobby: versus for 8 to 10 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
+| `v1.7.x` | Big Lobby: LAN and online versus for up to 12 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
 | `v1.8.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
 | `v1.9.0` | Your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
 | `v1.10.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
 | `v2.0.0` and later | Long-term research | Open | |
 
-### `v1.7.0`: Big Lobby (8 to 10 cars)
+### `v1.7.x`: Big Lobby (up to 12 cars)
 
-- [ ] Take `net.h`, `vs_host.c` and `tools/vs_server.py` past `NET_PLAYERS = 4`. The arcade's link in `phys_rc.c` stays at 4 cabinets, so the other cars need their own drawing, smoothing and collisions.
-- **Idea:** spectators in the lobby, with the camera of `v1.5.0`'s spectator mode.
+- [x] `v1.7.0`: NPC Versus and Local Multi with up to 12 cars ([`BIG_LOBBY.md`](../features/BIG_LOBBY.md)). Not tested on Switch yet.
+- [ ] Polish after playing it: speed on Switch and phones, the traffic, the pages before a race.
+- [ ] **The network.** Take `net.h` and `vs_host.c` past `NET_PLAYERS = 4`, with fewer and smaller packets for each car. Rooms of 4 stay as they are and still work with Super3DX+.
+- [ ] **The lobby.** Room size (4, 8 or 12), a list that scrolls, CPU drivers in the empty seats.
+- [ ] **Online.** Both servers (`server/`, `server-py/`) and `tools/vs_server.py` for 12 players.
+- [ ] **Spectators in the lobby,** with the camera of `v1.5.0`'s spectator mode.
 
 ### `v1.8.0`: stories and a cutscene editor
 
@@ -55,12 +59,9 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 
 ## Still to test
 
-- [ ] `v1.4.2`: W1-W9 in [`TESTING.md`](../TESTING.md) on Switch and Android.
-- [ ] `v1.5.0`: AI1-AI14 and SP1-SP8 in [`TESTING.md`](../TESTING.md), also on Switch and Android.
-- [ ] `v1.5.1`: UX1-UX23 and UP1-UP12 in [`TESTING.md`](../TESTING.md), on Switch and Android first.
-- [ ] `v1.6.0`: MO1-MO33 in [`TESTING.md`](../TESTING.md), on Switch first: the mods have never run there.
-- [ ] `v1.6.1`: UX24-UX26 in [`TESTING.md`](../TESTING.md), also on Switch and Android.
-- [ ] `v1.6.2`: FC1-FC27 in [`TESTING.md`](../TESTING.md), on Switch handheld and a phone first.
+- [ ] `v1.4.2`, `v1.5.0`, `v1.5.1`, `v1.6.1` and `v1.6.2` on Switch and Android.
+- [ ] `v1.6.0` on Switch: the mods have never run there.
+- [ ] `v1.7.0` on Switch: the speed with 12 cars, in handheld mode first. On Android phones that report a controller they do not have.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
 
 ## Released
@@ -92,6 +93,8 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | `v1.6.1` | One button look in every menu, and DLC cards that slide | |
 | `v1.6.2` | A new Free Cam: 14 cameras in groups, a drone with weight, a chase car driven by an ACE, collision with the map | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §5 |
 | | SHOWCASE, film shots of a standing car | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §3 |
+| `v1.7.0` | Races of up to 12 cars in NPC Versus and Local Multi, a `RANDOM` car, loading pages with all the cars | [`BIG_LOBBY.md`](../features/BIG_LOBBY.md) |
+| | `AUTO FOCUS`: the spectator camera changes the car by itself | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6 |
 
 ## Decisions
 
