@@ -97,6 +97,7 @@ impl App {
                             return self.not_ready(ui);
                         }
                         self.result(ui);
+                        self.news(ui);
                         match self.page {
                             Page::Game => self.game(ui),
                             Page::Build => self.build(ui),
@@ -177,6 +178,7 @@ impl App {
                 let words = match mode.as_str() {
                     "adopt" => "The earlier build's data is here. The next build matches it to this version: that takes about a minute.",
                     "tools" => "The tools are checked.",
+                    "update" => "The new version is here. Close this window and start the setup again.",
                     "data" => "The game's data is ready.",
                     _ => "What to do with it:",
                 };
@@ -219,6 +221,31 @@ impl App {
         }
         if away {
             self.ended = None;
+        }
+        ui.add_space(8.0);
+    }
+
+    /// a newer release, on the pages where it does not stand in the way of a build
+    fn news(&mut self, ui: &mut Ui) {
+        let Some(n) = self.news.clone() else { return };
+        if self.run.is_some() || matches!(self.page, Page::Log) {
+            return;
+        }
+        let s = if n.git { "This folder is a git checkout: get it with git pull." } else { "Your game, data and saves stay as they are." };
+        let q = row(ui, 62.0, true);
+        text(ui.painter(), at(q, 18.0, 21.0), L, &format!("VERSION {} IS OUT", n.version), semi(15.0), INK);
+        let s = fit(ui.painter(), s, &reg(13.0), q.width() - 330.0);
+        text(ui.painter(), at(q, 18.0, 43.0), L, &s, reg(13.0), INK);
+        let x = if n.git { q.right() - 18.0 } else { q.right() - 158.0 };
+        if link(ui, pos2(x, q.center().y), "Later").clicked() {
+            self.news = None;
+        }
+        if link(ui, pos2(x - 60.0, q.center().y), "What is new").clicked() {
+            worker::open(n.page.as_ref());
+        }
+        if !n.git && pill(ui, Rect::from_center_size(pos2(q.right() - 76.0, q.center().y), vec2(124.0, 36.0)), "Update", true, 15.0).clicked() {
+            let ctx = ui.ctx().clone();
+            self.start("update", ["--mode", "update"].map(String::from).to_vec(), &ctx);
         }
         ui.add_space(8.0);
     }

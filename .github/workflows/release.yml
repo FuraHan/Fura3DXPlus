@@ -31,6 +31,7 @@ jobs:
           python3 tools/test/check_setup.py
           python3 tools/test/check_core.py
           python3 tools/test/dumps_test.py
+          python3 tools/test/updater_test.py
           cargo test --locked
       - uses: actions/upload-artifact@v7
         with:
@@ -69,6 +70,7 @@ jobs:
         run: |
           mkdir out
           git archive --prefix="$FOLDER/" HEAD | tar -x -C out
+          git -c core.quotepath=off ls-files > "out/$FOLDER/package-files.txt" # what an update may take away again (tools/updater.py)
           cp target/release/Fura3DXPlus-Setup* "out/$FOLDER/"
           rm -f "out/$FOLDER"/*.d "out/$FOLDER"/*.pdb
           "$(command -v python3 || command -v python)" tools/leftovers.py "out/$FOLDER"

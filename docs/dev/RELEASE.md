@@ -12,6 +12,7 @@ Read this before a release bump or when splitting one file across commits.
 - After a change to `setup-termux.sh`, `tools/setup_termux.py` or `tools/setupkit.py`: `.super3dx/venv/bin/python tools/test/termux_test.py` plays the phone's setup on Linux, 10 seconds. The workflow does not run it.
 - Before the tag: `python3 tools/release_notes.py vX.Y.Z` shows the text and every place with another version.
 - To try it without a release: `gh workflow run release.yml --ref main` makes a draft called `test-N` that only you see. Look at it, then delete it: `gh release delete test-N`. Never publish it, that would make a tag of that name.
+- Every installed Setup app offers a published release to its user (`tools/updater.py`). Keep the names of the packages (`-windows-x64.zip`, `-linux-x64.tar.gz`, `-macos-universal.tar.gz`), or older apps no longer find them.
 - Tags up to `v1.7.1` have no workflow in them: pushing those makes no release.
 - **Finished games are never attached.** They hold code and tables made from the arcade's `main`, and the public repository cannot build them.
 

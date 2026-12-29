@@ -933,12 +933,10 @@ def _soft_download(url, dest):
 
 
 def self_update():
-    """look for a newer version on GitHub and offer to install it (tools/updater.py); if the setup's own files changed, run the new ones"""
+    """look for a newer version on GitHub and offer to install it (tools/updater.py), then run the new one"""
     import updater
-    mine = ["build.py", "tools/setupkit.py", "tools/updater.py"]
-    before = {m: open(os.path.join(ROOT, m), "rb").read() for m in mine}
     r = updater.check(ROOT, say, yes, which, _get_json, _soft_download)
-    if r == "updated" and updater.self_changed(ROOT, before):
+    if r == "updated":
         say("\nThe setup itself was updated: starting the new one.\n")
         env = dict(os.environ, SUPER3DX_NO_UPDATE="1")  # (no second check)
         sys.exit(subprocess.call([sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env=env))

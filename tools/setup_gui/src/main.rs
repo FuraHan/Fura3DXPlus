@@ -10,7 +10,7 @@ use eframe::egui;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
-use worker::{Event, Job, Status};
+use worker::{Event, Job, Release, Status};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -58,6 +58,9 @@ struct App {
     answered: u64,
     tx: Sender<(u64, Result<Status, String>)>,
     rx: Receiver<(u64, Result<Status, String>)>,
+    /// a newer release, once GitHub has answered and until it is put away
+    news: Option<Release>,
+    news_rx: Receiver<Release>,
     page: Page,
     c: Choice,
     earlier: String,
@@ -76,8 +79,12 @@ impl App {
         let root = worker::find_repo_root();
         let python = root.as_deref().and_then(worker::find_python);
         let (tx, rx) = channel();
+        let (news_tx, news_rx) = channel();
+        if let (Some(r), Some(p)) = (&root, &python) {
+            worker::ask_release(p.clone(), r.clone(), news_tx, cc.egui_ctx.clone());
+        }
         let mut a = App {
-            root, python, st: Status::default(), asked: 0, answered: 0, tx, rx, page: Page::Game, c: Choice::default(), earlier: String::new(), advanced: false,
+            root, python, st: Status::default(), asked: 0, answered: 0, tx, rx, news: None, news_rx, page: Page::Game, c: Choice::default(), earlier: String::new(), advanced: false,
             smaller: false, run: None, ended: None, fail: None, log: Vec::new(), closing: false,
         };
         a.ask(&cc.egui_ctx);
@@ -180,6 +187,12 @@ impl App {
             return;
         };
         let run = self.run.take().unwrap();
+        if run.mode == "update" && code == 0 {
+            self.news = None;
+            if worker::restart(self.root.as_ref().unwrap()) {
+                return ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
         if run.mode == "adopt" && code == 0 {
             self.earlier.clear();
             self.c = Choice { platforms: self.c.platforms.clone(), edition: self.c.edition, ..Choice::default() };
@@ -254,6 +267,9 @@ fn tail(s: &str, n: usize) -> String {
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.take_status();
+        if let Ok(r) = self.news_rx.try_recv() {
+            self.news = Some(r).filter(|r| !r.version.is_empty());
+        }
         self.take_events(ctx);
         self.take_dropped(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && self.run.is_some() {

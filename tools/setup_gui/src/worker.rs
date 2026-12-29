@@ -153,6 +153,31 @@ fn setup(py: &str, root: &Path, args: &[String]) -> Command {
     cmd
 }
 
+/// a newer release on GitHub (setup.py --mode update --check); no version: there is none, or no connection
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(default)]
+pub struct Release {
+    pub version: String,
+    pub page: String,
+    pub git: bool,
+}
+
+pub fn ask_release(py: String, root: PathBuf, tx: Sender<Release>, ctx: egui::Context) {
+    thread::spawn(move || {
+        let Ok(o) = setup(&py, &root, &["--mode", "update", "--check"].map(String::from)).output() else { return };
+        let out = String::from_utf8_lossy(&o.stdout);
+        if let Some(r) = out.lines().rev().find(|l| l.starts_with('{')).and_then(|l| serde_json::from_str(l).ok()) {
+            let _ = tx.send(r);
+            ctx.request_repaint();
+        }
+    });
+}
+
+/// starts the app that an update has put into the setup's folder
+pub fn restart(root: &Path) -> bool {
+    Command::new(root.join(format!("Fura3DXPlus-Setup{}", std::env::consts::EXE_SUFFIX))).current_dir(root).spawn().is_ok()
+}
+
 /// setup.py --mode status, on its own thread; the answer goes to `tx` with its number
 pub fn ask_status(py: String, root: PathBuf, args: Vec<String>, n: u64, tx: Sender<(u64, Result<Status, String>)>, ctx: egui::Context) {
     thread::spawn(move || {

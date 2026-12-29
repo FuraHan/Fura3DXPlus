@@ -39,6 +39,7 @@ Each version has one package for Windows, Linux and macOS: the source files of t
 | Build Mini or Micro (Android) | `python3 setup.py --mode build --edition micro --platforms android` |
 | Convert and build | `python3 setup.py --mode both <arcade_dump> --platforms linux,switch` |
 | Use the data of an earlier build (its folder, or the data zip for Android) | `python3 setup.py --mode adopt <folder_or_zip>` ([more](../features/EDITIONS.md#taking-over-a-build-you-already-have)) |
+| Install the newest release into this folder | `python3 setup.py --mode update` ([more](../features/EDITIONS.md#new-versions)) |
 | Show the data, the dump and the tools as JSON | `python3 setup.py --mode status [<arcade_dump>]` |
 | Download or check the build tools | `python3 setup.py --mode tools [--platforms windows,switch,android]` |
 | Set or reset the Switch icon | `python3 setup.py --icon <image.png\|jpg\|webp\|default>` |

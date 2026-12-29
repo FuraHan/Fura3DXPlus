@@ -19,6 +19,7 @@ Direct CLI usage:
     python3 setup.py --mode adopt FOLDER_OR_ZIP     (an earlier build's converted data, so that nothing is converted twice)
     python3 setup.py --mode data --keep-data        (update such data without converting all of it again)
     python3 setup.py --mode status [ARCADE_DUMP]    (what is here and what is missing, as JSON: for the Setup app)
+    python3 setup.py --mode update [--check]        (the newest release into this folder; --check: only what it is, as JSON)
 """
 import argparse
 import hashlib
@@ -42,6 +43,7 @@ import build as B  # noqa: E402
 from setupkit import ask, yes, step, run_logged, explain_failure, find_game, game_from, browse_folder, identify, find_other, DATA_WEIGHTS  # noqa: E402
 import gemballa  # noqa: E402
 import setup_adopt  # noqa: E402
+import updater  # noqa: E402
 
 BUILD_PY_SUBCMDS = {
     "wizard", "update", "pi", "android", "switch", "switch-setup",
@@ -296,8 +298,10 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
 
     ready, info = data_status()
     jp = None
-    if region == "Export":  # (may end with another copy of the game: a damaged one is refused there; the last build's Japan dump is offered first)
-        picked = B.choose_game(game, gem_arg, [B.gemballa_of(info)])
+    if region in ("Export", "Japan"):  # (may end with another copy of the game: a damaged one is refused there, and after the Japan one the Export one is offered)
+        if region == "Japan" and auto_yes:
+            gem_arg = gem_arg or "none"
+        picked = B.choose_game(game, gem_arg, [d for d in [B.gemballa_of(info)] if d])
         if not picked:
             return 1
         game, md5, region, jp = picked
@@ -307,6 +311,10 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
         os.environ.pop("SUPER3DX_GEMBALLA", None)
 
     kind, redo = data_work(ready, info, md5, jp, full, keep)
+    if kind == "old" and not auto_yes:
+        say("\nThe data here was made by another version. It can be used as it is, which takes a minute; a few new pictures may be missing.")
+        keep = yes("Use it? (n: convert the whole game again)")
+        kind, redo = data_work(ready, info, md5, jp, full, keep)
     kept = keep and redo is not None and B.steps_to_redo(info) is None
 
     t0 = time.time()
@@ -547,6 +555,89 @@ def prompt_platforms(purpose="build"):
     return chosen or [hp]
 
 
+def newer_release(check=False):
+    """the newest release on GitHub into this folder (check: only say which it is, as one JSON line for the Setup app)"""
+    rel = updater.newest(ROOT, B._get_json)
+    git = updater.is_git(ROOT, B.which)
+    if check:
+        print(json.dumps({"version": rel["version"], "page": rel["page"], "git": git} if rel else {}), flush=True)
+        return 0
+    if git:
+        say("This folder is a git checkout: update it with `git pull`.")
+        return 1
+    if not rel:
+        say("No newer release was found (this is v%s)." % updater.here(ROOT))
+        return 1
+    gui_step(1, 1, "Updating to v%s..." % rel["version"])
+    said = []
+    ok = updater.install(ROOT, rel, lambda s: (said.append(s), say(s)), B._soft_download)
+    if not ok and os.environ.get("FURA_GUI"):
+        print("[FURA_FAIL] " + json.dumps({"step": "", "text": said[-1].strip(), "log": ""}), flush=True)
+    return 0 if ok else 1
+
+
+def offer_release():
+    """the text menu's update question; True: a newer setup is in place and has to be started"""
+    rel = updater.newest(ROOT, B._get_json)
+    if not rel:
+        return False
+    say("\nFura3DXPlus v%s is out (this is v%s). What is new: %s" % (rel["version"], updater.here(ROOT), rel["page"]))
+    if updater.is_git(ROOT, B.which):
+        say("This folder is a git checkout: update it with `git pull`.")
+        return False
+    return yes("Update now? Your game, data and saves stay as they are.") and updater.install(ROOT, rel, say, B._soft_download)
+
+
+def take_earlier(path):
+    """an earlier build's data, saves and mods into output/ (tools/setup_adopt.py)"""
+    gui_step(1, 1, "Copying the earlier build's data...")
+    try:
+        got = setup_adopt.adopt(path, DATA_DIR)
+    except (setup_adopt.Refused, OSError) as e:
+        if os.environ.get("FURA_GUI"):
+            print("[FURA_FAIL] " + json.dumps({"step": "", "text": str(e), "log": ""}), flush=True)
+        say("\nNothing was changed. " + str(e))
+        return 1
+    if got["comes"]:
+        say("Its %s came along too." % " and ".join(got["comes"]))
+    say("One step is left: the data step with your copy of the game (choice 3 of the menu, or --mode both --keep-data). It takes a minute, not a whole conversion.")
+    return 0
+
+
+def edition_args(args):
+    """(whether it is Lite's code, tools/mini.py's options or None) for the chosen edition"""
+    mini = None
+    if args.edition in ("mini", "micro"):
+        mini = ["--scenery", args.scenery, "--cars", args.cars, "--roads", args.roads, "--bgm-kbps", str(args.bgm_kbps), "--ghosts", str(args.ghosts),
+                "--movies" if args.movies else "--no-movies", "--night" if args.night else "--no-night"]
+    return bool(args.lite or args.edition in ("lite", "micro")), mini
+
+
+def prompt_edition(now):
+    say("\nWhich edition?")
+    names = ["full", "lite", "mini", "micro"]
+    for i, t in enumerate(("Full: every feature", "Lite: Super3DX+ with this fork's platform, graphics and network fixes", "Mini: Full with smaller data, Android only (experimental)",
+                           "Micro: Lite with smaller data, Android only (experimental)"), 1):
+        say("  %d) %s" % (i, t))
+    a = ask("Choice [%d]: " % (names.index(now) + 1), "").strip().lower()
+    return names[int(a) - 1] if a in ("1", "2", "3", "4") else a if a in names else now
+
+
+def menu_builds(args):
+    """the questions before a build -> run_platform_builds' arguments, or None to stop"""
+    args.edition = prompt_edition("lite" if args.lite else args.edition)
+    args.lite = False
+    lite, mini = edition_args(args)
+    plats = ["android"] if mini else prompt_platforms("build")
+    if not plats:
+        return None
+    icon = args.icon
+    if "switch" in plats and not icon:
+        say("\nCustom Switch icon (enter image path, 'default' to reset to black FDX, or press Enter to keep current):")
+        icon = ask("> ").strip() or None
+    return dict(targets=plats, opt=args.opt, jobs=args.jobs, auto_yes=args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk, lite=lite, abi=args.abi, mini_args=mini)
+
+
 def interactive_main(args):
     ready, info = data_status()
     pstat = platform_status()
@@ -571,6 +662,7 @@ def interactive_main(args):
     say("    3) Do BOTH                           (data + selected platform output(s))")
     say("    4) Check / install required tools    (Python venv, Zig, SDL2, ffmpeg, devkitPro, Android SDK)")
     say("    5) Set / reset custom Switch icon    (optional PNG/JPG, or 'default' for FDX)")
+    say("    6) Take over an earlier build        (its converted data, saves and mods: nothing is converted twice)")
     say("    q) Quit")
 
     choice = ask("\nChoice [2]: " if ready else "\nChoice [3]: ", "2" if ready else "3").strip().lower()
@@ -581,30 +673,18 @@ def interactive_main(args):
     if choice == "2":
         if not ready:
             say("\n[NOTE] output/data/ is not present yet. You can still compile binaries if generated C headers exist.")
-        plats = prompt_platforms("build")
-        if not plats:
+        build = menu_builds(args)
+        if not build:
             return 0
-        icon = args.icon
-        if "switch" in plats and not icon:
-            say("\nCustom Switch icon (enter image path, 'default' to reset to black FDX, or press Enter to keep current):")
-            ans_ic = ask("> ").strip()
-            if ans_ic:
-                icon = ans_ic
-        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk, abi=args.abi)
+        return run_platform_builds(**build)
     if choice == "3":
-        plats = prompt_platforms("build")
-        if not plats:
+        build = menu_builds(args)
+        if not build:
             return 0
-        icon = args.icon
-        if "switch" in plats and not icon:
-            say("\nCustom Switch icon (enter image path, 'default' to reset to black FDX, or press Enter to keep current):")
-            ans_ic = ask("> ").strip()
-            if ans_ic:
-                icon = ans_ic
         rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes, args.keep_data)
         if rc != 0:
             return rc
-        return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk, abi=args.abi)
+        return run_platform_builds(**build)
     if choice == "4":
         plats = prompt_platforms("tools")
         if not plats:
@@ -620,6 +700,13 @@ def interactive_main(args):
         if ans_ic and ans_ic.lower() != "q":
             B.install_switch_icon(ans_ic)
         return 0
+    if choice == "6":
+        say("\nThe folder of an earlier Fura3DXPlus or Super3DX+, or the data zip made for Android (q to cancel):")
+        near = earlier_builds()[:1]
+        if near:
+            say("  (press Enter for the one beside this folder: %s)" % near[0])
+        path = ask("> ", near[0] if near else "q")
+        return 0 if path.lower() == "q" else take_earlier(path)
     say("Unknown choice: %s" % choice)
     return 1
 
@@ -669,7 +756,7 @@ def main():
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("arcade", nargs="?", help="Optional path to WMMT 3DX+ arcade dump folder (with main and data/); with --mode adopt the earlier build")
-    ap.add_argument("--mode", choices=["data", "build", "both", "tools", "adopt", "status"], help="Non-interactive action mode")
+    ap.add_argument("--mode", choices=["data", "build", "both", "tools", "adopt", "status", "update"], help="Non-interactive action mode")
     ap.add_argument("--edition", choices=["full", "lite", "mini", "micro"], default="full", help="Edition to build: full (all features), lite (100%% vanilla Super3DX+ + platform/net fixes), mini / micro (Android: full / lite with smaller data)")
     ap.add_argument("--scenery", choices=["none", "half", "full"], default="none", help="Mini / Micro: city scenery, none = no buildings (tools/mini.py)")
     ap.add_argument("--cars", choices=["half", "full"], default="half", help="Mini / Micro: car and wheel textures")
@@ -687,6 +774,7 @@ def main():
     ap.add_argument("--gemballa", metavar="JAPAN_DUMP", help="Path to Japan dump for Gemballa cars, or 'none'")
     ap.add_argument("--full", action="store_true", help="Force full data reconversion")
     ap.add_argument("--keep-data", action="store_true", help="Data made by another version (an earlier build's): update only what is quick, do not convert everything again")
+    ap.add_argument("--check", action="store_true", help="With --mode update: only look, as JSON")
     ap.add_argument("--earlier", metavar="FOLDER_OR_ZIP", help="With --mode status: an earlier build to look at")
     ap.add_argument("--no-media", action="store_true", help="Skip audio/movie conversion during data build")
     ap.add_argument("-O", dest="opt", default="-O2", help="Compiler optimization flag (default: -O2)")
@@ -694,13 +782,9 @@ def main():
     ap.add_argument("-y", "--yes", dest="auto_yes", action="store_true", help="Auto-confirm tool download prompts")
     ap.add_argument("--icon", metavar="IMAGE_PATH", help="Optional custom Switch icon image (PNG/JPG/WEBP -> 256x256 baseline JPEG), or 'default'")
     args = ap.parse_args()
-    is_lite = bool(args.lite or args.edition in ("lite", "micro"))
-    mini_args = None
-    if args.edition in ("mini", "micro"):
-        mini_args = ["--scenery", args.scenery, "--cars", args.cars, "--roads", args.roads, "--bgm-kbps", str(args.bgm_kbps), "--ghosts", str(args.ghosts),
-                     "--movies" if args.movies else "--no-movies", "--night" if args.night else "--no-night"]
-        if args.platforms == "host":
-            args.platforms = "android"
+    is_lite, mini_args = edition_args(args)
+    if mini_args and args.platforms == "host":
+        args.platforms = "android"
     avail = ["android"] if mini_args else None
 
     try:
@@ -708,23 +792,17 @@ def main():
             if args.icon:
                 B.install_switch_icon(args.icon)
                 sys.exit(0)
+            if offer_release():
+                sys.exit(subprocess.call([sys.executable, os.path.abspath(__file__)] + sys.argv[1:], env=dict(os.environ, SUPER3DX_NO_UPDATE="1")))
             sys.exit(interactive_main(args))
+        if args.mode == "update":
+            sys.exit(newer_release(args.check))
         if args.mode == "status":
             sys.exit(status(args.arcade, args.gemballa, args.earlier))
         if args.mode == "adopt":
             if not args.arcade:
                 sys.exit("--mode adopt needs the folder or the data zip of an earlier build")
-            gui_step(1, 1, "Copying the earlier build's data...")
-            try:
-                got = setup_adopt.adopt(args.arcade, DATA_DIR)
-            except (setup_adopt.Refused, OSError) as e:
-                if os.environ.get("FURA_GUI"):
-                    print("[FURA_FAIL] " + json.dumps({"step": "", "text": str(e), "log": ""}), flush=True)
-                sys.exit("\nNothing was changed. " + str(e))
-            if got["comes"]:
-                say("Its %s came along too." % " and ".join(got["comes"]))
-            say("One step is left: the data step with your copy of the game (--mode both --keep-data). It takes a minute, not a whole conversion.")
-            sys.exit(0)
+            sys.exit(take_earlier(args.arcade))
         if args.mode == "tools":
             plats = parse_platforms_arg(args.platforms, avail)
             gui_step(1, 3, "Checking Python & media tools...")
