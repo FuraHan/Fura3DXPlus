@@ -23,7 +23,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **The Termux script** builds the newest release and asks for the edition, and which game you want when both versions are there. Started again, it updates, changes the edition or the game, frees space, or removes everything ([steps](docs/ANDROID_ON_DEVICE.md)).
 
 ### Fixed
-- **Converting the Export version crashed** with `module 'build' has no attribute 'ask_gemballa'`, in `v1.3.6` to `v1.7.1` ([issue 1](https://github.com/FuraHan/Fura3DXPlus/issues/1)).
+- **Converting the Export version crashed** with `module 'build' has no attribute 'ask_gemballa'`, in `v1.3.6` to `v1.7.1` ([#1](https://github.com/FuraHan/Fura3DXPlus/issues/1)).
 - **Touch in NPC Versus:** the keys did nothing, and your key layout and steering were not used. With 2 players side by side, the keys were outside the picture.
 - **The music page** could open on `NO BGM` after a car with a longer list of songs, and the race was silent.
 - **Updating the data** of an earlier version converted the whole game again since `v1.7.0`. Now only the parts that changed are made again.
