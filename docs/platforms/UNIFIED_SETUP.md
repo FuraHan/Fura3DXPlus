@@ -25,19 +25,25 @@ output/                           (gitignored)
         └── Fura3DXPlus.nro       staged NRO (copy alongside output/data/ to SD card)
 ```
 
-## 2. Commands
+## 2. Setup packages on the releases page
+
+Each version has one package for Windows, Linux and macOS: the source files of that tag with the Setup app beside them ([`release.yml`](../../.github/workflows/release.yml)). `setup.bat` and `setup.sh` open it. On Windows `setup.bat` offers to install Python first when there is none. There is no finished game inside, because part of its source is made from your own dump. A package can build every edition and platform its computer can.
+
+## 3. Commands
 
 | To do this | Run |
 |---|---|
-| Open the menu (or the Setup GUI, once it is built) | `./setup.sh`, `setup.bat` or `python3 setup.py` |
+| Open the menu (or the Setup app, once it is built) | `./setup.sh`, `setup.bat` or `python3 setup.py` |
 | Convert or update `output/data/` | `python3 setup.py --mode data <arcade_dump> [--gemballa <jp_dump>]` |
 | Build platforms from the data already there | `python3 setup.py --mode build --platforms linux,switch,android` |
 | Build Mini or Micro (Android) | `python3 setup.py --mode build --edition micro --platforms android` |
 | Convert and build | `python3 setup.py --mode both <arcade_dump> --platforms linux,switch` |
+| Use the data of an earlier build (its folder, or the data zip for Android) | `python3 setup.py --mode adopt <folder_or_zip>` ([more](../features/EDITIONS.md#taking-over-a-build-you-already-have)) |
+| Show the data, the dump and the tools as JSON | `python3 setup.py --mode status [<arcade_dump>]` |
 | Download or check the build tools | `python3 setup.py --mode tools [--platforms windows,switch,android]` |
 | Set or reset the Switch icon | `python3 setup.py --icon <image.png\|jpg\|webp\|default>` |
 
-## 3. Build tools it brings along
+## 4. Build tools it brings along
 
 - **Python:** its own environment in `.super3dx/venv/`.
 - **Windows builds on Linux or macOS:** Zig, handled by `build.py`.
@@ -46,10 +52,12 @@ output/                           (gitignored)
 
 > Keep the program (`Fura3DXPlus`, `Fura3DXPlus.nro`, `Fura3DXPlus.apk`) and `output/data/phys.img` from the same `gensrc`, or races crash with `rc: bad address`. If you move the project folder, delete the old `.d` files (`rm -rf platform/switch/build`) before you build again.
 
-## 4. Files
+## 5. Files
 
 | File | What it does |
 |---|---|
 | [`setup.py`](../../setup.py), [`setup.sh`](../../setup.sh), [`setup.bat`](../../setup.bat), [`build.py`](../../build.py) | The setup, the `output/` folder, the `--icon` conversion |
+| [`tools/setup_adopt.py`](../../tools/setup_adopt.py) | Takes over the data, saves and mods of an earlier build |
+| [`tools/setup_gui/`](../../tools/setup_gui/) | The Setup app ([guide](../features/EDITIONS.md#4-setup-app-toolssetup_gui)) |
 | [`platform/switch/build_switch.py`](../../platform/switch/build_switch.py) | Downloads devkitPro and puts the Switch build in place |
 | [`platform/android/build_apk.py`](../../platform/android/build_apk.py) | Builds the Android APK (`arm64-v8a`, or 32-bit with `--abi armv7`; `--embed` / `--no-embed` / `--novk`) |

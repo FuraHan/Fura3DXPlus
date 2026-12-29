@@ -443,7 +443,7 @@ def build_exe(target, cc, opt, jobs, lite=False):
     say("%s: %d files to compile with %s" % (target, len(jobs_list), " ".join(tc.cc)))
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
         failed = False
-        for s, r in ex.map(compile_one, jobs_list):
+        for s, r in ex.map(counting(compile_one, len(jobs_list)), jobs_list):
             if r.returncode:
                 failed = True
                 sys.stderr.write("--- %s\n%s%s\n" % (s, r.stdout, r.stderr))
@@ -594,7 +594,7 @@ def pipeline(*args):
 # -------------------------------------------------------------------------------------------------------- wizard
 # The guided path for people who just want the game: `python build.py` (or double-click setup.bat / run ./setup.sh).
 # It installs what it can by itself, asks where your copy of the game is, checks it, builds, and says where the result is.
-from setupkit import KNOWN, identify, find_other, Bar, run_logged, progress, TERMUX, DATA_WEIGHTS  # noqa: E402,F811  (the versions' main, the chosen copy checked; the progress bar)
+from setupkit import KNOWN, identify, find_other, Bar, counting, run_logged, progress, TERMUX, DATA_WEIGHTS  # noqa: E402,F811  (the versions' main, the chosen copy checked; the progress bar)
 KNOWN_MD5 = {v: k for k, v in KNOWN.items()}
 REQ_MODULES = ["capstone", "unicorn", "PIL", "numpy"]
 
@@ -730,6 +730,7 @@ SKIP_HASH = ("tools/dev/", "tools/test/", "tools/pi/", "tools/setupkit.py", "too
              "tools/modkit.py",  # (the game folder's mods/ and its templates: none of the data)
              "tools/perf_summary.py",  # (reads players' perf logs)
              "tools/mini.py", "tools/leftovers.py", "tools/edition_ribbon.py",  # (Mini's smaller copy of the data, the packages' check, the icon: none of the conversion's)
+             "tools/updater.py", "tools/release_notes.py",  # (build.py update, a GitHub release's text)
              "tools/uifont.py",  # (writes src/uifont.h, which is in git: none of the data)
              "tools/fonts/", "tools/par.py")  # (the fonts used only where the system has none, Termux's; the process pool, which changes no output)
 
@@ -820,12 +821,14 @@ CORE_SAME = (
 )
 # The same for a core newer than CORE_NOW (CORE_NOW's entries above stay as they are: changing it would bring back the old builds' upgrades):
 # a build-info.json whose core is one of CORE_SAME_TODAY's keeps its data while the tools' core is CORE_TODAY.
-CORE_TODAY = "8e4382c2611568a2a9eac42c5e56a047eb9757c9db5af91e2a9f3874e433a638"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
+CORE_TODAY = "d92babcf9dbc57f1472ca42cff4aa9afa20586545e65e5d309fb803c727d37a7"  # (core_hash() of these tools; tools/test/check_core.py says when it is stale)
 CORE_SAME_TODAY = (  # (Fura's own: upstream's hashes do not apply, its tools differ)
     "e24541e0e355f322026f886fce85fda3f8b3bc822a89a861ca9c0344bf9c7f96",  # v1.3.6: since then upstream 1.3.2's gull wing doors (scene.py, pack.py, jpids.json, weartexts.py: what the cars and extras steps read; upstream compared every other data file byte for byte), so only those steps are redone
     "0ef714ebfc245a8f8ca0fa6e6c46e47cdabbed7682657b0596a0b4fa151e2bf4",  # v1.4.0, v1.4.1: the same tools and mini.py, leftovers.py, edition_ribbon.py, which make no data
     "26cf0921706271354d0cc03e5ca1724a94502173d4236133da466cd08b861129",  # v1.4.2, v1.5.0: since then upstream 1.3.3 (cardb.py: the story cars' shown names, in cardb.h; pipeline.py: a dump view refused, the intro a step of its own, which every older build lacks and so makes again), mkrcfn.py (two names more in rc_fn.h, which every update makes anew), ghostpace.py (makes no data)
     "525cefd48b867f89f10fe78d7f28c57434cdc534f89f05088fddd1c44970b99d",  # v1.5.1: since then the DLC Kit removed and a comment in pack_custom_map.py, which make no data
+    "8e4382c2611568a2a9eac42c5e56a047eb9757c9db5af91e2a9f3874e433a638",  # v1.5.2 to v1.6.2: since then mkrcfn.py's longer list (rc_fn.h, which every build makes anew) and updater.py left out, which make no data
+    "d8ac46a704ca4fe37a61468307cee71e0e7177fbdc5f7de62d50619bef46acba",  # v1.7.0, v1.7.1: since then updater.py left out
 )
 # Step fingerprints whose output is the same as today's step's (compared byte for byte): a build made with them does not redo the step
 STEP_SAME = {}  # (1.3.0's car packs differ from today's: today's have the black name plates)

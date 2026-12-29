@@ -4,8 +4,9 @@ import os
 import re
 import subprocess
 import sys
+import time
 
-ISSUES = "https://github.com/smolderyguest/Super3DXPlus/issues"
+ISSUES = "https://github.com/FuraHan/Fura3DXPlus/issues"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -35,6 +36,26 @@ def yes(question, default=True):
     return a.startswith("y")
 
 
+def gui_bar(frac, label="", left=-1):
+    """how far the present step is, for the Setup app (FURA_GUI=1): the seconds left, -1 when unknown"""
+    if os.environ.get("FURA_GUI"):
+        print("[FURA_BAR %.4f %d] %s" % (min(1.0, max(0.0, frac)), left, label), flush=True)
+
+
+def counting(fn, total, what="files"):
+    """fn, telling the Setup app after each call how many of `total` are done (called from several threads)"""
+    import threading
+    lock, done = threading.Lock(), [0]
+
+    def run(*a):
+        r = fn(*a)
+        with lock:
+            done[0] += 1
+            gui_bar(done[0] / max(1, total), "%d of %d %s" % (done[0], total, what))
+        return r
+    return run
+
+
 def step(n, total, title):
     say("")
     say("=" * 78)
@@ -62,6 +83,7 @@ class Bar:
         self.last_plain = -1
         import threading
         self.lock = threading.RLock()  # (the clock's thread redraws too)
+        self.gui, self.last_gui, self.span = bool(os.environ.get("FURA_GUI")), 0.0, (0.0, 1.0)
 
     def _text(self):
         n = int(self.frac * self.width + 0.5)
@@ -74,9 +96,13 @@ class Bar:
         except Exception:
             return 99
 
-    def update(self, frac=None, label=None, extra=None):
+    def update(self, frac=None, label=None, extra=None, left=-1):
         with self.lock:
             self._update(frac, label, extra)
+            if self.gui and (time.time() - self.last_gui > 0.5 or self.frac >= 1.0):  # (a download redraws far more often)
+                self.last_gui = time.time()
+                a, b = self.span
+                gui_bar(a + (b - a) * self.frac, self.label, left if (a, b) == (0.0, 1.0) else -1)
 
     def _update(self, frac, label, extra):
         if frac is not None:
@@ -135,33 +161,45 @@ SHOWN = re.compile(r" ok \(\d+ s\)|FAILED|FAIL\b|CONVERSION|Traceback|\b[Ee]rror
                    r"^\[?\s*Gemballa:|^built |^package:|^\s*\S+Error\b|^--- last lines")
 
 
-def run_logged(cmd, logpath, weights=None, title="building"):
+def how_far(weights, done, running, elapsed, cores=os.cpu_count() or 4):
+    """(share done, seconds left or -1) of a build made of parts. weights: {part: its seconds on a typical PC}, done: {part: the seconds it took here},
+    running: {part: the seconds it has run}. Every part but "gen" runs beside others; "gen" comes first and alone."""
+    speed = sum(weights.get(n, 0) for n in done) / max(1.0, sum(done.values())) if done else 1.0  # (this PC against the typical one)
+    speed = max(0.1, min(1.25, speed))  # (small parts can be far quicker than their weight: the long ones are not, and they come last)
+    part = dict({n: 1.0 for n in done if n in weights}, **{n: min(0.95, s * speed / weights[n]) for n, s in running.items() if weights.get(n)})
+    rest = {n: w for n, w in weights.items() if n != "gen" or len(weights) == 1}
+    beside = max(1.0, min(12.0, cores * 0.75)) if len(rest) > 1 else 1.0
+    todo = max([sum(w * (1 - part.get(n, 0)) for n, w in rest.items()) / beside] + [weights[n] * (1 - part[n]) for n in running if n in part])
+    alone = 0.0 if len(weights) == 1 else weights.get("gen", 0)
+    left = (todo + alone * (1 - part.get("gen", 0))) / speed
+    return elapsed / (elapsed + left) if elapsed + left else 0.0, left if elapsed > 5 else -1
+
+
+def run_logged(cmd, logpath, weights=None, title="building", span=(0.0, 1.0)):
     """run a command, showing its output as it comes and keeping a copy in logpath; returns its exit code. With weights ({part: seconds}), the
-    command's @@progress lines move an overall progress bar with the time left."""
-    import time
+    command's @@progress lines move an overall progress bar with the time left. span: where this command's part of the Setup app's bar begins and
+    ends, when several commands make one step."""
     os.makedirs(os.path.dirname(logpath), exist_ok=True)
     env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONUTF8="1")
     if weights:
         env["SUPER3DX_PROGRESS"] = "1"
     bar = Bar(title) if weights else None
-    total = float(sum(weights.values())) if weights else 1.0
-    done, running, t0 = set(), {}, time.time()
+    done, running, t0, top = {}, {}, time.time(), [0.0]
+    if weights and len(weights) == 1:  # (a command of one part, which may not say when it starts)
+        running[next(iter(weights))] = t0
+    if bar:
+        bar.span = span
 
     def redraw():
         if not bar:
             return
-        part = sum(weights.get(n, 0) for n in done)
         now = time.time()
-        # (a part under way counts for the time it has run, up to 90 % of its weight)
-        part += sum(min(weights.get(n, 0) * 0.9, (now - s) * rate[0]) for n, s in running.items())
-        frac = part / total
         el = now - t0
-        left = ""
-        if frac > 0.03 and el > 20:
-            left = "about %s left" % _fmt_time(el / frac * (1 - frac))
-        bar.update(frac, extra="%s elapsed%s" % (_fmt_time(el), (", " + left) if left else ""))
+        frac, left = how_far(weights, done, {n: now - s for n, s in running.items()}, el)
+        top[0] = max(top[0], frac)  # (a part slower than thought moves the end, never the bar back)
+        frac = top[0]
+        bar.update(frac, extra="%s elapsed%s" % (_fmt_time(el), ", about %s left" % _fmt_time(left) if left >= 0 else ""), left=left)
 
-    rate = [1.0]  # (weights are seconds on a typical PC; this PC's speed is learned from the parts done)
     with open(logpath, "w", encoding="utf-8", errors="replace") as lf:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, cwd=ROOT,
                              text=True, encoding="utf-8", errors="replace", bufsize=1)
@@ -172,7 +210,7 @@ def run_logged(cmd, logpath, weights=None, title="building"):
             def tick():  # (the clock moves even while a long part prints nothing)
                 while not stop.wait(1.0):
                     redraw()
-            if bar and bar.tty:
+            if bar and (bar.tty or bar.gui):
                 threading.Thread(target=tick, daemon=True).start()
             for line in p.stdout:
                 lf.write(line)
@@ -183,11 +221,7 @@ def run_logged(cmd, logpath, weights=None, title="building"):
                         if len(w) >= 3 and w[2] == "start":
                             running[w[1]] = time.time()
                         elif len(w) >= 3:
-                            running.pop(w[1], None)
-                            done.add(w[1])
-                            spent = sum(weights.get(n, 0) for n in done)
-                            if spent > 0:
-                                rate[0] = max(0.2, min(5.0, spent / max(1.0, time.time() - t0)))
+                            done[w[1]] = time.time() - running.pop(w[1], time.time())
                         redraw()
                     continue
                 if bar:
@@ -271,6 +305,9 @@ def explain_failure(log, rc):
         for l in lines[-12:]:
             say("    " + l[:160])
     say("")
+    if os.environ.get("FURA_GUI"):
+        import json
+        print("[FURA_FAIL] " + json.dumps({"step": step or "", "text": hint or "", "log": log}), flush=True)
     say("Nothing was damaged. Once the cause is fixed, run setup again (it redoes the data step from the beginning).")
     say("The full log is in:  " + log)
     say("If you are still stuck, open an issue at %s and attach that log file (or paste its last 50 lines)." % ISSUES)

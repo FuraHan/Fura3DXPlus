@@ -1,4 +1,4 @@
-# Editions (Full, Lite, Mini, Micro) and the Setup GUI
+# Editions (Full, Lite, Mini, Micro) and the Setup app
 
 **Status:** works (`v1.4.0`).
 
@@ -104,26 +104,57 @@ Without `--mini` (or with `--lite`) the zip is made from `output/data`. On the d
 
 Code: `MainActivity.askForData` / `importData`; `build_apk.py --data-zip`.
 
-## 4. Setup GUI (`tools/setup_gui/`)
+## 4. Setup app (`tools/setup_gui/`)
 
-A desktop program of about 5.4 MB for Linux, Windows and macOS, written in Rust with `eframe` / `egui` and `rfd`. It only shows the choices: `setup.py` does all the converting and building. `./setup.sh --cli` and `setup.bat --cli` always give you the text menu instead.
+A window for Windows, Linux and macOS that converts the game's data and builds the game for the platforms you choose. It is the program in the packages of the [releases page](https://github.com/FuraHan/Fura3DXPlus/releases). It only shows the choices: `setup.py` does all the converting and building, so `./setup.sh --cli` and `setup.bat --cli` (the text menu) can do the same.
 
-- **Edition:** switch between `FULL`, `LITE`, `MINI` and `MICRO` at any time. The `Built` badges follow (`output/` or `output/lite/`).
-- **One main button:** `CONVERT DATA & BUILD` the first time, `BUILD SELECTED PLATFORMS` once `output/data/` is ready.
-- **Files:** pick them in the system's dialog, or drop a dump folder or a Switch icon picture on the window.
-- **Platform options** show only for the platforms you ticked: the Switch icon (`Default FDX` or `Custom`), and for Android `--embed` or `--no-embed` and `Vulkan` or `GLES3`.
-- **Progress and log:** it reads the `[FURA_STEP i/n] ...` lines `setup.py` prints with `FURA_GUI=1`. The log opens by itself when something fails. `Cancel`, `Copy Log` and `Open output/` are one click.
+![The page Your game, with an earlier build found](../images/setup-app-game.png)
 
-#### Building the Setup GUI
+| Page | What you do there |
+|---|---|
+| **Game** | Choose your game folder, or drop it on the window. The app says which version it is, or what is wrong with it. With both versions you get the English game with the three Gemballa cars; add either one first, or drop both together. `ADVANCED` has the choices you rarely need: skip music and movies, convert everything again |
+| **Build** | Choose the edition and switch platforms on. Each one shows whether it was built already and whether its tools are here. Only the options of what you switched on are shown (Switch icon, Android graphics, data inside the app or beside it, the cuts of Mini and Micro) |
+| **Tools** | Every tool a build needs: found, downloaded by the setup, or to be installed by you, with the command to copy |
+| **Log** | Everything the setup wrote, to copy or to open as a file |
+
+`Build` converts the data first when that is needed. The bar at the bottom shows the step and the time left. `Stop` ends everything that was started; finished work is kept. Closing the window during a build asks first.
+
+![A build at work](../images/setup-app-build.png)
+
+When it is done, it says what to do with each platform: play it here, which files go on the Switch's card, which file goes to the phone.
+
+![What to do with a finished build](../images/setup-app-done.png)
+
+If something fails, the reason is shown in words, with a button to the log.
+
+### Taking over a build you already have
+
+The data of an earlier build can be used again, so a new version does not convert the game a second time. `ALREADY CONVERTED?` on the page **Game** takes:
+
+- the folder of an earlier Fura3DXPlus or Super3DX+ (tried with Super3DX+ `v1.3.3`), or only its data folder;
+- the data zip made for Android.
+
+A build that lies beside the setup's folder is found by itself. The data is copied and the earlier build stays as it is. Its saves, mods and DLC come along where this copy has none yet. When this version makes some parts of the data differently, only those are made again, which needs your game folder. Not accepted: the smaller data of Mini and Micro, the data of the PS3 and PSP versions, and data from an unknown version of the arcade game.
+
+The same without the window:
 
 ```bash
-cargo build --release --manifest-path tools/setup_gui/Cargo.toml
-cp target/release/Fura3DXPlus-Setup output/Fura3DXPlus-Setup
+python3 setup.py --mode adopt /path/to/earlier/build
+python3 setup.py --mode both /path/to/3dxplus_dump --keep-data --platforms linux   # only the quick steps are made again
 ```
 
-`./setup.sh` (Linux, macOS) and `setup.bat` (Windows) open the GUI when they find it in `./`, `output/` or `target/release/`. With `--cli` or any `--mode` argument they stay in the terminal.
+### Building the app
 
-With `MINI` or `MICRO` selected, the platform is Android, with scenery, music, car texture, video, night city and Ghost Battle choices passed to `setup.py`. The PlayStation 3 and PSP versions use the same smaller data and build from their own repositories: [Fura3DXPlus-PS3](https://github.com/FuraHan/Fura3DXPlus-PS3), [Fura3DXPlus-PSP](https://github.com/FuraHan/Fura3DXPlus-PSP).
+```bash
+cargo build --release --locked
+cp target/release/Fura3DXPlus-Setup output/
+```
+
+`./setup.sh` and `setup.bat` open it when they find it in `./`, `output/` or `target/release/`. With `--cli` or any `--mode` argument they stay in the terminal. The app needs OpenGL 2.1 or newer; without it, it says so and names the text menu.
+
+How it talks to `setup.py`: `--mode status` prints one line of JSON (the data, the dump, the tools). With `FURA_GUI=1` a build also prints `[FURA_STEP i/n]`, `[FURA_BAR part seconds]` and `[FURA_FAIL] {...}`. The rules stay in Python (`data_work()`, `tool_status()` in `setup.py`, `tools/setup_adopt.py`); the app draws them. It has no pictures of the arcade game in it: the look of the menus is drawn by code (`theme.rs`), with the font Libre Franklin (OFL, `tools/setup_gui/fonts/`).
+
+The PlayStation 3 and PSP versions use the data of Mini and build from their own repositories: [Fura3DXPlus-PS3](https://github.com/FuraHan/Fura3DXPlus-PS3), [Fura3DXPlus-PSP](https://github.com/FuraHan/Fura3DXPlus-PSP).
 
 ## 5. Packed formats
 

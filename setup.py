@@ -16,12 +16,16 @@ Direct CLI usage:
     python3 setup.py --mode both [ARCADE_DUMP] --platforms linux,switch,android [--gemballa JP_DUMP|none]
     python3 setup.py --mode build --edition mini|micro --platforms android
     python3 setup.py --mode tools [--platforms windows,switch,android] [-y]
+    python3 setup.py --mode adopt FOLDER_OR_ZIP     (an earlier build's converted data, so that nothing is converted twice)
+    python3 setup.py --mode data --keep-data        (update such data without converting all of it again)
+    python3 setup.py --mode status [ARCADE_DUMP]    (what is here and what is missing, as JSON: for the Setup app)
 """
 import argparse
 import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -35,8 +39,9 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import build as B  # noqa: E402
-from setupkit import ask, yes, step, run_logged, explain_failure, find_game, game_from, browse_folder  # noqa: E402
+from setupkit import ask, yes, step, run_logged, explain_failure, find_game, game_from, browse_folder, identify, find_other, DATA_WEIGHTS  # noqa: E402
 import gemballa  # noqa: E402
+import setup_adopt  # noqa: E402
 
 BUILD_PY_SUBCMDS = {
     "wizard", "update", "pi", "android", "switch", "switch-setup",
@@ -67,6 +72,7 @@ def available_platforms():
 
 
 def data_status():
+    setup_adopt.recover(DATA_DIR)
     menu_bin = os.path.join(DATA_DIR, "menu.bin")
     phys_img = os.path.join(DATA_DIR, "phys.img")
     info = B.read_info(DATA_DIR) or {}
@@ -80,21 +86,27 @@ def gui_step(cur, total, msg):
         print("[FURA_STEP %d/%d] %s" % (cur, total, msg), flush=True)
 
 
-def platform_status(lite=False):
+def built_files(edition="full"):
+    """{platform: the program each platform's build of this edition makes}; more than one name for Android (with and without the data inside)"""
+    lite = edition in ("lite", "micro")
     base = os.path.join(OUTPUT_DIR, "lite") if lite else OUTPUT_DIR
-    bin_base = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
-    android_dir = os.path.join(base, "android")
-    checks = {
-        "linux": os.path.isfile(os.path.join(base, "linux", bin_base)),
-        "windows": os.path.isfile(os.path.join(base, "windows", bin_base + ".exe")),
-        "macos": os.path.isfile(os.path.join(base, "macos", bin_base + ".app", "Contents", "MacOS", bin_base)),
-        "switch": os.path.isfile(os.path.join(base, "switch", bin_base, bin_base + ".nro")),
-        "android": (
-            os.path.isfile(os.path.join(android_dir, bin_base + ".apk"))
-            or os.path.isfile(os.path.join(android_dir, bin_base + "-noembed.apk"))
-        ),
-    }
-    return checks
+    if edition in ("mini", "micro"):
+        apk = "Fura3DXPlus-" + edition.capitalize()
+        files = {}
+    else:
+        apk = nm = "Fura3DXPlusLite" if lite else "Fura3DXPlus"
+        files = {
+            "linux": [os.path.join(base, "linux", nm)],
+            "windows": [os.path.join(base, "windows", nm + ".exe")],
+            "macos": [os.path.join(base, "macos", nm + ".app", "Contents", "MacOS", nm)],
+            "switch": [os.path.join(base, "switch", nm, nm + ".nro")],
+        }
+    files["android"] = [os.path.join(base, "android", apk + abi + end) for abi in ("", "-armv7") for end in (".apk", "-noembed.apk")]
+    return files
+
+
+def platform_status(lite=False):
+    return {p: any(os.path.isfile(f) for f in files) for p, files in built_files("lite" if lite else "full").items()}
 
 
 def _confirm(question, default=True, auto_yes=False):
@@ -117,6 +129,11 @@ def _existing_venv_python():
     return None
 
 
+def demangler():
+    """whether tools/sysdeps.py demangle_many() can work here"""
+    return bool(B.which("c++filt", "llvm-cxxfilt", "g++", "clang++", "x86_64-w64-mingw32-g++") or B.find_zig())
+
+
 def ensure_data_tools(auto_yes=False, need_ffmpeg=True):
     """Ensure Python venv modules + ffmpeg are ready for data conversion."""
     # If system Python is missing converter packages but .super3dx/venv already exists,
@@ -126,6 +143,11 @@ def ensure_data_tools(auto_yes=False, need_ffmpeg=True):
         if vpy:
             sys.exit(subprocess.run([vpy] + sys.argv).returncode)
     B.ensure_modules()
+    if not demangler():  # (a fresh Windows has none)
+        say("\nThe tool that reads the names in the game's program was not found. The portable Zig compiler has one.")
+        if not _confirm("Download Zig into .super3dx/? (~80 MB)", True, auto_yes):
+            return False
+        B.setup_zig()
     if not need_ffmpeg:
         return True
     ff = B.find_ffmpeg()
@@ -150,89 +172,73 @@ def ensure_data_tools(auto_yes=False, need_ffmpeg=True):
     return True
 
 
+def _sdl2_dev():
+    pkg = B.which("pkg-config")
+    return bool(B.which("sdl2-config")) or bool(pkg and subprocess.run([pkg, "--exists", "sdl2"]).returncode == 0)
+
+
+def tool_status(target):
+    """what building for `target` needs ("data": what converting the game needs): a list of {name, state, note, cmd, get}. state: "found", "fetch" (get()
+    downloads it into this folder) or "missing" (the player installs it: note says how, cmd is a command to paste)"""
+    hp = host_platform()
+    rows = []
+
+    def row(name, found, note="", cmd="", get=None, size=""):
+        rows.append({"name": name, "state": "found" if found else "fetch" if get else "missing", "cmd": "" if found or get else cmd,
+                     "note": "" if found else ("The setup downloads it (%s)." % size if get else note), "get": get})
+
+    def script(*args):
+        return lambda: B.run([sys.executable] + list(args), cwd=ROOT)
+
+    if target == "data":
+        import importlib.util
+        row("Python packages", all(importlib.util.find_spec(m) for m in B.REQ_MODULES), get=B.ensure_modules, size="about 60 MB")
+        row("Name reader (Zig)", demangler(), get=B.setup_zig, size="about 80 MB")
+        row("ffmpeg", B.find_ffmpeg(), "It converts the sound and the movies.", {"macos": "brew install ffmpeg"}.get(hp, "sudo apt install ffmpeg"),
+            B.setup_ffmpeg if hp == "windows" else None, "about 200 MB")
+    elif target == "windows":
+        row("C compiler (Zig)", B.find_zig() or B.which("x86_64-w64-mingw32-gcc-posix", "x86_64-w64-mingw32-gcc"), get=B.setup_zig, size="about 80 MB")
+        row("SDL2 and ANGLE", B.sdl2_mingw(), get=B.setup_sdl2, size="about 20 MB")
+    elif target in ("linux", "macos") and hp != target:
+        row("A Mac" if target == "macos" else "A Linux computer", False, "This program can only be built on one.")
+    elif target == "linux":
+        both = "sudo pacman -S base-devel sdl2 mesa" if B.which("pacman") else "sudo dnf install gcc SDL2-devel mesa-libEGL-devel mesa-libGLES-devel" if B.which("dnf") \
+            else "sudo apt install build-essential libsdl2-dev libegl1-mesa-dev libgles2-mesa-dev"
+        row("C compiler", B.which("gcc", "clang", "cc"), "Install it with your package manager.", both)
+        row("SDL2 (development files)", _sdl2_dev(), "Install it with your package manager.", both)
+    elif target == "macos":
+        row("Xcode command line tools", B.which("clang", "cc"), "Install them from the Terminal.", "xcode-select --install")
+        row("SDL2", _sdl2_dev(), "Install it with Homebrew.", "brew install sdl2")
+    elif target == "switch":
+        local_dkp = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
+        have = bool(os.environ.get("DEVKITPRO")) or os.path.isdir(os.path.join(local_dkp, "libnx")) or (hp == "windows" and bool(B.msys2_bash()))
+        fetch = script(os.path.join(ROOT, "platform", "switch", "build_switch.py"), "setup-dkp") if hp == "linux" and platform.machine() in ("x86_64", "AMD64") else None
+        if hp == "windows":
+            row("devkitPro", have, "Install devkitPro (github.com/devkitPro/installer/releases) with \"Nintendo Switch Development\", then run this in its MSYS2 window.",
+                "dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib switch-curl")
+        else:
+            row("devkitPro", have, "Install devkitPro (devkitpro.org), then these packages.",
+                "sudo dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib switch-curl", fetch, "about 500 MB unpacked")
+    elif target == "android":
+        row("Android SDK", B.find_android_sdk(), "Install Android Studio (developer.android.com/studio); in its SDK Manager add Build-Tools 35 or newer and the NDK.")
+        row("Java (JDK 17 or newer)", B.find_jdk(), "Install a JDK, or set JAVA_HOME to the one in Android Studio (its folder `jbr`).",
+            {"windows": "winget install Microsoft.OpenJDK.17", "macos": "brew install openjdk@17"}.get(hp, "sudo pacman -S jdk17-openjdk" if B.which("pacman") else "sudo apt install openjdk-17-jdk"))
+    return rows
+
+
 def ensure_platform_tools(targets, auto_yes=False):
     """Ensure compilers, SDL2, and Switch devkitPro are installed for all requested target platforms."""
-    hp = host_platform()
     ok = True
     for t in targets:
-        if t == "windows":
-            if not (B.find_zig() or B.which("x86_64-w64-mingw32-gcc-posix", "x86_64-w64-mingw32-gcc")):
-                if _confirm("Download portable Zig compiler for Windows target?", True, auto_yes):
-                    B.setup_zig()
-                else:
-                    ok = False
+        for r in tool_status(t):
+            if r["state"] == "found":
+                say("[%s] %s: found" % (t, r["name"]))
+            elif r["get"] and _confirm("[%s] %s is missing. %s Go on?" % (t, r["name"], r["note"]), True, auto_yes):
+                r["get"]()
             else:
-                say("[windows] C compiler: found")
-            if not B.sdl2_mingw():
-                if _confirm("Download SDL2 + ANGLE libraries for Windows target?", True, auto_yes):
-                    B.setup_sdl2()
-                else:
-                    ok = False
-            else:
-                say("[windows] SDL2 + ANGLE: found")
-        elif t == "linux":
-            if hp != "linux":
-                say("[linux] Native Linux builds require a Linux host.")
-                ok = False
-                continue
-            missing = []
-            if not B.which("gcc", "clang", "cc"):
-                missing.append("gcc/clang")
-            has_sdl = bool(B.which("sdl2-config")) or (
-                bool(B.which("pkg-config")) and subprocess.run([B.which("pkg-config"), "--exists", "sdl2"]).returncode == 0
-            )
-            if not has_sdl:
-                missing.append("SDL2 dev files")
-            if missing:
-                say("[linux] Missing: %s" % ", ".join(missing))
-                say("  Ubuntu/Debian: sudo apt install build-essential libsdl2-dev libegl1-mesa-dev libgles2-mesa-dev")
-                say("  Arch/CachyOS : sudo pacman -S base-devel sdl2 mesa")
-                ok = False
-            else:
-                say("[linux] C compiler + SDL2: found")
-        elif t == "macos":
-            if hp != "macos":
-                say("[macos] macOS builds require a Mac.")
-                ok = False
-                continue
-            missing = []
-            if not B.which("clang", "cc"):
-                missing.append("Xcode command line tools (xcode-select --install)")
-            if not (B.which("sdl2-config") or (B.which("pkg-config") and subprocess.run([B.which("pkg-config"), "--exists", "sdl2"]).returncode == 0)):
-                missing.append("SDL2 (brew install sdl2)")
-            if missing:
-                say("[macos] Missing: %s" % ", ".join(missing))
-                ok = False
-            else:
-                say("[macos] Clang + SDL2: found")
-        elif t == "switch":
-            local_dkp = os.path.join(ROOT, "platform", "switch", ".devkitpro", "opt", "devkitpro")
-            has_dkp = bool(os.environ.get("DEVKITPRO")) or os.path.isdir(os.path.join(local_dkp, "libnx")) or (os.name == "nt" and B.msys2_bash())
-            if has_dkp:
-                say("[switch] devkitPro / libnx: found")
-            elif hp == "linux" and platform.machine() in ("x86_64", "AMD64"):
-                if _confirm("Download portable devkitPro + libnx + switch-sdl2 + switch-mesa into platform/switch/.devkitpro/?", True, auto_yes):
-                    B.run([sys.executable, os.path.join(ROOT, "platform", "switch", "build_switch.py"), "setup-dkp"], cwd=ROOT)
-                else:
-                    ok = False
-            elif os.name == "nt":
-                say("[switch] devkitPro MSYS2 was not found at C:\\devkitPro.")
-                say("  Install devkitPro Updater (https://github.com/devkitPro/installer/releases), select 'Nintendo Switch Development',")
-                say("  then in devkitPro MSYS2 run: dkp-pacman -S switch-dev switch-sdl2 switch-mesa switch-zlib switch-curl")
-                ok = False
-            else:
-                say("[switch] Set DEVKITPRO and install switch-dev, switch-sdl2, switch-mesa, switch-zlib, switch-curl (see docs/SWITCH.md).")
-                ok = False
-        elif t == "android":
-            sdk = B.find_android_sdk()
-            jdk = B.find_jdk()
-            if sdk and jdk:
-                say("[android] SDK (%s) + JDK (%s): found" % (sdk, jdk))
-            else:
-                if not sdk:
-                    say("[android] Missing Android SDK (build-tools 35+, platform, NDK) — set ANDROID_HOME or install to ~/Android/Sdk.")
-                if not jdk:
-                    say("[android] Missing JDK (javac + keytool) — set JAVA_HOME or install OpenJDK 17+.")
+                say("[%s] %s: MISSING. %s" % (t, r["name"], r["note"]))
+                if r["cmd"]:
+                    say("    " + r["cmd"])
                 ok = False
     return ok
 
@@ -258,7 +264,23 @@ def prompt_arcade_dump(given_folder=None, auto_yes=False):
     return game
 
 
-def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False, auto_yes=False):
+def data_work(ready, info, md5, jp, full=False, keep=False):
+    """what the data step has to do for this copy of the game: (kind, quick steps). kind: "full" (convert everything), "old" (the same, unless `keep`: the
+    data is good but was made by other tools), "quick" (only these steps) or "none" (only the sources, which are made anew every time)"""
+    if full or not ready or not info or info.get("main_md5") != md5:
+        return "full", None
+    redo = B.steps_to_redo(info)
+    if redo is None and not keep:
+        return "old", None
+    if redo is None:  # (what its own list says is out of date; without a list only Fura3DXPlus' own pictures, which other data never has)
+        had = info.get("steps")
+        redo = [s for s in B.STEP_ONLY if had.get(s) != B.step_hash(s)] if isinstance(had, dict) else ["extras"]
+    if bool(jp) != isinstance(info.get("gemballa"), dict):
+        redo = [s for s in B.STEP_ONLY if s in redo or s in B.GEM_STEPS]
+    return ("quick" if redo else "none"), redo
+
+
+def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False, auto_yes=False, keep=False):
     """Convert or incrementally update the single shared output/data/ folder + generated C sources."""
     say("\n--- Step: Game Data & Generated Sources (output/data/) ---")
     if not ensure_data_tools(auto_yes=auto_yes, need_ffmpeg=not no_media):
@@ -284,10 +306,8 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
     else:
         os.environ.pop("SUPER3DX_GEMBALLA", None)
 
-    redo = B.steps_to_redo(info) if (ready and not full and info and info.get("main_md5") == md5) else None
-    gem_change = redo is not None and bool(jp) != bool(B.gemballa_of(info))
-    if gem_change:
-        redo = [s for s in B.STEP_ONLY if s in redo or s in B.GEM_STEPS]
+    kind, redo = data_work(ready, info, md5, jp, full, keep)
+    kept = keep and redo is not None and B.steps_to_redo(info) is None
 
     t0 = time.time()
     os.makedirs(DATA_DIR, exist_ok=True)
@@ -302,18 +322,20 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
             say("Incremental data update — redoing quick steps: %s" % ", ".join(redo))
         # Always run gensrc (--phys) so src/*db.h, src/phys/phys_rc.c and output/data/phys.img stay synchronized
         cmd_gen = [sys.executable, os.path.join(ROOT, "tools", "pipeline.py"), "gen", game, "--phys"]
-        rc = run_logged(cmd_gen, log)
+        todo = [s for s in redo if s not in B.GEN_STEPS and not (no_media and s == "sound")]
+        parts = ["gen"] + todo
+        cost = [DATA_WEIGHTS.get(p, 40) for p in parts]  # (40 s: a map's step, the longest of the steps without a time of their own)
+        spans = {p: (sum(cost[:i]) / sum(cost), sum(cost[:i + 1]) / sum(cost)) for i, p in enumerate(parts)}
+        rc = run_logged(cmd_gen, log, {"gen": cost[0]}, "reading the game's program", spans["gen"])
         if rc:
             explain_failure(log, rc)
             return rc
         for s in redo:
-            if s not in B.GEN_STEPS:
-                if no_media and s == "sound":
-                    continue
+            if s in todo:
                 cmd_conv = [sys.executable, os.path.join(ROOT, "tools", "pipeline.py"), "convert", game, "--only", s]
                 if no_media:
                     cmd_conv.append("--no-media")
-                rc = run_logged(cmd_conv, log)
+                rc = run_logged(cmd_conv, log, {s: DATA_WEIGHTS.get(s, 40)}, "updating: " + s, spans[s])
                 if rc:
                     explain_failure(log, rc)
                     return rc
@@ -324,24 +346,35 @@ def run_data_pipeline(arcade_arg=None, gem_arg=None, full=False, no_media=False,
         cmd = [sys.executable, os.path.join(ROOT, "build.py"), "data", game]
         if no_media:
             cmd.append("--no-media")
-        rc = run_logged(cmd, log)
+        rc = run_logged(cmd, log, {k: v for k, v in DATA_WEIGHTS.items() if k != "compile"}, "converting the game")
         if rc:
             explain_failure(log, rc)
             return rc
 
     B.write_info(DATA_DIR, md5, region, game)
+    if kept:  # (still made by other tools: the next data step must know that, and which steps are new)
+        new = B.read_info(DATA_DIR)
+        new.update(tools=info.get("tools"), core=info.get("core"), built=info.get("built"), kept=True,
+                   steps=dict(info.get("steps") or {}, **{s: new["steps"][s] for s in redo}))
+        with open(os.path.join(DATA_DIR, "build-info.json"), "w", encoding="utf-8") as f:
+            json.dump(new, f, indent=1)
     say("\nData ready in %s (%.1f min)." % (DATA_DIR, (time.time() - t0) / 60.0))
     return 0
 
 
-def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None, embed=True, novk=False, lite=False, abi="arm64", mini_args=None):
-    """Compile and stage each selected platform into output/[lite/]<platform>/ without duplicating output/data/."""
+def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=None, embed=True, novk=False, lite=False, abi="arm64", mini_args=None, before=0):
+    """Compile and stage each selected platform into output/[lite/]<platform>/ without duplicating output/data/.
+    before: the steps already done in this run (for the Setup app's count)."""
     if not jobs:
         jobs = os.cpu_count() or 2
     missing_gen = [f for f in B.GENERATED if not os.path.isfile(os.path.join(ROOT, f))]
     if missing_gen:
         say("\n[ERROR] Missing generated C sources (%s)." % ", ".join(missing_gen))
         say("Run Data conversion first (Mode 1 or Mode 3) so generated headers & phys_rc.c exist.")
+        return 1
+    if (B.read_info(DATA_DIR) or {}).get("adopted"):  # (its physics and pictures may not fit the sources that are here)
+        say("\n[ERROR] The data came from an earlier build and has not been matched to this version yet.")
+        say("Run the data step once with your copy of the game:  python3 setup.py --mode both --keep-data FOLDER --platforms ...")
         return 1
 
     mini = mini_args is not None  # Mini / Micro: mini_args are tools/mini.py's options
@@ -352,8 +385,8 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
         say("\n[ERROR] %s is not built for %s here (it is for: %s)." % (ed, ", ".join(wrong), ", ".join(allowed)))
         return 1
     say("\n--- Step: Build Platform Outputs [%s] (%s) ---" % (ed, ", ".join(targets)))
-    total_steps = len(targets) + 1
-    gui_step(1, total_steps, "Checking tools for %s..." % ", ".join(targets))
+    total_steps = before + len(targets) + 1
+    gui_step(before + 1, total_steps, "Checking tools for %s..." % ", ".join(targets))
     if not ensure_platform_tools(targets, auto_yes=auto_yes):
         return 1
 
@@ -364,7 +397,7 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
             return rc
 
     for idx, t in enumerate(targets, 1):
-        gui_step(idx + 1, total_steps, "Building %s (%s)..." % (t, ed))
+        gui_step(before + idx + 1, total_steps, "Building %s (%s)..." % (t, ed))
         say("\n>>> Building target: %s (%s)" % (t, ed))
         t0 = time.time()
         if t == "switch":
@@ -393,6 +426,84 @@ def run_platform_builds(targets, opt="-O2", jobs=None, auto_yes=False, icon_arg=
             say("  %-11s : %s" % (t, os.path.join(base_out, t)))
     say("============================================================")
     return 0
+
+
+def earlier_builds():
+    """folders beside this one that hold a finished build of the game: its version before this one, say"""
+    up = os.path.dirname(ROOT)
+    try:
+        near = sorted((e.path for e in os.scandir(up) if e.is_dir() and e.name.lower().startswith(("fura3dxplus", "super3dxplus"))), reverse=True)
+    except OSError:
+        near = []
+    return [d for d in near if os.path.realpath(d) != os.path.realpath(ROOT) and setup_adopt.data_in(d)]
+
+
+def look_at(path):
+    """a chosen game folder for the Setup app: {path, version, problem} and the md5 of its main"""
+    d, md5 = {"path": path, "version": "", "problem": ""}, None
+    if path:
+        game = find_game(path)
+        if game:
+            d["path"] = game
+            md5, d["version"], _, problem = identify(game)
+            d["problem"] = "This copy will not work: " + problem if problem else ""
+            d["version"] = d["version"] or "Custom"
+        elif os.path.isfile(path):
+            d["problem"] = "This is a file. Unpack it first, then choose the folder with `main` and `data` in it."
+        elif os.path.isdir(path):
+            d["problem"] = "No file `main` and folder `data` in here. Choose the folder that holds both."
+        else:
+            d["problem"] = "This folder is not there any more."
+    return d, md5
+
+
+def two_dumps(first, second):
+    """the two folders chosen in the Setup app, in either order -> (the game, its md5, the Japan copy for its Gemballa cars). With the Japan version alone
+    the second one is where an Export version is still asked for (build.choose_game asks the same in the terminal)"""
+    d, md5 = look_at(first or second)
+    second = second if first else ""
+    j = {"path": second, "problem": ""}
+    if second and d["version"] == "Japan" and not d["problem"]:
+        e, e_md5 = look_at(second)
+        if os.path.realpath(e["path"]) == os.path.realpath(d["path"]):
+            j["path"] = ""
+        elif e["version"] == "Export" and not e["problem"]:
+            d, md5, j["path"] = e, e_md5, d["path"]
+        else:
+            j["problem"] = e["problem"] or ("This is the Japan version too. Choose the Export version here." if e["version"] == "Japan" else
+                                            "This is not the Export version this project knows.")
+    if j["path"] and d["version"] != "Japan":
+        why = gemballa.problem(j["path"])
+        j["problem"] = why[0].upper() + why[1:] + "." if why else ""
+    return d, md5, j
+
+
+def status(dump=None, japan=None, earlier=None):
+    """everything the Setup app shows, as one JSON line. The folders given count, else the ones the last build here was made from ("none": no Japan copy)"""
+    ready, info = data_status()
+    out = {"host": host_platform(), "platforms": available_platforms(), "root": ROOT}
+
+    d, md5, j = two_dumps(dump or next(iter(B.last_game()), "") or info.get("game_dir") or "", "" if japan == "none" else japan or B.gemballa_of(info) or "")
+    out["dump"], out["japan"] = d, j
+    other = {"Export": "Japan", "Japan": "Export"}.get(d["version"]) if md5 and not d["problem"] and not j["path"] else None
+    out["other"] = {"version": other or "", "path": (other and find_other(d["path"], other)) or ""}
+
+    kind, kind_kept = (data_work(ready, info, md5 or info.get("main_md5"), "" if d["version"] == "Japan" else j["path"], keep=k)[0] for k in (False, True))
+    out["data"] = {"ready": ready, "region": info.get("region") or "", "gemballa": isinstance(info.get("gemballa"), dict), "built": info.get("built") or "",
+                   "adopted": bool(info.get("adopted")), "work": kind, "work_kept": kind_kept, "kept": bool(info.get("kept")),
+                   "sources": all(os.path.isfile(os.path.join(ROOT, f)) for f in B.GENERATED) and not info.get("adopted")}
+    near = [] if ready or earlier else earlier_builds()[:1]
+    out["earlier"] = {"path": earlier or (near[0] if near else ""), "problem": "", "found": bool(near)}
+    if out["earlier"]["path"]:
+        try:
+            out["earlier"].update(setup_adopt.Source(out["earlier"]["path"]).about(OUTPUT_DIR))
+        except (setup_adopt.Refused, OSError) as e:
+            out["earlier"]["problem"] = str(e)
+    out["builds"] = {ed: {p: time.strftime("%Y-%m-%d %H:%M", time.localtime(max(os.path.getmtime(f) for f in fs if os.path.isfile(f))))
+                          for p, fs in built_files(ed).items() if any(os.path.isfile(f) for f in fs)} for ed in ("full", "lite", "mini", "micro")}
+    out["tools"] = {t: [{k: v for k, v in r.items() if k != "get"} for r in tool_status(t)] for t in ["data"] + available_platforms()}
+    # (written for a terminal: no `marks` and no lines broken by hand in the app)
+    print(re.sub(r"(?:\\n)? +", " ", json.dumps(out)).replace("`", ""), flush=True)
 
 
 def prompt_platforms(purpose="build"):
@@ -466,7 +577,7 @@ def interactive_main(args):
     if choice == "q":
         return 0
     if choice == "1":
-        return run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
+        return run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes, args.keep_data)
     if choice == "2":
         if not ready:
             say("\n[NOTE] output/data/ is not present yet. You can still compile binaries if generated C headers exist.")
@@ -490,7 +601,7 @@ def interactive_main(args):
             ans_ic = ask("> ").strip()
             if ans_ic:
                 icon = ans_ic
-        rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
+        rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes, args.keep_data)
         if rc != 0:
             return rc
         return run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk, abi=args.abi)
@@ -557,8 +668,8 @@ def main():
         sys.exit(subprocess.call([sys.executable, os.path.join(ROOT, "build.py")] + sys.argv[1:]))
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("arcade", nargs="?", help="Optional path to WMMT 3DX+ arcade dump folder (with main and data/)")
-    ap.add_argument("--mode", choices=["data", "build", "both", "tools"], help="Non-interactive action mode")
+    ap.add_argument("arcade", nargs="?", help="Optional path to WMMT 3DX+ arcade dump folder (with main and data/); with --mode adopt the earlier build")
+    ap.add_argument("--mode", choices=["data", "build", "both", "tools", "adopt", "status"], help="Non-interactive action mode")
     ap.add_argument("--edition", choices=["full", "lite", "mini", "micro"], default="full", help="Edition to build: full (all features), lite (100%% vanilla Super3DX+ + platform/net fixes), mini / micro (Android: full / lite with smaller data)")
     ap.add_argument("--scenery", choices=["none", "half", "full"], default="none", help="Mini / Micro: city scenery, none = no buildings (tools/mini.py)")
     ap.add_argument("--cars", choices=["half", "full"], default="half", help="Mini / Micro: car and wheel textures")
@@ -575,6 +686,8 @@ def main():
     ap.add_argument("--abi", choices=["arm64", "armv7", "all"], default="arm64", help="Android: arm64 (default), armv7 (32-bit phones / Android TV boxes, separate -armv7 APK) or all")
     ap.add_argument("--gemballa", metavar="JAPAN_DUMP", help="Path to Japan dump for Gemballa cars, or 'none'")
     ap.add_argument("--full", action="store_true", help="Force full data reconversion")
+    ap.add_argument("--keep-data", action="store_true", help="Data made by another version (an earlier build's): update only what is quick, do not convert everything again")
+    ap.add_argument("--earlier", metavar="FOLDER_OR_ZIP", help="With --mode status: an earlier build to look at")
     ap.add_argument("--no-media", action="store_true", help="Skip audio/movie conversion during data build")
     ap.add_argument("-O", dest="opt", default="-O2", help="Compiler optimization flag (default: -O2)")
     ap.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 2, help="Parallel compile jobs")
@@ -596,6 +709,22 @@ def main():
                 B.install_switch_icon(args.icon)
                 sys.exit(0)
             sys.exit(interactive_main(args))
+        if args.mode == "status":
+            sys.exit(status(args.arcade, args.gemballa, args.earlier))
+        if args.mode == "adopt":
+            if not args.arcade:
+                sys.exit("--mode adopt needs the folder or the data zip of an earlier build")
+            gui_step(1, 1, "Copying the earlier build's data...")
+            try:
+                got = setup_adopt.adopt(args.arcade, DATA_DIR)
+            except (setup_adopt.Refused, OSError) as e:
+                if os.environ.get("FURA_GUI"):
+                    print("[FURA_FAIL] " + json.dumps({"step": "", "text": str(e), "log": ""}), flush=True)
+                sys.exit("\nNothing was changed. " + str(e))
+            if got["comes"]:
+                say("Its %s came along too." % " and ".join(got["comes"]))
+            say("One step is left: the data step with your copy of the game (--mode both --keep-data). It takes a minute, not a whole conversion.")
+            sys.exit(0)
         if args.mode == "tools":
             plats = parse_platforms_arg(args.platforms, avail)
             gui_step(1, 3, "Checking Python & media tools...")
@@ -607,7 +736,7 @@ def main():
             sys.exit(0 if ok else 1)
         if args.mode == "data":
             gui_step(1, 2, "Converting shared game data (output/data/)...")
-            rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
+            rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes, args.keep_data)
             if rc == 0:
                 gui_step(2, 2, "Game data ready!")
             sys.exit(rc)
@@ -617,10 +746,10 @@ def main():
         if args.mode == "both":
             plats = parse_platforms_arg(args.platforms, avail)
             gui_step(1, len(plats) + 2, "Converting shared game data (output/data/)...")
-            rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes)
+            rc = run_data_pipeline(args.arcade, args.gemballa, args.full, args.no_media, args.auto_yes, args.keep_data)
             if rc != 0:
                 sys.exit(rc)
-            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite, abi=args.abi, mini_args=mini_args))
+            sys.exit(run_platform_builds(plats, args.opt, args.jobs, args.auto_yes, icon_arg=args.icon, embed=not args.no_embed, novk=args.novk, lite=is_lite, abi=args.abi, mini_args=mini_args, before=1))
     except KeyboardInterrupt:
         sys.exit("\nStopped. Nothing is broken: run setup again whenever you like.")
 

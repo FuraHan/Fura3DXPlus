@@ -374,11 +374,12 @@ def compile_native(clang, termux, work, gfx, gfx_libs, env, lite=False, abi="arm
     say("compiling the game%s: %d of %d files..." % (" (lite)" if lite else "", len(todo), len(srcs)))
     if todo:
         from concurrent.futures import ThreadPoolExecutor
+        from setupkit import counting
         def cc(job):
             s, o = job
             return s, subprocess.run([str(c) for c in cflags + ["-MMD", "-MF", o[:-2] + ".d", "-c", s, "-o", o]], cwd=ROOT, env=env)
         with ThreadPoolExecutor(max_workers=jobs or os.cpu_count() or 2) as ex:
-            bad = [s for s, r in ex.map(cc, todo) if r.returncode]
+            bad = [s for s, r in ex.map(counting(cc, len(todo)), todo) if r.returncode]
         if bad:
             raise SystemExit("compiling failed: %s\n  Its own message is just above." % ", ".join(bad))
         open(key_file, "w", encoding="utf-8").write(key)

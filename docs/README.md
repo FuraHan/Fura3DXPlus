@@ -6,7 +6,7 @@ How each Fura3DXPlus feature works, written so that other Super3DX+ forks can po
 
 | Guide | Covers |
 |---|---|
-| [`EDITIONS.md`](features/EDITIONS.md) | Full, Lite, Mini and Micro, the small APK with a data zip, and the Setup GUI (`tools/setup_gui/`) |
+| [`EDITIONS.md`](features/EDITIONS.md) | Full, Lite, Mini and Micro, the small APK with a data zip, and the Setup app (`tools/setup_gui/`) |
 | [`LOCAL_MULTIPLAYER.md`](features/LOCAL_MULTIPLAYER.md) | Split-screen for 2 to 4 players: sound and HUD for each player, controller pairing on Switch, frame pacing on handhelds |
 | [`AI_NPC.md`](features/AI_NPC.md) | CPU drivers (`ai.c`): path search, steering, attack and defence, levels and styles measured against the 3DX+ ghosts, power for each course, NPC Versus |
 | [`CROSSPLATFORM_NET.md`](features/CROSSPLATFORM_NET.md) | LAN and online versus between Switch, PC and Android: Switch sockets (`bsd:u`, `nifm`), hosting over ZeroTier (`zerotier-nx`, `ztnx:ctl`), UPnP and broadcast fixes, clock sync with `vs_server.py` |
