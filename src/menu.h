@@ -262,7 +262,7 @@ typedef struct {
   int all_parts;
   float rot, rot_speed;  /* the car carousel: angle (radians) and direction of its turn */
   float spin;      /* the body colour turntable's heading, degrees */
-  int bgm;         /* the BGM select's line: 0 RANDOM, 1..20 the songs, 21 NO BGM */
+  int bgm;         /* the BGM select's last choice: 0 RANDOM, 1.. the songs, -1 NO BGM */
   int song;        /* the race's song (1..20), or -1 for none, once a race is ready */
   int music;       /* the menus play the entry music (0) until the mode select, then the select music (1) */
   int zone;        /* the time zone select's card, the race's map: 0 morning, 1 night */

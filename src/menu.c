@@ -1580,6 +1580,8 @@ static int ex_at(int old_base) {
 #define TEN_BGM_LINES 7
 static int ten_pick(const menu_state *m) { return m->game == MENU_GAME_TEN && m->ten_level >= 0 && m->ten_level < 10 && m->vs.state == MENU_VS_OFF; }
 static int bgm_lines(const menu_state *m) { return ten_pick(m) ? TEN_BGM_LINES : bgm_pack(m) ? bgm_pack(m)->n + 2 : BGM_SETS[bgm_set(m)].lines; }
+/* the line the list opens on: the last one chosen. The lists differ in length, so NO BGM (each one's last line) is kept as -1 */
+static int bgm_last(const menu_state *m) { const int none = bgm_lines(m) - 1; return m->bgm < 0 ? none : m->bgm < none ? m->bgm : 0; }
 /* the name and the logo (-1: none) of line `line` of the 10 out run's list */
 static void ten_bgm_art(int line, int *name, int *logo) {
   *name = line == 0 ? anm_sprite(BGM_TEXT) : line == TEN_BGM_LINES - 1 ? anm_sprite(BGM_TEXT + BGM_LINES - 1) : anm_sprite(EX_TENBGM + line - 1);
@@ -1764,7 +1766,7 @@ static int on_card(const menu_state *m, int sprite) {
 /* the card chosen: the BGM line's song with it */
 static void day_decide(menu_state *m) {
   snd_menu(SND_SELECT);
-  m->bgm = m->sel;
+  m->bgm = m->sel == bgm_lines(m) - 1 ? -1 : m->sel;
   if (ten_pick(m)) { /* the 10 out run's: one of its five loops' sets (RANDOM draws one), or none */
     m->ten_set = m->sel == 0 ? rand() % 5 : m->sel == TEN_BGM_LINES - 1 ? 5 : m->sel - 1;
     m->song = -1;
@@ -1891,7 +1893,7 @@ void menu_vs_day_open(menu_state *m) {
   m->vs.day_timer = DAY_TIME;
   m->vs.day_voted = m->vs.day_t = 0;
   m->vs.day_final = -1;
-  m->sel = (m->bgm >= 0 && m->bgm < bgm_lines(m)) ? m->bgm : 0; /* remember last BGM choice unless removed */
+  m->sel = bgm_last(m);
   m->slide = m->card_t = 0;
   if (m->zone >= m->zones) m->zone = 0;
 }
@@ -15280,7 +15282,7 @@ void menu_vs_song(menu_state *m, int pick) {
   if (set > 2) set = 0;
   m->vs.song_set = set + 1;
   m->song = song > 0 && song < BGM_SETS[set].lines - 1 ? song : -1;
-  m->bgm = m->song > 0 ? m->song : bgm_lines(m) - 1;
+  m->bgm = m->song > 0 ? m->song : -1;
 }
 
 /* this machine's song choice as the profile sends it: its sound source (the car's OST) and the line + 2 (1: no music) */
@@ -17368,7 +17370,7 @@ static void step(menu_state *m) {
     if (from == MENU_ST_RIVAL) st_rival_enter(m);
     else if (from == MENU_TEN_LEVEL) ten_level_enter(m);
     else if (from == MENU_VS_SEL) go(m, MENU_VS_SEL), m->sel = vs_disc(m);
-    else go(m, MENU_BGM), m->sel = m->bgm, m->slide = m->card_t = 0, m->bars = 1;
+    else go(m, MENU_BGM), m->sel = bgm_last(m), m->slide = m->card_t = 0, m->bars = 1;
     return;
   }
   if (back && m->screen == MENU_GAME && m->from < 0 && !m->slide) {
@@ -17867,7 +17869,7 @@ int menu_update(menu_state *m, float dt) {
       } else if (m->screen == MENU_COURSE) {
         m->course = m->sel;
         go(m, MENU_BGM);
-        m->sel = (m->bgm >= 0 && m->bgm < bgm_lines(m)) ? m->bgm : 0; /* remember last BGM choice unless removed */
+        m->sel = bgm_last(m);
         m->slide = m->card_t = 0;
         m->bars = 1;
       } else if (m->screen == MENU_TEN_COURSE) {

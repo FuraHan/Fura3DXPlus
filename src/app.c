@@ -2060,7 +2060,7 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " defaultcam %d", &dc) == 1 && dc >= 0 && dc < CAM_CYCLE_COUNT) G.menu.default_cam = dc;
   if (n >= 3 && fscanf(f, " chasefeel %d", &cf) == 1 && cf >= 0 && cf < 3) G.menu.chase_feel = cf;
   if (n >= 3 && fscanf(f, " chasedist %d", &cd) == 1 && cd >= 0 && cd < 4) G.menu.chase_dist = cd;
-  if (n >= 3 && fscanf(f, " lastbgm %d", &lb) == 1 && lb >= 0 && lb < 128) G.menu.bgm = lb;
+  if (n >= 3 && fscanf(f, " lastbgm %d", &lb) == 1 && lb >= -1 && lb < 128) G.menu.bgm = lb;
   int cp = 1; /* (CUSTOM MAP PHYSICS, after it: NATIVE unless the file says CLASSIC) */
   if (n >= 3 && fscanf(f, " cmapphys %d", &cp) == 1) G.menu.cmap_phys = cp != 0;
   int rtr = 1; /* (Open Roam's TRAFFIC, after it: on unless the file says off) */
