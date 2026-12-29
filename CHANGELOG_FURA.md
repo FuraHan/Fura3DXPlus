@@ -30,9 +30,6 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - The old Setup app forgot your game folder, and an update with an empty Gemballa field took those cars out.
 - `build.py update` looked at Super3DX+ instead of Fura3DXPlus. `setup.bat --cli` ended with an error.
 
-### Licence
-- `LICENSE` is the plain MIT text. What it covers, and what it does not, is in [`NOTICE.md`](NOTICE.md), in the same words as before.
-
 Tested on Linux: the Export version with and without the Japan one, and the Japan version alone, each converted and built from a fresh package. Windows, Switch and Android builds compile. The Windows Setup app ran in Wine only. Not tried yet: the setup on real Windows and macOS computers, the Termux script on a phone, and the touch fixes on a phone.
 
 ---
