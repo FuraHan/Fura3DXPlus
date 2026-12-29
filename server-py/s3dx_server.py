@@ -36,7 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = "0.1 (skeleton)"
-UPDATE_URL = "https://github.com/smolderyguest/Super3DXPlus/releases/latest"
+UPDATE_URL = "https://github.com/FuraHan/Fura3DXPlus/releases/latest"
 
 API = 1
 AREAS = 8

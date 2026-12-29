@@ -11,7 +11,7 @@ import { nameText, rude } from "./names.js";
 import { addTail, servedLen } from "./runtail.js";
 import { punchClose, punchHost, punchJoin, punchPoll, gateNow, liveSettings, pace, relayGet, serviceOf, serviceOn, watch } from "./relay.js";
 
-const UPDATE_URL = "https://github.com/smolderyguest/Super3DXPlus/releases/latest";
+const UPDATE_URL = "https://github.com/FuraHan/Fura3DXPlus/releases/latest";
 
 const API = 1;
 const LEVELS = 9;

@@ -16181,10 +16181,10 @@ static void draw_gate(const menu_state *m, float screen_w, float screen_h) {
   hud_ui_rect(b[0], b[1] + b[3] - 4.0f, b[2], 4.0f, 1.0f, 0.42f, 0.05f, 1.0f);
   const char *name = m->srv.sel >= 0 && m->srv.sel < m->srv.n ? m->srv.list[m->srv.sel].name : "";
   char need[80];
-  snprintf(need, sizeof need, "needs a newer version of Super3DX+ (%d, this is %d).", m->srv.gate_need, app_vs_build());
+  snprintf(need, sizeof need, "needs a newer version (%d, this is %d).", m->srv.gate_need, app_vs_build());
   const int off = m->srv.gate == MENU_GATE_DISABLED, why = m->srv.gate ? 0 : m->srv.gate_why; /* (why: one service switched off by the server's owner) */
   const char *line[5] = { off ? "The server" : "Your game is out of date. The server", name, off ? "Is online, but currently disabled." : need,
-                          off ? "Please try again later." : "Get the latest: github.com/smolderyguest/Super3DXPlus",
+                          off ? "Please try again later." : "Get the latest: github.com/FuraHan/Fura3DXPlus",
                           off ? "" : "LAN and direct connect versus still work." };
   if (why) {
     line[0] = "The server", line[2] = why == MENU_OFF_GB ? "Has online ghost battles switched off for now." : "Has online versus switched off for now.";
