@@ -8,7 +8,7 @@ Read this before a release bump or when splitting one file across commits.
 
 **GitHub release:** pushing a tag `vX.Y.Z` publishes one by itself (`.github/workflows/release.yml`): the text of `tools/release_notes.py` (how to get it, and this version's part of `CHANGELOG_FURA.md`) with GitHub's own source code archives. Nothing else is attached. It stops before anything is public when a version string below is old, the change log has no section for the tag, an ignored file is tracked, or the Setup app's programs are older than their source.
 
-**The Setup app's programs** (`setup-gui.exe`, `setup-gui-linux`, `setup-gui-macos`) are in git, about 25 MB together. Build them again only after a change to `tools/setup_gui/src/`, its fonts, its `Cargo.toml` or the root `Cargo.toml` / `Cargo.lock`: every new set stays in the history. A version bump alone needs none, because the app reads its version when it starts. `python3 tools/test/check_app.py` says whether they are current.
+**The Setup app's programs** (`setup-gui.exe`, `setup-gui-linux`, `setup-gui-macos`) are in git, about 17 MB together. Build them again only after a change to `tools/setup_gui/src/`, its fonts, its `Cargo.toml` or the root `Cargo.toml` / `Cargo.lock`: every new set stays in the history. A version bump alone needs none, because the app reads its version when it starts. `python3 tools/test/check_app.py` says whether they are current.
 
 1. Push `main`, then `gh workflow run release.yml --ref main`. A run by hand only builds and tests; it makes no release.
 2. `gh run download <run id> --dir <empty folder>`, then copy `setup-gui*` out of its folders into the main folder and `stamp.txt` into `tools/setup_gui/`.
