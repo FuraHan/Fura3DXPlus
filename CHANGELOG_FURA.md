@@ -8,16 +8,17 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 ## v1.7.2 (2026-12-29)
 
 ### Downloads on GitHub
-- **Every version now has a release** with a setup package for Windows, Linux and macOS. They hold the setup, not the finished game, and no game files: the game is built on your computer from your own dump.
+- **Every version now has a release** with its change log and source code. There are no game files and no finished game in it: the game is built on your computer from your own dump.
 
 ### A new Setup app
+- **Ready to start:** `setup-gui.exe`, `setup-gui-linux` and `setup-gui-macos` are in the main folder, in a clone too. `setup.bat` and `setup.sh` open the text menu.
 - **Four pages:** Game, Build, Tools and Log, in the look of the game's menus. It says which version of the game you chose, or what is wrong with the folder, and which tools are missing ([Setup app](docs/features/EDITIONS.md#4-setup-app-toolssetup_gui)).
 - **A real progress bar** with the time left, while converting too. `Stop` ends everything that was started.
 - **When a build is done,** it says what to do with each platform, and `Play` starts the game on this computer.
 - **New versions:** the app looks for a newer release on GitHub when it starts, and `Update` installs it. Your game, data and saves stay as they are. The text menu asks the same.
 - **Already converted?** It takes the data, saves and mods of an earlier Fura3DXPlus or Super3DX+, or the data zip made for Android, so the game is not converted twice.
 - **Export and Japan version:** add either one first. Both together make the English game with the three Gemballa cars.
-- **The text menu** (`--cli`, or a clone of the repository) asks for the edition, takes over an earlier build, and offers the Export version when you start with the Japan one.
+- **The text menu** asks for the edition, takes over an earlier build, and offers the Export version when you start with the Japan one.
 
 ### Android without a PC
 - **The Termux script** builds the newest release and asks for the edition, and which game you want when both versions are there. Started again, it updates, changes the edition or the game, frees space, or removes everything ([steps](docs/ANDROID_ON_DEVICE.md)).
@@ -30,7 +31,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - The old Setup app forgot your game folder, and an update with an empty Gemballa field took those cars out.
 - `build.py update` looked at Super3DX+ instead of Fura3DXPlus. `setup.bat --cli` ended with an error.
 
-Tested on Linux: the Export version with and without the Japan one, and the Japan version alone, each converted and built from a fresh package. Windows, Switch and Android builds compile. The Windows Setup app ran in Wine only. Not tried yet: the setup on real Windows and macOS computers, the Termux script on a phone, and the touch fixes on a phone.
+Tested on Linux: the Export version with and without the Japan one, and the Japan version alone, each converted and built from a fresh copy. Windows, Switch and Android builds compile. The Windows Setup app ran in Wine only. Not tried yet: the setup on real Windows and macOS computers, the Termux script on a phone, and the touch fixes on a phone.
 
 ---
 

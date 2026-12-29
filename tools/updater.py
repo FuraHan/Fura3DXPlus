@@ -1,31 +1,29 @@
 """The setup's update check: is there a newer Fura3DXPlus on GitHub, and if so, bring this folder up to date (the Setup app, setup.py's menu, build.py update).
 
-A folder from the releases page follows the releases: the newest one's package for this computer is downloaded, checked against GitHub's SHA-256, and the files that differ are
+A folder from the releases page follows the releases: the source code archive of the newest one is downloaded (the Setup app is in it), and the files that differ are
 replaced (the old ones are kept in build/update-backup/<time>/, so a change of your own is not lost). Only the setup's own files are touched: never output/, build/, the tools
 downloaded into .super3dx/, a built game or a save. A git checkout is updated with git (fetch, then a fast-forward pull of main). What the build does after (the quick player
 rebuild, or converting the data again) is the setup's own decision, from what changed.
 
 Testing: FURA_RELEASES=<URL of another "latest release" JSON>; SUPER3DX_NO_UPDATE=1 skips the check. Test: tools/test/updater_test.py
 """
-import hashlib
 import os
-import platform
 import re
 import shutil
 import signal
 import subprocess
-import tarfile
 import tempfile
 import time
 import zipfile
+import zlib
 
 REPO = "FuraHan/Fura3DXPlus"
 BRANCH = "main"
 LATEST = "https://api.github.com/repos/%s/releases/latest" % REPO  # (never a draft or a test release)
-KEEP = ("output/", "data/", "build/", ".super3dx/", ".git/", "experimental/")  # never replaced or removed by an update (a package has none of them, but a rule is safer than a hope)
+KEEP = ("output/", "data/", "build/", ".super3dx/", ".git/", "experimental/")  # never replaced or removed by an update (an archive has none of them, but a rule is safer than a hope)
 VERSION_FILE = "tools/setup_gui/Cargo.toml"  # (written last: an update cut off part way is offered again)
-LIST = "package-files.txt"  # (what a package brought, one path a line: .github/workflows/release.yml)
-APP = "Fura3DXPlus-Setup" + (".exe" if os.name == "nt" else "")
+LIST = "package-files.txt"  # (what the last update brought, one path a line: what a newer version lacks can go)
+WIN_APP = "setup-gui.exe"
 
 
 def _git(root, *args):
@@ -55,7 +53,7 @@ def _order(v):
 
 
 def newest(root, get_json):
-    """the newest release, when it is newer than this folder and has a package for this computer: {version, page, name, url, sha256}; else None. Never raises"""
+    """the newest release, when it is newer than this folder: {version, page, url, old}, old: the archive of this folder's version; else None. Never raises"""
     if os.environ.get("SUPER3DX_NO_UPDATE"):
         return None
     try:
@@ -63,17 +61,14 @@ def newest(root, get_json):
         tag, mine = d["tag_name"], here(root)
         if not re.fullmatch(r"v\d+(\.\d+)*", tag) or not mine or _order(tag[1:]) <= _order(mine):
             return None
-        end = {"Windows": "-windows-x64.zip", "Darwin": "-macos-universal.tar.gz"}.get(platform.system(), "-linux-x64.tar.gz")
-        a = next(a for a in d["assets"] if a["name"].endswith(end))
-        sha = a.get("digest") or ""
-        return {"version": tag[1:], "page": "https://github.com/%s/releases/tag/%s" % (REPO, tag), "name": os.path.basename(a["name"]), "url": a["browser_download_url"],
-                "sha256": sha[7:] if sha.startswith("sha256:") else ""}
+        url = d["zipball_url"]
+        return {"version": tag[1:], "page": "https://github.com/%s/releases/tag/%s" % (REPO, tag), "url": url, "old": url.replace(tag, "v" + mine)}
     except Exception:  # (no connection, a limit, an answer that is not what it should be: the setup goes on without)
         return None
 
 
 def _safe_rel(name):
-    """the path inside the package (its top folder cut off), or None for anything that must not be written"""
+    """the path inside the archive (its top folder cut off), or None for anything that must not be written"""
     parts = name.replace("\\", "/").split("/")[1:]
     if not parts or not parts[-1] or any(p in ("", ".", "..") or ":" in p for p in parts):
         return None
@@ -82,19 +77,9 @@ def _safe_rel(name):
 
 
 def _unpack(path):
-    """{path inside: (bytes, whether it is a program)} of a package's plain files; no links"""
-    out = {}
-    if path.endswith(".zip"):
-        with zipfile.ZipFile(path) as z:
-            for i in z.infolist():
-                if not i.is_dir() and _safe_rel(i.filename):
-                    out[_safe_rel(i.filename)] = (z.read(i), bool((i.external_attr >> 16) & 0o100))
-    else:
-        with tarfile.open(path) as t:
-            for i in t:
-                if i.isfile() and _safe_rel(i.name):
-                    out[_safe_rel(i.name)] = (t.extractfile(i).read(), bool(i.mode & 0o100))
-    return out
+    """{path inside: (bytes, whether it is a program)} of an archive's files"""
+    with zipfile.ZipFile(path) as z:
+        return {_safe_rel(i.filename): (z.read(i), bool((i.external_attr >> 16) & 0o100)) for i in z.infolist() if not i.is_dir() and _safe_rel(i.filename)}
 
 
 def _same(a, b):
@@ -109,12 +94,12 @@ def _read(p):
         return None
 
 
-def _swap_in(root, new):
-    """the package's files into this folder, the ones they replace saved first. Returns (how many changed, the backup folder or None)"""
+def _swap_in(root, new, had):
+    """the archive's files into this folder; those of `had` (paths) that it lacks go. What is replaced or goes is saved first. Returns (how many changed, the backup folder or None)"""
     bak = os.path.join(root, "build", "update-backup", time.strftime("%Y%m%d-%H%M%S"))
     path = lambda rel, base=root: os.path.join(base, *rel.split("/"))  # noqa: E731
     todo = [r for r in new if (lambda old: old is None or not _same(old, new[r][0]))(_read(path(r)))]
-    gone = [r for r in (_read(path(LIST)) or b"").decode("utf-8", "replace").split("\n") if r and r not in new and _safe_rel("x/" + r) and os.path.isfile(path(r))]
+    gone = [r for r in had if r and r not in new and _safe_rel("x/" + r) and os.path.isfile(path(r))]
     for rel in todo + gone:
         if os.path.isfile(path(rel)):
             os.makedirs(os.path.dirname(path(rel, bak)), exist_ok=True)
@@ -126,7 +111,7 @@ def _swap_in(root, new):
             f.write(data)
         if program or os.path.isfile(p) and os.access(p, os.X_OK):
             os.chmod(p + ".new", 0o755)
-        if rel == APP and os.name == "nt" and os.path.isfile(p):  # (Windows does not let go of a program that runs, but it can be renamed)
+        if rel == WIN_APP and os.name == "nt" and os.path.isfile(p):  # (Windows does not let go of a program that runs, but it can be renamed)
             old = p + ".old"
             if os.path.isfile(old):
                 os.remove(old)
@@ -142,28 +127,28 @@ def install(root, rel, say, download):
     os.makedirs(os.path.join(root, ".super3dx"), exist_ok=True)
     tmp = tempfile.mkdtemp(prefix="update-", dir=os.path.join(root, ".super3dx"))
     try:
-        z = os.path.join(tmp, rel["name"])
+        z = os.path.join(tmp, "new.zip")
         if not download(rel["url"], z):
             say("\nThe update could not be downloaded. Check the connection and try again. Nothing was changed.")
             return False
-        with open(z, "rb") as f:
-            got = hashlib.sha256(f.read()).hexdigest()
-        if rel["sha256"] and got != rel["sha256"]:
-            say("\nThe download is damaged (its checksum is not the one GitHub names). Try again. Nothing was changed.")
-            return False
         try:
             new = _unpack(z)
-        except (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile) as e:
+        except (OSError, EOFError, zipfile.BadZipFile, zlib.error) as e:
             say("\nThe download could not be unpacked (%s). Nothing was changed." % e)
             return False
         if not {"setup.py", "build.py", VERSION_FILE} <= set(new) or _version_in(new[VERSION_FILE][0].decode("utf-8", "replace")) != rel["version"]:
             say("\nThe download is not Fura3DXPlus v%s. Nothing was changed." % rel["version"])
             return False
-        if platform.system() == "Linux" and platform.machine() not in ("x86_64", "AMD64"):
-            new.pop(APP, None)  # (the package's app is for x86-64)
+        had = (_read(os.path.join(root, LIST)) or b"").decode("utf-8", "replace").split("\n")
+        if had == [""]:  # (the first update of this folder: its own version's archive says what was in it. Without it nothing is taken away)
+            try:
+                had = list(_unpack(z)) if download(rel["old"], z) else []
+            except (OSError, EOFError, zipfile.BadZipFile, zlib.error):
+                had = []
+        new[LIST] = ("\n".join(sorted(new)).encode(), False)
         old = signal.signal(signal.SIGINT, signal.SIG_IGN)  # (a second's work that is not left half done)
         try:
-            n, bak = _swap_in(root, new)
+            n, bak = _swap_in(root, new, had)
         finally:
             signal.signal(signal.SIGINT, old)
         say("\nUpdated to v%s: %d files%s. Your game, data and saves were not touched." % (rel["version"], n, ", the old ones are in " + os.path.relpath(bak, root) if bak else ""))

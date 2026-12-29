@@ -25,15 +25,16 @@ output/                           (gitignored)
         └── Fura3DXPlus.nro       staged NRO (copy alongside output/data/ to SD card)
 ```
 
-## 2. Setup packages on the releases page
+## 2. What a download has in it
 
-Each version has one package for Windows, Linux and macOS: the source files of that tag with the Setup app beside them ([`release.yml`](../../.github/workflows/release.yml)). `setup.bat` and `setup.sh` open it. On Windows `setup.bat` offers to install Python first when there is none. There is no finished game inside, because part of its source is made from your own dump. A package can build every edition and platform its computer can.
+A release is the source code of its tag, as GitHub packs it, and the text of the change log. The setup's window lies in the main folder, ready to start: `setup-gui.exe`, `setup-gui-linux`, `setup-gui-macos` ([guide](../features/EDITIONS.md#4-setup-app-toolssetup_gui)). `setup.bat` and `setup.sh` open the text menu, and on Windows `setup.bat` offers to install Python when there is none. There is no finished game inside, because part of its source is made from your own dump.
 
 ## 3. Commands
 
 | To do this | Run |
 |---|---|
-| Open the menu (or the Setup app, once it is built) | `./setup.sh`, `setup.bat` or `python3 setup.py` |
+| Open the setup window | `setup-gui.exe`, `./setup-gui-linux` or `./setup-gui-macos` |
+| Open the text menu | `./setup.sh`, `setup.bat` or `python3 setup.py` |
 | Convert or update `output/data/` | `python3 setup.py --mode data <arcade_dump> [--gemballa <jp_dump>]` |
 | Build platforms from the data already there | `python3 setup.py --mode build --platforms linux,switch,android` |
 | Build Mini or Micro (Android) | `python3 setup.py --mode build --edition micro --platforms android` |

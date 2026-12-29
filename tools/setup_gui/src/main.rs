@@ -12,8 +12,6 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::Instant;
 use worker::{Event, Job, Release, Status};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Page {
     Game,
@@ -52,6 +50,7 @@ enum Ended {
 struct App {
     root: Option<PathBuf>,
     python: Option<String>,
+    version: String,
     st: Status,
     /// the number of the newest question to setup.py --mode status, and whether its answer came
     asked: u64,
@@ -78,13 +77,14 @@ impl App {
         theme::setup(&cc.egui_ctx);
         let root = worker::find_repo_root();
         let python = root.as_deref().and_then(worker::find_python);
+        let version = root.as_deref().map(worker::version).unwrap_or_default();
         let (tx, rx) = channel();
         let (news_tx, news_rx) = channel();
         if let (Some(r), Some(p)) = (&root, &python) {
             worker::ask_release(p.clone(), r.clone(), news_tx, cc.egui_ctx.clone());
         }
         let mut a = App {
-            root, python, st: Status::default(), asked: 0, answered: 0, tx, rx, news: None, news_rx, page: Page::Game, c: Choice::default(), earlier: String::new(), advanced: false,
+            root, python, version, st: Status::default(), asked: 0, answered: 0, tx, rx, news: None, news_rx, page: Page::Game, c: Choice::default(), earlier: String::new(), advanced: false,
             smaller: false, run: None, ended: None, fail: None, log: Vec::new(), closing: false,
         };
         a.ask(&cc.egui_ctx);
@@ -339,7 +339,7 @@ fn main() {
 }
 
 fn no_window(why: &str) {
-    let how = if cfg!(windows) { "setup.bat --cli in a Command Prompt" } else { "./setup.sh --cli in a terminal" };
+    let how = if cfg!(windows) { "setup.bat" } else { "./setup.sh in a terminal" };
     let text = format!("This window stopped working. It needs a graphics driver with OpenGL.\n\nThe same setup works without it: start {how}, in this folder.\n\n{why}");
     eprintln!("{text}");
     rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("Fura3DXPlus Setup").set_description(text).show();

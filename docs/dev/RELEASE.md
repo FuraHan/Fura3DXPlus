@@ -6,13 +6,18 @@
 
 Read this before a release bump or when splitting one file across commits.
 
-**GitHub release:** pushing a tag `vX.Y.Z` publishes one by itself (`.github/workflows/release.yml`, about 10 minutes): a setup package for Windows, Linux and macOS, with the text of `tools/release_notes.py` (the download table and this version's part of `CHANGELOG_FURA.md`). It stops before anything is public when a version string below is old, the change log has no section for the tag, an ignored file is tracked, or a build fails.
+**GitHub release:** pushing a tag `vX.Y.Z` publishes one by itself (`.github/workflows/release.yml`): the text of `tools/release_notes.py` (how to get it, and this version's part of `CHANGELOG_FURA.md`) with GitHub's own source code archives. Nothing else is attached. It stops before anything is public when a version string below is old, the change log has no section for the tag, an ignored file is tracked, or the Setup app's programs are older than their source.
+
+**The Setup app's programs** (`setup-gui.exe`, `setup-gui-linux`, `setup-gui-macos`) are in git, about 25 MB together. Build them again only after a change to `tools/setup_gui/src/`, its fonts, its `Cargo.toml` or the root `Cargo.toml` / `Cargo.lock`: every new set stays in the history. A version bump alone needs none, because the app reads its version when it starts. `python3 tools/test/check_app.py` says whether they are current.
+
+1. Push `main`, then `gh workflow run release.yml --ref main`. A run by hand only builds and tests; it makes no release.
+2. `gh run download <run id> --dir <empty folder>`, then copy `setup-gui*` out of its folders into the main folder and `stamp.txt` into `tools/setup_gui/`.
+3. `chmod +x setup-gui-linux setup-gui-macos setup-gui.exe`, then `python3 tools/test/check_app.py`, and commit.
 
 - After a sync from upstream and before the tag: `python3 tools/test/check_setup.py` says whether `setup.py` still fits `build.py`, and `python3 tools/test/check_core.py` whether data that is up to date is still seen as such. The workflow runs both, and the Setup app's tests (`tools/test/dumps_test.py` too).
 - After a change to `setup-termux.sh`, `tools/setup_termux.py` or `tools/setupkit.py`: `.super3dx/venv/bin/python tools/test/termux_test.py` plays the phone's setup on Linux, 10 seconds. The workflow does not run it.
 - Before the tag: `python3 tools/release_notes.py vX.Y.Z` shows the text and every place with another version.
-- To try it without a release: `gh workflow run release.yml --ref main` makes a draft called `test-N` that only you see. Look at it, then delete it: `gh release delete test-N`. Never publish it, that would make a tag of that name.
-- Every installed Setup app offers a published release to its user (`tools/updater.py`). Keep the names of the packages (`-windows-x64.zip`, `-linux-x64.tar.gz`, `-macos-universal.tar.gz`), or older apps no longer find them.
+- Every setup offers a published release to its user and takes its source code archive (`tools/updater.py`). Keep the names of the three programs, or an app that has just updated cannot start the new one.
 - Tags up to `v1.7.1` have no workflow in them: pushing those makes no release.
 - **Finished games are never attached.** They hold code and tables made from the arcade's `main`, and the public repository cannot build them.
 

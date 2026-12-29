@@ -106,7 +106,9 @@ Code: `MainActivity.askForData` / `importData`; `build_apk.py --data-zip`.
 
 ## 4. Setup app (`tools/setup_gui/`)
 
-A window for Windows, Linux and macOS that converts the game's data and builds the game for the platforms you choose. It is the program in the packages of the [releases page](https://github.com/FuraHan/Fura3DXPlus/releases). It only shows the choices: `setup.py` does all the converting and building. The text menu (`./setup.sh --cli`, `setup.bat --cli`) does the same jobs. It is also what a clone of the repository opens, until you [build the app](#building-the-app). What the menu does not ask, such as the cuts of Mini and Micro or the graphics on Android, are options: `python3 setup.py --help`.
+A window for Windows, Linux and macOS that converts the game's data and builds the game for the platforms you choose. It is in the main folder of every download and clone: `setup-gui.exe`, `setup-gui-linux` (64-bit PC) and `setup-gui-macos`. It only shows the choices: `setup.py` does all the converting and building, so the program has to stay in its folder. The text menu (`./setup.sh`, `setup.bat`) does the same jobs. What the menu does not ask, such as the cuts of Mini and Micro or the graphics on Android, are options: `python3 setup.py --help`.
+
+The programs are not signed, so Windows or macOS may warn you or refuse to open them. The text menu works without them.
 
 ![The page Your game, with an earlier build found](../images/setup-app-game.png)
 
@@ -129,7 +131,7 @@ If something fails, the reason is shown in words, with a button to the log.
 
 ### New versions
 
-When it starts, the app asks GitHub for the newest release. If there is one, `Update` downloads the package for your computer, checks its SHA-256, replaces the setup's own files and starts the new app. Your game, data, saves and mods are not touched, and files that were replaced are kept in `build/update-backup/`. The next build then makes only the parts of the data that changed. The text menu asks the same question when it starts, and `python3 setup.py --mode update` does it directly.
+When it starts, the app asks GitHub for the newest release. If there is one, `Update` downloads its source code, replaces the setup's own files and starts the new app. Your game, data, saves and mods are not touched, and files that were replaced are kept in `build/update-backup/`. The next build then makes only the parts of the data that changed. The text menu asks the same question when it starts, and `python3 setup.py --mode update` does it directly.
 
 - A git clone is not changed: the app only says to use `git pull`.
 - The game itself does not look for updates, and nothing is installed without your press of the button.
@@ -156,11 +158,10 @@ python3 setup.py --mode both /path/to/3dxplus_dump --keep-data --platforms linux
 ### Building the app
 
 ```bash
-cargo build --release --locked
-cp target/release/Fura3DXPlus-Setup output/
+cargo run --release --locked     # from the main folder
 ```
 
-`./setup.sh` and `setup.bat` open it when they find it in `./`, `output/` or `target/release/`. With `--cli` or any `--mode` argument they stay in the terminal. The app needs OpenGL 2.1 or newer; without it, it says so and names the text menu.
+The three programs in the main folder are built on GitHub (steps: [`RELEASE.md`](../dev/RELEASE.md)). `tools/test/check_app.py` says whether they are older than their source. The app needs OpenGL 2.1 or newer; without it, it says so and names the text menu.
 
 How it talks to `setup.py`: `--mode status` prints one line of JSON (the data, the dump, the tools). With `FURA_GUI=1` a build also prints `[FURA_STEP i/n]`, `[FURA_BAR part seconds]` and `[FURA_FAIL] {...}`. The rules stay in Python (`data_work()`, `tool_status()` in `setup.py`, `tools/setup_adopt.py`); the app draws them. It has no pictures of the arcade game in it: the look of the menus is drawn by code (`theme.rs`), with the font Libre Franklin (OFL, `tools/setup_gui/fonts/`).
 

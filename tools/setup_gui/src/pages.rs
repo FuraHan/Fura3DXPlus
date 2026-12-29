@@ -2,7 +2,7 @@
 use crate::choice::{dump_words, fetches, missing, platform_name, Icon, Plan, EDITIONS};
 use crate::theme::*;
 use crate::worker;
-use crate::{App, Ended, Page, VERSION};
+use crate::{App, Ended, Page};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Ui, UiBuilder};
 
 const L: Align2 = Align2::LEFT_CENTER;
@@ -83,7 +83,7 @@ impl App {
                 Page::Tools => "Tools",
                 Page::Log => "Log",
             };
-            backdrop(ui.painter(), q, title, left, VERSION);
+            backdrop(ui.painter(), q, title, left, &self.version);
             let bar = Rect::from_min_max(pos2(q.left() + 14.0, q.bottom() - BAR_H - 14.0), pos2(q.right() - 14.0, q.bottom() - 14.0));
             if self.closing {
                 ui.disable();

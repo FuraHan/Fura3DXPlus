@@ -69,7 +69,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 - [ ] `v1.6.0` on Switch: the mods have never run there.
 - [ ] `v1.7.0` on Switch: the speed with 12 cars, in handheld mode first. On Android phones that report a controller they do not have.
 - [ ] `v1.7.1` on Switch and Android: the list before a race, and the four discs by touch.
-- [ ] `v1.7.2`: the setup packages on real Windows and macOS computers, the Termux script on a phone, touch in NPC Versus and split screen on a phone.
+- [ ] `v1.7.2`: the setup window on real Windows and macOS computers, the Termux script on a phone, touch in NPC Versus and split screen on a phone.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
 
 ## Released
@@ -104,7 +104,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | `v1.7.0` | Races of up to 12 cars in NPC Versus and Local Multi, a `RANDOM` car, loading pages with all the cars | [`BIG_LOBBY.md`](../features/BIG_LOBBY.md) |
 | | `AUTO FOCUS`: the spectator camera changes the car by itself | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6 |
 | `v1.7.1` | The cars drive in on the list before a big race; NPC Versus is a disc in `Versus battle` | [`BIG_LOBBY.md`](../features/BIG_LOBBY.md) |
-| `v1.7.2` | A new Setup app that updates itself and can take over an earlier build, and setup packages for Windows, Linux and macOS on GitHub | [`EDITIONS.md`](../features/EDITIONS.md) §4 |
+| `v1.7.2` | A new Setup app that updates itself and can take over an earlier build, ready to start on Windows, Linux and macOS, and releases on GitHub | [`EDITIONS.md`](../features/EDITIONS.md) §4 |
 | | The Termux script asks for the edition, follows releases, updates and cleans up | [`ANDROID_ON_DEVICE.md`](../ANDROID_ON_DEVICE.md) |
 
 ## Decisions

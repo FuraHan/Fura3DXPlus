@@ -44,14 +44,7 @@ if not defined PY (
 )
 
 :run
-if not "%~1"=="" goto run_cli
-rem The Setup app needs Python too, and looks for it on the PATH: a Python installed a moment ago is not on this window's yet
-set "PATH=%PATH%;%LOCALAPPDATA%\Programs\Python\Python312"
-if exist "Fura3DXPlus-Setup.exe" ( start "" "Fura3DXPlus-Setup.exe" & exit /b 0 )
-if exist "output\Fura3DXPlus-Setup.exe" ( start "" "output\Fura3DXPlus-Setup.exe" & exit /b 0 )
-if exist "target\release\Fura3DXPlus-Setup.exe" ( start "" "target\release\Fura3DXPlus-Setup.exe" & exit /b 0 )
-:run_cli
-rem (setup.py has no --cli: it only means "no window")
+rem (setup.py has no --cli: it is from when this file opened the window, which is setup-gui.exe now)
 if "%~1"=="--cli" ( %PY% setup.py & echo. & pause & exit /b )
 (
   %PY% setup.py %*

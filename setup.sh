@@ -1,7 +1,7 @@
 #!/bin/sh
 # Unified Fura3DXPlus setup & builder (Linux / macOS)
 # Choose: Data only (output/data/), Platform build(s) only (output/<platform>/), Both, or Tool install.
-# Usage: ./setup.sh [optional args for setup.py]
+# Usage: ./setup.sh [optional args for setup.py]     The same in a window: ./setup-gui-linux, ./setup-gui-macos
 
 cd "$(dirname "$0")" || exit 1
 
@@ -11,13 +11,7 @@ if [ ! -f "setup.py" ]; then
 fi
 
 if [ "$1" = "--cli" ]; then
-  shift
-elif [ "$#" -eq 0 ] && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ] || [ "$(uname -s)" = "Darwin" ]; }; then
-  for gui_bin in "./Fura3DXPlus-Setup" "./output/Fura3DXPlus-Setup" "./target/release/Fura3DXPlus-Setup"; do
-    if [ -x "$gui_bin" ]; then
-      exec "$gui_bin"
-    fi
-  done
+  shift # (from when this script opened the window: setup-gui-linux and setup-gui-macos do that now)
 fi
 
 if [ -x ".super3dx/venv/bin/python" ]; then

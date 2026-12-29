@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The text of a GitHub release: what to download, then this version's part of CHANGELOG_FURA.md. Exit status 1 if a version was forgotten.
+"""The text of a GitHub release: how to get it, then this version's part of CHANGELOG_FURA.md. Exit status 1 if a version was forgotten.
 usage: release_notes.py vX.Y.Z      (.github/workflows/release.yml runs it; steps: docs/dev/RELEASE.md)
        release_notes.py --version   (prints the version of these sources, with the v)"""
 import os
@@ -22,18 +22,18 @@ VERSIONS = {  # every place that holds the version (docs/dev/RELEASE.md), and ho
     "docs/fura/ROADMAP.md": r"\*\*Current release:\*\* `v([\d.]+)`",
 }
 
-DOWNLOADS = """## Which file to download
+DOWNLOADS = """## How to get it
 
-| Play on | Download | Start | Also needed |
-|---|---|---|---|
-| Windows | `Fura3DXPlus-Setup-{tag}-windows-x64.zip` | `setup.bat` | Nothing: the setup downloads its tools |
-| Linux | `Fura3DXPlus-Setup-{tag}-linux-x64.tar.gz` | `./setup.sh` | `gcc`, the SDL2 development files, `ffmpeg`, Python 3.9 or newer |
-| macOS | `Fura3DXPlus-Setup-{tag}-macos-universal.tar.gz` | `./setup.sh` | Xcode command line tools, then `brew install python sdl2 ffmpeg` |
-| Nintendo Switch 1 | The Linux file is easiest | Tick **Switch** in the setup | On 64-bit Linux the setup downloads devkitPro. On Windows and macOS you install it yourself ([guide]({blob}/docs/platforms/SWITCH.md)) |
-| Android, built on a PC | The file for your PC | Tick **Android** in the setup | Android SDK with its NDK, and JDK 17 ([guide]({blob}/docs/platforms/ANDROID.md)) |
-| Android, without a PC | None | The line below, in Termux | About 15 GB free ([steps]({blob}/docs/ANDROID_ON_DEVICE.md)) |
+Download **Source code** below and unpack it. It has the setup, with a window for Windows, Linux and macOS, and it builds the game on your computer from your own legal dump of *Wangan Midnight Maximum Tune 3DX+* (Export or Japan). **There is no finished game and there are no game files in it.**
 
-These files hold the setup, not the finished game. Unpack one, start it and point it at your own legal dump of *Wangan Midnight Maximum Tune 3DX+* (Export or Japan). It builds the game on your computer. **No game files are included.**
+| Your computer | Start | Also needed |
+|---|---|---|
+| Windows | `setup-gui.exe` | Python 3.9 or newer. Without it, start `setup.bat` once: it installs Python |
+| Linux (64-bit PC) | `./setup-gui-linux` | Python 3.9 or newer, `gcc`, the SDL2 development files, `ffmpeg` |
+| macOS | `./setup-gui-macos` | Xcode command line tools, then `brew install python sdl2 ffmpeg` |
+| Android, without a PC | The line below, in Termux | About 15 GB free ([steps]({blob}/docs/ANDROID_ON_DEVICE.md)) |
+
+The Switch and Android versions are built on one of these computers: switch them on in the window ([Switch]({blob}/docs/platforms/SWITCH.md), [Android]({blob}/docs/platforms/ANDROID.md)). `setup.bat` and `./setup.sh` do the same jobs in a text menu.
 
 The line for Termux:
 
@@ -43,8 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/FuraHan/Fura3DXPlus/main/setup-term
 
 - **Full** has every feature. **Lite** is Super3DX+ with this fork's platform, graphics and network fixes. You choose in the setup ([editions]({blob}/docs/features/EDITIONS.md)).
 - You have an earlier version already? The setup can take its converted data, saves and mods, so nothing is converted twice.
-- **Source code (zip, tar.gz)** is the same without the Setup app: `setup.bat` and `./setup.sh` open a text menu there.
-- The setup is not signed, so Windows or macOS may warn you the first time you open it.
+- The window is not signed, so Windows or macOS may warn you the first time or refuse to open it. The text menu works without it.
 
 """
 
@@ -78,7 +77,7 @@ def main(arg):
     if not news:
         sys.exit("CHANGELOG_FURA.md has no text for " + tag)
     blob = "%s/blob/%s" % (REPO, tag)
-    print(DOWNLOADS.format(tag=tag, blob=blob) + "## What is new\n\n" + absolute(news, blob))
+    print(DOWNLOADS.format(blob=blob) + "## What is new\n\n" + absolute(news, blob))
 
 
 if __name__ == "__main__":

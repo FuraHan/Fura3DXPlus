@@ -175,7 +175,14 @@ pub fn ask_release(py: String, root: PathBuf, tx: Sender<Release>, ctx: egui::Co
 
 /// starts the app that an update has put into the setup's folder
 pub fn restart(root: &Path) -> bool {
-    Command::new(root.join(format!("Fura3DXPlus-Setup{}", std::env::consts::EXE_SUFFIX))).current_dir(root).spawn().is_ok()
+    let name = if cfg!(windows) { "setup-gui.exe" } else if cfg!(target_os = "macos") { "setup-gui-macos" } else { "setup-gui-linux" };
+    Command::new(root.join(name)).current_dir(root).spawn().is_ok()
+}
+
+/// the version of the setup in `root`: this program stays the same when only the version changes (tools/test/check_app.py)
+pub fn version(root: &Path) -> String {
+    let s = std::fs::read_to_string(root.join("tools/setup_gui/Cargo.toml")).unwrap_or_default();
+    s.lines().find_map(|l| l.strip_prefix("version = ")).unwrap_or("").trim().trim_matches('"').into()
 }
 
 /// setup.py --mode status, on its own thread; the answer goes to `tx` with its number

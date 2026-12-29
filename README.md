@@ -71,7 +71,7 @@ Details and build options: [`EDITIONS.md`](docs/features/EDITIONS.md).
 
 ## Download
 
-Every version since `v1.7.2` comes with setup files for Windows, Linux and macOS on the [releases page](https://github.com/FuraHan/Fura3DXPlus/releases). The table there says which one you need for the platform you want to play on. They hold the setup, not the finished game: it builds the game from your own dump. On an Android device without a PC, use [Termux](docs/ANDROID_ON_DEVICE.md).
+Every version is on the [releases page](https://github.com/FuraHan/Fura3DXPlus/releases), with what is new in it. Download its **Source code** archive, or clone this repository. Both have the setup, not the finished game: it builds the game from your own dump. On an Android device without a PC, use [Termux](docs/ANDROID_ON_DEVICE.md).
 
 ![The Setup app](docs/images/setup-app-build.png)
 
@@ -79,8 +79,8 @@ You already have an earlier Fura3DXPlus or Super3DX+? The app can [take over its
 
 ## Build
 
-1. Unpack a file from the releases page, or clone this repository.
-2. Run `./setup.sh` on Linux or macOS, or double-click `setup.bat` on Windows. The files from the releases page open the [Setup app](docs/features/EDITIONS.md#4-setup-app-toolssetup_gui): choose your game folder, switch on the platforms, press `Build`. A clone has no app, because it is a compiled program: there you get a text menu that does the same jobs, until you [build the app](docs/features/EDITIONS.md#building-the-app).
+1. Unpack the source code, or clone this repository.
+2. Open the [setup window](docs/features/EDITIONS.md#4-setup-app-toolssetup_gui): `setup-gui.exe` on Windows, `./setup-gui-linux` on Linux, `./setup-gui-macos` on macOS. Choose your game folder, switch on the platforms, press `Build`. `setup.bat` and `./setup.sh` do the same jobs in a text menu. On a Windows PC without Python, start `setup.bat` first: it installs Python.
 3. In the text menu, choose what to do:
 
    | Choice | What it does |
