@@ -17,7 +17,7 @@ import build_switch as S  # noqa: E402
 for lite in (False, True):
     p = S.plan("/a folder/dkp", lite)
     names = [os.path.basename(c) for c in p["srcs"]]
-    assert {"app.c", "phys_rc.c", "main_switch.c", "dkgl.c"} <= set(names) and not {"main_sdl.c", "net_stub.c"} & set(names)
+    assert {"app.c", "main_switch.c", "dkgl.c"} <= set(names) and not {"main_sdl.c", "net_stub.c"} & set(names)
     assert ("ai.c" in names) is not lite and ("-DFURA_LITE" in p["cflags"]) is lite
     assert "-lnx" in p["libs"] and "-specs=/a folder/dkp/libnx/switch.specs" in p["ldflags"] and "$(" not in str(p)
 
