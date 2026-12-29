@@ -67,7 +67,7 @@ static struct {
   int pad_name_dirty[4];
   char vs_addr_new[64];
   int vs_addr_dirty;
-  int touch_ui, touch_ui_new; /* the on-screen touch controls (MainActivity's choice: on, off, or off while a pad is used) */
+  int touch_ui; /* the on-screen touch controls (MainActivity's choice): 1 on, 2 off, 0 off while a pad is used, which in split screen each view decides for itself */
   float tilt;
   int tilt_new, wants_tilt;
   /* the game thread's own */
@@ -793,10 +793,9 @@ static void *game(void *arg) {
     memcpy(tv, A.touches, nt * sizeof *tv);
     A.n_touch = 0;
     pad_ev pv[PAD_MAX];
-    int np = A.n_pad, touch_ui = A.touch_ui, touch_ui_new = A.touch_ui_new;
+    int np = A.n_pad, touch_ui = A.touch_ui;
     memcpy(pv, A.pads, np * sizeof *pv);
     A.n_pad = 0;
-    A.touch_ui_new = 0;
     char pn[4][64];
     int pn_dirty[4];
     for (int s = 0; s < 4; ++s) {
@@ -836,7 +835,10 @@ static void *game(void *arg) {
       int r = app_back_key("BACK");
       if (r) (*env_here())->CallVoidMethod(env_here(), A.activity, A.back_result, (jint)r);
     }
-    if (touch_ui_new) hud_set_style(touch_ui ? HUD_STYLE_TOUCH : HUD_STYLE_ARCADE);
+    {
+      const int style = touch_ui == 1 || (!touch_ui && app_local_split()) ? HUD_STYLE_TOUCH : HUD_STYLE_ARCADE;
+      if (style != hud_style()) hud_set_style(style);
+    }
     for (int s = 0; s < 4; ++s) if (pn_dirty[s]) app_set_pad_info(s, pn[s]);
     if (vs_addr_dirty) app_vs_set_addr(vs_addr);
     picked_file();
@@ -1073,8 +1075,13 @@ JNIEXPORT void JNICALL JFN(nativePadAxisP)(JNIEnv *env, jclass cls, jint slot, j
 }
 
 JNIEXPORT void JNICALL JFN(nativePadInfo)(JNIEnv *env, jclass cls, jint slot, jstring name) {
-  if (slot < 0 || slot >= 4) return;
+  if (slot >= 4) return;
   const char *s = name ? (*env)->GetStringUTFChars(env, name, NULL) : NULL;
+  if (slot < 0) { /* (a line for the log: which devices there are) */
+    fprintf(stderr, "pads: %s\n", s ? s : "");
+    if (s) (*env)->ReleaseStringUTFChars(env, name, s);
+    return;
+  }
   pthread_mutex_lock(&A.mx);
   snprintf(A.pad_name[slot], sizeof A.pad_name[slot], "%s", s ? s : "");
   A.pad_name_dirty[slot] = 1;
@@ -1101,10 +1108,9 @@ JNIEXPORT void JNICALL JFN(nativeImportDlc)(JNIEnv *env, jclass cls, jstring pat
 }
 
 /* the on-screen touch controls on or off (the race's keys and bars; the touch OPTION rows with them) */
-JNIEXPORT void JNICALL JFN(nativeTouchUi)(JNIEnv *env, jclass cls, jboolean on) {
+JNIEXPORT void JNICALL JFN(nativeTouchUi)(JNIEnv *env, jclass cls, jint ui) {
   pthread_mutex_lock(&A.mx);
-  A.touch_ui = on ? 1 : 0;
-  A.touch_ui_new = 1;
+  A.touch_ui = ui;
   pthread_mutex_unlock(&A.mx);
 }
 

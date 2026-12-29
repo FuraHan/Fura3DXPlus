@@ -238,8 +238,13 @@ static struct {
   int vs_race; /* the link's cars in the race now (0: not a versus) */
   float vs_km;
   unsigned vs_seed;
-  car_link_car vs[CAR_LINK_MACHINES - 1];
+  car_link_car vs[CAR_OTHERS];
   car_link_io vs_io;
+  /* a versus of more than 4 (carbig.h): the cars past the arcade's three (0: not one), theirs, their CLxPcb entries, all the others' packets; the junctions
+   * this copy has taken; the first rival's odometer while it is lent */
+  int big, big_jct, big_lent;
+  uint32_t big_lx, big_e, big_rx, big_pace;
+  float big_odo0;
   /* car_set_ghost: the next race's ghost (tg_set), and the race now is a ghost battle (tg): its run saved (tg_saved), the frames since its end */
   car_ghost ghost;
   int tg_set, tg, tg_saved, tg_over;
@@ -305,8 +310,8 @@ static struct {
   int cmap_on_ground;
   int cmap_native;        /* this map drives on the arcade's own physics (cmapphys.c), not the projection below */
   int ready;
-  float rmap_x[CAR_RIVALS], rmap_z[CAR_RIVALS]; /* rival_map: where each rival's arrow last turned, and if it was there */
-  int rmap_had[CAR_RIVALS];
+  float rmap_x[CAR_OTHERS], rmap_z[CAR_OTHERS]; /* rival_map: where each rival's arrow last turned, and if it was there */
+  int rmap_had[CAR_OTHERS];
 } P = { .view = CAR_VIEW_BEHIND };
 
 /* CUSTOM MAP PHYSICS: 1 NATIVE (the arcade's machine on the map's ground and walls, cmapphys.c; experimental), 0 CLASSIC
@@ -586,9 +591,12 @@ int car_init(const char *data_dir, char *err, int err_len) {
 
 /* CSeq::Init: STireDimension, normally from the display model: front (x, radius, z), rear, spokes; mm */
 static void lx_override(void);
+static void big_receive(void);
+static void big_reset(void);
 static void on_hook(uint32_t at) {
   if (at == COMPENSATE_HOOK) {
-    lx_override();
+    if (P.big) big_receive();
+    else lx_override();
     return;
   }
   if (at == GHOST_TIRE_HOOK || at == TARGET_TIRE_HOOK) {
@@ -627,7 +635,7 @@ static void on_hook(uint32_t at) {
   }
   /* in a versus the link's cars (CSeq::Init's loop at 0x898e800: yt::CLxRivalSetting::GetSettingPt
    * with car k + 1's) */
-  for (int k = 0; P.vs_on && k < P.vs_n; ++k) {
+  for (int k = 0; P.vs_on && k < P.vs_n && k < CAR_RIVALS; ++k) {
     uint32_t t = tire + 0x1cu * (uint32_t)(k + 1);
     for (int i = 0; i < 6; i++) WF(t + 4 * i, P.vs[k].tyres[i]);
     W32(t + 0x18, (uint32_t)P.vs[k].spokes);
@@ -786,9 +794,9 @@ void car_autopilot(int on) {
 /* A versus' other cars' crashes: their packets carry no hit, so a car whose speed stays 8 m/s or more under what it was (the highest of 12 steps before the last 8) is a crash for
  * the sound (a traffic car beside you, a wall; the arcade plays it for every car near you). A stall of the packets (a few steps of no motion, then a jump) is not one: the last 8 steps
  * must all be slow. Once a second at most each. */
-static struct { float pos[3]; float spd[20]; int n, cool; } RH[CAR_RIVALS];
+static struct { float pos[3]; float spd[20]; int n, cool; } RH[CAR_OTHERS];
 static void rival_impacts(car_state *c) {
-  for (int k = 0; k < CAR_RIVALS; ++k) {
+  for (int k = 0; k < CAR_OTHERS; ++k) {
     c->rival_impact[k] = 0.0f;
     if (!P.vs_race || !c->rival_shown[k]) {
       RH[k].n = 0;
@@ -871,6 +879,7 @@ static void vs_traffic_setup(void) {
 }
 
 static unsigned link_gone;
+static int car_multi_sim(void);
 static uint32_t gone_cnt[CAR_LINK_MACHINES];
 static uint32_t branch_prev_state;
 static int branch_wait_frames;
@@ -889,7 +898,9 @@ void car_set_versus(int pcb, const car_link_car *others, int n, int ramp, float 
   lx_reset();
   P.vs_on = io != NULL; /* (n 0: FREE DRIVE, a versus of this machine alone: the arcade's CSeq runs its traffic and junction votes for one) */
   P.vs_pcb = pcb;
-  P.vs_n = n < 0 ? 0 : n > CAR_LINK_MACHINES - 1 ? CAR_LINK_MACHINES - 1 : n;
+  P.vs_n = n < 0 ? 0 : n > car_versus_max() - 1 ? car_versus_max() - 1 : n;
+  P.big = P.vs_n > CAR_RIVALS ? P.vs_n - CAR_RIVALS : 0;
+  if (!pcb || !car_multi_sim()) big_reset(); /* (a local race's copies are set up from seat 0 on) */
   for (int i = 0; i < P.vs_n; ++i) P.vs[i] = others[i];
   P.vs_ramp = ramp < 0 || ramp >= CAR_LINK_RAMPS ? 0 : ramp;
   P.vs_km = km;
@@ -960,9 +971,12 @@ static uint32_t lx_packet_sum(const unsigned char *pkt) {
 #define BRANCH_SILENT 30 /* frames without a packet from a machine that has not voted ... */
 #define BRANCH_WAIT 45   /* ... once this one has waited this long at the vote line: it votes nothing (the road would run out first) */
 
+#include "carbig.h"
+
 /* a machine that left: its packets stand in the buffer parked far out of reach, the counter running on (no car on the road, nothing to hit) */
 static void link_branch_step(void);
 static void link_gone_step(void) {
+  if (P.big) return;
   link_branch_step();
   for (int k = 0; link_gone && k < CAR_LINK_MACHINES; ++k) {
     if (!(link_gone >> k & 1u) || !rc_link_rx) continue;
@@ -985,14 +999,12 @@ static void link_gone_step(void) {
   }
 }
 
-static int car_multi_sim(void);
-
 /* Guard yt::CBranch::Exec() against deadlocking at a route-pick junction when a machine has left
  * or gone silent right before/at the vote line. Without this, CBranch stays stuck in State 2 waiting
  * for the gone machine's packet+0x60 != 1, CAreaProcessorJunction::DecideBranch is never called, and
  * crossing the fork hits MoveToNext -> NULL ("areas 0 0, 0.00 km" / crash). */
 static void link_branch_guard(void) {
-  if (!P.vs_race || !rc_link_tx) return;
+  if (!P.vs_race || !rc_link_tx || P.big) return;
   if (!M32(BRANCH_PROC)) return;
   int n_others = (int)M32(LX_N_OTHERS);
   if (n_others <= 0) return;
@@ -1526,6 +1538,10 @@ static int link_plausible(int pcb, const unsigned char *packet) {
 }
 
 void car_link_deliver(int pcb, const unsigned char *packet, int len) {
+  if (P.big && rc_link_rx && len >= CAR_LINK_PACKET) {
+    big_deliver(pcb, packet);
+    return;
+  }
   if (!rc_link_rx || pcb < 0 || pcb >= CAR_LINK_MACHINES || len < CAR_LINK_PACKET || (link_gone >> pcb & 1u)) return;
   if (!link_plausible(pcb, packet)) return;
   lx_arrived(pcb, packet);
@@ -1665,6 +1681,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   }
   rc_link_tx = rc_link_rx = 0;
   rc_on_link_receive = rc_on_link_send = NULL;
+  if (!P.vs_on) P.big = 0;
   if (P.vs_on) { /* a versus (clRaceThread::initJoin) */
     W32(cfg + CFG_MODE, MODE_BATTLE);
     W32(cfg + CFG_TA_TRAFFIC, 0u); /* (the battle mode's traffic is its own: GetpOtherDisposalConfig's by the cars' power and handling) */
@@ -1679,7 +1696,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
     for (int i = 0; i < P.vs_n; ++i) place += P.vs[i].pcb < P.vs_pcb;
     W32(cfg + CFG_LINK_PLACE, (uint32_t)place);
     W32(cfg + CFG_LINK_OTHERS, (uint32_t)P.vs_n);
-    for (int i = 0; i < P.vs_n; ++i) {
+    for (int i = 0; i < P.vs_n && i < CAR_RIVALS; ++i) {
       int pl = P.vs[i].pcb > P.vs_pcb;
       for (int j = 0; j < P.vs_n; ++j) pl += P.vs[j].pcb < P.vs[i].pcb;
       W32(cfg + CFG_LINK_PCB + 4u * (uint32_t)i, (uint32_t)P.vs[i].pcb);
@@ -1689,7 +1706,8 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
       W32(cfg + CFG_LINK_HANDLING + 4u * (uint32_t)i, (uint32_t)P.vs[i].handling);
     }
     W32(cfg + CFG_LINK_RANDOM, P.vs_seed);
-    rc_link_pcb = (uint32_t)P.vs_pcb;
+    rc_link_pcb = P.big ? 0u : (uint32_t)P.vs_pcb;
+    if (P.big) big_prepare(cfg);
     rc_link_tx = rc_alloc(LINK_BUF);
     rc_link_rx = rc_alloc(LINK_BUF * CAR_LINK_MACHINES);
     memset(link_chk, 0, sizeof link_chk);
@@ -1757,6 +1775,7 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
     P.ta_rec = 1, P.tg_saved = 0;
   }
   call(f_89878c4, 1, cfg);
+  if (P.vs_on && P.big) big_cars();
   if (P.ta_rec) {
     uint32_t s = rc_alloc(0x64);
     for (uint32_t i = 0; i < 0x64; i += 4) W32(s + i, 0u);
@@ -2799,16 +2818,16 @@ static void read_race(car_race *r) {
     uint32_t m = M32(MACHINE_PTR);
     float odo = m ? MF(m + 0x970u) : 0.0f;
     r->vs_rank = 0;
-    for (int i = 0; i < CAR_RIVALS; ++i) {
-      uint32_t lx = M32(LX_RIVALS + 4u * (uint32_t)i);
+    for (int i = 0; i < CAR_OTHERS; ++i) {
+      uint32_t lx = P.big ? i < P.vs_n ? big_lx(i) : 0u : i < CAR_RIVALS ? M32(LX_RIVALS + 4u * (uint32_t)i) : 0u;
       int gone = P.vs_race && i < P.vs_n && (link_gone >> P.vs[i].pcb & 1u);
       if (gone && lx) W8(lx + 8u, 0); /* (a machine that left: off the road for the game too, out of the ranking) */
       r->vs_on[i] = lx && i < P.vs_race && !gone;
       if (!r->vs_on[i]) continue;
       if (!car_multi_sim()) { /* (measuring: a rival that goes off the road and on again changes the ranking and the last stretch's call with it) */
-        static int was_on[CAR_RIVALS] = { -1, -1, -1 }, flips[CAR_RIVALS];
-        int on = M8(lx + 8u) != 0;
-        if (was_on[i] >= 0 && on != was_on[i] && flips[i]++ < 40) NETLOG("versus rival %d on the road: %d -> %d (its odometer %.0f m, mine %.0f m)\n", i, was_on[i], on, (double)(MF(M32(lx + 0x240u) + 0x30u) * 0.001f), (double)(odo * 0.001f));
+        static int was_on[CAR_OTHERS], flips[CAR_OTHERS]; /* (0: not seen yet) */
+        int on = 1 + (M8(lx + 8u) != 0);
+        if (was_on[i] && on != was_on[i] && flips[i]++ < 40) NETLOG("versus rival %d on the road: %d -> %d (its odometer %.0f m, mine %.0f m)\n", i, was_on[i] - 1, on - 1, (double)(MF(M32(lx + 0x240u) + 0x30u) * 0.001f), (double)(odo * 0.001f));
         was_on[i] = on;
       }
       float d = odo - (M8(lx + 8u) ? MF(M32(lx + 0x240u) + 0x30u) : 0.0f);
@@ -2820,8 +2839,8 @@ static void read_race(car_race *r) {
     /* a versus: SPlayResult +0 the place by the odometers (CState::Prep_Goal's ranking, 0 first;
      * the link's machines' from their finish packets), +0x10 whether the goal was reached */
     call(f_898317c, 1, P.result);
-    r->vs_place = (int)M32(P.result) + 1;
-    r->won = M32(P.result) == 0;
+    r->vs_place = P.big ? big_place() : (int)M32(P.result) + 1;
+    r->won = r->vs_place == 1;
   }
   if ((st == 3 || st == 6 || st == 8 || st == 10) && !r->title_log_on) {
     /* the run's log for the titles (yt::CTitle's, CSeq::GetPlayLog) once it is over: the
@@ -3016,10 +3035,26 @@ static void read_oncomer(car_state *c) {
 }
 
 static void rival_map(car_state *c);
+static void read_rival(car_state *c);
+static int unseen; /* car_unseen */
+void car_unseen(int on) { unseen = on; }
+/* what is on the road round the car, for the picture and the sound */
+static void read_others(car_state *c) {
+  read_jct_blocks(c);
+  read_traffic(c);
+  read_traffic_se(c);
+  read_oncomer(c);
+  if ((LAB.active && LAB.no_traffic) || P.cmap_on || (P.freeroam_unchained && P.roam_no_traffic)) {
+    c->n_traffic = 0;
+    c->n_oncomer = 0; /* (the oncoming lane's cars are only drawn: none is on the player's carriageway) */
+  }
+  read_rival(c);
+}
+void car_look_round(car_state *c) { read_others(c), rival_map(c); }
 /* The rivals (CSeq::GetInfoRivalCarDisp, rivals 1..): off the road (out of reach) it says so. */
 static void read_rival(car_state *c) {
-  for (int i = 0; i < CAR_RIVALS; ++i) {
-    c->rival_shown[i] = (i < P.n_rival || i < P.vs_race || (P.ten_stage && i == 0)) && (call(f_8983488, 3, (uint32_t)i + 1u, P.disp, P.eff) & 0xff);
+  for (int i = 0; i < CAR_OTHERS; ++i) {
+    c->rival_shown[i] = (i < P.n_rival || i < P.vs_race || (P.ten_stage && i == 0)) && ((P.big ? big_disp(i) : call(f_8983488, 3, (uint32_t)i + 1u, P.disp, P.eff)) & 0xff);
     if (P.vs_race && i < P.vs_n && (link_gone >> P.vs[i].pcb & 1u)) c->rival_shown[i] = 0; /* (a machine that left: its car off the road) */
     c->rival_effect[i].spark = 0;
     if (c->rival_shown[i]) {
@@ -3030,9 +3065,9 @@ static void read_rival(car_state *c) {
       c->rival_spot[i] = M8(P.disp + 0x146) == 1;
       if (P.vs_race && i < P.vs_n) c->rival_spot[i] = !net_flash_of(P.vs[i].pcb); /* (a machine's own headlights as it sends them: the rival code shows them always) */
       if (P.vs_race && i < P.vs_n && !car_multi_sim()) { /* (measuring: the shown car's step against the last one's: a jerk of more than 0.6 m is a jump the player sees) */
-        static float rp_[CAR_RIVALS][3], rd_[CAR_RIVALS][3];
-        static int rok[CAR_RIVALS], rlog_, rjumps[CAR_RIVALS], rsteps, rtotal;
-        static float rmax[CAR_RIVALS];
+        static float rp_[CAR_OTHERS][3], rd_[CAR_OTHERS][3];
+        static int rok[CAR_OTHERS], rlog_, rjumps[CAR_OTHERS], rsteps, rtotal;
+        static float rmax[CAR_OTHERS];
         const float *b = c->rival_body[i];
         float d[3] = { b[12] - rp_[i][0], 0.0f, b[14] - rp_[i][2] };
         if (rok[i] == 2) {
@@ -3046,7 +3081,7 @@ static void read_rival(car_state *c) {
         rd_[i][0] = d[0], rd_[i][2] = d[2], rp_[i][0] = b[12], rp_[i][2] = b[14];
         if (rok[i] < 2) rok[i]++;
         if (i == 0 && (rtotal++, ++rsteps >= 600)) {
-          for (int k = 0; k < CAR_RIVALS; ++k)
+          for (int k = 0; k < CAR_OTHERS; ++k)
             if (rjumps[k]) NETLOG("versus rival: slot %d: %d jerks over 600 steps, the largest %.2f m\n", k, rjumps[k], (double)rmax[k] * 0.1);
           memset(rjumps, 0, sizeof rjumps), memset(rmax, 0, sizeof rmax), rsteps = 0;
         }
@@ -3067,7 +3102,7 @@ static void rival_map(car_state *c) {
   /* its heading: the way it moved on the map (the arrow's tip along -sin, -cos of the angle, as the player's), kept while it stands */
   float *px = P.rmap_x, *pz = P.rmap_z; /* (in P: split-screen has one a seat) */
   int *had = P.rmap_had;
-  for (int i = 0; i < CAR_RIVALS; ++i) {
+  for (int i = 0; i < CAR_OTHERS; ++i) {
     const float *G = c->rival_body[i];
     r->rival_map[i] = c->rival_shown[i] && k != 0.0f;
     if (!r->rival_map[i]) {
@@ -3292,7 +3327,7 @@ static void first_frame(car_state *c) {
   ps_reset();
   /* the tyres' radii (STireDimension's, mm) in display units: the player's, then the rivals' */
   c->tyre_radius[0] = P.spec.tyres[1] * 0.01f;
-  for (int i = 0; i < CAR_RIVALS; ++i)
+  for (int i = 0; i < CAR_OTHERS; ++i)
     c->tyre_radius[1 + i] = (P.vs_on && i < P.vs_n ? P.vs[i].tyres[1] : i < P.n_rival ? P.rival[i].tyres[1] : 0.0f) * 0.01f;
   /* the rolling start is at about 120 km/h: second gear */
   P.lever = 1;
@@ -3791,7 +3826,8 @@ void car_update(car_state *c, const car_input *in) {
    * frame, so it is set after it, for the packet (lx_record) and the display (read_body) of this step */
   W8(P.m + 0x3b5u, in->flash ? 1u : 0u); /* (any race: read_body's display of this step shows it) */
   if (P.vs_race) net_set_flash(in->flash);
-  if (P.vs_race) lx_record();
+  if (P.big && P.vs_race) big_step();
+  else if (P.vs_race) lx_record();
 
   float prev[3] = { c->pos[0], c->pos[1], c->pos[2] };
   float prev_speed = c->speed;
@@ -4114,15 +4150,8 @@ void car_update(car_state *c, const car_input *in) {
   } else {
     read_camera(c);
   }
-  read_jct_blocks(c);
-  read_traffic(c);
-  read_traffic_se(c);
-  read_oncomer(c);
-  if ((LAB.active && LAB.no_traffic) || P.cmap_on || (P.freeroam_unchained && P.roam_no_traffic)) {
-    c->n_traffic = 0;
-    c->n_oncomer = 0; /* (the oncoming lane's cars are only drawn: none is on the player's carriageway) */
-  }
-  read_rival(c);
+  if (unseen) c->n_traffic = c->n_tse = c->n_oncomer = 0, memset(c->rival_shown, 0, sizeof c->rival_shown);
+  else read_others(c);
   rival_impacts(c);
   read_race(&c->race);
   if (P.freeroam_unchained || P.cmap_on) c->race.jct_state = 0, c->race.sign = 0; /* (Open Roam: no route, so no route signs: they point the wrong way once the car turns round) */
@@ -4298,7 +4327,7 @@ typedef struct {
   int sp_ok[CAR_LINK_MACHINES];
 } car_sim_slot_t;
 
-static car_sim_slot_t SIM_SLOTS[CAR_LINK_MACHINES];
+static car_sim_slot_t SIM_SLOTS[CAR_VERSUS_MAX];
 static int SIM_CUR = 0;
 
 static void car_sim_save_cur(void) {
@@ -4331,7 +4360,7 @@ static void car_sim_save_cur(void) {
 }
 
 void car_sim_select(int slot) {
-  if (slot < 0 || slot >= CAR_LINK_MACHINES || slot == SIM_CUR) return;
+  if (slot < 0 || slot >= CAR_VERSUS_MAX || slot == SIM_CUR) return;
   char img[1024], cfg[1024];
   memcpy(img, P.image, sizeof img);
   memcpy(cfg, P.config, sizeof cfg);
@@ -4379,10 +4408,50 @@ static int car_multi_sim(void) { return SIM_SLOTS[1].inited != 0; }
 
 void car_sim_free_extras(void) {
   car_sim_select(0);
-  for (int i = 1; i < CAR_LINK_MACHINES; ++i) {
+  for (int i = 1; i < CAR_VERSUS_MAX; ++i) {
     rc_ctx_free(&SIM_SLOTS[i].rc);
     memset(&SIM_SLOTS[i], 0, sizeof SIM_SLOTS[i]);
   }
+}
+
+/* A versus of more than 4 in this program: a traffic car somebody hit has moved a little differently in each copy. After a step of them all, the one in the
+ * copy of the car nearest to it holds for all (the copies' addresses are the same; OWN: what is about the copy's own car). */
+void car_traffic_share(void) {
+#if defined(RCF_BIG) && RCF_BIG && !defined(FURA_LITE)
+  if (!P.big) return;
+  enum { ONE = 0x618, AI = 0xc, OWN = 0x4b8, OWN_END = 0x4e0 };
+  uint8_t *mem[CAR_VERSUS_MAX];
+  float odo[CAR_VERSUS_MAX], side[CAR_VERSUS_MAX];
+  const int n = P.vs_n + 1, cur = SIM_CUR;
+  const uint32_t gen = M32(OTHER_GEN_PTR);
+  uint8_t *const keep = rc_mem;
+#define IN(q, a) (mem[q] + ((a) - RC_MEM_BASE))
+  for (int q = 0; q < n; ++q) {
+    mem[q] = q == cur ? keep : SIM_SLOTS[q].rc.mem;
+    if (!mem[q]) return;
+    rc_mem = mem[q];
+    const uint32_t m = M32(MACHINE_PTR);
+    side[q] = MF(m + 0x96cu), odo[q] = MF(m + 0x970u);
+    rc_mem = keep;
+  }
+  for (uint32_t i = 0; i < CAR_TRAFFIC; ++i) {
+    const uint32_t alive = gen + 0x4a6cu + i, c = gen + 0xbcu + ONE * i, ai = gen + 0x49dcu + AI * i;
+    if (!M8(alive)) continue;
+    int best = 0;
+    float d = INFINITY;
+    for (int q = 0; q < n; ++q) {
+      const float dx = MF(c + 0x3bcu) - side[q], dy = MF(c + 0x3c0u) - odo[q], dd = dx * dx + dy * dy;
+      if (dd < d) d = dd, best = q;
+    }
+    for (int q = 0; q < n; ++q) {
+      if (q == best || !*IN(q, alive) || !*IN(best, alive) || memcmp(IN(q, c + 4u), IN(best, c + 4u), 4)) continue; /* (not the same car: +4 its number) */
+      memcpy(IN(q, c), IN(best, c), OWN);
+      memcpy(IN(q, c + OWN_END), IN(best, c + OWN_END), ONE - OWN_END);
+      memcpy(IN(q, ai), IN(best, ai), AI);
+    }
+  }
+#undef IN
+#endif
 }
 
 void car_set_ai_pilot(int on) { P.ai_on = on != 0; }

@@ -1727,8 +1727,8 @@ static void draw_navi(const hud_state *h, const car_race *r) {
    * the pink, issue 152) under the player's red */
   glBindTexture(GL_TEXTURE_2D, NAVI.tex[1]);
   glDisable(GL_DEPTH_TEST);
-  for (int who = 0; who <= CAR_RIVALS; ++who) {
-    const int me = who == CAR_RIVALS, k = who;
+  for (int who = 0; who <= CAR_OTHERS; ++who) {
+    const int me = who == CAR_OTHERS, k = who;
     if (!me && !r->rival_map[k]) continue;
     const float ax = me ? r->map_x : r->rival_map_x[k], az = me ? r->map_z : r->rival_map_z[k];
     const float gx = me ? fx : -sinf(r->rival_map_angle[k]), gz = me ? fz : -cosf(r->rival_map_angle[k]);
@@ -1932,16 +1932,35 @@ enum { T_PLACE_SLASH = JID(0x176e), T_PLACE_D0 = JID(0x191b), T_PLACE_DOT = JID(
 static const short VS_BOX_X[CAR_RIVALS] = { 575, 463, 361 };
 static const unsigned char VS_GRADE_UV[5] = { 0x59, 0x58, 0x57, 0x5a, 0x5b };
 static hud_vs_box vs_box[CAR_RIVALS];
-static int vs_n;
+static int vs_n, vs_cars;
 void hud_set_free_drive(int on) { free_drive = on != 0; }
 static int hide_minimap;
 void hud_set_hide_minimap(int on) { hide_minimap = on != 0; }
 static int ping_on = 1;
 void hud_set_ping(int on) { ping_on = on != 0; }
 
-void hud_set_vs(const hud_vs_box *box, int n) {
+void hud_set_vs(const hud_vs_box *box, int n, int cars) {
+  vs_cars = cars;
   vs_n = n < 0 ? 0 : n > CAR_RIVALS ? CAR_RIVALS : n;
   for (int i = 0; i < vs_n; ++i) vs_box[i] = box[i];
+}
+
+/* the place in a race of more than 4: the arcade has "/4" and no more, so the slash of its "/3" and the distance's digits */
+static void draw_place_of(int anim, int frame, int place) {
+  float p[4], s[4];
+  if (!anm_sprite_rect(anim, frame, anm_sprite(T_PLACE4), p) || !anm_sprite_rect(anim, frame, anm_sprite(T_PLACE_SLASH), s)) return;
+  const float k = HUD_K / 1.6f, x0 = TA_X / 1.6f, y0 = TA_Y / 1.6f;
+  float x = p[0];
+  if (place > 9) {
+    anm_draw_part(uv(UV_PLACE0), (float[4]){ 0, 0, 88, 80 }, (float[4]){ x0 + k * (x - 18), y0 + k * p[1], x0 + k * (x + 70), y0 + k * p[3] }, 1);
+    x += 34;
+  }
+  anm_draw_part(uv(UV_PLACE0 + (place % 10 ? place % 10 - 1 : 9)), (float[4]){ 0, 0, 88, 80 }, (float[4]){ x0 + k * x, y0 + k * p[1], x0 + k * (x + 88), y0 + k * p[3] }, 1);
+  x += s[0] - p[0];
+  anm_draw_part(uv(UV_PLACE_SLASH + 1), (float[4]){ 0, 0, 21, 40 }, (float[4]){ x0 + k * x, y0 + k * s[1], x0 + k * (x + 21), y0 + k * s[3] }, 1);
+  x += 14;
+  for (int d = vs_cars > 9 ? 10 : 1; d; d /= 10, x += 20)
+    anm_draw_part(uv(UV_PLACE_D0 + vs_cars / d % 10), (float[4]){ 0, 0, 32, 32 }, (float[4]){ x0 + k * x, y0 + k * s[1], x0 + k * (x + 40), y0 + k * s[3] }, 1);
 }
 
 static void draw_vs_place(const car_race *r) {
@@ -1965,7 +1984,13 @@ static void draw_vs_place(const car_race *r) {
   sw[n++] = (anm_swap){ anm_sprite(T_PLACE_DOT), uv(UV_PLACE_DOT) };
   sw[n++] = (anm_swap){ anm_sprite(T_PLACE_M), uv(UV_PLACE_M) };
   sw[n++] = (anm_swap){ anm_sprite(T_PLACE_KM), uv(UV_PLACE_KM) };
+  if (vs_cars <= 4) {
+    anm_draw_xf(anim, frame, 1, TA_X / 1.6f, TA_Y / 1.6f, HUD_K / 1.6f, sw, n);
+    return;
+  }
+  sw[0].to = sw[1].to = -1;
   anm_draw_xf(anim, frame, 1, TA_X / 1.6f, TA_Y / 1.6f, HUD_K / 1.6f, sw, n);
+  draw_place_of(anim, frame, r->vs_rank < 0 ? 1 : r->vs_rank + 1);
 }
 
 /* a font's glyphs centred (datrums 9) on a template of a frame drawn at (dx, dy) * zoom: cells
@@ -2057,6 +2082,13 @@ static void draw_vs_box(int i, float gap) {
       vs_text(a, frame, T_VS_TITLE, PLATE_TITLE_GLYPH, g2, h2, n2, 20, 10, 5, 7.5f, dx, dy, zoom, 7.5f);
     }
   }
+  float lr[4];
+  if (b->label[0] && anm_sprite_rect(a, frame, anm_sprite(T_CPU_DIGIT0), lr)) {
+    const int first = !strcmp(b->label, "1ST");
+    hud_ui_begin(ui_w, ui_h);
+    hud_ui_text(b->label, 1.6f * (dx + zoom * lr[0]), 1.6f * (dy + zoom * lr[3]) + 3.0f, 2.6f, 1.0f, first ? 0.8f : 1.0f, first ? 0.2f : 1.0f, 1.0f);
+    hud_ui_end();
+  }
   /* the player's ping under the advantage (online and LAN: its round trip to the host as its packets carry it): P: 21, green to 75 ms, yellow to 120, orange to 200, red over */
   int ping = ping_on ? net_ping_ms(b->seat) : -1;
   float pr[4];
@@ -2134,7 +2166,7 @@ static void draw_vs_last(const car_state *car, int story) {
       if (r->story_on[i] && r->remain + r->story_gap[i] < lead) lead = r->remain + r->story_gap[i], first = 0;
   } else {
     for (int i = 0; i < vs_n; ++i)
-      if (r->vs_on[i] && r->remain + r->vs_gap[i] < lead) lead = r->remain + r->vs_gap[i];
+      if (r->vs_on[vs_box[i].rival] && r->remain + r->vs_gap[vs_box[i].rival] < lead) lead = r->remain + r->vs_gap[vs_box[i].rival];
     first = r->vs_rank <= 0;
     if (!local_vs_all_last && r->vs_rank >= 2) { /* (LAN/online: only 2nd; Local Battle: show Keep going! on ALL trailing players) */
       last_t0[sl] = -1, last_alarm[sl] = -1;
@@ -2345,7 +2377,7 @@ static void draw_vs(const car_state *car) {
   el_end();
   el_begin(HUD_EL_RIVAL);
   for (int i = 0; i < vs_n; ++i)
-    if (r->vs_on[i]) draw_vs_box(i, r->vs_gap[i]);
+    if (r->vs_on[vs_box[i].rival]) draw_vs_box(i, r->vs_gap[vs_box[i].rival]);
   el_end();
   draw_junction(car);
   draw_vs_last(car, 0);
@@ -2514,9 +2546,10 @@ static void draw_rival_marks(const car_state *car) {
   if (ten_level >= 0) {
     if (car->rival_shown[0]) m[n++] = (rival_mark){ 1, 0, 0, r->ten_gap * 1000.0f, NULL, 0 };
   } else if (vs_n) {
-    for (int i = 0; i < vs_n && i < CAR_RIVALS && n < 4; ++i)
-      if (car->rival_shown[i] && r->vs_on[i])
-        m[n++] = (rival_mark){ vs_box[i].seat & 3, i, 1, r->vs_gap[i] * 1000.0f, vs_box[i].name, vs_box[i].crown };
+    for (int i = 0; i < vs_n; ++i) {
+      const int k = vs_box[i].rival;
+      if (car->rival_shown[k] && r->vs_on[k]) m[n++] = (rival_mark){ vs_box[i].seat & 3, k, 1, r->vs_gap[k] * 1000.0f, vs_box[i].name, vs_box[i].crown };
+    }
   } else {
     int count = story_n ? story_n : 1;
     for (int i = 0; i < count && i < CAR_RIVALS && n < 4; ++i) {

@@ -51,15 +51,15 @@ Sizes are for a 1280×720 screen.
 | 4P | 2×2 (`640×360` each) | `1P` top left, `2P` top right, `3P` bottom left, `4P` bottom right |
 | `SCREEN LAYOUT: TABLETOP` | `2P`: turned `±90°`, face to face. `3P` / `4P`: bottom row `0°`, top row `180°` | Turned views are drawn off screen first (`SIDES.prog`, no new shader). Touch controls fit each seat's view, with `TOUCH GAS: AUTO` and a shared `\|\|` pause button in the middle: [`ANDROID.md`](../platforms/ANDROID.md) |
 | `VIEW MODE: AUTO (1P FULL)` | `1P` on the full screen when `local_humans <= 1` | One player against 1 to 3 CPUs. The car selects of the CPUs are full screen too, with a badge (`2P CPU`). `SPLIT ALL` shows every seat |
-| `VIEW MODE: SPECTATE` (`v1.5.0`; takes the place of `AUTO` with `0` humans) | Free Cam on the full screen | Watch the CPUs race with one camera and choose the car it follows: [`CAMERA_MODES.md`](CAMERA_MODES.md) §6. The screens before the race stay split |
+| `VIEW MODE: SPECTATE` (`v1.5.0`; takes the place of `AUTO` with `0` humans) | Free Cam on the full screen | Watch the CPUs race with one camera and choose the car it follows: [`CAMERA_MODES.md`](CAMERA_MODES.md) §6. The screens before the race are one full screen, as always with `0` humans |
 
 ## 3. From the menu to the finish
 
 1. **Play mode (`SELMENU_PLAY_TYPE`):** after the title, choose `Single Player`, `Local Multi` or `Experimental Lab`. The discs are baked into `menu_extra.bin` ([`UI_REFERENCE.md`](../dev/UI_REFERENCE.md)).
 2. **Setup (`MENU_LOCAL_SETUP`):** an option list (`draw_optlist()`, `orow`), for pad, touch and mouse alike.
    - `NPC VERSUS` (here since `v1.3.4`; it was a disc on the versus select): one human against CPU rivals ([`AI_NPC.md`](AI_NPC.md)). BACK returns to this screen
-   - `PLAYERS`: `2P`, `3P`, `4P`
-   - `HUMAN PLAYERS`: `0..PLAYERS`. CPUs take the other seats; with `0` you watch
+   - `CARS`: 2 to 12 (Lite: `PLAYERS`, `2P` to `4P`). More than 4: [`BIG_LOBBY.md`](BIG_LOBBY.md)
+   - `HUMAN PLAYERS`: 0 to 4, not more than the cars. CPUs take the other seats; with `0` you watch
    - `1P CPU LEVEL` to `4P CPU LEVEL` (`v1.5.0`), one row for each CPU seat: `EASY`, `NORMAL`, `HARD`, `EXPERT`, `ACE`, `RANDOM` (one of the five, shown nowhere; drawn again for `NEW RACE`, kept for `RESTART`)
    - `1P CONTROLLER` to `4P CONTROLLER`, one row for each human seat: what it drives with. On a PC 1P's is a choice: `KB + PAD`, `KB ONLY`, `PAD ONLY`
    - `COURSE`: `CHOOSE` (the area cards, step 4) or `RANDOM`
@@ -72,18 +72,19 @@ Sizes are for a 1280×720 screen.
    - `START` is a pill in the bottom bar. UP from the first row reaches it
 3. **Car and gearbox:** every human seat chooses in its own view, with its own `menu_state` (`G.local_menu[0..3]`).
    - **`CPU CARS: RANDOM`:** `ai_pick_car()` gives the CPUs standard cars, none of them twice.
-   - **`CPU CARS: CHOOSE`:** once 1P's own car is done, 1P chooses maker, car and colour for one CPU after another. The view it works in has a thicker frame, the CPUs still to come are dark. On touch, tap in that view. BACK on a CPU's maker select opens the car chosen before it. The CPU's level still sets its tune. Special Vehicles can be chosen too; how well the CPUs drive them is not tested. `RESTART` keeps the cars, `NEW RACE` asks again.
+   - **`CPU CARS: CHOOSE`:** once 1P's own car is done, 1P chooses maker, car and colour for one CPU after another. The view it works in has a thicker frame, the CPUs still to come are dark. With `0` humans it is one full screen, whatever `VIEW MODE` says (`local_menu_full()`). On touch, tap in that view. BACK on a CPU's maker select opens the car chosen before it. The CPU's level still sets its tune. Special Vehicles can be chosen too; how well the CPUs drive them is not tested. `RESTART` keeps the cars, `NEW RACE` asks again.
    - Code: `local_seats_open()`, `local_pick_seat()` (whose menu 1P works), `local_seat_back()` in `src/app.c`.
 4. **Course (`MENU_VS_AREA`):**
    - **`COURSE: CHOOSE`:** humans vote for an area or `Omakase` (random), and CPUs vote `Omakase`. With no human player 1P chooses in the first view; after 20 s the game chooses.
    - **BACK:** takes your vote back while the others still vote. 1P's BACK without a vote opens the cars again, with the choices kept (`local_cars_again()`).
    - **`COURSE: RANDOM`:** no vote.
    - **The start roll:** the start is drawn when the area is decided. The names of the area's starts then flick past on the arcade's own plate, slow down and stop on it (about 3 s). Osaka and Nagoya have one start, so nothing rolls. The arcade draws the start unseen; the roll is this port's (`menu_local_roll()`, `draw_roll()`). LAN and online versus have none.
-5. **Tuning (`MENU_SETTING`):** every car has at least 680 HP (`pw >= 14`), like the arcade's full tune. In a race of CPUs the screen shows all 4 cars turning for 3 seconds, with their HP, their `DG..HG` badge and the Power / Handling bars. `OK` skips it.
+5. **Tuning (`MENU_SETTING`):** every car has at least 680 HP (`pw >= 14`), like the arcade's full tune. In a race of CPUs the screen shows all 4 cars turning for 3 seconds, with their HP, their `DG..HG` badge and the Power / Handling bars. `OK` or a tap skips it.
+   - **Loading:** the course's page, then the cars coming in with name, car and HP, on one full screen for all players (more than 4 cars: a list). OK, `START` or a tap skips it. The course and the cars load meanwhile: [`BIG_LOBBY.md`](BIG_LOBBY.md) §2. `RESTART` goes straight to the race.
 6. **Race:**
    - **Sounds:** the arcade's `3 - 2 - 1 - GO`, `TIME EXTEND` and route signs. The 1 km warning (`approach4`) plays from one seat at a time, because several at once distort.
    - **Last stretch:** every seat from `1st` to `4th` gets its message (`Keep going!` / `Don't get caught!`) and the big count of metres left.
-   - **Pause:** any human can pause. `1P` always can, with `START` (`+`) or `P` on the keyboard, even when `local_humans == 0`. The box says who paused (`1P PAUSED`, `2P PAUSED`) and offers `CONTINUE`, `RESTART`, `NEW RACE` and `EXIT`.
+   - **Pause:** any human can pause. `1P` always can, with `START` (`+`) or `P` on the keyboard, even when `local_humans == 0`; without humans a tap does it too, and on Android the phone's BACK. The box says who paused (`1P PAUSED`, `2P PAUSED`) and offers `CONTINUE`, `RESTART`, `NEW RACE` and `EXIT`.
    - **Finish:** the HUD goes, each seat shows its place (`1ST/4`, `2ND/4`), and after a moment you choose `NEW RACE`, `RESTART` or `EXIT`. `NEW RACE` lets everyone choose another car and course without going back to the main menu.
 
 ## 4. What each platform does

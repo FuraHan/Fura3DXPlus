@@ -518,7 +518,7 @@ void snd_update(car_state *car, const car_input *in, float dt) {
     }
     f0_was = se->hit[3];
   }
-  for (int k = 0; k < CAR_RIVALS; ++k) { /* a versus' other car's crash (car.c rival_impacts): heard as far as 80 m */
+  for (int k = 0; k < CAR_OTHERS; ++k) { /* a versus' other car's crash (car.c rival_impacts): heard as far as 80 m */
     if (car->rival_impact[k] <= 0.0f) continue;
     const float *b = car->rival_body[k] + 12, *p = car->pos;
     const float d = sqrtf((b[0] - p[0]) * (b[0] - p[0]) + (b[1] - p[1]) * (b[1] - p[1]) + (b[2] - p[2]) * (b[2] - p[2])) * 0.1f;

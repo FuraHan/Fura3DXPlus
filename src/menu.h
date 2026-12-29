@@ -30,6 +30,11 @@ extern const int MENU_OUT_PCT[MENU_OUT_SCALES];
 #define MENU_AUDIO_LATS 3 /* (AUDIO LATENCY: 2048, 1024, 512 frames a buffer) */
 
 #define MENU_VS_PLAYERS 4
+#ifdef FURA_LITE
+#define MENU_MATCH_CARS 4
+#else
+#define MENU_MATCH_CARS 12 /* the cars coming in before a race: a local one has up to 12 */
+#endif
 #define MENU_SRV_MAX 8
 enum { MENU_GATE_NONE, MENU_GATE_OUTDATED, MENU_GATE_DISABLED };
 enum { MENU_GATE_ASK_NONE, MENU_GATE_ASK_RETURN, MENU_GATE_ASK_GHOST };
@@ -716,6 +721,7 @@ typedef struct {
      * are in, before the race's loading page (the cars first, then the loading);
      * menu_vs_match_back on to that page once it is over (match_played) */
     int match_t, match_n, match_me, match_played;
+    int match_duel, match_wait; /* more than 4 cars (vslist.h): this player's large and the rivals in a list; the course is not in: it stays */
     struct {
       int maker, car, color, power, handling;
       short glyph[5];
@@ -724,7 +730,8 @@ typedef struct {
       int ccolor; /* the special colour its card wears (0 its own) */
       int cage;   /* its roll cage's colour (0 the body's) */
       int stock_hp; /* a stand-in's (a car this build has not, shown as another): the real car's stock horsepower, 0 the car's own */
-    } match[MENU_VS_PLAYERS];
+      int cpu;    /* a local race's: a CPU drives it (vslist.h) */
+    } match[MENU_MATCH_CARS];
   } vs;
   /* Ghost Versus Battle (src/ghostmenu.h): MENU_GHOST's step, what the store said (src/ghost.h), who is raced; what the race gave waits for
    * MENU_GHOST_GET's screens */
@@ -769,9 +776,10 @@ typedef struct {
   float axis_base[56]; /* the axes as they were when the wait for one began (a wheel's pedal rests at the end of its throw) */
   int axis_cand[8], n_axis_cand, axis_choose, axis_pick; /* the wait for an axis: those that moved in its 5 s, then the choice between them */
   /* Local split-screen multiplayer & NPC Versus settings + per-viewport seat state */
-  int local_players;     /* 0: 2P, 1: 3P, 2: 4P */
+  int local_players;     /* the cars - 2 (Full to 12, Lite to 4) */
   int local_humans;      /* 0..4 human seats (remaining seats are CPU) */
-  int local_ai_diff[4];  /* per seat (a CPU's): 0 EASY .. 4 ACE, 5 RANDOM (ai.h) */
+  int local_ai_diff[12]; /* per seat (a CPU's): 0 EASY .. 4 ACE, 5 RANDOM (ai.h) */
+  int local_levels[2];   /* 4 CPUs and more (big_level_rows): the lowest and the highest level, each CPU's drawn between them */
   int local_ai_boost;    /* 0: OFF (pure), 1: ARCADE (versus catch-up) */
   int local_cpu_view;    /* 0: SPLIT ALL, 1: AUTO (1P full-screen when <=1 human) */
   int local_tabletop;    /* 0: STANDARD, 1: TABLETOP (face-to-face: 2P ±90° vertical, 3P/4P top 180°) */
@@ -785,8 +793,9 @@ typedef struct {
   int local_row;         /* focused row on MENU_LOCAL_SETUP */
   int local_start_req;   /* set to 1 when START is pressed on MENU_LOCAL_SETUP */
   /* Single Player -> Versus Battle -> NPC VERSUS setup (MENU_NPC_VS) */
-  int npc_rivals;        /* 0: 1 rival (2 cars), 1: 2 rivals (3 cars), 2: 3 rivals (4 cars) */
-  int npc_diff[4];       /* per seat (0, the player's, unused): 0 EASY .. 4 ACE, 5 RANDOM */
+  int npc_rivals;        /* the rivals - 1 (Full to 11, Lite to 3) */
+  int npc_levels[2];     /* as local_levels */
+  int npc_diff[12];      /* per seat (0, the player's, unused): 0 EASY .. 4 ACE, 5 RANDOM */
   int npc_boost;         /* 0: OFF, 1: ARCADE */
   int npc_km;            /* 0..3: 3/5/10/15 km */
   int npc_time;          /* 0: morning, 1: night, 2: random */
@@ -839,6 +848,7 @@ typedef struct {
   int local_seat;        /* 0..3 */
   int local_done;        /* 1: seat finished car+trans select, waiting for others */
   int local_back_lobby;  /* 1: BACK pressed on this seat's MENU_MAKER (app.c local_seat_back) or course cards (local_cars_again) */
+  int local_random;      /* this seat took the brand select's RANDOM: its car is drawn when everyone has chosen */
   int local_cpu;         /* 1: a CPU's seat, whose car 1P chooses (no transmission) */
   struct { int on, t, first, n, ramp; } roll; /* the start rolling past on MENU_VS_AREA (menu_local_roll): the area's first start, how many, the one drawn */
   int pill;              /* the bottom bar's pill highlighted (menu.c pills): 1.., 0 the cards */
@@ -909,7 +919,7 @@ static const float MENU_FAR_K[MENU_FAR_STEPS] = { 1.0f, 1.6f, 2.5f };
  * its wheel (menu_state.wheel's), lift its body over its tyres (render_params.wheel_drop), neon
  * its under neon (clMenuCar's: lights_draw_neon 3.1 under the car's matrix); cp:
  * drawn as the dress-up screens' clSpriteAnimeCPModel, its own camera on the axis through
- * screen point cp_x, cp_y (640 x 480) */
+ * screen point cp_x, cp_y (640 x 480); 2: as large as a turntable's (its livery in full) */
 typedef struct {
   int pack, paint, aero, cp;
   float cp_x, cp_y;
@@ -1178,6 +1188,8 @@ void menu_vs_day_open(menu_state *m);
 void menu_vs_match(menu_state *m);
 int menu_vs_match_done(const menu_state *m);
 void menu_vs_match_back(menu_state *m);
+void menu_vs_match_skip(menu_state *m); /* on to its fade out */
+int menu_vs_match_waits(const menu_state *m); /* the list stands there until the course is in */
 /* the arcade's omakase: a random card (1..8), Hakone at half the odds */
 int menu_vs_random_card(void);
 /* the host's song for everyone's race (the GO's): the BGM line and the song as day_decide's */
@@ -1262,6 +1274,7 @@ void menu_lab_open(menu_state *m);
 void menu_lab_apply(const menu_state *m);
 void menu_local_init_seat(menu_state *m, int seat, int n_players);
 void menu_local_cars(menu_state *m, int done);
+void menu_local_random(menu_state *m); /* its brand select, on RANDOM */
 void menu_local_enter_map(menu_state *m, int seat, int n_players);
 void menu_local_enter_tune(menu_state *m);
 void menu_local_roll(menu_state *m, int first, int n, int ramp); /* the area decided: its n starts from first roll past and stop on ramp */

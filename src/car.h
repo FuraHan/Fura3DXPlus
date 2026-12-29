@@ -26,6 +26,12 @@ enum { CAR_TRAFFIC_NZE121, CAR_TRAFFIC_KZH100G, CAR_TRAFFIC_TRUCK, CAR_TRAFFIC_R
 #define CAR_TRAFFIC_SE 32 /* the traffic generators' sound slots read at most (each generator's) */
 #define CAR_ONCOMER 6 /* the oncoming lane's cars at most (yt::COnComerManager's ids 0..5; CSeq::GetInfoOnComerDisp takes 0..5) */
 #define CAR_RIVALS 3   /* SConfigPlay's rivals in one race */
+#ifdef FURA_LITE
+#define CAR_VERSUS_MAX 4
+#else
+#define CAR_VERSUS_MAX 12 /* the cars of a versus (carbig.h: more than the arcade's 4) */
+#endif
+#define CAR_OTHERS (CAR_VERSUS_MAX - 1) /* the other cars a race has at most: the arcade's rivals first */
 typedef struct {
   int model;      /* CAR_TRAFFIC_* */
   float body[16]; /* model matrix, like car_state.body */
@@ -97,8 +103,8 @@ typedef struct {
   float map_x, map_z, map_angle; /* where the minimap looks (display units) and its heading */
   /* the rivals' cars on the minimap (each near enough to be drawn), rival_map_x, _z, _angle as map_x's: the story's and the 10-in-a-row's rivals, the
    * versus machines (issue 152) and a ghost battle's ghost (rival 0, ghost_map: its own green arrow) */
-  int rival_map[3], ghost_map;
-  float rival_map_x[3], rival_map_z[3], rival_map_angle[3];
+  int rival_map[CAR_OTHERS], ghost_map;
+  float rival_map_x[CAR_OTHERS], rival_map_z[CAR_OTHERS], rival_map_angle[CAR_OTHERS];
   int map_text;      /* the road's name on the map (EMapText, S2DInfoMap +0x14; 0 none) */
   int sign;          /* E2DSign over the car (SAreaData::GetSign): 0 none, 1..14 (hud.c) */
   /* clGoalLine's rows of lights across the road: bit k of lines set while row k is there (0 the
@@ -142,8 +148,8 @@ typedef struct {
    * 2 left or 3 right chosen, and the two destinations' areas (the left's, the right's) */
   int jct_state, jct_area[2];
   float jct_line[3][3]; /* the junction's wall: yt::CSeq::GetInfoJctDecideLine's left point, right point and the span across (clCourseJunctionManager::update's), taken as it goes to deciding */
-  float vs_gap[CAR_RIVALS];
-  unsigned char vs_on[CAR_RIVALS];
+  float vs_gap[CAR_OTHERS];
+  unsigned char vs_on[CAR_OTHERS];
   int play_state; /* clWorkSpace::getPlayState (CState: 1 Start, 2 Run, ... 9 a ten rival beaten) */
   /* once over (play state 3, 6, 8 or 10): the run's log for the titles (yt::CTitle, CSeq::GetPlayLog) */
   int title_log_on;
@@ -222,23 +228,23 @@ typedef struct {
   car_traffic oncomer[CAR_ONCOMER];
   /* the rivals (car_set_rivals), each: on the road near enough to draw, and its model matrix
    * like body (CSeq::GetInfoRivalCarDisp) */
-  int rival_shown[CAR_RIVALS];
-  float rival_impact[CAR_RIVALS]; /* a versus' other car that lost speed all at once (m/s lost over a tenth of a second) this step: a crash, for the sound (sound.c) */
-  float rival_body[CAR_RIVALS][16];
+  int rival_shown[CAR_OTHERS];
+  float rival_impact[CAR_OTHERS]; /* a versus' other car that lost speed all at once (m/s lost over a tenth of a second) this step: a crash, for the sound (sound.c) */
+  float rival_body[CAR_OTHERS][16];
   /* the tyres (SInfoCarDisp, as nsCarDispManager::clCarDisp::update takes them), per corner
    * CAR_FL, CAR_FR, CAR_RL, CAR_RR: the posture relative to the body (GL column-major; its
    * translation's y is the hub's height, x and z the car's TireLocation) and the turn about
    * the axle (radians) */
   float tyre[4][16], tyre_rot[4];
-  float rival_tyre[CAR_RIVALS][4][16], rival_tyre_rot[CAR_RIVALS][4];
+  float rival_tyre[CAR_OTHERS][4][16], rival_tyre_rot[CAR_OTHERS][4];
   /* braking, as SInfoCarDisp +0x144 has it for clCarLampManager (its brake lamps' STOP):
    * CMachine::GetInfoCarDisp the brake pedal past 0.2, CRivalCar's slowing down */
-  unsigned char brake, rival_brake[CAR_RIVALS];
+  unsigned char brake, rival_brake[CAR_OTHERS];
   /* the headlights' pool on the road (clCarSpotLight, visible while SInfoCarDisp +0x146 is 1:
    * CMachine's !(+0x3b5), the rivals and the movies' cars always) */
-  unsigned char spot, rival_spot[CAR_RIVALS];
-  car_effect effect, rival_effect[CAR_RIVALS];
-  float tyre_radius[1 + CAR_RIVALS]; /* the player's, the rivals' (display units; 0 unknown) */
+  unsigned char spot, rival_spot[CAR_OTHERS];
+  car_effect effect, rival_effect[CAR_OTHERS];
+  float tyre_radius[1 + CAR_OTHERS]; /* the player's, the rivals' (display units; 0 unknown) */
   /* the arcade's own camera-effect object (yt::CCamEff, the machine's +0xb60), which CMachine::Set_SE_Effect_Reactive asks for a shake on an
    * expansion joint (CheckGap), a zebra and a guard rail: the two strengths it holds (+8, +0xc; they decay each frame) and the two shakes
    * Drive makes of them (+0x14, +0x18). The player's car only (the rivals' machines are not driven through it). */
@@ -359,7 +365,7 @@ static inline void car_set_rival(const car_rival *rival) { car_set_rivals(rival,
 /* A versus race (EGameMode 5, Battle: clRaceThread::initJoin) against other machines over the
  * cabinet link, the arcade's yt::CLinx: each machine drives its own car and its share of the
  * traffic and sends the frame's race packet (SLxPacket, CAR_LINK_PACKET bytes) to the others,
- * whose cars it shows from theirs (yt::CLxRival). This machine is PCB `pcb` (0..3); the others
+ * whose cars it shows from theirs (yt::CLxRival). This machine is PCB `pcb` (0..3, or a seat up to CAR_VERSUS_MAX - 1: carbig.h); the others
  * each have theirs, their car (type, tyres) and tune. The race starts at the join ramp `ramp`
  * (0..CAR_LINK_RAMPS-1, the arcade's table at 0x9739140) and runs `km` to the goal; `seed` is
  * the race's shared random number (clNet::getJoinRaceRandom). The transport: link_send gets each
@@ -380,6 +386,7 @@ typedef struct {
   void (*receive)(void *ctx);
   void *ctx;
 } car_link_io;
+int car_versus_max(void); /* the cars a versus can have in this build: CAR_VERSUS_MAX, or 4 where the arcade's functions it needs were not found */
 void car_set_versus(int pcb, const car_link_car *others, int n, int ramp, float km, unsigned seed, const car_link_io *io);
 /* GAME OPTIONS > TIME LIMIT: off holds the race's time left at 999 (it never runs out); a versus takes the host's. Set before car_start. */
 void car_set_timer_off(int off);
@@ -502,7 +509,12 @@ void car_story_end(int first);
  * and are released by car_sim_free_extras() when returning to single-player. */
 void car_sim_select(int slot);
 int car_sim_active(void);
+/* A car of a local race that no view shows (a big race has up to 11): car_update leaves out what only its picture and sound need, the others and the
+ * traffic as this copy has them. car_look_round reads them again for the copy selected, when a view turns to it. */
+void car_unseen(int on);
+void car_look_round(car_state *c);
 void car_sim_free_extras(void);
+void car_traffic_share(void); /* after a step of all the cars of a versus of more than 4: the same traffic in every copy */
 
 /* Road geometry snapshot for the active physics slot (used by the tactical AI racer). */
 typedef struct {

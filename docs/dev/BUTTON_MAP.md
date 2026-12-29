@@ -27,6 +27,7 @@ already has one):
 | `MENU_GAME` | highlights `FREE DRIVE` | pills: `FREE DRIVE`, `OPEN ROAM` (Full) |
 | `MENU_VS_AREA` in FREE DRIVE / OPEN ROAM | Open Roam: highlights `TRAFFIC` | pills: `TRAFFIC` (Open Roam), `DLC MAPS` (Full) |
 | `MENU_FREEROAM` (DLC maps / courses) | highlights `TIME` | pills: `SPAWN` (maps) or `TRAFFIC` (Tier A), `TIME`, `STOCK MAPS` |
+| The course's page and the cars coming in before a local race | | OK, `START` or a tap: skip. BACK does nothing |
 | `MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `MENU_LAB` | | the last stop after the rows is the `START` / `LAUNCH` pill |
 | `MENU_DLC` (DLC manager) | uninstall (twice) | LEFT / RIGHT: the filter tabs; OK: ON / OFF |
 | `MENU_MODS`, the lists | | UP from the list: the tabs; LEFT / RIGHT there change the tab. RIGHT from the list: what can be done with the chosen mod |

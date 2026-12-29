@@ -7,7 +7,7 @@
 #include "mathx.h"
 #include "render.h"
 
-#define SPARK_CARS (1 + CAR_RIVALS) /* the player's, then the rivals' */
+#define SPARK_CARS (1 + CAR_OTHERS) /* the player's, then the rivals' */
 
 /* none flying (a new race) */
 void spark_reset(void);

@@ -66,6 +66,7 @@ static float rand01(unsigned *rng) {
 int ai_level(int setting, unsigned *rng) {
   return setting == AI_RANDOM ? (int)(xorshift(rng) % AI_DIFF_COUNT) : setting;
 }
+int ai_level_between(int lowest, int highest, unsigned *rng) { return lowest + (int)(xorshift(rng) % (unsigned)(highest - lowest + 1)); }
 
 void ai_reset(ai_slot *a, int seat, int difficulty, unsigned seed) {
   memset(a, 0, sizeof *a);
@@ -76,8 +77,8 @@ void ai_reset(ai_slot *a, int seat, int difficulty, unsigned seed) {
   xorshift(&a->rng);
   xorshift(&a->rng);
   /* Stagger preferred open-highway lanes across seats so cars fan out instead of forming a conga line */
-  static const float SEAT_LANE[4] = { -0.55f, 0.55f, -0.15f, 0.25f };
-  a->pref_lane = clampf(SEAT_LANE[seat & 3] + (rand01(&a->rng) - 0.5f) * 0.55f, -0.82f, 0.82f);
+  static const float SEAT_LANE[12] = { -0.55f, 0.55f, -0.15f, 0.25f, 0.4f, -0.4f, 0.7f, -0.7f, 0.05f, 0.6f, -0.6f, -0.3f };
+  a->pref_lane = clampf(SEAT_LANE[(unsigned)seat % 12] + (rand01(&a->rng) - 0.5f) * 0.55f, -0.82f, 0.82f);
   const ai_profile *pr = &PROFILES[a->diff];
   a->rough = pr->rough[0] + (pr->rough[1] - pr->rough[0]) * rand01(&a->rng);
   a->wild = pr->wild[0] + (pr->wild[1] - pr->wild[0]) * rand01(&a->rng);
@@ -844,7 +845,7 @@ static const unsigned char IDEAL_PW[22][2] = {
 };
 
 void ai_pick_car(int seat, int diff, int ramp, int base, unsigned *rng,
-                 unsigned long long *used_mask,
+                 unsigned char *used,
                  int *out_maker, int *out_car, int *out_color,
                  int *out_power, int *out_handling) {
   /* Build candidate list of standard cars ONLY (exclude CARDB_HIDDEN secret cars!) */
@@ -853,11 +854,11 @@ void ai_pick_car(int seat, int diff, int ramp, int base, unsigned *rng,
     int m = (int)(xorshift(rng) % (unsigned)CARDB_MAKERS);
     if (CARDB_NCARS[m] <= 0) continue;
     int c = (int)(xorshift(rng) % (unsigned)CARDB_NCARS[m]);
-    int bit = m * 12 + c;
-    if (bit >= 64 || !used_mask || !((*used_mask >> bit) & 1ULL) || tries > 25) {
+    const int at = m * CARDB_MAX_CARS + c;
+    if (!used || !used[at] || tries > 25) {
       mk = m;
       ci = c;
-      if (bit < 64 && used_mask) *used_mask |= (1ULL << bit);
+      if (used) used[at] = 1;
       break;
     }
   }

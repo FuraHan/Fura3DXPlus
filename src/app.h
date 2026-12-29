@@ -50,6 +50,7 @@ void app_input_p(int player, int kind, int code, int down, int repeat);
 void app_axis_p(int player, int axis, float v);
 void app_rumble_p(int player, float *low, float *high);
 int app_p1_input_mode(void);
+int app_local_split(void); /* a local mode with a view for each player: touch keys are each view's own matter */
 int app_local_active(void);
 void app_set_pad_info(int slot, const char *name);
 /* Platform capability adaptation: console/handheld platforms without a keyboard call app_pad_only(1)

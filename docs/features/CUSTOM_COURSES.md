@@ -1,6 +1,6 @@
 # DLC Courses: Custom Routes (Tier A) and Scratch-Built Tracks (Tier B) (`v1.3.3`)
 
-**Status:** Tier A and Tier B **Implemented**, verified on Linux (headless). **Not yet tested on Switch and Android** (see the checklist in [`../TESTING.md`](../TESTING.md), section C). Full edition only: Lite has no DLC.
+**Status:** Tier A and Tier B **Implemented**, verified on Linux (headless). **Not yet tested on Switch and Android**. Full edition only: Lite has no DLC.
 
 A *course* is a `.F3DLC` pack with `"type": "course"` and `"capabilities": ["course"]`. It is listed under **time attack > course select > `DLC COURSES (n)`** (UP lights it, OK opens it; or a tap), on a carousel that is the `DLC MAPS` one ([`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md)) with a different list. Two kinds exist.
 
@@ -61,4 +61,4 @@ A Blender scene exports straight to a Tier B pack with `tools/blender_export_f3c
 
 ## Verification
 
-`cc -Isrc test/track_test.c src/track.c -lm && ./a.out` (the gate logic); then the checklist section C in [`../TESTING.md`](../TESTING.md). Headless: `MT3DX_GOTO=60 MT3DX_COURSE=<idx>[,<night>]` launches the idx-th course once.
+`cc -Isrc test/track_test.c src/track.c -lm && ./a.out` (the gate logic). Headless: `MT3DX_GOTO=60 MT3DX_COURSE=<idx>[,<night>]` launches the idx-th course once.

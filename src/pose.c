@@ -109,7 +109,7 @@ void pose_blend(car_pose *out, const car_pose *a, const car_pose *b, float t) {
   for (int i = 0; i < b->n_oncomer; ++i) /* (the oncoming lane's by id: the list closes up as a car leaves) */
     for (int j = 0; j < a->n_oncomer; ++j)
       if (a->oncomer[j].id == b->oncomer[i].id && a->oncomer[j].model == b->oncomer[i].model) mat_blend(out->oncomer[i].body, a->oncomer[j].body, b->oncomer[i].body, t);
-  for (int k = 0; k < CAR_RIVALS; ++k) {
+  for (int k = 0; k < CAR_OTHERS; ++k) {
     if (!a->rival_shown[k] || !b->rival_shown[k]) continue;
     mat_blend(out->rival_body[k], a->rival_body[k], b->rival_body[k], t);
     for (int w = 0; w < 4; ++w) mat_blend(out->rival_tyre[k][w], a->rival_tyre[k][w], b->rival_tyre[k][w], t);

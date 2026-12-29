@@ -15,6 +15,7 @@
 #include "anm.h"
 #include "spriteids.h" /* JID(n): the Japan build's sprite id n, as this build has it (tools/sprids.py) */
 #include "battle.h"
+#include "biglobby.h"
 #include "car.h"
 #include "cardb.h"
 #include "freecam.h"
@@ -543,9 +544,12 @@ enum {
  * drawn moved and, where its makers and the button do not fit the screen (the Japan build's six and Gemballa), smaller: a point x of
  * its layout goes to MAKER_A + MAKER_Z * x across, MAKER_B + MAKER_Z * y down, the whole row centred on the screen. */
 #define HID_BTN 1
-#define MAKER_SLOTS (CARDB_MAKERS + 1)
-#define MAKER_Z (MAKER_DX * (float)CARDB_MAKERS + MAKER_W > 600.0f ? 600.0f / (MAKER_DX * (float)CARDB_MAKERS + MAKER_W) : 1.0f)
-#define MAKER_A (320.0f - MAKER_Z * (320.0f + 0.5f * MAKER_DX))
+#define MAKER_RANDOM (CARDB_MAKERS + 1) /* (the local modes' RANDOM button, after it: a car drawn once everyone has chosen) */
+static int maker_extra = 1; /* the buttons after the makers: set by whoever asks for the row (maker_row_of) */
+#define MAKER_SLOTS (CARDB_MAKERS + maker_extra)
+#define MAKER_WIDE (MAKER_DX * (float)(MAKER_SLOTS - 1) + MAKER_W)
+#define MAKER_Z (MAKER_WIDE > 600.0f ? 600.0f / MAKER_WIDE : 1.0f)
+#define MAKER_A (320.0f - MAKER_Z * (320.0f + 0.5f * (float)maker_extra * MAKER_DX))
 #define MAKER_B (350.0f * (1.0f - MAKER_Z))
 #define MAKER_X0 (MAKER_A + MAKER_Z * MAKER_X0C)
 #define MAKER_STEP (MAKER_Z * MAKER_DX)
@@ -556,7 +560,8 @@ enum {
   T_MK_MARU = JID(0x1820), T_MK_WAKU = JID(0x1821), T_MK_LIGHT = JID(0x1d40), T_MK_LAST = JID(0x1a5f), T_MK_NAME = JID(0x1f55),
   T_MK_BACK = JID(0x181f), T_MK_ARROW = JID(0x1be), T_MK_ARROW2 = JID(0x383), T_QMARK = 123000 /* (tools/extrapack.py QMARK_ID) */, T_BLACKREF = 123001 /* (BLACKREF_ID: the display options' picture) */
 };
-static void draw_maker_hidden(const menu_state *m, int f, int sel);
+static void maker_row_of(const menu_state *m) { maker_extra = m->local_mp && car_versus_max() > 4 ? 2 : 1; }
+static void draw_maker_hidden(const menu_state *m, int f, int step, int lit);
 static void draw_maker_row(int f, const anm_swap *sw, int n);
 
 /* The carousel of clseqCardCarSelectThread::yield, by maker (DB_XYZ tables at 0x9772fc0):
@@ -737,7 +742,7 @@ static void car_select_enter(menu_state *m, int screen) {
    * back from the mode select, the car's music comes back */
   if (screen <= MENU_SETTING) m->music = 0;
   /* (back from the hidden cars: the maker their key was pressed on) */
-  if (screen == MENU_MAKER) m->sel = m->maker < CARDB_MAKERS ? m->maker : m->hidden_from;
+  if (screen == MENU_MAKER) m->sel = m->local_random ? MAKER_RANDOM : m->maker < CARDB_MAKERS ? m->maker : m->hidden_from;
   if (screen == MENU_CAR) {
     m->sel = m->car;
     m->rot = (float)m->sel * car_step(m);
@@ -767,6 +772,7 @@ static void car_select_enter(menu_state *m, int screen) {
 
 /* one step of the maker, car or colour select; returns 1 when the screen decides */
 static int car_select_step(menu_state *m, const menu_in *in) {
+  maker_row_of(m);
   if (m->lock) m->lock--;
   int move = m->screen == MENU_MAKER ? MAKER_MOVE : COLOR_MOVE;
   if (m->from >= 0 && m->t >= move) { m->from = -1; m->t = 0; }
@@ -1395,13 +1401,25 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
   return 0;
 }
 
-static void draw_car_select(const menu_state *m, int clock, void (*draw3d)(void *), void *ctx) {
+/* the RANDOM button's word, on it and (lit) on the left panel's plate */
+static void draw_maker_random(int lit, float screen_w, float screen_h) {
+  const float k = 1.6f, px = 2.5f * MAKER_Z, c = lit ? 1.0f : 0.7f, x = MAKER_X0 + MAKER_STEP * (float)MAKER_RANDOM + 0.5f * MAKER_BW;
+  hud_ui_begin(screen_w, screen_h);
+  hud_ui_text("RANDOM", x * k - 0.5f * hud_ui_text_width("RANDOM", px), (MAKER_Y1 - 24.0f * MAKER_Z) * k, px, c, c, c, 1);
+  if (lit) hud_ui_text("RANDOM", 101.0f * k - 0.5f * hud_ui_text_width("RANDOM", 3.4f), 262.0f * k, 3.4f, 1, 1, 1, 1);
+  hud_ui_end();
+}
+
+static void draw_car_select(const menu_state *m, int clock, void (*draw3d)(void *), void *ctx, float screen_w, float screen_h) {
   if (m->screen == MENU_MAKER) {
+    maker_row_of(m);
     draw_back(ID.bg, clock % 600, 1);
     anm_draw(ID.line, clock % anm_frames(ID.line), 1);
     int f, g;
     if (m->sel >= CARDB_MAKERS) { /* (the Special Vehicles button: the last maker's idle frame, set apart) */
-      draw_maker_hidden(m, 100 * (CARDB_MAKERS - 1) + m->t % 59, 1);
+      const int on = 100 * (CARDB_MAKERS - 1) + m->t % 59, random = m->sel == MAKER_RANDOM;
+      draw_maker_hidden(m, on, random ? 2 : 1, 1);
+      if (maker_extra > 1) draw_maker_hidden(m, on, random ? 1 : 2, 0), draw_maker_random(random, screen_w, screen_h);
       return;
     }
     if (m->from >= 0) {
@@ -1415,7 +1433,8 @@ static void draw_car_select(const menu_state *m, int clock, void (*draw3d)(void 
     }
     draw_maker_row(f, NULL, 0);
     anm_draw(ID.maker_car, g, 1);
-    if (HID_BTN) draw_maker_hidden(m, f, 0);
+    if (HID_BTN) draw_maker_hidden(m, f, 1, 0);
+    if (maker_extra > 1) draw_maker_hidden(m, f, 2, 0), draw_maker_random(0, screen_w, screen_h);
     return;
   }
   int car = m->screen == MENU_CAR ? m->sel : m->car;
@@ -2569,10 +2588,11 @@ static void maker_rect(float x0, float y0, float x1, float y1, float out[4]) {
   out[0] = MAKER_A + MAKER_Z * x0, out[1] = MAKER_B + MAKER_Z * y0, out[2] = MAKER_A + MAKER_Z * x1, out[3] = MAKER_B + MAKER_Z * y1;
 }
 
-/* The maker select's Special Vehicles button, one step on from the row's last maker, as the arcade's own buttons: the white face
+/* The maker select's Special Vehicles button, one step on from the row's last maker (RANDOM: two), as the arcade's own buttons: the white face
  * (the left panel's frame, shrunk) with a question mark for its logo, dim when not on, on it the red glow, the soft disc and the arrows
  * under it, and the left panel with the name plate. f is a frame of the maker layout (the last maker's idle one when on). */
-static void draw_maker_hidden(const menu_state *m, int f, int lit) {
+static void draw_maker_hidden(const menu_state *m, int f, int step, int lit) {
+  const float dx = MAKER_DX * (float)step;
   int last = anm_sprite(T_MK_LAST), maru = anm_sprite(T_MK_MARU), waku = anm_sprite(T_MK_WAKU), light = anm_sprite(T_MK_LIGHT);
   int name = anm_sprite(T_MK_NAME), q = anm_sprite(T_QMARK);
   float r[4], la = 0.75f, d[4];
@@ -2580,7 +2600,7 @@ static void draw_maker_hidden(const menu_state *m, int f, int lit) {
     if (lit) draw_maker_row(f, NULL, 0);
     return;
   }
-  float bx = r[0] + MAKER_DX, by = r[1], lw = r[2] - r[0], lh = r[3] - r[1]; /* (the button's sprite, in the layout's own units) */
+  float bx = r[0] + dx, by = r[1], lw = r[2] - r[0], lh = r[3] - r[1]; /* (the button's sprite, in the layout's own units) */
   /* the glow's pulse on the last maker's button (the layout crossfades it from the one before) */
   float lr[4], lal = 0;
   for (int k = 0; k < 4; ++k)
@@ -2611,12 +2631,13 @@ static void draw_maker_hidden(const menu_state *m, int f, int lit) {
   maker_rect(bx + 20.0f, by + 27.0f, bx + 108.0f, by + 102.0f, d); /* (a maker button's face in its 128 px sprite) */
   anm_draw_part_col(waku, face, d, mul, zero);
   if (q >= 0) {
-    maker_rect(bx + 36.0f, by + 37.0f, bx + 92.0f, by + 93.0f, d);
+    if (step > 1) maker_rect(bx + 42.0f, by + 32.0f, bx + 86.0f, by + 76.0f, d); /* (room for its name) */
+    else maker_rect(bx + 36.0f, by + 37.0f, bx + 92.0f, by + 93.0f, d);
     anm_draw_part_col(q, (float[4]){ 0, 0, 128, 128 }, d, mul, zero);
   }
   if (!lit) {
     /* the last maker on is no more the row's end: it has the arrows on its right too (the layout's are on its left alone), mirrored on its middle */
-    if (m->sel == CARDB_MAKERS - 1 && m->from < 0)
+    if (step == 1 && m->sel == CARDB_MAKERS - 1 && m->from < 0)
       anm_draw_xy(ID.maker_layout, f, 1, MAKER_A + MAKER_Z * (2.0f * r[0] + 128.0f), MAKER_B, -MAKER_Z, MAKER_Z, arrows, narrow);
     return;
   }
@@ -2624,12 +2645,13 @@ static void draw_maker_hidden(const menu_state *m, int f, int lit) {
     maker_rect(bx, by, bx + anm_sprite_width(light), by + anm_sprite_height(light), d);
     anm_draw_part(light, (float[4]){ 0, 0, anm_sprite_width(light), anm_sprite_height(light) }, d, la);
   }
-  anm_draw_xy(ID.maker_layout, f, 1, MAKER_A + MAKER_Z * MAKER_DX, MAKER_B, MAKER_Z, MAKER_Z, arrows, narrow); /* (the arrows beside the button, as the layout's, one step on) */
+  anm_draw_xy(ID.maker_layout, f, 1, MAKER_A + MAKER_Z * dx, MAKER_B, MAKER_Z, MAKER_Z, arrows, narrow); /* (the arrows beside the button, as the layout's, moved on) */
+  if (step < maker_extra) anm_draw_xy(ID.maker_layout, f, 1, MAKER_A + MAKER_Z * (2.0f * r[0] + dx + 128.0f), MAKER_B, -MAKER_Z, MAKER_Z, arrows, narrow);
   /* the left panel: the frame, a question mark in it, the name on its plate (the plate's own grey, stretched, the key's caption on it) */
   anm_draw_sprite(waku, -27.0f, 60.0f, 1);
   if (q >= 0) anm_draw_part(q, (float[4]){ 0, 0, 128, 128 }, (float[4]){ 51, 136, 151, 236 }, 1);
   if (name >= 0) anm_draw_part(name, (float[4]){ 62, 20, 72, 44 }, (float[4]){ 30, 253, 172, 286 }, 1);
-  int cap = anm_sprite(OPT_TEXT + O_HIDDEN);
+  int cap = step > 1 ? -1 : anm_sprite(OPT_TEXT + O_HIDDEN);
   if (cap >= 0) anm_draw_sprite(cap, 105.3f - 0.5f * anm_sprite_width(cap), 269.5f - 0.5f * anm_sprite_height(cap), 1);
 }
 
@@ -2835,7 +2857,7 @@ float menu_mip_bias(const menu_state *m) { return MIP_BIAS[m->mip >= 0 && m->mip
 #define OPTL_DY 28.0f /* the options' rows; the debug options' are further apart */
 #define OPTL_DY_DEBUG 36.0f
 #define OPTL_DY_TOUCH 40.0f /* every list's with the touch HUD: a finger's height on a phone */
-#define OPTL_MAX 18
+#define OPTL_MAX 20
 /* The list on screen (optl_list_of). One longer than the room above the note scrolls in a window: it follows the finger and glides on (optl_tick),
  * with the pad or the keys it eases to the chosen row, and a bar at the right shows where it is. */
 enum { FG_LIST = 1, FG_PILL, FG_CARDS }; /* (menu_state.fg.kind: what the finger came down on) */
@@ -3785,35 +3807,48 @@ static orow local_seat_row(menu_state *m, int p) {
   }
   return (orow){ SEAT[p], "WHAT THIS PLAYER DRIVES WITH. CONNECT A CONTROLLER AND IT SHOWS HERE", OK_STEP, &none, 0, &pad[p] };
 }
-/* (4 seat rows, both of CONTROLLERS' and NPC VERSUS', START: 17 at most, OPTL_MAX) */
+/* the levels of 4 CPUs and more: two rows */
+static int level_rows(orow *r, int lv[2]) {
+  r[0] = (orow){ "LOWEST CPU LEVEL", "EACH CPU GETS A LEVEL BETWEEN THE LOWEST AND THE HIGHEST, A NEW ONE FOR EACH NEW RACE", OK_STEP, &lv[0], 4, CPU_LEVEL };
+  r[1] = (orow){ "HIGHEST CPU LEVEL", r[0].note, OK_STEP, &lv[1], 4, CPU_LEVEL };
+  return 2;
+}
+/* (7 cars: 4 controllers, 3 levels; both of CONTROLLERS' and NPC VERSUS', START: 19 at most, OPTL_MAX) */
 static int local_setup_rows(menu_state *m, orow r[OPTL_MAX]) {
-  static const char *const PL[3] = { "2P", "3P", "4P" };
+#ifdef FURA_LITE
+  static const char CARS[] = "PLAYERS", *const PL[3] = { "2P", "3P", "4P" };
+#else
+  static const char CARS[] = "CARS", *const PL[11] = { "2 CARS", "3 CARS", "4 CARS", "5 CARS", "6 CARS", "7 CARS", "8 CARS", "9 CARS", "10 CARS", "11 CARS", "12 CARS" };
+#endif
   static const char *const HUM[5] = { "0 (ALL CPU)", "1 HUMAN", "2 HUMANS", "3 HUMANS", "4 HUMANS" };
-  static const char *const CPU[4] = { "1P CPU LEVEL", "2P CPU LEVEL", "3P CPU LEVEL", "4P CPU LEVEL" };
+  static const char *const CPU[7] = { "1P CPU LEVEL", "2P CPU LEVEL", "3P CPU LEVEL", "4P CPU LEVEL", "5P CPU LEVEL", "6P CPU LEVEL", "7P CPU LEVEL" };
   static const char *const BST[2] = { "OFF (PURE)", "ARCADE" };
-  static const char *const VW[2][2] = { { "SPLIT ALL", "SPECTATE" }, { "SPLIT ALL", "AUTO (1P FULL)" } };
+  static const char *const VW[3][2] = { { "SPLIT ALL", "SPECTATE" }, { "SPLIT ALL", "AUTO (1P FULL)" }, { "FIRST FOUR", "SPECTATE" } };
   static const char *const LAY[2] = { "STANDARD", "TABLETOP" };
   static const char *const GAS[2] = { "MANUAL", "AUTO" };
   static const char *const KM[8] = { "3 KM", "5 KM", "10 KM", "15 KM", "20 KM", "30 KM", "40 KM", "50 KM" };
   static const char *const TM[3] = { "MORNING", "NIGHT", "RANDOM" };
-  int max_h = m->local_players + 2;
+  const int cars = m->local_players + 2, big = cars > 4, max_h = big ? 4 : cars;
   if (m->local_humans > max_h) m->local_humans = max_h;
   if (m->local_humans < 0) m->local_humans = 0;
   if (m->pad_only) m->local_p1_input = 2; /* console/handheld: P1 is always Pad 1 */
   int n = 0;
-  r[n++] = (orow){ "PLAYERS", "2P SIDE BY SIDE, 3P TWO OVER ONE, 4P A 2X2 GRID", OK_STEP, &m->local_players, 2, PL };
+  r[n++] = (orow){ CARS, big ? "UP TO 4 PEOPLE PLAY, EACH WITH A VIEW. THE CPU DRIVES THE OTHER CARS" : "2P SIDE BY SIDE, 3P TWO OVER ONE, 4P A 2X2 GRID", OK_STEP, &m->local_players, car_versus_max() - 2, PL };
   r[n++] = (orow){ "HUMAN PLAYERS", "HOW MANY SEATS PEOPLE PLAY. THE CPU DRIVES THE OTHERS", OK_STEP, &m->local_humans, max_h, HUM };
-  for (int p = 0; p < max_h; ++p)
+  const int range = big_level_rows(cars, m->local_humans);
+  if (range) n += level_rows(r + n, m->local_levels);
+  for (int p = 0; p < (range ? m->local_humans : cars); ++p)
     r[n++] = p < m->local_humans ? local_seat_row(m, p)
                                  : (orow){ CPU[p], "HOW WELL THIS CPU DRIVES AND TUNES. RANDOM: A NEW LEVEL EACH RACE, KEPT SECRET", OK_STEP, &m->local_ai_diff[p], 5, CPU_LEVEL };
   r[n++] = (orow){ "COURSE", "CHOOSE: VOTE FOR THE AREA BEFORE THE RACE. RANDOM: THE GAME PICKS IT", OK_STEP, &m->local_course, 1, PICK_CHOOSE };
-  if (m->local_humans < max_h)
+  if (m->local_humans < cars)
     r[n++] = (orow){ "CPU CARS", "CHOOSE: 1P PICKS EACH CPU'S CAR. RANDOM: THE GAME PICKS THEM", OK_STEP, &m->local_cpu_cars, 1, PICK_CHOOSE };
   r[n++] = (orow){ "DISTANCE", "HOW LONG THE RACE IS", OK_STEP, &m->local_km, 7, KM };
   r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR ONE OF THEM AT RANDOM", OK_STEP, &m->local_time, 2, TM };
   r[n++] = (orow){ "VERSUS BOOST", "ARCADE HELPS THE CAR BEHIND CATCH UP, AS THE ARCADE GAME DOES", OK_STEP, &m->local_ai_boost, 1, BST };
-  r[n++] = (orow){ "VIEW MODE", m->local_humans ? "SPLIT ALL SHOWS THE CPU SEATS TOO. AUTO: FULL SCREEN WHEN ONE PERSON PLAYS" : "SPLIT ALL SHOWS EVERY CPU. SPECTATE: ONE FULL SCREEN, FOLLOW ANY CAR",
-                    OK_STEP, &m->local_cpu_view, 1, VW[m->local_humans > 0] };
+  if (!big || !m->local_humans) /* (a big race: each person has a view, the CPUs none) */
+    r[n++] = (orow){ "VIEW MODE", m->local_humans ? "SPLIT ALL SHOWS THE CPU SEATS TOO. AUTO: FULL SCREEN WHEN ONE PERSON PLAYS" : big ? "FIRST FOUR: FOUR CARS, A VIEW EACH. SPECTATE: ONE FULL SCREEN, FOLLOW ANY CAR" : "SPLIT ALL SHOWS EVERY CPU. SPECTATE: ONE FULL SCREEN, FOLLOW ANY CAR",
+                      OK_STEP, &m->local_cpu_view, 1, VW[big ? 2 : m->local_humans > 0] };
   r[n++] = (orow){ "SCREEN LAYOUT", "TABLETOP: PLAYERS SIT AT OPPOSITE ENDS OF THE SCREEN", OK_STEP, &m->local_tabletop, 1, LAY };
   r[n++] = (orow){ "TOUCH GAS", "AUTO: FULL GAS ON THE TOUCH CONTROLS UNLESS YOU BRAKE", OK_STEP, &m->local_auto_gas, 1, GAS };
   if (m->pad_pair_row)
@@ -3842,11 +3877,13 @@ static void local_setup_step(menu_state *m, const menu_in *in) {
   }
   orow r[OPTL_MAX];
   int n = local_setup_rows(m, r);
-  if (optl_step(m, r, n, &m->local_row, in)) {
+  const int low = m->local_levels[0], act = optl_step(m, r, n, &m->local_row, in);
+  big_levels_fix(m->local_levels, low);
+  if (act) {
     snd_menu(SND_SELECT);
     if (m->local_row >= 0 && m->local_row < n && r[m->local_row].kind == OK_ACT) {
       if (r[m->local_row].v == &LOCAL_PAIR_ID) {
-        int npl = m->local_players + 2;
+        int npl = m->local_players + 2 > 4 ? 4 : m->local_players + 2;
         m->pad_pair_min = m->local_humans > 0 ? m->local_humans : 1;
         if (m->pad_pair_min > npl) m->pad_pair_min = npl;
         m->pad_pair_max = npl;
@@ -4229,14 +4266,16 @@ static void draw_lab(const menu_state *m, int clock, int bars, float screen_w, f
 /* ---- Single Player -> Versus Battle -> NPC VERSUS setup (MENU_NPC_VS) ---- */
 static int NPC_START_ID = 1;
 static int npc_vs_rows(menu_state *m, orow r[OPTL_MAX]) {
-  static const char *const RV[3] = { "1 RIVAL (1V1)", "2 RIVALS (3 CARS)", "3 RIVALS (4 CARS)" };
+  static const char *const RV[11] = { "1 RIVAL (1V1)", "2 RIVALS (3 CARS)", "3 RIVALS (4 CARS)", "4 RIVALS (5 CARS)", "5 RIVALS (6 CARS)", "6 RIVALS (7 CARS)",
+                                      "7 RIVALS (8 CARS)", "8 RIVALS (9 CARS)", "9 RIVALS (10 CARS)", "10 RIVALS (11 CARS)", "11 RIVALS (12 CARS)" };
   static const char *const LV[4] = { "", "RIVAL 1 LEVEL", "RIVAL 2 LEVEL", "RIVAL 3 LEVEL" };
   static const char *const BST[2] = { "OFF (PURE)", "ARCADE" };
   static const char *const KM[8] = { "3 KM", "5 KM", "10 KM", "15 KM", "20 KM", "30 KM", "40 KM", "50 KM" };
   static const char *const TM[3] = { "MORNING", "NIGHT", "RANDOM" };
   int n = 0;
-  r[n++] = (orow){ "RIVALS", "HOW MANY CPU CARS YOU RACE, FULL SCREEN", OK_STEP, &m->npc_rivals, 2, RV };
-  for (int p = 1; p <= m->npc_rivals + 1; ++p)
+  r[n++] = (orow){ "RIVALS", "HOW MANY CPU CARS YOU RACE, FULL SCREEN", OK_STEP, &m->npc_rivals, car_versus_max() - 2, RV };
+  if (big_level_rows(m->npc_rivals + 2, 1)) n += level_rows(r + n, m->npc_levels);
+  else for (int p = 1; p <= m->npc_rivals + 1; ++p)
     r[n++] = (orow){ LV[p], "EASY TO HARD ARE TUNED AFTER YOUR CAR, EXPERT AND ACE FULLY. RANDOM KEEPS IT SECRET", OK_STEP, &m->npc_diff[p], 5, CPU_LEVEL };
   r[n++] = (orow){ "COURSE", "CHOOSE: PICK THE AREA BEFORE THE RACE. RANDOM: THE GAME PICKS IT", OK_STEP, &m->npc_course, 1, PICK_CHOOSE };
   r[n++] = (orow){ "RIVAL CARS", "CHOOSE: YOU PICK EACH RIVAL'S CAR. RANDOM: THE GAME PICKS THEM", OK_STEP, &m->npc_cars, 1, PICK_CHOOSE };
@@ -4265,7 +4304,9 @@ static void npc_vs_step(menu_state *m, const menu_in *in) {
   }
   orow r[OPTL_MAX];
   int n = npc_vs_rows(m, r);
-  if (optl_step(m, r, n, &m->npc_row, in)) {
+  const int low = m->npc_levels[0], act = optl_step(m, r, n, &m->npc_row, in);
+  big_levels_fix(m->npc_levels, low);
+  if (act) {
     snd_menu(SND_SELECT);
     if (m->npc_row >= 0 && m->npc_row < n && r[m->npc_row].kind == OK_ACT) m->npc_start_req = 1;
   }
@@ -7808,6 +7849,7 @@ enum { RES_FINISH2 = 150, RES_COURSE = 180, RES_COURSE_BEST = 220, RES_CAR_BEST 
  * the sections' numbers (0x93d2428) */
 #define RES_DIGIT JID(2291)
 #define RES_BIG_DIGIT JID(6219)
+#define FIN_DIGIT JID(2657) /* the star count's chrome digits */
 static const int BEST_TEMPLATE[7] = { JID(7271), JID(7265), JID(7266), JID(7267), JID(7268), JID(7269), JID(7270) };
 static const int TOTAL_TEMPLATE[7] = { JID(6220), JID(6221), JID(6222), JID(6223), JID(6224), JID(6225), JID(6226) };
 static const int SECTION_TEMPLATE[4][6] = {
@@ -7900,6 +7942,7 @@ void menu_finish_vs(menu_state *m, int place, int n, int timeup) {
   m->vs.last_place = place;
   m->vs.last_n = n;
   for (int id = 2625; id <= 2631; ++id) anm_warm_sprite(anm_sprite(id), 1); /* (menu_finish_draw's places) */
+  for (int d = 0; n > 4 && d < 10; ++d) anm_warm_sprite(anm_sprite(FIN_DIGIT + d), 1);
 }
 
 void menu_finish_story(menu_state *m, int won, int next, float gap, int fade, float total) {
@@ -8447,6 +8490,25 @@ static void draw_result(const menu_state *m, int t) {
   }
 }
 
+/* The place in a race of more than 4: the arcade has pictures to "4th" and "/4" only. The others are the star count's
+ * chrome digits, leaning as those pictures do, and "th" is the right part of "4th". */
+static void finish_digit(int d, float x, float y, float k) {
+  anm_draw_sprite_xf(anm_sprite(FIN_DIGIT + d), (float[6]){ x + 0.18f * 58.0f * k, y, k, 0, -0.18f * k, k }, 1);
+}
+static void finish_place_big(int a, int f, float z, int place, int n, const anm_swap sw[2]) {
+  float p[4], t[4], al, dx = 320.0f * (1.0f - z) - (place < 10 && n > 9 ? 22.0f * z : 0), dy = 240.0f * (1.0f - z);
+  anm_draw_xf(a, f, 1, dx, dy, z, sw, 2);
+  if (!anm_sprite_rect_at(a, f, sw[0].from, 0, p, &al) || !anm_sprite_rect_at(a, f, sw[1].from, 0, t, &al) || al < 0.5f) return;
+  if (place > 4) {
+    float k = z * (p[2] - p[0]) / 256.0f, x = dx + z * p[0], y = dy + z * p[1];
+    anm_draw_part(anm_sprite(JID(2628)), (float[4]){ 96, 57, 256, 128 }, (float[4]){ x + k * 96, y + k * 57, x + k * 256, y + k * 128 }, 1);
+    for (int d = place, i = 0; d; d /= 10, ++i) finish_digit(d % 10, x + k * (4 - 72 * i), y + k * 10, k * 1.6f);
+  }
+  float k = z * (t[2] - t[0]) / 64.0f, x = dx + z * t[0], y = dy + z * t[1];
+  if (n > 9) finish_digit(n / 10, x - k * 6, y, k);
+  finish_digit(n % 10, x + k * (n > 9 ? 36 : -6), y, k);
+}
+
 void menu_finish_draw(const menu_state *m) {
   if (!m->finish || m->finish <= m->finish_wait) return;
   int t = m->finish - 1 - m->finish_wait;
@@ -8466,8 +8528,7 @@ void menu_finish_draw(const menu_state *m) {
      * clMenuFade darkens the screen to black over a second (setFade 1 -> 0, 60 frames) */
     static const int PLACE[4] = { JID(2625), JID(2626), JID(2627), JID(2628) },
                      OF[5] = { 1, 1, JID(2629), JID(2630), JID(2631) };
-    int place = m->vs.last_place < 1 ? 1 : m->vs.last_place > 4 ? 4 : m->vs.last_place;
-    int n = m->vs.last_n < 0 ? 0 : m->vs.last_n > 4 ? 4 : m->vs.last_n;
+    int place = m->vs.last_place < 1 ? 1 : m->vs.last_place, n = m->vs.last_n < 0 ? 0 : m->vs.last_n;
     if (m->vs.timeup) { /* TIME UP over the race running on, then black, the places after it */
       if (t < TIMEUP_FADE + TIMEUP_LEN) {
         anm_fill(0, 0, 0, t < TIMEUP_FADE ? (float)(t + 1) / TIMEUP_FADE : 1.0f);
@@ -8479,14 +8540,12 @@ void menu_finish_draw(const menu_state *m) {
     if (m->vs.timeup) anm_fill(0, 0, 0, 1.0f);
     else if (place > 1) anm_fill(0, 0, 0, t + 1 >= 60 ? 1.0f : (float)(t + 1) / 60.0f);
     int f = t < 10 ? 90 + t : 1 + (t - 10 < 58 ? t - 10 : 58);
-    anm_swap sw[2] = { { anm_sprite(JID(0xa44)), anm_sprite(PLACE[place - 1]) }, { anm_sprite(JID(0xa47)), anm_sprite(OF[n]) } };
+    anm_swap sw[2] = { { anm_sprite(JID(0xa44)), place > 4 ? -1 : anm_sprite(PLACE[place - 1]) }, { anm_sprite(JID(0xa47)), n > 4 ? -1 : anm_sprite(OF[n]) } };
     int fin_a = ID.finish_vs >= 0 ? ID.finish_vs : ID.win;
-    if (WIDE_ZOOM < 0.99f) {
-      float z = WIDE_ZOOM < 0.62f ? 0.62f : WIDE_ZOOM;
-      anm_draw_xf(fin_a, f, 1, 320.0f * (1.0f - z), 240.0f * (1.0f - z), z, sw, 2);
-    } else {
-      anm_draw_ex(fin_a, f, 1, 0, 0, sw, 2);
-    }
+    float z = WIDE_ZOOM >= 0.99f ? 1.0f : WIDE_ZOOM < 0.62f ? 0.62f : WIDE_ZOOM;
+    if (n > 4) finish_place_big(fin_a, f, z, place, n, sw);
+    else if (z < 1.0f) anm_draw_xf(fin_a, f, 1, 320.0f * (1.0f - z), 240.0f * (1.0f - z), z, sw, 2);
+    else anm_draw_ex(fin_a, f, 1, 0, 0, sw, 2);
   } else if (m->finish_story == 1 || m->finish_story == 2) {
     int a = m->finish_story == 1 ? (st_use2(m) ? ID.win2 : ID.win) : ID.lose, len = m->finish_story == 1 ? anm_frames(a) : ST_LOSE_LEN;
     if (st_cont(m)) {
@@ -10452,7 +10511,8 @@ void menu_init(menu_state *m) {
   m->save_slot = m->save_skip = 0;
   m->local_players = 0; /* 2P */
   m->local_humans = 2;  /* 2 humans by default */
-  for (int p = 0; p < 4; ++p) m->local_ai_diff[p] = m->npc_diff[p] = 1; /* NORMAL */
+  for (int p = 0; p < 12; ++p) m->local_ai_diff[p] = m->npc_diff[p] = 1; /* NORMAL */
+  m->local_levels[0] = m->npc_levels[0] = 1, m->local_levels[1] = m->npc_levels[1] = 2; /* NORMAL to HARD */
   m->local_ai_boost = 1; /* ARCADE */
   m->local_cpu_view = 0; /* SPLIT ALL */
   m->local_p1_input = 0; /* KB + PAD */
@@ -15473,13 +15533,24 @@ void menu_vs_match(menu_state *m) {
   m->vs.match_t = 0;
 }
 
+static int match_end(const menu_state *m);
 int menu_vs_match_done(const menu_state *m) {
-  return m->screen == MENU_VS_MATCH && !gb_match(m) && m->vs.match_t >= MATCH_END + MATCH_FADE; /* (a ghost battle's go on longer for a re-match, into its race: gb_match_end) */
+  return m->screen == MENU_VS_MATCH && !gb_match(m) && m->vs.match_t >= match_end(m) + MATCH_FADE; /* (a ghost battle's go on longer for a re-match, into its race: gb_match_end) */
 }
 
 void menu_vs_match_back(menu_state *m) {
   go(m, MENU_VS);
   m->vs.match_played = 1;
+}
+
+int menu_vs_match_waits(const menu_state *m) {
+  return m->screen == MENU_VS_MATCH && m->vs.match_n > 4 && m->vs.match_wait && m->vs.match_t >= match_end(m);
+}
+
+void menu_vs_match_skip(menu_state *m) {
+  if (m->vs.match_t < MATCH_FADE || m->vs.match_t >= match_end(m)) return;
+  m->vs.match_t = match_end(m);
+  snd_quiet();
 }
 
 /* the animation's frame at screen frame f (the arcade's counter runs from the cars' showing) */
@@ -15520,7 +15591,45 @@ static void match_car_matrix(const menu_state *m, int i, const float *body, floa
   match_mul(out, out, T);
 }
 
+/* machine i's car as it is dressed and tuned */
+static void match_car(const menu_state *m, int i, menu_car *mc) {
+  int mk = m->vs.match[i].maker, cr = m->vs.match[i].car, co = m->vs.match[i].color;
+  if (mk < 0 || mk >= CARDB_ALL || cr < 0 || cr >= CARDB_NCARS[mk]) mk = m->maker, cr = m->car, co = m->color;
+  const cardb_car *c = &CARDB_CARS[mk][cr];
+  const cardb_color *col = &c->colors[co >= 0 && co < c->ncolors ? co : 0];
+  mc->pack = col->pack;
+  mc->paint = col->paint;
+  int cc = m->vs.match[i].ccolor;
+  if (cc > 0 && cc <= c->ncustom) mc->paint = c->custom[cc - 1].paint, mc->pack = c->colors[0].pack; /* (the special colour its card wears, in its model: issue 91) */
+  mc->tuned = 1, mc->tune_set = 1, mc->tune_pw = m->vs.match[i].power, mc->tune_hd = m->vs.match[i].handling; /* (its tune's exhaust, roll cage and the like) */
+  mc->aero = m->vs.match[i].aero, mc->mirror = m->vs.match[i].mirror, mc->wing = m->vs.match[i].wing;
+  mc->bonnet = m->vs.match[i].bonnet, mc->wheel = m->vs.match[i].wheel, mc->neon = m->vs.match[i].neon;
+  mc->vinyl = m->vs.match[i].vinyl;
+  if (!gb_match(m) && i == m->vs.match_me && mk == m->maker && cr == m->car) mc->livery = m->livery[mk][menu_slot(m)]; /* (the player's own livery is on this screen only: nothing of it is sent) */
+  mc->cage = m->vs.match[i].cage;
+}
+
+#ifndef FURA_LITE
+static int match_r35(int maker, int car);
+static int match_overlay_frame(int since);
+static void match_plate(const menu_state *m, int i, float x, float y, float sy, float a);
+static void match_engine(const menu_state *m, int f);
+#include "vslist.h"
+#endif
+
+/* the frame its fade out starts on */
+static int match_end(const menu_state *m) {
+#ifndef FURA_LITE
+  if (vsl_on(m)) return vsl_end(m);
+#endif
+  (void)m;
+  return MATCH_END;
+}
+
 static int match_scene3d(const menu_state *m, menu_scene *s) {
+#ifndef FURA_LITE
+  if (vsl_on(m)) return vsl_scene3d(m, s);
+#endif
   const int gh = gb_match(m); /* (a ghost battle's two: their own moves, from the screen's first frame, neither scaled nor turned) */
   const battle_frame *bf = gh ? &TARGET[m->vs.match_t < BATTLE_FRAMES ? m->vs.match_t : BATTLE_FRAMES - 1] : &BATTLE[match_anim(m->vs.match_t)];
   s->env = gh ? 4 : 0; /* clSeqTgMatchingInformation's, clSeqJoMatchingInformation's */
@@ -15529,21 +15638,8 @@ static int match_scene3d(const menu_state *m, menu_scene *s) {
   memcpy(s->eye, bf->eye, sizeof s->eye);
   memcpy(s->at, bf->at, sizeof s->at);
   for (int i = 0; i < m->vs.match_n && i < MENU_VS_PLAYERS; ++i) {
-    int mk = m->vs.match[i].maker, cr = m->vs.match[i].car, co = m->vs.match[i].color;
-    if (mk < 0 || mk >= CARDB_ALL || cr < 0 || cr >= CARDB_NCARS[mk]) mk = m->maker, cr = m->car, co = m->color;
-    const cardb_car *c = &CARDB_CARS[mk][cr];
-    const cardb_color *col = &c->colors[co >= 0 && co < c->ncolors ? co : 0];
     menu_car *mc = &s->cars[s->n++];
-    mc->pack = col->pack;
-    mc->paint = col->paint;
-    int cc = m->vs.match[i].ccolor;
-    if (cc > 0 && cc <= c->ncustom) mc->paint = c->custom[cc - 1].paint, mc->pack = c->colors[0].pack; /* (the special colour its card wears, in its model: issue 91) */
-    mc->tuned = 1, mc->tune_set = 1, mc->tune_pw = m->vs.match[i].power, mc->tune_hd = m->vs.match[i].handling; /* (its tune's exhaust, roll cage and the like) */
-    mc->aero = m->vs.match[i].aero, mc->mirror = m->vs.match[i].mirror, mc->wing = m->vs.match[i].wing;
-    mc->bonnet = m->vs.match[i].bonnet, mc->wheel = m->vs.match[i].wheel, mc->neon = m->vs.match[i].neon;
-    mc->vinyl = m->vs.match[i].vinyl;
-    if (!gh && i == m->vs.match_me && mk == m->maker && cr == m->car) mc->livery = m->livery[mk][menu_slot(m)]; /* (the player's own livery is on this screen only: nothing of it is sent) */
-    mc->cage = m->vs.match[i].cage;
+    match_car(m, i, mc);
     const int flip = gh ? i == 0 : MATCH_SLOT[match_set(m)][i];
     if (gh) {
       memcpy(mc->model, bf->body, sizeof mc->model);
@@ -15712,6 +15808,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     return 1;
   }
   if (m->screen == MENU_MAKER) {
+    maker_row_of(m);
     int k = (int)floorf((x - MAKER_X0) / MAKER_STEP);
     float off = x - MAKER_X0 - MAKER_STEP * (float)k;
     if (k < 0 || k >= MAKER_SLOTS || off > MAKER_BW || y < MAKER_Y0 || y > MAKER_Y1) return 1; /* (a tap on nothing) */
@@ -16926,6 +17023,9 @@ static void step(menu_state *m) {
   }
   if (m->screen == MENU_VS_MATCH) {
     if (gb_match(m)) gb_match_step(m);
+#ifndef FURA_LITE
+    else if (vsl_on(m)) vsl_step(m);
+#endif
     else match_step(m);
     return;
   }
@@ -17212,7 +17312,7 @@ static void step(menu_state *m) {
     } else if (m->sel_menu == SELMENU_SETTINGS) {
       selmenu_enter(m, SELMENU_MAIN, 1);
     } else if (m->sel_menu == SELMENU_TRANS && m->local_mp) {
-      car_select_enter(m, MENU_COLOR);
+      car_select_enter(m, m->local_random ? MENU_MAKER : MENU_COLOR);
     } else if (m->sel_menu == SELMENU_TRANS && m->trans_edit) {
       m->trans_edit = 0;
       selmenu_enter(m, SELMENU_CAR, 0);
@@ -17636,7 +17736,12 @@ int menu_update(menu_state *m, float dt) {
         if (m->card_back == MENU_SETTING) keep_enter(m);
         else if (m->vs.away) vs_away_return(m); /* (a new car registered from the lobby's CHANGE CAR, issue 172: in hand, back to the lobby) */
         else mode_menu_enter(m, 0); /* (a car of the save: its setting is the pre-race check's) */
+      } else if (m->screen == MENU_MAKER && m->sel == MAKER_RANDOM) {
+        m->local_random = 1;
+        if (m->local_cpu) menu_local_cars(m, 1);
+        else selmenu_enter(m, SELMENU_TRANS, m->manual ? 1 : 0);
       } else if (m->screen == MENU_MAKER) {
+        m->local_random = 0;
         int hid = m->hidden_go || m->sel >= CARDB_MAKERS; /* (the key, or the button on the row) */
         int to = hid ? CARDB_HIDDEN : m->sel;
         if (hid) m->hidden_from = m->sel;
@@ -18035,7 +18140,7 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
   int bars = m->bars ? 188 + m->bars : 0;
   if (m->screen <= MENU_COLOR) {
     /* the car select fades as the arcade's clMenuFade does, to black over everything */
-    draw_car_select(m, clock, draw3d, ctx);
+    draw_car_select(m, clock, draw3d, ctx, screen_w, screen_h);
     anm_swap cage_mes = { anm_sprite(T_TOPBAR_MES), m->screen == MENU_COLOR && m->cc_mode == 2 ? anm_sprite(EX_TITLE + 37) : -1 }; /* ("Roll cage color") */
     draw_topbar(bars, 1, cage_mes.to >= 0 ? &cage_mes : NULL);
     if (cage_mes.to < 0 && !bars) anm_draw(m->screen == MENU_MAKER ? ID.mes_maker : m->screen == MENU_CAR ? ID.mes_car : ID.mes_color, 0, 1);
@@ -18445,6 +18550,9 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
   }
   if (m->screen == MENU_VS_MATCH) {
     if (gb_match(m)) gb_match_draw(m, draw3d, ctx);
+#ifndef FURA_LITE
+    else if (vsl_on(m)) vsl_draw(m, clock, screen_w, screen_h, draw3d, ctx);
+#endif
     else draw_vs_match(m, draw3d, ctx);
     return;
   }
@@ -18457,6 +18565,7 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
     return;
   }
   int trans = m->screen == MENU_VS_SEL && m->sel_menu == SELMENU_TRANS;
+  if (trans && m->local_random) draw3d = NULL; /* (which car it is, nobody knows yet) */
   if (trans) draw_back(ID.bg_carsel, clock % 240, fade); /* (the car's, as the colour select's) */
   else draw_back(ID.bg, clock % 600, fade);
   anm_draw(ID.line, 0, fade);
@@ -18570,18 +18679,23 @@ void menu_local_init_seat(menu_state *m, int seat, int n_players) {
   m->flash = 0;
 }
 
-/* back from the course to the cars: this seat's again from its colour (done: it stays as it is, waiting) */
+/* back from the course to the cars: this seat's again from its colour, or on RANDOM (done: it stays as it is, waiting) */
 void menu_local_cars(menu_state *m, int done) {
-  car_select_enter(m, MENU_COLOR);
+  car_select_enter(m, m->local_random ? MENU_MAKER : MENU_COLOR);
   m->bars = 0;
   m->local_done = done;
+}
+void menu_local_random(menu_state *m) {
+  m->local_random = 1;
+  menu_local_cars(m, 0);
 }
 
 void menu_local_enter_map(menu_state *m, int seat, int n_players) {
   m->local_done = 0;
   m->vs.state = MENU_VS_LOBBY;
+  if (n_players > MENU_VS_PLAYERS) n_players = MENU_VS_PLAYERS; /* (the seats past them are CPUs: they take no part in the vote) */
   m->vs.n = n_players;
-  m->vs.me = seat;
+  m->vs.me = seat < MENU_VS_PLAYERS ? seat : MENU_VS_PLAYERS - 1;
   m->vs.host = 0;
   m->vs.free = 0;
   for (int i = 0; i < MENU_VS_PLAYERS; ++i) {

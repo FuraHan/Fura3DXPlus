@@ -71,6 +71,7 @@ typedef struct {
 #ifdef FURA_LITE
 static inline const char *ai_diff_name(int diff) { (void)diff; return "OFF"; }
 static inline int ai_level(int setting, unsigned *rng) { (void)rng; return setting; }
+static inline int ai_level_between(int lowest, int highest, unsigned *rng) { (void)highest; (void)rng; return lowest; }
 static inline const char *ai_style_name(const ai_slot *a) { (void)a; return ""; }
 static inline void ai_reset(ai_slot *a, int s, int d, unsigned seed) { (void)a; (void)s; (void)d; (void)seed; }
 static inline void ai_step(ai_slot *a, const car_state *c, const car_road_info *r,
@@ -78,7 +79,7 @@ static inline void ai_step(ai_slot *a, const car_state *c, const car_road_info *
   (void)a; (void)c; (void)r; (void)o; (void)n; (void)in;
 }
 static inline void ai_pick_car(int s, int d, int ra, int lm, unsigned *rng,
-                               unsigned long long *um, int *mk, int *ca, int *cl, int *pw, int *hn) {
+                               unsigned char *um, int *mk, int *ca, int *cl, int *pw, int *hn) {
   (void)s; (void)d; (void)ra; (void)lm; (void)rng; (void)um;
   if (mk) *mk = 0;
   if (ca) *ca = 0;
@@ -90,6 +91,7 @@ static inline void ai_pick_car(int s, int d, int ra, int lm, unsigned *rng,
 const char *ai_diff_name(int diff);
 /* a CPU's level setting to the level it drives at: AI_RANDOM any of them */
 int ai_level(int setting, unsigned *rng);
+int ai_level_between(int lowest, int highest, unsigned *rng); /* (more than 3 CPUs: LOWEST / HIGHEST CPU LEVEL) */
 const char *ai_style_name(const ai_slot *a);
 
 /* Set a driver up for a race: its place on the chart of styles is drawn from its level's part of it. */
@@ -129,11 +131,11 @@ float ai_pace_at(const ai_pace *p, float own_odo, float fwd, float *sx, float ow
 void ai_pace_step(ai_pace *p, car_road_info *road, const car_ai_obs *obs, int n_obs, float own_odo, float own_sx, float own_v, float fwd, float left);
 
 /* Pick a random standard car (excluding hidden/secret cars) and course-meta / difficulty-scaled
- * power/handling tune (used_mask prevents duplicate models across CPU seats).
+ * power/handling tune (used[maker * CARDB_MAX_CARS + car]: no car twice).
  * `ramp` (0..MENU_VS_RAMPS-1, or -1 if unknown) distinguishes New Belt Ariake vs Kiba & Hakone Up vs Down.
  * base: the player's own tune (power + handling), which a rival in NPC Versus is tuned after; -1 in Local Multi, near a full tune for all. */
 void ai_pick_car(int seat, int diff, int ramp, int base, unsigned *rng,
-                 unsigned long long *used_mask,
+                 unsigned char *used,
                  int *out_maker, int *out_car, int *out_color,
                  int *out_power, int *out_handling);
 #endif

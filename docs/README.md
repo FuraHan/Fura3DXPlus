@@ -57,5 +57,5 @@ Mostly Super3DX+'s own documents.
 | [`RECORDS.md`](RECORDS.md) | Sharing Time Attack `.rec` files |
 | [`STAGEFX.md`](STAGEFX.md) | Oncoming traffic and moving scenery (`src/stagefx.c`) |
 | [`BUILDS.md`](BUILDS.md) | Known arcade dumps (Japan and Export), address maps, engine notes |
-| [`TESTING.md`](TESTING.md) | Test hooks (`MT3DX_*`), local versus tests with several clients, C unit tests, the manual checklist |
+| [`TESTING.md`](TESTING.md) | Test hooks (`MT3DX_*`), local versus tests with several clients, C unit tests |
 | [`upstream/`](upstream/Re3DXPlus-README.en.md) | The Re3DX+ READMEs in English and [Chinese](upstream/Re3DXPlus-README.zh.md) |

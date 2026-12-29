@@ -31,6 +31,7 @@ static inline void freecam_replay_seek(float t) { (void)t; }
 static inline void freecam_end(car_state *c) { (void)c; }
 static inline void freecam_cars(int n, int watch) { (void)n; (void)watch; }
 static inline int freecam_car(void) { return 0; }
+static inline void freecam_focus(float dt, const int *place, const unsigned char *over) { (void)dt; (void)place; (void)over; }
 static inline int freecam_driven(void) { return 0; }
 static inline void freecam_switch(car_state *from, const car_state *to) { (void)from; (void)to; }
 static inline void freecam_info(const char *s) { (void)s; }
@@ -84,6 +85,8 @@ void freecam_end(car_state *c);
 void freecam_cars(int n, int watch);
 /* the car followed, 0 .. n - 1: the car state all the calls here take. When a freecam_step has changed it: freecam_switch, the old one's state and the new one's */
 int freecam_car(void);
+/* AUTO FOCUS (SETTINGS): once a frame of a running race, may change it: each car's place (1 ..) and whether it has finished */
+void freecam_focus(float dt, const int *place, const unsigned char *over);
 void freecam_switch(car_state *from, const car_state *to);
 /* the picture is the followed car's own camera */
 int freecam_driven(void);
@@ -108,8 +111,8 @@ void freecam_request_exit(void);
 /* SHOWCASE is on: how black the picture is, how far its bars are in, how strong the car's name is (0 .. 1 each); drawn before a photo or a video's frame is taken, under the controls */
 int freecam_showcase(float *black, float *bars, float *name);
 extern int showcase_name; /* SHOWCASE CAR NAME, the idle camera's too */
-/* DRONE STICKS (0 GAME, 1 REAL), HANDHELD (0 .. 2), INVERT STICK (bit 0 up / down, bit 1 left / right), SHOWCASE CAR NAME (0, 1) and COLLISION
- * (a bit for each camera that goes through walls; -1: as it is), five in all, read, or set from the saved options */
+/* DRONE STICKS (0 GAME, 1 REAL), HANDHELD (0 .. 2), INVERT STICK (bit 0 up / down, bit 1 left / right), SHOWCASE CAR NAME (0, 1), COLLISION
+ * (a bit for each camera that goes through walls; -1: as it is) and AUTO FOCUS (BIG_FOCUS_*), six in all, read, or set from the saved options */
 void freecam_prefs(int *v, int set);
 /* a test's start: the camera (0 free, 1 orbit, 2 follow, 3 driven, 4 trackside, 5 drone, 6 FPV, 7 mount, 8 chase car, 9 helicopter, 10 tripod, 11 path, 12 director, 13 showcase), the scene running, the controls hidden, AUTO's choice (MT3DX_FREECAM, MT3DX_FREECAM_AUTO) */
 void freecam_test(int mode, int moving, int hidden, int auto_mode);

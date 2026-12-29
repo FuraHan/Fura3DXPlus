@@ -11,8 +11,8 @@ typedef struct {
   struct { int model; float body[16]; } traffic[CAR_TRAFFIC];
   int n_oncomer;
   car_traffic oncomer[CAR_ONCOMER]; /* (blended by id) */
-  int rival_shown[CAR_RIVALS];
-  float rival_body[CAR_RIVALS][16], tyre[4][16], rival_tyre[CAR_RIVALS][4][16];
+  int rival_shown[CAR_OTHERS];
+  float rival_body[CAR_OTHERS][16], tyre[4][16], rival_tyre[CAR_OTHERS][4][16];
 } car_pose;
 
 void pose_get(const car_state *c, car_pose *p);

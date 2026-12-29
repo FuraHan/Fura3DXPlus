@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "ai.h"
+#include "biglobby.h"
 #include "bind.h"
 #include "camhit.h"
 #include "hud.h"
@@ -37,6 +38,8 @@ static const char *const HAND_NAME[3] = { "OFF", "LIGHT", "STRONG" };
 static const char *const INV_NAME[4] = { "OFF", "UP/DOWN", "LEFT/RIGHT", "BOTH" };
 static int cpu_diff = 4; /* AUTO: CPU's level, the highest to start with; kept between visits */
 static int sticks_real, handheld, invert; /* DRONE STICKS, HANDHELD and INVERT STICK (bit 0 up / down, 1 left / right): saved with the options (freecam_prefs) */
+static const char *const FOCUS_NAME[BIG_FOCUS_COUNT] = { "OFF", "FIRST", "LAST", "SEQUENCE", "RANDOM" };
+static int focus; /* AUTO FOCUS (BIG_FOCUS_*): saved too */
 static int through = 1 << M_HELI; /* COLLISION: the cameras (bits) that go through walls: saved too */
 int showcase_name = 1; /* SHOWCASE CAR NAME: the options' row and this one's are the same */
 static fc_road_fn road_fn;
@@ -153,6 +156,8 @@ static struct {
   float rec_s, flash;
   float clock, btn_t, last_tap, mt0, lt0, help_t; /* seconds: the clock, the SHOW UI button's time left, the last tap, when the stick fingers touched down, the help line's time left */
   int cars, car, watch;    /* how many cars can be followed (0: only one's own), the one followed, a spectator */
+  float car_t;             /* seconds on this car (AUTO FOCUS) */
+  int focus_off;           /* ... it was switched off by hand: the message says so */
   float own_view[16], own_pos[3], own_fov, own_near; /* the followed car's own camera, as its last step left it (DRIVEN) */
   float wrote[16];         /* the view written over it */
   char info[80];
@@ -203,8 +208,8 @@ int freecam_take_exit(void) {
 }
 void freecam_request_exit(void) { if (F.active) F.exit_req = 1; }
 void freecam_prefs(int *v, int set) {
-  if (set) sticks_real = v[0] != 0, handheld = v[1] >= 0 && v[1] < 3 ? v[1] : 0, invert = v[2] & 3, showcase_name = v[3] != 0, through = v[4] >= 0 ? v[4] : through; /* (-1: a line from before it) */
-  else v[0] = sticks_real, v[1] = handheld, v[2] = invert, v[3] = showcase_name, v[4] = through;
+  if (set) sticks_real = v[0] != 0, handheld = v[1] >= 0 && v[1] < 3 ? v[1] : 0, invert = v[2] & 3, showcase_name = v[3] != 0, through = v[4] >= 0 ? v[4] : through, focus = v[5] > 0 && v[5] < BIG_FOCUS_COUNT ? v[5] : 0; /* (-1: a line from before it) */
+  else v[0] = sticks_real, v[1] = handheld, v[2] = invert, v[3] = showcase_name, v[4] = through, v[5] = focus;
 }
 void freecam_test(int mode, int moving, int hidden, int auto_mode) {
   if (!F.active) return;
@@ -352,7 +357,7 @@ void freecam_switch(car_state *from_car, const car_state *to) {
   if (F.mode == M_FREE || F.mode == M_DRONE || F.mode == M_FPV || F.mode == M_TRIPOD) place(F.mode, to, 1); /* (these stand or fly on their own: to the new car; the others hang on the car anyway) */
   F.te[1] = NOWHERE, F.snap = 1;
   char s[32];
-  snprintf(s, sizeof s, "CAR: %dP", F.car + 1);
+  snprintf(s, sizeof s, F.focus_off ? "CAR: %dP, AUTO FOCUS OFF" : "CAR: %dP", F.car + 1), F.focus_off = 0;
   say(s);
 }
 
@@ -447,7 +452,17 @@ static void director_step(const car_state *c, float dt) {
 }
 
 /* ---- the controls ---- */
-static void next_car(int d) { F.car = (F.car + d + F.cars) % F.cars; }
+static void next_car(int d) { /* (by hand: AUTO FOCUS goes on from there, or, as the first or last car is not the one wanted, is off) */
+  F.car = (F.car + d + F.cars) % F.cars, F.car_t = 0.0f;
+  if (focus == BIG_FOCUS_FIRST || focus == BIG_FOCUS_LAST) focus = BIG_FOCUS_OFF, F.focus_off = 1;
+}
+void freecam_focus(float dt, const int *place, const unsigned char *over) {
+  static unsigned rng = 20231u;
+  if (!F.active || F.replay || !F.moving || F.cars < 2 || !focus) return;
+  F.car_t += dt;
+  const int car = big_focus(focus, F.car, F.cars, place, over, F.car_t, &rng);
+  if (car != F.car) F.car = car, F.car_t = 0.0f;
+}
 static void cycle_auto(int d) {
   if (F.replay) { /* (a replay's speed) */
     F.rspeed = (F.rspeed + d + 3) % 3;
@@ -518,7 +533,7 @@ static int next_group(int m, int d) { /* the first camera of the next group */
 }
 
 /* ---- SETTINGS: what is seldom changed ---- */
-enum { R_START, R_SPEED, R_AUTO, R_CPU, R_PLAY, R_LEN, R_DEL, R_CLEAR, R_WALLS, R_STICKS, R_INVERT, R_HAND, R_NAME, R_LEVEL, R_COUNT };
+enum { R_START, R_SPEED, R_AUTO, R_CPU, R_PLAY, R_LEN, R_DEL, R_CLEAR, R_WALLS, R_STICKS, R_INVERT, R_HAND, R_NAME, R_LEVEL, R_FOCUS, R_COUNT };
 #define WALLED (1 << M_FREE | 1 << M_DRONE | 1 << M_FPV | 1 << M_PATH | 1 << M_ORBIT | 1 << M_FOLLOW | 1 << M_CHASE | 1 << M_HELI | 1 << M_TRIPOD) /* COLLISION is offered with these */
 static int solid(void) { return F.mode == M_DIRECTOR || !(through >> F.mode & 1); } /* (DIRECTOR has to show the car, and cuts anyway) */
 static int speed_in_set(void) { return F.replay || (F.cars > 1 && !F.watch); } /* (the left column is full there) */
@@ -527,6 +542,7 @@ static int set_rows(int r[R_COUNT]) {
   if (F.replay) r[n++] = R_START;
   if (speed_in_set()) r[n++] = R_SPEED;
   if (!F.replay && !F.watch && F.allow_auto) r[n++] = R_AUTO, r[n++] = R_CPU;
+  if (!F.replay && F.cars > 1) r[n++] = R_FOCUS;
   if (F.mode == M_PATH) {
     if (!F.replay) r[n++] = R_PLAY, r[n++] = R_LEN;
     r[n++] = R_DEL, r[n++] = R_CLEAR;
@@ -553,6 +569,7 @@ static void row_change(int id, int d) {
   case R_HAND: handheld = (handheld + d + 3) % 3; break;
   case R_NAME: showcase_name = !showcase_name; break;
   case R_LEVEL: F.roll = 0.0f; break;
+  case R_FOCUS: focus = (focus + d + BIG_FOCUS_COUNT) % BIG_FOCUS_COUNT; break;
   }
 }
 static void set_move(int dx, int dy) {
@@ -736,7 +753,7 @@ static void strip(item *it, int *n, int kind, int group, float y, float lo, floa
   }
 }
 static int layout(item *it) {
-  static const char *const CAR_NAME[4] = { "1P", "2P", "3P", "4P" };
+  static const char *const CAR_NAME[12] = { "1P", "2P", "3P", "4P", "5P", "6P", "7P", "8P", "9P", "10P", "11P", "12P" };
   int n = 0;
   ui_size();
   const float top = EDGE, under = top + U.h + GAP;
@@ -748,11 +765,11 @@ static int layout(item *it) {
     const int k = set_rows(r);
     const float w = 500.0f, x = U.r - 150.0f - w, room = U.bot - (F.replay ? 44.0f : 0.0f) - 2.0f * GAP - 32.0f - under, dy = fminf(F.src == 2 ? 52.0f : 42.0f, room / (float)k); /* (a line stays free under it) */
     for (int i = 0; i < k; ++i) {
-      static const char *const NAME[R_COUNT] = { "FROM THE START", "MOVE SPEED", "AUTO DRIVE", "CPU LEVEL", "PLAY PATH", "PATH LENGTH", "DELETE LAST POINT", "CLEAR PATH", "COLLISION", "DRONE STICKS", "INVERT STICK", "HANDHELD", "CAR NAME", "LEVEL HORIZON" };
+      static const char *const NAME[R_COUNT] = { "FROM THE START", "MOVE SPEED", "AUTO DRIVE", "CPU LEVEL", "PLAY PATH", "PATH LENGTH", "DELETE LAST POINT", "CLEAR PATH", "COLLISION", "DRONE STICKS", "INVERT STICK", "HANDHELD", "CAR NAME", "LEVEL HORIZON", "AUTO FOCUS" };
       static const char *const LEN[4] = { "5 S", "10 S", "20 S", "30 S" };
       const int id = r[i];
       const char *v = id == R_START ? "START" : id == R_SPEED ? SPEED_NAME[F.speed] : id == R_AUTO ? AUTO_NAME[F.auto_mode] : id == R_CPU ? CPU_NAME[cpu_diff] : id == R_PLAY ? (F.path_on ? "STOP" : "PLAY")
-                    : id == R_LEN ? LEN[F.path_len] : id == R_DEL ? "DELETE" : id == R_CLEAR ? "CLEAR" : id == R_WALLS ? (through >> F.mode & 1 ? "OFF" : "ON") : id == R_STICKS ? STICKS_NAME[sticks_real] : id == R_INVERT ? INV_NAME[invert] : id == R_HAND ? HAND_NAME[handheld] : id == R_NAME ? (showcase_name ? "ON" : "OFF") : "LEVEL";
+                    : id == R_LEN ? LEN[F.path_len] : id == R_DEL ? "DELETE" : id == R_CLEAR ? "CLEAR" : id == R_WALLS ? (through >> F.mode & 1 ? "OFF" : "ON") : id == R_STICKS ? STICKS_NAME[sticks_real] : id == R_INVERT ? INV_NAME[invert] : id == R_HAND ? HAND_NAME[handheld] : id == R_NAME ? (showcase_name ? "ON" : "OFF") : id == R_FOCUS ? FOCUS_NAME[focus] : "LEVEL";
       item *q = add(it, &n, I_ROW + id, K_ROW, x, under + dy * (float)i, w, v, id == R_START ? key_name("HOME", NULL) : id == R_AUTO ? key_name("G", NULL) : NULL, i == F.srow);
       q->h = dy, q->cap = NAME[id], q->icon = i;
     }
@@ -767,7 +784,7 @@ static int layout(item *it) {
     const float w = col_w();
     float y = under + COL_PAD + COL_CAP;
 #define COL(id_, cap_, val_, key_, on_) add(it, &n, id_, K_COL, U.l + COL_PAD, y, w, val_, key_, on_)->cap = cap_, y += U.h + COL_CAP + GAP
-    if (F.cars > 1) COL(I_NCAR, "CAR", CAR_NAME[F.car & 3], key_name("[ ]", "< >"), 0);
+    if (F.cars > 1) COL(I_NCAR, "CAR", CAR_NAME[F.car % 12], key_name("[ ]", "< >"), 0);
     if (F.replay) {
       COL(I_SCENE, "REPLAY", F.playing ? "PLAYING" : "PAUSED", key_name("SPACE", "A"), F.playing);
       COL(I_AUTO, "REPLAY SPEED", RSPEED_NAME[F.rspeed], key_name("G", "UP/DOWN"), 0);

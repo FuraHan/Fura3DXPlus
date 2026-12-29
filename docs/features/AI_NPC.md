@@ -178,7 +178,7 @@ The power steps: `14` = 680 HP, `15` 700, `16` 720, `17` 740, `18` 760, `19` 780
 
 - Added as the **3rd disc** in `MENU_VS_SEL` alongside `LAN versus` and `Server versus` (with matching baked disc art via [`tools/pack_fura_discs.py`](../../tools/pack_fura_discs.py)).
 - Opens `MENU_NPC_VS` (`draw_optlist`) to choose:
-  - `RIVALS`: `1`, `2`, or `3` CPU opponents
+  - `RIVALS`: 1 to 11 CPU opponents (Lite: 1 to 3). More than 3: [`BIG_LOBBY.md`](BIG_LOBBY.md)
   - `RIVAL 1 LEVEL` to `RIVAL 3 LEVEL`, one row for each: `EASY` to `ACE`, or `RANDOM`
   - `COURSE`: `CHOOSE` (the area cards) or `RANDOM`. Either way the start rolls past before the tuning
   - `RIVAL CARS`: `RANDOM`, or `CHOOSE`: maker, car and colour for `RIVAL 1`, then the next. BACK opens the one before, on the first rival it returns to this page
@@ -186,6 +186,7 @@ The power steps: `14` = 680 HP, `15` 700, `16` 720, `17` 740, `18` 760, `19` 780
   - `DISTANCE`: `3..50 km`
   - `TIME`: `MORNING` / `NIGHT` / `RANDOM`
 - Runs full-screen using the player's saved garage car (aero, wheels, tune, custom meter) and the native arcade Versus HUD (`hud_set_vs`), powered by the exact same `SIM_SLOTS[0..n-1]` loopback link as Local Multi (`G.local_npc_mode = 1`, `G.local_full_1p = 1`).
+- Before the race the course's page and the cars coming in cover the loading ([`BIG_LOBBY.md`](BIG_LOBBY.md) §2).
 - `RESTART` races the same rivals again. `NEW RACE` draws new cars (or asks for them again with `CHOOSE`), and new levels for `RANDOM`.
 - The Free Cam can follow any of the cars ([`CAMERA_MODES.md`](CAMERA_MODES.md) §6).
 

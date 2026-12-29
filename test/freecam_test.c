@@ -460,13 +460,13 @@ static void test_showcase(void) {
     if (!i) memcpy(same, F.pos, sizeof same);
   }
   ok(fabsf(same[0] - F.pos[0]) + fabsf(same[1] - F.pos[1]) + fabsf(same[2] - F.pos[2]) < 0.01f, "the same moment, the same shot", F.pos[0], same[0]);
-  int v[5] = { 1, 2, 3, 0, 1 << M_FREE }, got[5];
-  freecam_prefs(v, 1), freecam_prefs(got, 0), ok(!memcmp(v, got, sizeof v), "the options kept", got[3], 0), freecam_prefs((int[5]){ 0, 0, 0, 1, 1 << M_HELI }, 1);
+  int v[6] = { 1, 2, 3, 0, 1 << M_FREE, BIG_FOCUS_LAST }, got[6];
+  freecam_prefs(v, 1), freecam_prefs(got, 0), ok(!memcmp(v, got, sizeof v), "the options kept", got[3], 0), freecam_prefs((int[6]){ 0, 0, 0, 1, 1 << M_HELI, 0 }, 1);
 }
 static void test_invert(void) {
   for (int v = 0; v < 4; ++v) {
     float ax[8] = { 0 };
-    freecam_prefs((int[5]){ 0, 0, v, 1, 1 << M_HELI }, 1);
+    freecam_prefs((int[6]){ 0, 0, v, 1, 1 << M_HELI, 0 }, 1);
     for (int m = M_DRONE; m <= M_FPV; ++m) {
       open_at(m, 0), frame(0.0f, NULL), F.hd = 0.0f;
       ax[AXIS_RIGHTX] = 1.0f, ax[AXIS_RIGHTY] = -1.0f;
@@ -479,7 +479,7 @@ static void test_invert(void) {
     open_at(M_FREE, 0), frame(0.0f, NULL), F.yaw = 0.0f, frame(0.1f, ax);
     ok(F.yaw < 0.0f, "not FREE", F.yaw, -0.2);
   }
-  freecam_prefs((int[5]){ 0, 0, 0, 1, 1 << M_HELI }, 1);
+  freecam_prefs((int[6]){ 0, 0, 0, 1, 1 << M_HELI, 0 }, 1);
 }
 
 /* ---- the screen ---- */

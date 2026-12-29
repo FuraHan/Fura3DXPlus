@@ -88,7 +88,7 @@ Changing the camera starts from the picture as it is where that makes sense. `RE
 - **Left:** `SCENE`, `AUTO DRIVE`, `MOVE SPEED`, and the camera's own button (`PLACE`, `SIDE`, `TO THE CAR`, `ADD POINT`). In a replay `REPLAY`, `REPLAY SPEED`, `START`. In a race of several cars `CAR` first, and `MOVE SPEED` is in SETTINGS.
 - **Bottom:** zoom (`1.0X` is the race's own picture), `LEVEL`, `RESET`. A replay's timeline is above them.
 - **Right:** record and the shutter.
-- **SETTINGS:** `COLLISION`, `DRONE STICKS`, `INVERT STICK`, `HANDHELD` (`OFF`, `LIGHT`, `STRONG`: a hand's sway, over any camera), `CPU LEVEL`, `CAR NAME` (with `SHOWCASE`), the path's rows and what a pad cannot reach on the screen. `COLLISION`, the two stick rows, `HANDHELD` and `CAR NAME` are saved.
+- **SETTINGS:** `COLLISION`, `DRONE STICKS`, `INVERT STICK`, `HANDHELD` (`OFF`, `LIGHT`, `STRONG`: a hand's sway, over any camera), `CPU LEVEL`, `CAR NAME` (with `SHOWCASE`), the path's rows and what a pad cannot reach on the screen. In a race of several cars also `AUTO FOCUS` (§6). `COLLISION`, the two stick rows, `HANDHELD`, `CAR NAME` and `AUTO FOCUS` are saved.
 - Messages (`POINT 1 OF THE PATH`) take the help line's place.
 - The keys are on the buttons, for the keyboard or pad you used last. A line of help shows for 5 seconds when the camera or the input changes.
 
@@ -162,7 +162,7 @@ Not in split-screen with players, nor in online versus (the versus sim cannot fr
 
 **Status:** works, checked on Linux by script (every camera, changing the car, pause, restart, new race, the race's end, the touch layout's picture). Not tested on Switch and Android, nor by hand.
 
-Watch a race of 2 to 4 CPU drivers with one full-screen camera: `LOCAL MULTI`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`. Each driver's level is set there too ([`LOCAL_MULTIPLAYER.md`](LOCAL_MULTIPLAYER.md)). It is the Free Cam of §5 with a car to choose:
+Watch a race of 2 to 12 CPU drivers with one full-screen camera: `LOCAL MULTI`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`. Each driver's level is set there too ([`LOCAL_MULTIPLAYER.md`](LOCAL_MULTIPLAYER.md)). It is the Free Cam of §5 with a car to choose:
 
 | | Pad | Keyboard | Touch |
 |---|---|---|---|
@@ -174,12 +174,17 @@ All other controls are those of §5; `AUTO DRIVE` and `CPU LEVEL` are gone, nobo
 
 - `LEFT` and `RIGHT` of `CHASE CAR` see the other racers as traffic.
 - It starts in `FOLLOW` behind `1P`, the scene running, and has all cameras of §5. `DIRECTOR` changes the camera, not the car.
+- **`AUTO FOCUS`** in SETTINGS changes the car by itself, here and in NPC Versus:
+  - `OFF`: you choose.
+  - `FIRST` / `LAST`: the first or last car that is still racing. It stays at least 3 s on a car.
+  - `SEQUENCE`: the next car every 10 s. `RANDOM`: another car every 10 s, never the same twice in a row.
+  - It waits while the scene is frozen or the race is paused. Changing the car yourself switches `FIRST` and `LAST` off; with the other two the 10 s start again.
 - A line at the bottom tells which car it is, its place, its speed (`SPEED UNIT` counts) and the way left.
 - You hear the followed car only.
 - The race ends when every car is in. `CONTINUE`, `RESTART`, `NEW RACE` and `EXIT` are as in any local race.
 - **In an NPC Versus race** the Free Cam has the same `CAR` control. Leaving it gives you your own car back.
 
-**How it works:** `freecam_cars(n, watch)` after `freecam_begin()` gives the Free Cam more than one car. `freecam_car()` says which one, and `src/app.c` draws and sounds only that seat. `freecam_switch()` gives the last car its own camera back. `local_watch()` in `src/app.c` is true for a watched race.
+**How it works:** `freecam_cars(n, watch)` after `freecam_begin()` gives the Free Cam more than one car. `freecam_car()` says which one, and `src/app.c` draws and sounds only that seat. `freecam_switch()` gives the last car its own camera back. `freecam_focus()` runs `AUTO FOCUS`; the choice itself is `big_focus()` in `src/biglobby.h`. `local_watch()` in `src/app.c` is true for a watched race.
 
 **Test hooks:** `MT3DX_LOCAL_TEST=4:watch` starts one, `MT3DX_WATCH=<car>[:<mode>]` (0 is `1P`) changes the car and the camera ([`TESTING.md`](../TESTING.md)).
 

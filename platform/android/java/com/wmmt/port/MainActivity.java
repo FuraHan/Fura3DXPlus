@@ -53,7 +53,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   static native void nativeVsSetAddr(String addr);
   static native void nativeImportDlc(String path);
   private static final int REQ_PICK_DLC = 401;
-  static native void nativeTouchUi(boolean on);
+  static native void nativeTouchUi(int ui);
   static native void nativeTilt(float radians);
   static native boolean nativeWantsTilt();
   static native void nativeMovieDone();
@@ -273,7 +273,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     scanPads();
     loadTouchMode();
     /* a TV (no touchscreen): played with a pad or the remote from the start, so "auto" shows no touch controls */
-    if (!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)) padActive = true;
+    touchScreen = getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
     applyTouchUi();
     if (resumed) {
       nativePause(false);
@@ -337,14 +337,30 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     for (int id : InputDevice.getDeviceIds()) {
       InputDevice d = InputDevice.getDevice(id);
       if (d == null || d.isVirtual()) continue;
-      int src = d.getSources();
-      if ((src & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD && (src & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK) continue;
-      padSlotForId(id, d);
+      if (!isPadSources(d.getSources())) continue;
+      boolean real = realPad(d);
+      if (padFind(id) < 0) nativePadInfo(-1, d.getName() + ", sources " + Integer.toHexString(d.getSources()) + ", vendor " + Integer.toHexString(d.getVendorId())
+          + (real ? ": a pad" : ": no pad, unless a button of it is pressed"));
+      if (real) padSlotForId(id, d);
     }
   }
 
-  private int padSlotForId(int id, InputDevice dev) {
+  /* A phone's own parts (a fingerprint reader, a sensor) may say they are a game pad too: one of them took 1P's place, and its noise the touch controls. A pad has the buttons,
+   * a stick and a maker; anything else (a TV's remote, a handheld's built-in pad without a maker) is one from its first button press on. */
+  private static boolean realPad(InputDevice d) {
+    if (d.getVendorId() == 0 || d.getMotionRange(MotionEvent.AXIS_X, InputDevice.SOURCE_JOYSTICK) == null) return false;
+    boolean[] k = d.hasKeys(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B);
+    return k[0] && k[1];
+  }
+
+  private int padFind(int id) {
     for (int s = 0; s < 4; ++s) if (padIds[s] == id) return s;
+    return -1;
+  }
+
+  private int padSlotForId(int id, InputDevice dev) {
+    int have = padFind(id);
+    if (have >= 0) return have;
     for (int s = 0; s < 4; ++s) {
       if (padIds[s] == -1 || InputDevice.getDevice(padIds[s]) == null) {
         padIds[s] = id;
@@ -359,9 +375,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     return 0;
   }
 
-  private int padSlot(InputEvent e) {
-    int id = e.getDeviceId();
-    return padSlotForId(id, e.getDevice());
+  /* the event's pad: one it has already, or a new one if it is a real one or its button is pressed; -1 none */
+  private int padSlot(InputEvent e, boolean pressed) {
+    int id = e.getDeviceId(), s = padFind(id);
+    InputDevice d = e.getDevice();
+    return s >= 0 ? s : pressed || (d != null && realPad(d)) ? padSlotForId(id, d) : -1;
   }
 
   private boolean startDown, selectDown;
@@ -381,7 +399,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     int a = e.getAction();
     if (a == KeyEvent.ACTION_DOWN && e.getRepeatCount() > 0) return true; /* (the game repeats the menus' keys itself) */
     boolean down = a == KeyEvent.ACTION_DOWN;
-    int slot = padSlot(e);
+    int slot = padSlot(e, down);
+    if (slot < 0) return true;
     usedPad();
     /* START and SELECT held together for a second: the touch controls on, off, or automatic */
     if (slot == 0) {
@@ -402,7 +421,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
   @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
     if (!started || !isPad(e) || e.getActionMasked() != MotionEvent.ACTION_MOVE) return super.dispatchGenericMotionEvent(e);
-    int slot = padSlot(e);
+    int slot = padSlot(e, Math.abs(e.getAxisValue(MotionEvent.AXIS_HAT_X)) > 0.5f || Math.abs(e.getAxisValue(MotionEvent.AXIS_HAT_Y)) > 0.5f);
+    if (slot < 0) return true;
     for (int h = 0; h <= e.getHistorySize(); ++h) padSample(slot, e, h == e.getHistorySize() ? -1 : h);
     return true;
   }
@@ -436,7 +456,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
   private void sendAxis(int slot, int axis, float v) {
     if (Math.abs(v - padAxes[slot][axis]) < 0.004f) return;
-    if (Math.abs(v) > 0.2f) usedPad();
+    if (Math.abs(v) > 0.5f) usedPad(); /* (not a worn stick's drift) */
     padAxes[slot][axis] = v;
     nativePadAxisP(slot, axis, v);
   }
@@ -446,7 +466,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
   private static final int TOUCH_AUTO = 0, TOUCH_ON = 1, TOUCH_OFF = 2;
   private int touchMode = TOUCH_AUTO;
-  private boolean padActive;
+  private boolean padActive, touchScreen = true;
 
   private File controlsFile() { return new File(dataDir, "controls.txt"); }
 
@@ -473,7 +493,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   }
 
   private void applyTouchUi() {
-    nativeTouchUi(touchMode == TOUCH_ON || (touchMode == TOUCH_AUTO && !padActive));
+    nativeTouchUi(touchMode == TOUCH_OFF || (touchMode == TOUCH_AUTO && !touchScreen) ? 2 : touchMode == TOUCH_ON || !padActive ? 1 : 0);
   }
 
   private void usedPad() {
@@ -504,8 +524,9 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
 
   private void touch(MotionEvent e) {
     int a = e.getActionMasked();
-    if (a == MotionEvent.ACTION_DOWN && padActive && touchMode == TOUCH_AUTO) {
+    if (a == MotionEvent.ACTION_DOWN && (padActive || !touchScreen) && touchMode == TOUCH_AUTO) {
       padActive = false;
+      touchScreen = true; /* (a TV box that has one after all) */
       applyTouchUi();
     }
     if (a == MotionEvent.ACTION_MOVE) {

@@ -153,13 +153,15 @@ void hud_set_ten(int level);
  * (cardb.h's plate), its horsepower and handling grade (car_tune_hp, car_tune_grade), its tune,
  * and whether the box shows the tune's steps (an R35 in the race: changeToStepDisp). With them
  * the place, the cars in the race and the distance left stand in for the time attack's column
- * (car_race vs_rank, vs_gap, remain). seat: the machine's PCB id (0..3), its mark's colour. */
+ * (car_race vs_rank, vs_gap, remain). seat: the machine's PCB id, its mark's colour; rival: which of the race's others it is
+ * (vs_gap[rival]). cars: how many race, this one too (more than the boxes show, in a race of more than 4). */
 typedef struct {
   short name[5];
-  int title, plate, hp, grade, power, handling, steps, seat;
+  int title, plate, hp, grade, power, handling, steps, seat, rival;
+  char label[8]; /* under the distance: which car it is (big_label), "" for none */
   int crown; /* a ghost battle's rival holds this area's crown: 1 + the area (src/ghost.h), over its mark */
 } hud_vs_box;
-void hud_set_vs(const hud_vs_box *box, int n);
+void hud_set_vs(const hud_vs_box *box, int n, int cars);
 /* FREE DRIVE (a versus of this machine alone): the route choice shown without the boxes */
 void hud_set_free_drive(int on);
 void hud_set_hide_minimap(int on);

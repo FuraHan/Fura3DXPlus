@@ -55,6 +55,11 @@ The seats use the game's own touch buttons from [`src/hud.c`](../../src/hud.c) (
 ## 4. Gamepads, keyboard and versus
 
 - **Up to 4 gamepads, Bluetooth or USB ([`MainActivity.java`](../../platform/android/java/com/wmmt/port/MainActivity.java), [`main_android.c`](../../platform/android/main_android.c)):** each `InputDevice` gets a slot `0..3` (`padSlot`). Its name goes through `nativePadInfo` to `app_set_pad_info()`, its buttons and sticks to `app_input_p` and `app_axis_p`. Each pad vibrates on its own with Android 12's `VibratorManager` (`rumbleP`); otherwise slot `0` uses the device's own vibration.
+- **What counts as a gamepad:** some phones report a built-in part (fingerprint reader, sensors) as a gamepad. It took seat 1P and its noise hid the touch keys.
+  - At the start only a device with `A` and `B`, a stick and a vendor number gets a slot (`realPad()`). Anything else gets one when a button on it is pressed. Its sticks alone do nothing.
+  - Only a button, or a stick pushed more than half way, counts as "a pad is in use".
+  - `log.txt` has a line `pads: ...` for each device: its name, sources, vendor and slot. Send it if a phone still loses touch.
+- **Touch and pads in split screen:** a pad in use hides the touch keys of its own view only. A touch in that view brings them back. In the menus touch works in every view at all times.
 - **Platform flags (`start_game()`):** `app_pad_only(1)`, `app_tabletop_default(1)`, `app_vs_kbd_row(1)`.
 - **Typing an address (`showVsKeyboard`):** in `ONLINE VERSUS`, press `VIEW` or tap the address row. An Android box (`AlertDialog`, `EditText`) takes an IP address, `hostname:port` or a room code (`nativeVsSetAddr`, `app_vs_set_addr()`).
 - **Versus:** Android has the same protocol (`VS_BUILD 182`) and the same physics (`-ffp-contract=off`) as PC and Switch, so they can race each other ([`CROSSPLATFORM_NET.md`](../features/CROSSPLATFORM_NET.md)).
