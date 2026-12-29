@@ -43,6 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/FuraHan/Fura3DXPlus/main/setup-term
 
 - **Full** has every feature. **Lite** is Super3DX+ with this fork's platform, graphics and network fixes. You choose in the setup ([editions]({blob}/docs/features/EDITIONS.md)).
 - You have an earlier version already? The setup can take its converted data, saves and mods, so nothing is converted twice.
+- **Source code (zip, tar.gz)** is the same without the Setup app: `setup.bat` and `./setup.sh` open a text menu there.
 - The setup is not signed, so Windows or macOS may warn you the first time you open it.
 
 """
