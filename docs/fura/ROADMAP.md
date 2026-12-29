@@ -1,26 +1,17 @@
 # Fura3DXPlus roadmap
 
-**Current release:** `v1.7.1`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
+**Current release:** `v1.7.2`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
 
 ## What comes next
 
 | Version | What | Can it be done? | The hard part |
 |---|---|---|---|
-| `v1.7.2` | A new Setup app, a setup script for Android devices without a PC, and the first release on GitHub | High | Windows and macOS packages can only be tested on such computers |
 | `v1.7.3` | Team battles, 2 or 4 teams | High | CPU drivers that do not block their own team, and the rule for winning |
 | Later `v1.7.x` | Big Lobby: LAN and online versus for up to 12 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
 | `v1.8.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
 | `v1.9.0` | Your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
 | `v1.10.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
 | `v2.0.0` and later | Long-term research | Open | |
-
-### `v1.7.2`: Setup app and GitHub releases
-
-- [x] **The Setup app, made new** ([guide](../features/EDITIONS.md#4-setup-app-toolssetup_gui)): a side menu (Game, Build, Tools, Log), real progress with the time left, and what to do next when a build is done. Not tested on real Windows and macOS computers yet.
-- [x] **Earlier builds taken over:** converted data, saves and mods of an earlier Fura3DXPlus or Super3DX+, so nothing is converted twice.
-- [x] **Android without a PC** ([guide](../ANDROID_ON_DEVICE.md)): the Termux script asks for the edition and the dumps, follows releases, and has a menu to update and clean up. Not tested on a phone yet.
-- [ ] **GitHub releases:** every version tag publishes setup packages for Windows, Linux and macOS with a table of what to download. No game files and no finished game in them.
-- [ ] Fixes: touch and key layout in NPC Versus and split screen, the music choice.
 
 ### `v1.7.x`: Big Lobby (up to 12 cars)
 
@@ -78,6 +69,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 - [ ] `v1.6.0` on Switch: the mods have never run there.
 - [ ] `v1.7.0` on Switch: the speed with 12 cars, in handheld mode first. On Android phones that report a controller they do not have.
 - [ ] `v1.7.1` on Switch and Android: the list before a race, and the four discs by touch.
+- [ ] `v1.7.2`: the setup packages on real Windows and macOS computers, the Termux script on a phone, touch in NPC Versus and split screen on a phone.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
 
 ## Released
@@ -112,6 +104,8 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | `v1.7.0` | Races of up to 12 cars in NPC Versus and Local Multi, a `RANDOM` car, loading pages with all the cars | [`BIG_LOBBY.md`](../features/BIG_LOBBY.md) |
 | | `AUTO FOCUS`: the spectator camera changes the car by itself | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6 |
 | `v1.7.1` | The cars drive in on the list before a big race; NPC Versus is a disc in `Versus battle` | [`BIG_LOBBY.md`](../features/BIG_LOBBY.md) |
+| `v1.7.2` | A new Setup app that updates itself and can take over an earlier build, and setup packages for Windows, Linux and macOS on GitHub | [`EDITIONS.md`](../features/EDITIONS.md) §4 |
+| | The Termux script asks for the edition, follows releases, updates and cleans up | [`ANDROID_ON_DEVICE.md`](../ANDROID_ON_DEVICE.md) |
 
 ## Decisions
 

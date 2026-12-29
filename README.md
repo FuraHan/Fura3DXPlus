@@ -1,7 +1,7 @@
 # Fura3DXPlus
 
 ![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Switch%201%20%7C%20Android-2F80ED?style=flat-square)
-![Release](https://img.shields.io/badge/Release-v1.7.1-brightgreen?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v1.7.2-brightgreen?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
 An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, macOS, Nintendo Switch 1 and Android. It is FuraHan's fork of [Super3DX+](https://github.com/smolderyguest/Super3DXPlus) (in step with `v1.3.3`), which builds on [Re3DX+](NOTICE.md), and it adds split-screen, CPU drivers, open roads, custom maps and more.
@@ -80,16 +80,17 @@ You already have an earlier Fura3DXPlus or Super3DX+? The app can [take over its
 ## Build
 
 1. Unpack a file from the releases page, or clone this repository.
-2. Run `./setup.sh` on Linux or macOS, or double-click `setup.bat` on Windows. The files from the releases page open the [Setup app](docs/features/EDITIONS.md#4-setup-app-toolssetup_gui): choose your game folder, switch on the platforms, press `Build`. In a clone you get a text menu until you build the app.
+2. Run `./setup.sh` on Linux or macOS, or double-click `setup.bat` on Windows. The files from the releases page open the [Setup app](docs/features/EDITIONS.md#4-setup-app-toolssetup_gui): choose your game folder, switch on the platforms, press `Build`. A clone has no app, because it is a compiled program: there you get a text menu that does the same jobs, until you [build the app](docs/features/EDITIONS.md#building-the-app).
 3. In the text menu, choose what to do:
 
    | Choice | What it does |
    |---|---|
    | 1 | Converts your game data into `output/data/`. Every platform shares it, so you do this once |
-   | 2 | Builds the platforms you pick from the converted data |
+   | 2 | Builds the edition and platforms you pick from the converted data |
    | 3 | Does both |
    | 4 | Checks the build tools and installs what is missing |
    | 5 | Sets or resets your own Switch icon |
+   | 6 | Takes the converted data, saves and mods of an earlier build |
 
 The same from the command line:
 
