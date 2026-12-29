@@ -1,6 +1,6 @@
 # Fura3DXPlus roadmap
 
-**Current release:** `v1.7.0`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
+**Current release:** `v1.7.1`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
 
 ## What comes next
 
@@ -15,7 +15,12 @@
 ### `v1.7.x`: Big Lobby (up to 12 cars)
 
 - [x] `v1.7.0`: NPC Versus and Local Multi with up to 12 cars ([`BIG_LOBBY.md`](../features/BIG_LOBBY.md)). Not tested on Switch yet.
-- [ ] Polish after playing it: speed on Switch and phones, the traffic, the pages before a race.
+- [x] `v1.7.1`: the cars drive in on the list before a race, each with a lane in its paint behind it, and NPC Versus is a disc in `Versus battle`. Not tested on Switch and phones yet.
+- [ ] More polish: speed on Switch and phones, the traffic.
+- [ ] `v1.7.2`: **team battles**, 2 teams or 4 teams, in NPC Versus and Local Multi first.
+  - The list before the race already comes in from two sides: with 2 teams a side each, with 4 teams a corner each. The lanes take the team's colour, with its name or letter, never the colour alone.
+  - To do: choosing the teams in the setup (4 teams need 4 cars or more), how a team wins, the team on the HUD, the minimap and the result page, and CPU drivers that do not block their own team.
+  - How a team wins is still open, to be chosen when work on it starts: points for each place, an HP battle, or the first car home.
 - [ ] **The network.** Take `net.h` and `vs_host.c` past `NET_PLAYERS = 4`, with fewer and smaller packets for each car. Rooms of 4 stay as they are and still work with Super3DX+.
 - [ ] **The lobby.** Room size (4, 8 or 12), a list that scrolls, CPU drivers in the empty seats.
 - [ ] **Online.** Both servers (`server/`, `server-py/`) and `tools/vs_server.py` for 12 players.
@@ -62,6 +67,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 - [ ] `v1.4.2`, `v1.5.0`, `v1.5.1`, `v1.6.1` and `v1.6.2` on Switch and Android.
 - [ ] `v1.6.0` on Switch: the mods have never run there.
 - [ ] `v1.7.0` on Switch: the speed with 12 cars, in handheld mode first. On Android phones that report a controller they do not have.
+- [ ] `v1.7.1` on Switch and Android: the list before a race, and the four discs by touch.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
 
 ## Released
@@ -95,6 +101,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | | SHOWCASE, film shots of a standing car | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §3 |
 | `v1.7.0` | Races of up to 12 cars in NPC Versus and Local Multi, a `RANDOM` car, loading pages with all the cars | [`BIG_LOBBY.md`](../features/BIG_LOBBY.md) |
 | | `AUTO FOCUS`: the spectator camera changes the car by itself | [`CAMERA_MODES.md`](../features/CAMERA_MODES.md) §6 |
+| `v1.7.1` | The cars drive in on the list before a big race; NPC Versus is a disc in `Versus battle` | [`BIG_LOBBY.md`](../features/BIG_LOBBY.md) |
 
 ## Decisions
 

@@ -5,6 +5,19 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.7.1 (2026-12-29)
+
+### Before a race of 5 cars or more
+- **The cars drive in** on the list, with the arcade's own animation, and no longer slide in sideways. A lane in the car's paint follows each one and shows the driver, the car's logo and its HP. OK or a tap still skips it ([Big races](docs/features/BIG_LOBBY.md)).
+- Races of up to 4 cars keep the arcade's screen.
+
+### NPC Versus has moved
+- **It is a disc in `Single Player > Versus battle`,** left of `LAN versus`. BACK, also after a race, returns to it. Its row in Local Multi is gone.
+
+Seen on Linux only. Not run on a Switch or a phone yet.
+
+---
+
 ## v1.7.0 (2026-12-29)
 
 ### Races of up to 12 cars
