@@ -90,6 +90,9 @@ target/
 ADMIN-KEY*
 .dev.vars
 *.secret
+# a running server's settings (admin key) and its players' data
+/server-py/config.json
+/server-py/data/
 
 # working notes, drafts and players' logs: never committed
 /work/
