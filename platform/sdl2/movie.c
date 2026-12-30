@@ -43,13 +43,6 @@ static unsigned rd32(FILE *f) {
 /* (bgm.c holds stb_vorbis) */
 extern int stb_vorbis_decode_memory(const unsigned char *mem, int len, int *channels, int *sample_rate, short **output);
 
-static unsigned shader(GLenum type, const char *src) {
-  unsigned s = glCreateShader(type);
-  glShaderSource(s, 1, &src, NULL);
-  glCompileShader(s);
-  return s;
-}
-
 int movie_active(void) { return M.open; }
 int movie_finished(void) { return M.open && M.done; }
 
@@ -144,15 +137,11 @@ void movie_draw(int width, int height) {
   blend = glIsEnabled(GL_BLEND), depth = glIsEnabled(GL_DEPTH_TEST), stencil = glIsEnabled(GL_STENCIL_TEST);
   cull = glIsEnabled(GL_CULL_FACE), scissor = glIsEnabled(GL_SCISSOR_TEST);
   if (!M.prog) {
-    unsigned vs = shader(GL_VERTEX_SHADER, "attribute vec2 p; uniform vec4 rect; varying vec2 uv;\n"
-                                           "void main() { uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(mix(rect.xy, rect.zw, p * 0.5 + 0.5), 0.0, 1.0); }\n");
-    unsigned fs = shader(GL_FRAGMENT_SHADER, "precision mediump float; uniform sampler2D t; varying vec2 uv;\n"
-                                             "void main() { gl_FragColor = vec4(texture2D(t, uv).rgb, 1.0); }\n");
-    M.prog = glCreateProgram();
-    glAttachShader(M.prog, vs);
-    glAttachShader(M.prog, fs);
-    glBindAttribLocation(M.prog, 0, "p");
-    glLinkProgram(M.prog);
+    const char *attribs[] = { "p" };
+    M.prog = gl_compile_program("attribute vec2 p; uniform vec4 rect; varying vec2 uv;\n"
+                                "void main() { uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(mix(rect.xy, rect.zw, p * 0.5 + 0.5), 0.0, 1.0); }\n",
+                                "precision mediump float; uniform sampler2D t; varying vec2 uv;\n"
+                                "void main() { gl_FragColor = vec4(texture2D(t, uv).rgb, 1.0); }\n", attribs, 1); /* (made ahead for the Switch: tools/vkprogs) */
     M.u_rect = glGetUniformLocation(M.prog, "rect");
     static const float quad[8] = { -1, -1, 1, -1, -1, 1, 1, 1 };
     glGenBuffers(1, &M.vbo);

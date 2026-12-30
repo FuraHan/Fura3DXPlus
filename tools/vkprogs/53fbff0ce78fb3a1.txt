@@ -1,0 +1,8 @@
+// attribs: p
+//----VS
+attribute vec2 p; uniform vec4 rect; varying vec2 uv;
+void main() { uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(mix(rect.xy, rect.zw, p * 0.5 + 0.5), 0.0, 1.0); }
+
+//----FS
+precision mediump float; uniform sampler2D t; varying vec2 uv;
+void main() { gl_FragColor = vec4(texture2D(t, uv).rgb, 1.0); }

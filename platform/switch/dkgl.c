@@ -2212,25 +2212,9 @@ void dkgl_glBlitFramebuffer(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx
   dkCmdBufBarrier(D.cmdbuf, DkBarrier_Full, DkInvalidateFlags_Image | DkInvalidateFlags_L2Cache);
 }
 
-/* Stub unused GLSL runtime compiler symbols (referenced by movie.c attract helper)
- * and unused EGL symbols referenced by libSDL2.a's SDL_egl.o (never called since WMMT_DK
+/* Stub unused EGL symbols referenced by libSDL2.a's SDL_egl.o (never called since WMMT_DK
  * does not initialize SDL_INIT_VIDEO), allowing us to omit all ~10 MB of switch-mesa. */
-#undef glCreateShader
-#undef glShaderSource
-#undef glCompileShader
-#undef glCreateProgram
-#undef glAttachShader
-#undef glBindAttribLocation
-#undef glLinkProgram
 #undef eglGetProcAddress
-GLuint glCreateShader(GLenum t) { (void)t; return 0; }
-void glShaderSource(GLuint s, GLsizei c, const GLchar *const *str, const GLint *l) { (void)s; (void)c; (void)str; (void)l; }
-void glCompileShader(GLuint s) { (void)s; }
-GLuint glCreateProgram(void) { return 0; }
-void glAttachShader(GLuint p, GLuint s) { (void)p; (void)s; }
-void glBindAttribLocation(GLuint p, GLuint i, const GLchar *n) { (void)p; (void)i; (void)n; }
-void glLinkProgram(GLuint p) { (void)p; }
-
 void *eglGetDisplay(void *d) { (void)d; return NULL; }
 void *eglGetPlatformDisplay(unsigned p, void *d, const intptr_t *a) { (void)p; (void)d; (void)a; return NULL; }
 unsigned eglInitialize(void *d, int *ma, int *mi) { (void)d; (void)ma; (void)mi; return 0; }
