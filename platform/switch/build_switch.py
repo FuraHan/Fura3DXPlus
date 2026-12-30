@@ -31,7 +31,7 @@ SDCARD_DIR = os.path.join(ROOT, "output", "switch")
 NRO_NAME = "Fura3DXPlus.nro"
 APP_TITLE = "Fura3DXPlus"
 APP_AUTHOR = "FuraHan"
-APP_VERSION = "1.7.2"
+APP_VERSION = "1.7.3"
 APP_TITLEID = "0100F4A03D000000"
 
 DKP_LIBS_BASE = "https://pkg.devkitpro.org/packages"

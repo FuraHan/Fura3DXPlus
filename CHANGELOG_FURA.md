@@ -5,6 +5,41 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.7.3 (2026-12-30)
+
+### Team battles
+- **2 to 6 teams in NPC Versus and Local Multi,** with 4 to 12 cars in teams of the same size. A team wins by points for every place, or by the first car home ([Team battles](docs/features/TEAM_BATTLE.md)).
+- **CPU teammates work together:** they do not attack or block you, and let you through when you are faster.
+- **The teams are on the HUD:** a box with your nearest teammate, a list of all teams, green arrows on the minimap, and names in the team's colour.
+- **Random start order and random parts** for the cars, each with its own row. `FIXED` and `STOCK` bring the old race back.
+
+### New screens in local races
+- **The cars come in larger** before a race of 2 to 4 cars too: half the screen each for 2, a lane each from 3 on. On a fast screen they move at its own rate ([Race screens](docs/features/RACE_SCREENS.md)).
+- **A short list** under your place shows the leader and the cars around you.
+- **A result page** after the race: the winner in large, everybody else with the metres they were behind. `Continue?` comes up on top of it.
+- LAN and online versus, Ghost Battle and Lite keep the arcade's screens.
+
+### Speed
+- **Benchmark:** `EXTRAS > BENCHMARK` drives the same three races every time and gives you a report to share ([Benchmark](docs/features/BENCHMARK.md)). A Switch in handheld mode holds 60 FPS in all three.
+- **`RESOLUTION SCALE` and `DYNAMIC RESOLUTION`** work in split screen and NPC Versus too, on PC and Android. The HUD stays sharp.
+- **Much shorter loading before a local race on Switch.** It took 20 seconds or more every time. A map that is already in is no longer loaded again.
+
+### Watching a race
+- **`RACE HUD`** shows the race as the followed car's driver sees it, with its dials, place and map. D-pad up or `G` changes between that and the cameras ([Cameras](docs/features/CAMERA_MODES.md)).
+
+### Fixed
+- **Switch: the start video was black.** It plays now.
+- **Switch: the Free Cam showed the names of an Xbox pad.** It shows the console's, and those of a single Joy-Con held sideways. A single Joy-Con cannot fly the Free Cam: it has only one stick.
+- **Arrow boards at every junction** after a story race with a cutscene, on every platform. They stayed in the races after it too, time attack included.
+- **Switch: blue noise on Nagoya's road.**
+
+### For testers
+- **A test version** installs beside the game, plays its tests by itself and asks what you saw: `python3 build.py test` ([Test version](docs/dev/TEST_VERSION.md)).
+
+The test version ran on a Switch, an Android phone and a Linux PC without a fault. The last changes (`Continue?` on the result page, the start video and the button names) came after it and were tried on Linux and a Switch. Windows builds, but this version was not played there; macOS and 32-bit Android were not built.
+
+---
+
 ## v1.7.2 (2026-12-29)
 
 ### Downloads on GitHub

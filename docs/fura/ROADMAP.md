@@ -1,33 +1,41 @@
 # Fura3DXPlus roadmap
 
-**Current release:** `v1.7.2`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
+**Current release:** `v1.7.3`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
 
 ## What comes next
 
 | Version | What | Can it be done? | The hard part |
 |---|---|---|---|
-| `v1.7.3` | Team battles, 2 or 4 teams | High | CPU drivers that do not block their own team, and the rule for winning |
 | Later `v1.7.x` | Big Lobby: LAN and online versus for up to 12 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
-| `v1.8.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
-| `v1.9.0` | Your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
+| `v1.8.x` | Custom Car Framework: your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
+| `v1.9.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
 | `v1.10.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
 | `v2.0.0` and later | Long-term research | Open | |
 
 ### `v1.7.x`: Big Lobby (up to 12 cars)
 
-- [x] `v1.7.0`: NPC Versus and Local Multi with up to 12 cars ([`BIG_LOBBY.md`](../features/BIG_LOBBY.md)). Not tested on Switch yet.
-- [x] `v1.7.1`: the cars drive in on the list before a race, each with a lane in its paint behind it, and NPC Versus is a disc in `Versus battle`. Not tested on Switch and phones yet.
-- [ ] More polish: speed on Switch and phones, the traffic.
-- [ ] `v1.7.3`: **team battles**, 2 teams or 4 teams, in NPC Versus and Local Multi first.
-  - The list before the race already comes in from two sides: with 2 teams a side each, with 4 teams a corner each. The lanes take the team's colour, with its name or letter, never the colour alone.
-  - To do: choosing the teams in the setup (4 teams need 4 cars or more), how a team wins, the team on the HUD, the minimap and the result page, and CPU drivers that do not block their own team.
-  - How a team wins is still open, to be chosen when work on it starts: points for each place, an HP battle, or the first car home.
+- [x] `v1.7.0`: NPC Versus and Local Multi with up to 12 cars ([`BIG_LOBBY.md`](../features/BIG_LOBBY.md)).
+- [x] `v1.7.1`: the cars drive in on the list before a race, each with a lane in its paint behind it, and NPC Versus is a disc in `Versus battle`.
+- [ ] More polish: speed on phones, the traffic.
+- [x] `v1.7.3`: team battles, new screens for local races, a benchmark, and the 3D's resolution in split screen ([`TEAM_BATTLE.md`](../features/TEAM_BATTLE.md)).
 - [ ] **The network.** Take `net.h` and `vs_host.c` past `NET_PLAYERS = 4`, with fewer and smaller packets for each car. Rooms of 4 stay as they are and still work with Super3DX+.
 - [ ] **The lobby.** Room size (4, 8 or 12), a list that scrolls, CPU drivers in the empty seats.
 - [ ] **Online.** Both servers (`server/`, `server-py/`) and `tools/vs_server.py` for 12 players.
 - [ ] **Spectators in the lobby,** with the camera of `v1.5.0`'s spectator mode.
 
-### `v1.8.0`: stories and a cutscene editor
+### `v1.8.x`: Custom Car Framework
+
+New cars as mods, added to the game beside its own. It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps, and grows from version to version.
+
+- [ ] **First: Assetto Corsa mods.** Look at a converter for them, and write down what it can do: cars, tracks or both, and what is lost on the way. The rest of this list follows from that.
+- [ ] **A packer (`tools/pack_custom_car.py`).** It turns a model (`.glb` / `.obj` with textures) into a `.wpk` car: wheel positions, places for headlights, tail lights, exhaust and neon, paint colours, logos of the car and its maker (PNG).
+- [ ] **Physics without changes to `phys_rc.c`.** Each car names a stock car (`ECarType`) for its handling and engine sound. It can scale the `CHitDriver` hitbox and the wheels (`STireDimension`), and shift power, torque, grip and turning.
+- [ ] **Car select (`src/menu.c`, `src/cardb.h`).**
+  - DLC cars by maker, beside the stock makers.
+  - The full card, paint and saving (a new field with `dlc_car_id`).
+  - In versus, somebody without the car sees the stock car it is based on, so everybody can still race together.
+
+### `v1.9.0`: stories and a cutscene editor
 
 - [ ] **Learn how the arcade does it.** Write down how its cutscenes are made (`storydemo.h`, `storypre.h`, `storycut.h`): camera moves, the rivals' cars, light and music cues, what starts a dialogue.
 - [ ] **Story packs (`src/story_dlc.c`, `src/menu.c`, `src/hud.c`).**
@@ -35,17 +43,6 @@
   - Portraits (PNG), and dialogue before, during and after a race, started by distance or by events. Drawn with `hud_ui_*`, so `menu.bin` stays as it is.
   - A choice between the original 3DX+ story and installed ones, each with its own progress.
 - [ ] **Cutscenes.** A JSON timeline for the camera, the cars' places, dialogue and music, with a preview in the game or a small editor.
-
-### `v1.9.0`: cars and makers
-
-It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
-
-- [ ] **A packer (`tools/pack_custom_car.py`).** It turns a model (`.glb` / `.obj` with textures) into a `.wpk` car: wheel positions, places for headlights, tail lights, exhaust and neon, paint colours, logos of the car and its maker (PNG).
-- [ ] **Physics without changes to `phys_rc.c`.** Each car names a stock car (`ECarType`) for its handling and engine sound. It can scale the `CHitDriver` hitbox and the wheels (`STireDimension`), and shift power, torque, grip and turning.
-- [ ] **Car select (`src/menu.c`, `src/cardb.h`).**
-  - DLC cars by maker, beside the stock makers.
-  - The full card, paint and saving (a new field with `dlc_car_id`).
-  - In versus, somebody without the car sees the stock car it is based on, so everybody can still race together.
 
 ### `v1.10.0`: other kinds of versus
 
@@ -67,7 +64,7 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 
 - [ ] `v1.4.2`, `v1.5.0`, `v1.5.1`, `v1.6.1` and `v1.6.2` on Switch and Android.
 - [ ] `v1.6.0` on Switch: the mods have never run there.
-- [ ] `v1.7.0` on Switch: the speed with 12 cars, in handheld mode first. On Android phones that report a controller they do not have.
+- [ ] `v1.7.0` on Android phones that report a controller they do not have.
 - [ ] `v1.7.1` on Switch and Android: the list before a race, and the four discs by touch.
 - [ ] `v1.7.2`: the setup window on real Windows and macOS computers, the Termux script on a phone, touch in NPC Versus and split screen on a phone.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
@@ -106,6 +103,10 @@ It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps.
 | `v1.7.1` | The cars drive in on the list before a big race; NPC Versus is a disc in `Versus battle` | [`BIG_LOBBY.md`](../features/BIG_LOBBY.md) |
 | `v1.7.2` | A new Setup app that updates itself and can take over an earlier build, ready to start on Windows, Linux and macOS, and releases on GitHub | [`EDITIONS.md`](../features/EDITIONS.md) §4 |
 | | The Termux script asks for the edition, follows releases, updates and cleans up | [`ANDROID_ON_DEVICE.md`](../ANDROID_ON_DEVICE.md) |
+| `v1.7.3` | Team battles with 2 to 6 teams, a random start order and random parts | [`TEAM_BATTLE.md`](../features/TEAM_BATTLE.md) |
+| | New screens for local races: cars coming in, a short list, a result page | [`RACE_SCREENS.md`](../features/RACE_SCREENS.md) |
+| | A benchmark in `EXTRAS`, and a race HUD for watched races | [`BENCHMARK.md`](../features/BENCHMARK.md) |
+| | On Switch: the start video, shorter loading before a local race, Joy-Con names in the Free Cam | [`SWITCH.md`](../platforms/SWITCH.md) |
 
 ## Decisions
 
