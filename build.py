@@ -8,6 +8,7 @@
     python build.py exe [--target T] [--cc CC]   the player: build/<target>/Fura3DXPlus[.exe]
     python build.py package [--target T]         build/<target>/ with the player, its libraries, data/ and play.bat/play.sh, to zip up
     python build.py all <arcade root>            data, exe and package in one go
+    python build.py test [--platforms linux,switch]  the test version, beside the installed game: output/test/ (docs/dev/TEST_VERSION.md)
     python build.py switch                       Switch homebrew: platform/switch/Fura3DXPlus.nro (needs devkitPro, see docs/SWITCH.md)
     python build.py switch-setup [build folder]  guided Switch setup reusing an already-built desktop port (./scripts/setup-switch.sh)
 
@@ -1525,9 +1526,8 @@ def make_debug_switch_icon(src_icon):
     return dst
 
 
-def make_lite_switch_icon(src_icon):
-    """The Lite NRO's icon: the icon in use (default or custom) with the LITE corner ribbon."""
-    dst = os.path.join(OUTPUT_DIR, "lite", "switch", "lite_icon.jpg")
+def make_edition_switch_icon(src_icon, text, dst):
+    """An edition's NRO icon: the icon in use (default or custom) with a corner ribbon (LITE, TEST)."""
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     try:
         from PIL import Image
@@ -1536,7 +1536,7 @@ def make_lite_switch_icon(src_icon):
         from PIL import Image
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     from edition_ribbon import ribbon
-    im = ribbon(Image.open(src_icon), "LITE").convert("RGB").resize((256, 256), Image.LANCZOS)
+    im = ribbon(Image.open(src_icon), text).convert("RGB").resize((256, 256), Image.LANCZOS)
     im.save(dst, format="JPEG", quality=92, subsampling=0, progressive=False, optimize=False)
     return dst
 
@@ -1569,7 +1569,7 @@ def switch_build(icon_arg=None, debug=False, deko3d=True, lite=False):
         install_switch_icon(icon_arg)
     icon_path = switch_icon_path()
     if lite:
-        icon_path = make_lite_switch_icon(icon_path)
+        icon_path = make_edition_switch_icon(icon_path, "LITE", os.path.join(OUTPUT_DIR, "lite", "switch", "lite_icon.jpg"))
     if debug:
         icon_path = make_debug_switch_icon(icon_path)
     say("Switch icon: %s" % icon_path)
@@ -1685,7 +1685,7 @@ def find_jdk():
     return None
 
 
-def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, lite=False, abi="arm64", mini=False):
+def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, lite=False, abi="arm64", mini=False, out=None):
     """Build the Android APK(s) into output/[lite/]android/: abi "arm64" (Vulkan or GLES, Fura3DXPlus.apk), "armv7"
     (32-bit phones and Android TV boxes, GLES 3/2, Fura3DXPlus-armv7.apk) or "all" (both, as separate APKs)."""
     if abi == "all":
@@ -1711,6 +1711,7 @@ def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, l
     base_apk = ("Fura3DXPlus-Micro" if lite else "Fura3DXPlus-Mini") if mini else "Fura3DXPlusLite" if lite else "Fura3DXPlus"
     base_apk += "" if abi == "arm64" else "-" + abi
     out_apk = os.path.join(out_dir, (base_apk + ".apk") if embed else (base_apk + "-noembed.apk"))
+    out_apk = out or out_apk
     cmd = [
         sys.executable, os.path.join(ROOT, "platform", "android", "build_apk.py"),
         "--sdk", sdk, "--jdk", jdk, "--out", out_apk,
@@ -1730,16 +1731,79 @@ def android_build(embed=True, icon_arg=None, novk=False, pkg=None, label=None, l
         cmd += ["--icon", os.path.join(ROOT, "platform", "switch", "icon.jpg")]
     run(cmd)
     say("staged android build -> %s" % out_apk)
-    if not embed and os.path.isfile(os.path.join(data_dir, "menu.bin")):  # (the zip the app imports)
+    if not embed and not out and os.path.isfile(os.path.join(data_dir, "menu.bin")):  # (the zip the app imports)
         run([sys.executable, cmd[1], "--sdk", sdk, "--out", out_apk[:-len("-noembed.apk")] + "-data.zip", "--data-zip", data_dir])
     return out_apk
+
+
+TEST_PLATFORMS = ("linux", "windows", "switch", "android")
+
+
+def test_build(platforms, jobs):
+    """The test version (docs/dev/TEST_VERSION.md) into output/test/<platform>/: the same game with its tests turned on, installed beside the usual one
+    (its own app id, title id, name and save)."""
+    top = os.path.join(OUTPUT_DIR, "test")
+    for p in platforms:
+        out = os.path.join(top, p)
+        os.makedirs(out, exist_ok=True)
+        if p in ("linux", "windows"):
+            build_exe(p, None, "-O2", jobs)
+            built = os.path.join(ROOT, "build", p)
+            for f in ["Fura3DXPlus.exe", "SDL2.dll", *ANGLE_DLLS] if p == "windows" else ["Fura3DXPlus"]:
+                shutil.copy2(os.path.join(built, f), os.path.join(out, f))
+            if p == "windows":
+                open(os.path.join(out, "play.bat"), "w", newline="\r\n").write(
+                    '@echo off\ncd /d "%~dp0"\nif not exist save mkdir save\nset MT3DX_TESTS=1\n'
+                    'Fura3DXPlus.exe "%~dp0..\\..\\data" --save "%~dp0save" %*\n')
+            else:
+                sh = os.path.join(out, "play.sh")
+                open(sh, "w", newline="\n").write('#!/bin/sh\ncd "$(dirname "$0")" && mkdir -p save || exit 1\n'
+                                                  'MT3DX_TESTS="${MT3DX_TESTS:-1}" ./Fura3DXPlus ../../data --save save "$@" 2>&1 | tee save/log.txt\n')
+                os.chmod(sh, 0o755)
+        elif p == "switch":
+            switch_build()
+            import build_switch  # (on the path since switch_build)
+            made = [f for f in (os.path.join(d, "Fura3DXPlus.elf") for d in (build_switch.SWITCH_DIR, build_switch.OUT_DIR)) if os.path.isfile(f)]
+            elf = max(made, key=os.path.getmtime)
+            icon = make_edition_switch_icon(switch_icon_path(), "TEST", os.path.join(top, "test_icon.jpg"))
+            dkp = build_switch.setup_dkp()
+            env, tools = build_switch.tool_env(dkp), os.path.join(dkp, "tools", "bin")
+            nacp = os.path.join(top, "test.nacp")
+            folder = os.path.join(out, "Fura3DXPlus-Test")  # (goes to sdmc:/switch/ as it is)
+            os.makedirs(folder, exist_ok=True)
+            run([os.path.join(tools, "nacptool" + build_switch.EXE), "--create", "Fura3DXPlus Test", build_switch.APP_AUTHOR, build_switch.APP_VERSION, nacp,
+                 "--titleid=0100F4A03D00DE00"], env=env)
+            code, mark = open(elf, "rb").read(), b"fura-test-version:"  # (main_switch.c: its own save, the tests on)
+            if code.count(mark + b"0") != 1:
+                die("the Switch program has no mark for the test version")
+            marked = os.path.join(top, "test.elf")
+            open(marked, "wb").write(code.replace(mark + b"0", mark + b"1"))
+            run([os.path.join(tools, "elf2nro" + build_switch.EXE), marked, os.path.join(folder, "Fura3DXPlus-Test.nro"), "--icon=" + icon, "--nacp=" + nacp], env=env)
+            for f in (nacp, icon, marked):
+                os.remove(f)
+        else:
+            android_build(embed=False, pkg="com.furahan.fura3dxplus.test", label="Fura3DXPlus Test", out=os.path.join(out, "Fura3DXPlus-Test.apk"))
+            z = os.path.join(out, "Fura3DXPlus-data.zip")
+            newest = max(os.path.getmtime(os.path.join(d, f)) for d, _, fs in os.walk(DATA_DIR) for f in fs)
+            if not os.path.isfile(z) or os.path.getmtime(z) < newest:
+                run([sys.executable, os.path.join(ROOT, "platform", "android", "build_apk.py"), "--out", z, "--data-zip", DATA_DIR])
+        say("test version: %s" % out)
+    open(os.path.join(top, "README.txt"), "w", encoding="utf-8", newline="\n").write(
+        "Fura3DXPlus Test: the game with tests that run by themselves. It stands beside the installed game and never touches it or its save.\n\n"
+        "linux    run linux/play.sh (uses output/data)\n"
+        "windows  run windows\\play.bat (uses output\\data)\n"
+        "switch   copy the folder switch/Fura3DXPlus-Test to sdmc:/switch/ and start it with full memory. It uses the data of the installed Fura3DXPlus\n"
+        "android  install android/Fura3DXPlus-Test.apk, copy Fura3DXPlus-data.zip to the phone and choose it at the first start\n\n"
+        "Choose a test, watch it, answer PASS, FAIL, AGAIN or SKIP. You can stop and go on later. SEND THE RESULTS writes them to save/exports.\n"
+        "For personal use only: never share the data.\n")
 
 
 def main():
     os.environ["PYTHONUTF8"] = "1"  # every Python tool this starts reads and writes UTF-8 (the Windows default, cp1252, cannot hold the Japanese text)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", nargs="?", default="wizard", choices=["wizard", "update", "pi", "android", "switch", "switch-setup", "gensrc", "refresh", "doctor", "setup-zig", "setup-sdl2", "data", "exe", "package", "all"])
+    ap.add_argument("cmd", nargs="?", default="wizard", choices=["wizard", "update", "pi", "android", "switch", "switch-setup", "gensrc", "refresh", "doctor", "setup-zig", "setup-sdl2", "data", "exe", "package", "all", "test"])
     ap.add_argument("arcade", nargs="?", help="the arcade dump: a folder with main and data/ (for data, all and wizard)")
+    ap.add_argument("--platforms", default=",".join(TEST_PLATFORMS), help="test: which to build, comma separated (default: %(default)s)")
     ap.add_argument("--target", choices=["windows", "linux", "pi", "macos"], default=("windows" if os.name == "nt" else "macos" if platform.system() == "Darwin" else "linux"))
     ap.add_argument("--cc", help="the C compiler command to use (e.g. 'zig cc -target x86_64-windows-gnu')")
     ap.add_argument("-O", dest="opt", default="-O2", help="the optimisation flag (-O1 compiles quicker)")
@@ -1797,6 +1861,12 @@ def main():
         return
     if a.cmd == "android":
         android_build(embed=not a.no_embed, icon_arg=a.icon, novk=a.novk, lite=a.lite, abi=a.abi, mini=a.mini)
+        return
+    if a.cmd == "test":
+        wrong = [p for p in a.platforms.split(",") if p not in TEST_PLATFORMS]
+        if wrong:
+            die("test: no such platform: %s (there are %s)" % (", ".join(wrong), ", ".join(TEST_PLATFORMS)))
+        test_build(a.platforms.split(","), a.jobs)
         return
     if a.cmd == "switch":
         switch_build(a.icon, debug=a.debug, deko3d=not a.mesa, lite=a.lite)

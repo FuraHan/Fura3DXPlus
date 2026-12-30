@@ -114,7 +114,7 @@ PREBUILT_APPS = {"com.furahan.fura3dxplus": "Fura3DXPlus", "com.furahan.fura3dxp
                  "com.furahan.fura3dxplus.micro": "Fura3DXPlus Micro"}
 # the editions whose icon carries a corner ribbon (tools/edition_ribbon.py), over the default art or an --icon picture alike
 EDITIONS = {"com.furahan.fura3dxplus.lite": "LITE", "com.furahan.fura3dxplus.mini": "MINI",
-            "com.furahan.fura3dxplus.micro": "MICRO"}
+            "com.furahan.fura3dxplus.micro": "MICRO", "com.furahan.fura3dxplus.test": "TEST"}
 
 
 def prebuilt_inputs():
