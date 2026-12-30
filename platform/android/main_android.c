@@ -47,7 +47,7 @@ typedef struct { int player; int axis; int code; float v; } pad_ev;
 static struct {
   JavaVM *vm;
   jobject activity;
-  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, fail_exit, exit_app, restart_app, rumble_p, prefer_refresh, save_photo, show_vs_kbd, back_result, pick_dlc, save_copy_out, save_pick, ask_text, draw_text;
+  jmethodID show_movie, play_bgm, bgm_next, bgm_level, fail, fail_exit, exit_app, restart_app, rumble_p, prefer_refresh, save_photo, show_vs_kbd, back_result, pick_dlc, save_copy_out, share_text, save_pick, ask_text, draw_text;
   int exit_sent;
   char data_dir[512], save_dir[512];
   char dlc_import_path[512];
@@ -167,6 +167,7 @@ int platform_gallery_photo(const char *png_path, const unsigned char *rgba, int 
 
 /* SAVE DATA (app_savedata_hooks): an export copied to Downloads/Fura3DXPlus, the file picker for an import (MainActivity.saveCopyOut, savePick) */
 static void save_copy_out(const char *path) { call_str(A.save_copy_out, path); }
+static void share_text(const char *text) { call_str(A.share_text, text); } /* (the benchmark's result: MainActivity.shareText) */
 static void save_pick(const char *dir, int many) {
   JNIEnv *env = env_here();
   jstring js = (*env)->NewStringUTF(env, dir);
@@ -993,11 +994,13 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   A.back_result = (*env)->GetMethodID(env, cls, "backResult", "(I)V");
   A.pick_dlc = (*env)->GetMethodID(env, cls, "pickDlcFile", "()V");
   A.save_copy_out = (*env)->GetMethodID(env, cls, "saveCopyOut", "(Ljava/lang/String;)V");
+  A.share_text = (*env)->GetMethodID(env, cls, "shareText", "(Ljava/lang/String;)V");
   A.save_pick = (*env)->GetMethodID(env, cls, "savePick", "(Ljava/lang/String;Z)V");
   A.ask_text = (*env)->GetMethodID(env, cls, "askText", "(Ljava/lang/String;[BI)V");
   A.draw_text = (*env)->GetMethodID(env, cls, "drawText", "([BI)[B");
   anytext_android = draw_text;
   app_savedata_hooks(save_copy_out, save_pick); /* (SAVE DATA: Downloads and the system's file picker) */
+  app_share_hook(share_text);
   app_text_hook(ask_text);
   http_android_vm(A.vm, env, cls); /* (src/http.c: the online services' requests through MainActivity.httpRequest) */
   const char *d = (*env)->GetStringUTFChars(env, data, NULL), *s = (*env)->GetStringUTFChars(env, save, NULL);
@@ -1013,6 +1016,7 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   log_async_start();
   fprintf(stderr, "start (android)\n");
   savedata_apply_pending(A.save_dir); /* (an import asked for last time: before anything reads the save) */
+  if (strstr(A.save_dir, "com.furahan.fura3dxplus.test/")) setenv("MT3DX_TESTS", "1", 1); /* the test version, an app of its own (docs/dev/TEST_VERSION.md) */
   { /* tests: <save>/test.env, KEY=VALUE lines set as environment variables (MT3DX_AUTODRIVE, WMMT_PILOT, ... as docs/TESTING.md) */
     char tp[600], ln[200];
     snprintf(tp, sizeof tp, "%s/test.env", A.save_dir);

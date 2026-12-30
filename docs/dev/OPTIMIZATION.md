@@ -11,6 +11,7 @@ What was done to make builds and the game faster, what is planned, and what was 
 | B3 | Android builds only what changed, in parallel | Build | Done | An APK takes 7 s instead of 17 s, and 2 s with nothing changed |
 | R1 | Lighter barriers for the `glCopyTexSubImage2D` of every frame | Switch GPU | Built in, off by default (`lean_barriers.txt`). Needs a comparison on a console | 2 full GPU waits less for each copy |
 | R2 | One barrier for many texture uploads | Switch loading | Done, always on | About 6k full barriers to 1 on a large DLC map |
+| R5 | The course of a local race stays in; a loading page loads after the wait for the screen | Switch loading | Built, to be timed on a console | See R5 below |
 | R3 | Loading on a second thread | Switch loading | Planned | Fewer hitches on the way into a race or map |
 | R4 | Decode the next screen's pictures early | Menus | Planned | No decoding in a screen's first frame |
 | A1 | OpenGL ES 2 as a fallback, 32-bit and Android TV APK | Android | Builds, not tested on a device | Runs on 32-bit phones, TV boxes and ES 2 GPUs with vertex array objects |
@@ -74,6 +75,14 @@ What was done to make builds and the game faster, what is planned, and what was 
   - it queues finished images to the main thread;
   - the main thread uploads them between frames.
 - **Verify:** the `slow frames` and `hitch` counters of a `DEBUG_BENCH` run while entering races.
+
+### R5. Shorter loading before a local race (built 2026-12-30, to be timed on a console)
+- **What was found**, in the log of a Switch: 980 to 1209 frames (20 s and more) from the tuning to the race, twice until the page gave up (`PRE_WAIT_MAX`). Loading a whole city in one go takes about 9 s there.
+  - Local Multi and NPC Versus loaded the map again before every race, also the one that was in. A race of one's own never did.
+  - `load_step()` first waits for the GPU. On a Switch that is also the wait for the next refresh, about 16 ms. The time counted from the frame's start, so only one step of about 10 ms was left in each frame, and while the tuning is chosen only four steps a second.
+- **The change:** `track_use()` keeps the map that is in (every platform). On the Switch a loading page has `LOAD_PAGE_MS` after that wait (20 pictures a second instead of about 40), its small steps go to the GPU together (`LOAD_BATCH_MS`), and the tuning gets a step in every frame.
+- **Seen:** on PC and with the Switch build in an emulator the second race in a city has nothing left to load: 3.2 s for the cars coming in.
+- **To compare:** `local mp: loaded, N frames, S s after the tuning` in `log.txt`.
 
 ### R4. The next screen's pictures early (planned)
 - **What was found:** `texture()` in [`src/anm.c`](../../src/anm.c) reads and zlib-decodes a sprite on its first draw. The first frame of a newly entered screen can therefore decode many sprites.

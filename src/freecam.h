@@ -32,6 +32,7 @@ static inline void freecam_end(car_state *c) { (void)c; }
 static inline void freecam_cars(int n, int watch) { (void)n; (void)watch; }
 static inline int freecam_car(void) { return 0; }
 static inline void freecam_focus(float dt, const int *place, const unsigned char *over) { (void)dt; (void)place; (void)over; }
+static inline int freecam_hud(void) { return 0; }
 static inline int freecam_driven(void) { return 0; }
 static inline void freecam_switch(car_state *from, const car_state *to) { (void)from; (void)to; }
 static inline void freecam_info(const char *s) { (void)s; }
@@ -41,6 +42,8 @@ static inline void freecam_apply(car_state *c, double t) { (void)c; (void)t; }
 static inline void freecam_draw(void) {}
 static inline void freecam_button(int bp, int down) { (void)bp; (void)down; }
 static inline void freecam_key(int k, int down) { (void)k; (void)down; }
+static inline void freecam_next_car(void) {}
+static inline void freecam_pad(int kind) { (void)kind; }
 static inline void freecam_mouse(float dx, float dy, float wheel) { (void)dx; (void)dy; (void)wheel; }
 static inline int freecam_touch(void *id, int phase, float x, float y) { (void)id; (void)phase; (void)x; (void)y; return 0; }
 static inline void freecam_request_exit(void) {}
@@ -90,6 +93,8 @@ void freecam_focus(float dt, const int *place, const unsigned char *over);
 void freecam_switch(car_state *from, const car_state *to);
 /* the picture is the followed car's own camera */
 int freecam_driven(void);
+/* 1: a spectator wants the race's own HUD on the followed car (drawn by the race; freecam_draw adds its row of buttons) */
+int freecam_hud(void);
 /* a line about the followed car over the hints (its place, its speed) */
 void freecam_info(const char *s);
 /* Once a frame, frozen or not: dt seconds, the car, and the raw pad axes (bind.h AXIS_*) */
@@ -105,6 +110,9 @@ void freecam_tick(const car_state *c, const car_ai_obs *obs, int n_obs);
 void freecam_draw(void);
 void freecam_button(int bp, int down);       /* a pad button (bind.h BP_*) */
 void freecam_key(int k, int down);           /* FC_K_* */
+void freecam_next_car(void);                 /* the next car of a race of several, without an input (tests): the hints stay those of the device in use */
+enum { FC_PAD_XBOX, FC_PAD_SWITCH, FC_PAD_JOYCON_L, FC_PAD_JOYCON_R, FC_PAD_COUNT }; /* (app.h's APP_PAD_*) */
+void freecam_pad(int kind);                  /* whose names the hints have */
 void freecam_mouse(float dx, float dy, float wheel); /* a right-drag's look (pixels) and the wheel (notches) */
 int freecam_touch(void *id, int phase, float x, float y); /* hud.h TOUCH_*, layout points; 1 when taken */
 void freecam_request_exit(void);

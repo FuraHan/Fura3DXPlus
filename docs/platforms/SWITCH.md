@@ -178,7 +178,7 @@ On `ONLINE VERSUS`, press `X` or tap the address box for the console's keyboard 
 
 - **Start it with Title Takeover** (hold `R` while you start an installed title) or a forwarder. Applet Mode does not give the game enough memory.
 - **Clock boost (`clkrst`):** at the start `main_switch.c` asks for the highest official clocks (1785 MHz CPU, 768 MHz GPU or else 460.8 MHz, 1600 MHz memory) and closes `clkrst` again at once, so `sys-clk` and other overlays can still change them. The old clocks come back when you quit.
-- **Graphics:** `deko3d` (`dkgl.c`, 54 `.dksh` shader programs compiled ahead) runs at 60 FPS alone and with 4 players, and makes the NRO about 5 MB smaller ([`DEKO3D_SWITCH.md`](DEKO3D_SWITCH.md)). `--mesa` (`USE_DEKO3D=0`) builds the old `switch-mesa` renderer.
+- **Graphics:** `deko3d` (`dkgl.c`, 56 `.dksh` shader programs compiled ahead) runs at 60 FPS alone and with 4 players, and makes the NRO about 5 MB smaller ([`DEKO3D_SWITCH.md`](DEKO3D_SWITCH.md)). `--mesa` (`USE_DEKO3D=0`) builds the old `switch-mesa` renderer.
 - **Mods:** liveries, name plates and music packs. The console has no file window, so the game lists the files of `mods/files/` on the SD card, and songs have to be `.ogg` ([`MODS.md`](../features/MODS.md#nintendo-switch)). Not run on a console yet.
 - **Title ID (NACP):** `0100F4A03D000000` (also `PresenceGroupId`, `SaveDataOwnerId` and `LocalCommunicationId0`; `AddOnContentBaseId` is `0100F4A03D001000`). Lite has `0100F4A03D000001`.
 - **Icon:**
@@ -195,7 +195,7 @@ On `ONLINE VERSUS`, press `X` or tap the address box for the console's keyboard 
 | No log lines for missing files | `--wrap=fopen` asks `stat()` before it looks for a file to read, and blocks `perf.log` | Horizon OS and Ryujinx log each miss (`ServiceFs OpenFile failed (202)`), and writing to the SD card stalls |
 | Safe saves | `--wrap=rename` removes the target before `rename()`; `recover_stranded_tmp_saves()` | On Horizon OS `rename()` fails when the file exists (`EEXIST`). A `.tmp` save left behind is picked up again |
 | Log kept in memory first (64 KB) | `setvbuf(stderr, log_buf, _IOFBF, 65536)` to `<save_dir>/log.txt` | A line written to the FAT32 card in each frame would stall it |
-| Button names | `--wrap=bind_name` / `--wrap=bind_axis_name`, and SDL's A / B order is detected (`PAD_SWAP`) | The Controls menu shows `A/B/X/Y/L/R/ZL/ZR/+/-` as on the console |
+| Button names | `--wrap=bind_name` / `--wrap=bind_axis_name`, and SDL's A / B order is detected (`PAD_SWAP`). `pad_kind_now()` looks each frame at the controller 1P used last | The Controls menu and the Free Cam show `A/B/X/Y/L/R/ZL/ZR/+/-` as on the console. One Joy-Con held sideways: `SL`, `SR`, and in the Free Cam four dots with one lit. It has no `L`, `R`, second stick or stick press of its own (`STICK` is `+`), so what needs them has no hint |
 | HD Rumble for each player | `nx_rumble_init()` / `nx_rumble_send_p(0..3, lo, hi)` | Works on 4 controllers: handheld, Pro, two Joy-Con or one |
 | Finding the data folder | Takes quotes off `argv[0]`, ignores `.nro` arguments, looks through `sdmc:/switch/*/data` (not `super3dx*`) | Works from hbmenu, Sphaira's forwarders, renamed folders and Ryujinx |
 | Random numbers | libnx's `randomGet()` under `#ifdef __SWITCH__` (`src/net.c`) | Horizon OS has no `/dev/urandom` |

@@ -2862,7 +2862,7 @@ float menu_mip_bias(const menu_state *m) { return MIP_BIAS[m->mip >= 0 && m->mip
 #define OPTL_DY 28.0f /* the options' rows; the debug options' are further apart */
 #define OPTL_DY_DEBUG 36.0f
 #define OPTL_DY_TOUCH 40.0f /* every list's with the touch HUD: a finger's height on a phone */
-#define OPTL_MAX 20
+#define OPTL_MAX 24
 /* The list on screen (optl_list_of). One longer than the room above the note scrolls in a window: it follows the finger and glides on (optl_tick),
  * with the pad or the keys it eases to the chosen row, and a bar at the right shows where it is. */
 enum { FG_LIST = 1, FG_PILL, FG_CARDS }; /* (menu_state.fg.kind: what the finger came down on) */
@@ -2998,6 +2998,14 @@ static int OPT_PAIR_ID = 1;
 #ifndef FURA_LITE
 static int OPT_BACKUP_ID = 2;
 #endif
+#ifndef FURA_LITE
+static const char *showcase_help(const menu_state *m) {
+  static char t[200];
+  const bind_slot back = { BIND_PAD, BP_BACK };
+  snprintf(t, sizeof t, "The car's name and power when the camera shows off your car\n(6 seconds after you stop, or with %s, and in the Free Cam).", m->pad_only ? bind_name(&back) : "B / SELECT");
+  return t;
+}
+#endif
 static int option_rows(menu_state *m, orow r[OPTL_MAX]) {
   int n = 0;
   r[n++] = (orow){ "GAMEPLAY", "Change options for the game itself.", OK_PAGE, NULL, MENU_PAGE_GAMEPLAY };
@@ -3042,7 +3050,7 @@ static int page_rows(menu_state *m, int page, orow r[OPTL_MAX]) { /* (GAMEPLAY i
     r[n++] = (orow){ "BACK MIRROR", "The rear-view mirror shown in bumper and hood cams. Disabling can improve performance.", OK_SWITCH, &m->bm_on };
 #endif
 #ifndef FURA_LITE
-    r[n++] = (orow){ "SHOWCASE CAR NAME", "The car's name and power when the camera shows off your car\n(6 seconds after you stop, or with B / SELECT, and in the Free Cam).", OK_SWITCH, &showcase_name };
+    r[n++] = (orow){ "SHOWCASE CAR NAME", showcase_help(m), OK_SWITCH, &showcase_name };
 #endif
     r[n++] = (orow){ "BUMPER CAMERA FOV", "The bumper camera's vertical field of view.", OK_STEP, &m->roof_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
     r[n++] = (orow){ "CHASE CAMERA FOV", "The chase camera's vertical field of view.", OK_STEP, &m->chase_fov, MENU_ROOF_FOVS - 1, ROOF_FOV_NAME };
@@ -3359,6 +3367,7 @@ typedef struct {
 static void viewer_enter(menu_state *m);
 static void dlc_enter(menu_state *m);
 static void md_enter(menu_state *m);
+static void bench_enter(menu_state *m);
 static void mods_step(menu_state *m, const menu_in *in);
 static void mods_pointer(menu_state *m, void *id, int phase, float x, float y);
 static int mods_back_at(float x, float y);
@@ -3370,6 +3379,7 @@ static const extras_item EXTRAS_ITEMS[] = {
 #ifndef FURA_LITE
   { "MODS", "Your own liveries, name plates and music packs:\nmake them, bring in somebody else's, and hand yours on as .f3mod files.", md_enter },
   { "DLC MANAGER", "Maps and courses as content packs (.F3DLC):\ninstall them, turn them on or off, or uninstall them.", dlc_enter },
+  { "BENCHMARK", "How fast the game runs on this device, measured on the same three races every time.\nThe result can be shared, with the device and its graphics settings.", bench_enter },
 #endif
 };
 #define EXTRAS_N ((int)(sizeof EXTRAS_ITEMS / sizeof EXTRAS_ITEMS[0]))
@@ -3585,6 +3595,116 @@ static void draw_savedata(const menu_state *m, int clock, int bars, float screen
       if (m->sd_msg[i][0]) hud_ui_text(m->sd_msg[i], 20.0f * k, (y + 15.0f * (float)i) * k, i ? 1.8f : 2.2f, i ? 0.9f : 1.0f, i ? 0.9f : 0.55f, i ? 0.9f : 0.15f, 1);
   optl_foot_end();
 }
+
+#ifndef FURA_LITE
+/* ---- the benchmark's screen (MENU_BENCHMARK, EXTRAS): START, what to do with the result, and its numbers under the rows. The app runs it (bench_act, app.c
+ * bench_tick) ---- */
+static int BENCH_ID_[4] = { 0, MENU_BENCH_START, MENU_BENCH_SEND, MENU_BENCH_FOLDER };
+static int bench_rows(menu_state *m, orow r[OPTL_MAX]) {
+  static const char *const GO[1] = { "START" }, *const SEND[1] = { "SEND" }, *const COPY[1] = { "COPY" };
+  int n = 0;
+  r[n++] = (orow){ "RUN THE BENCHMARK", "Three races driven by the computer, 3 to 4 minutes, with your graphics settings (DYNAMIC RESOLUTION waits).\nPAUSE or BACK stops it. Close other apps first; a phone should be cool and charged.", OK_ACT, &BENCH_ID_[1], 0, GO };
+  if (m->bench_shown && m->bench_share) r[n++] = (orow){ "SEND THE RESULT", "Hand the result to another app: a chat, a mail, a note.\nIt names the device, its chip and the graphics settings, nothing about you.", OK_ACT, &BENCH_ID_[2], 0, SEND };
+  else if (m->bench_shown && m->clip_ok) r[n++] = (orow){ "COPY THE RESULT", "Put the result on the clipboard, to paste it into a chat or a note.\nIt names the device, its chip and the graphics settings, nothing about you.", OK_ACT, &BENCH_ID_[2], 0, COPY };
+  if (m->sd_folder) r[n++] = (orow){ "OPEN EXPORTS FOLDER", "Open the folder the results are kept in.", OK_ACT, &BENCH_ID_[3] };
+  return n;
+}
+
+static void bench_enter(menu_state *m) {
+  go(m, MENU_BENCHMARK);
+  m->bench_row = m->bench_act = 0;
+}
+
+static void bench_step(menu_state *m, const menu_in *in) {
+  if (in->back) {
+    snd_menu(SND_CANCEL);
+    extras_back(m);
+    return;
+  }
+  orow r[OPTL_MAX];
+  const int n = bench_rows(m, r);
+  if (m->bench_act || !optl_step(m, r, n, &m->bench_row, in) || m->bench_row < 0 || m->bench_row >= n) return;
+  snd_menu(SND_SELECT);
+  m->bench_act = *r[m->bench_row].v;
+}
+
+static void draw_bench(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
+  static const char *const HEAD[7] = { "", "AVERAGE FPS", "1% LOW", "CPU", "WAIT FOR GPU", "GAME SPEED", "HELD BACK BY" };
+  const float k = 1.6f;
+  draw_back(ID.bg, clock % 600, 1);
+  anm_draw(ID.line, clock % anm_frames(ID.line), 1);
+  draw_bottom(bars, 1);
+  draw_topbar(bars, 1, NULL);
+  hud_ui_begin(screen_w, screen_h);
+  hud_ui_text("BENCHMARK", 24.0f * k, 34.0f * k, 4.0f, 1, 1, 1, 1);
+  hud_ui_end();
+  draw_optlist(m, screen_w, screen_h);
+  float y = optl_foot_begin(m, screen_w, screen_h) + 8.0f;
+  for (int i = 0; i < 2; ++i)
+    if (m->bench_msg[i][0]) hud_ui_text(m->bench_msg[i], 20.0f * k, (y + 14.0f * (float)i) * k, i ? 1.8f : 2.2f, i ? 0.9f : 1.0f, i ? 0.9f : 0.55f, i ? 0.9f : 0.15f, 1);
+  y += 34.0f;
+  for (int row = 0; m->bench_shown && row < 7; ++row) { /* a line a number, a column a scene */
+    const float ry = y + 17.0f * (float)row;
+    hud_ui_rect(0, (ry - 4.0f) * k, 640.0f * k, 16.0f * k, 0, 0, 0, row ? row & 1 ? 0.38f : 0.25f : 0.6f);
+    hud_ui_text(HEAD[row], 20.0f * k, ry * k, 2.0f, 0.9f, 0.9f, 0.9f, 1);
+    for (int c = 0; c < 3; ++c) {
+      const char *s = m->bench_cell[c][row][0] ? m->bench_cell[c][row] : "-";
+      const float on = row ? 1.0f : 0.55f;
+      hud_ui_text(s, (300.0f + 130.0f * (float)c) * k - 0.5f * hud_ui_text_width(s, 2.0f), ry * k, 2.0f, 1, on, row ? 1.0f : 0.15f, 1);
+    }
+  }
+  optl_foot_end();
+}
+
+void menu_settings_text(menu_state *m, char *out, size_t size) {
+  size_t at = 0;
+  if (size) out[0] = 0;
+  for (int page = 0; page < MENU_PAGES; ++page) {
+    if (page == MENU_PAGE_GAMEPLAY) continue;
+    orow r[OPTL_MAX];
+    const int n = page_rows(m, page, r);
+    for (int i = 0; i < n && at < size; ++i) {
+      const orow *o = &r[i];
+      if (IS_SUB(o) || !o->v) continue;
+      char pct[8];
+      const int v = *o->v < 0 ? 0 : IS_MULTI(o) && *o->v > optl_max(o) ? optl_max(o) : *o->v;
+      snprintf(pct, sizeof pct, "%d%%", v * 10);
+      const char *s = o->kind == OK_STEP ? o->names[v] : o->kind == OK_MIP ? MIP_NAME[v] : o->kind == OK_PCT ? pct : o->kind == OK_WIN ? (v ? "FULLSCREEN" : "WINDOWED")
+                    : o->kind == OK_RES ? (v ? "HIGH" : "LOW") : o->kind == OK_AA ? (v ? "2X" : "4X") : v ? "ON" : "OFF";
+      const int w = snprintf(out + at, size - at, "%s: %s\n", o->name, s);
+      at += w > 0 ? (size_t)w : 0;
+    }
+  }
+}
+
+/* the same car on every device: stock, tuned 17 + 17 */
+static void test_car(menu_state *m) {
+  for (int mk = 0; mk < CARDB_MAKERS; ++mk)
+    for (int c = 0; c < CARDB_NCARS[mk]; ++c)
+      if (strstr(CARDB_CARS[mk][c].label, "FD3S")) m->maker = mk, m->car = c;
+  m->color = 0;
+  const int mk = m->maker, sl = m->car; /* (its first card's place, emptied) */
+  m->aero[mk][sl] = m->ccolor[mk][sl] = m->cage[mk][sl] = m->mirror[mk][sl] = m->wing[mk][sl] = m->bonnet[mk][sl] = m->wheel[mk][sl] = m->neon[mk][sl] = m->vinyl[mk][sl] = 0;
+  memset(&m->livery[mk][sl], 0, sizeof m->livery[mk][sl]);
+  m->tune_full[mk][sl] = 1, m->tune_power[mk][sl] = CAR_TUNE_TOTAL / 2;
+}
+void menu_bench_rules(menu_state *m, int story) {
+  /* what would make another race of it, or another picture that no graphics setting names */
+  m->timer_on = m->replay_on = m->manual = m->lab_active = m->readout_on = m->phys_on = 0;
+  m->default_cam = m->chase_dist = m->chase_fov = m->story_lines = m->speed_mph = 0;
+  memset(m->chase_dist_cam, 0, sizeof m->chase_dist_cam);
+  m->chase_feel = 1, m->cam_shake = 10;
+  m->local_km = 2, m->local_tabletop = m->local_auto_gas = 0;
+  m->song = 1;
+  if (!story) return;
+  m->game = MENU_GAME_STORY;
+  m->st_div = 10, m->story_n = 9, m->story_pick = 110; /* (st_index: the third round's tenth) */
+  m->story_test = m->story_day = m->ending = m->new_card = m->dup = m->pre_quiet = m->pre_fade = m->st_lost = 0;
+  test_car(m);
+  go(m, MENU_PRE);
+}
+void menu_test_rules(menu_state *m) { menu_bench_rules(m, 0), test_car(m); } /* (the test version's races) */
+#endif
 
 static void draw_graphics(const menu_state *m, int clock, int bars, float screen_w, float screen_h) {
   const float k = 1.6f;
@@ -3817,7 +3937,43 @@ static int level_rows(orow *r, int lv[2]) {
   r[1] = (orow){ "HIGHEST CPU LEVEL", r[0].note, OK_STEP, &lv[1], 4, CPU_LEVEL };
   return 2;
 }
-/* (7 cars: 4 controllers, 3 levels; PAIR CONTROLLERS, START: 18 at most, OPTL_MAX) */
+#ifndef FURA_LITE
+int menu_teams(const menu_state *m, int npc) {
+  const int t = m->crowd[npc].teams;
+  return big_teams_ok((npc ? m->npc_rivals : m->local_players) + 2, t) ? t : 0;
+}
+static int team_pick, team_can[BIG_TEAMS + 1], team_n; /* (TEAMS' row steps through the counts these cars can have: team_rows fills them in, team_took takes the step) */
+static int team_rows(menu_state *m, orow *r, int npc, int people) {
+  static const char *const N[BIG_TEAMS + 1] = { "OFF", "", "2 TEAMS", "3 TEAMS", "4 TEAMS", "5 TEAMS", "6 TEAMS" };
+  static const char *const WIN[2] = { "POINTS", "FIRST CAR" }, *const PEOPLE[2] = { "TOGETHER", "APART" };
+  static const char *names[BIG_TEAMS + 1];
+  const int cars = (npc ? m->npc_rivals : m->local_players) + 2, now = menu_teams(m, npc);
+  int n = 0;
+  team_n = team_pick = 0;
+  for (int t = 0; t <= BIG_TEAMS; ++t)
+    if (big_teams_ok(cars, t)) {
+      if (t == now) team_pick = team_n;
+      names[team_n] = N[t], team_can[team_n++] = t;
+    }
+  r[n++] = (orow){ "TEAMS", team_n > 1 ? "RACE IN TEAMS. TEAMMATES START TOGETHER, AND CPU TEAMMATES DO NOT ATTACK EACH OTHER" : "TEAMS NEED 4, 6, 8, 9, 10 OR 12 CARS, SO THAT ALL TEAMS HAVE THE SAME SIZE", OK_STEP, &team_pick, team_n - 1, names };
+  if (!now) return n;
+  r[n++] = (orow){ "TEAM WIN", "POINTS: EVERY CAR COUNTS, THE BETTER ITS PLACE THE MORE. FIRST CAR: THE WINNER'S TEAM WINS", OK_STEP, &m->crowd[npc].first_car, 1, WIN };
+  if (people > 1) r[n++] = (orow){ "PLAYERS", "TOGETHER: THE PEOPLE SHARE A TEAM WHILE IT HAS ROOM. APART: EACH ON THE NEXT TEAM", OK_STEP, &m->crowd[npc].apart, 1, PEOPLE };
+  return n;
+}
+static void team_took(menu_state *m, int npc) {
+  if (team_pick < team_n && team_can[team_pick] != menu_teams(m, npc)) m->crowd[npc].teams = team_can[team_pick];
+}
+static orow parts_row(menu_state *m, int npc) {
+  static const char *const PARTS[2] = { "RANDOM", "STOCK" };
+  return (orow){ npc ? "RIVAL PARTS" : "CAR PARTS", npc ? "RANDOM: THE CPU CARS GET BODY KITS, WHEELS, STICKERS AND NEON BY CHANCE" : "RANDOM: ALL CARS GET BODY KITS, WHEELS, STICKERS AND NEON BY CHANCE", OK_STEP, &m->crowd[npc].stock, 1, PARTS };
+}
+static orow order_row(menu_state *m, int npc) {
+  static const char *const ORDER[2] = { "RANDOM", "FIXED" };
+  return (orow){ "START ORDER", "RANDOM: ANYONE MAY START IN FRONT. FIXED: 1P FIRST. A TEAM ALWAYS STARTS TOGETHER", OK_STEP, &m->crowd[npc].fixed, 1, ORDER };
+}
+#endif
+/* (8 cars in teams: 4 controllers, 2 levels, TEAM WIN, PLAYERS; PAIR CONTROLLERS, START: 22 at most, OPTL_MAX) */
 static int local_setup_rows(menu_state *m, orow r[OPTL_MAX]) {
 #ifdef FURA_LITE
   static const char CARS[] = "PLAYERS", *const PL[3] = { "2P", "3P", "4P" };
@@ -3839,6 +3995,9 @@ static int local_setup_rows(menu_state *m, orow r[OPTL_MAX]) {
   int n = 0;
   r[n++] = (orow){ CARS, big ? "UP TO 4 PEOPLE PLAY, EACH WITH A VIEW. THE CPU DRIVES THE OTHER CARS" : "2P SIDE BY SIDE, 3P TWO OVER ONE, 4P A 2X2 GRID", OK_STEP, &m->local_players, car_versus_max() - 2, PL };
   r[n++] = (orow){ "HUMAN PLAYERS", "HOW MANY SEATS PEOPLE PLAY. THE CPU DRIVES THE OTHERS", OK_STEP, &m->local_humans, max_h, HUM };
+#ifndef FURA_LITE
+  n += team_rows(m, r + n, 0, m->local_humans);
+#endif
   const int range = big_level_rows(cars, m->local_humans);
   if (range) n += level_rows(r + n, m->local_levels);
   for (int p = 0; p < (range ? m->local_humans : cars); ++p)
@@ -3847,6 +4006,10 @@ static int local_setup_rows(menu_state *m, orow r[OPTL_MAX]) {
   r[n++] = (orow){ "COURSE", "CHOOSE: VOTE FOR THE AREA BEFORE THE RACE. RANDOM: THE GAME PICKS IT", OK_STEP, &m->local_course, 1, PICK_CHOOSE };
   if (m->local_humans < cars)
     r[n++] = (orow){ "CPU CARS", "CHOOSE: 1P PICKS EACH CPU'S CAR. RANDOM: THE GAME PICKS THEM", OK_STEP, &m->local_cpu_cars, 1, PICK_CHOOSE };
+#ifndef FURA_LITE
+  r[n++] = parts_row(m, 0);
+  r[n++] = order_row(m, 0);
+#endif
   r[n++] = (orow){ "DISTANCE", "HOW LONG THE RACE IS", OK_STEP, &m->local_km, 7, KM };
   r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR ONE OF THEM AT RANDOM", OK_STEP, &m->local_time, 2, TM };
   r[n++] = (orow){ "VERSUS BOOST", "ARCADE HELPS THE CAR BEHIND CATCH UP, AS THE ARCADE GAME DOES", OK_STEP, &m->local_ai_boost, 1, BST };
@@ -3881,6 +4044,9 @@ static void local_setup_step(menu_state *m, const menu_in *in) {
   orow r[OPTL_MAX];
   int n = local_setup_rows(m, r);
   const int low = m->local_levels[0], act = optl_step(m, r, n, &m->local_row, in);
+#ifndef FURA_LITE
+  team_took(m, 0);
+#endif
   big_levels_fix(m->local_levels, low);
   if (act) {
     snd_menu(SND_SELECT);
@@ -4272,11 +4438,21 @@ static int npc_vs_rows(menu_state *m, orow r[OPTL_MAX]) {
   static const char *const TM[3] = { "MORNING", "NIGHT", "RANDOM" };
   int n = 0;
   r[n++] = (orow){ "RIVALS", "HOW MANY CPU CARS YOU RACE, FULL SCREEN", OK_STEP, &m->npc_rivals, car_versus_max() - 2, RV };
+#ifndef FURA_LITE
+  n += team_rows(m, r + n, 1, 1);
+  const int mate = menu_teams(m, 1) ? 1 : 0; /* (rows of their own: 4 cars at most, two teams of two) */
+#else
+  const int mate = 0;
+#endif
   if (big_level_rows(m->npc_rivals + 2, 1)) n += level_rows(r + n, m->npc_levels);
   else for (int p = 1; p <= m->npc_rivals + 1; ++p)
-    r[n++] = (orow){ LV[p], "EASY TO HARD ARE TUNED AFTER YOUR CAR, EXPERT AND ACE FULLY. RANDOM KEEPS IT SECRET", OK_STEP, &m->npc_diff[p], 5, CPU_LEVEL };
+    r[n++] = (orow){ p == mate ? "TEAMMATE LEVEL" : LV[p], "EASY TO HARD ARE TUNED AFTER YOUR CAR, EXPERT AND ACE FULLY. RANDOM KEEPS IT SECRET", OK_STEP, &m->npc_diff[p], 5, CPU_LEVEL };
   r[n++] = (orow){ "COURSE", "CHOOSE: PICK THE AREA BEFORE THE RACE. RANDOM: THE GAME PICKS IT", OK_STEP, &m->npc_course, 1, PICK_CHOOSE };
   r[n++] = (orow){ "RIVAL CARS", "CHOOSE: YOU PICK EACH RIVAL'S CAR. RANDOM: THE GAME PICKS THEM", OK_STEP, &m->npc_cars, 1, PICK_CHOOSE };
+#ifndef FURA_LITE
+  r[n++] = parts_row(m, 1);
+  r[n++] = order_row(m, 1);
+#endif
   r[n++] = (orow){ "DISTANCE", "HOW LONG THE RACE IS", OK_STEP, &m->npc_km, 7, KM };
   r[n++] = (orow){ "TIME OF DAY", "MORNING, NIGHT, OR ONE OF THEM AT RANDOM", OK_STEP, &m->npc_time, 2, TM };
   r[n++] = (orow){ "VERSUS BOOST", "ARCADE HELPS THE CAR BEHIND CATCH UP, AS THE ARCADE GAME DOES", OK_STEP, &m->npc_boost, 1, BST };
@@ -4303,6 +4479,9 @@ static void npc_vs_step(menu_state *m, const menu_in *in) {
   orow r[OPTL_MAX];
   int n = npc_vs_rows(m, r);
   const int low = m->npc_levels[0], act = optl_step(m, r, n, &m->npc_row, in);
+#ifndef FURA_LITE
+  team_took(m, 1);
+#endif
   big_levels_fix(m->npc_levels, low);
   if (act) {
     snd_menu(SND_SELECT);
@@ -4384,6 +4563,9 @@ static int optl_list_of(menu_state *m, optl_list *l) {
     l->n = savedata_rows(m, l->r), l->sel = &m->sd_row, l->dy = SD_DY;
     l->foot = m->sd_mode == MENU_SD_SURE ? 76.0f : 42.0f;
     break;
+#ifndef FURA_LITE
+  case MENU_BENCHMARK: l->n = bench_rows(m, l->r), l->sel = &m->bench_row, l->dy = SD_DY, l->foot = m->bench_shown ? 164.0f : 42.0f; break;
+#endif
   case MENU_NETWORK: l->n = net_rows(m, l->r), l->sel = &m->net_row, l->dy = NET_DY, l->foot = m->net_page ? 0.0f : NET_FOOT; break;
   case MENU_LOCAL_SETUP: l->n = local_setup_rows(m, l->r), l->sel = &m->local_row, l->start = 1; break;
   case MENU_LAB: l->n = lab_rows(m, l->r), l->sel = &m->lab_row, l->start = 1; break;
@@ -11601,6 +11783,34 @@ static int vinyl_colours(int gem, int v) {
   return v == 1 || v == 11 || v == 21 || v == 31 || v == 48 || v == 58 || v == 68 ? 10 : 0;
 }
 
+#ifndef FURA_LITE
+/* every kind of part by chance, a third of the time none (a car always gets wheels or its own), out of the parts the dress-up game gives that car */
+vs_dress_t menu_random_dress(int maker, int car, unsigned *rng) {
+  vs_dress_t d = { 0 };
+  if (cardb_is_rival(maker, car)) return d;
+  const cardb_car *c = &CARDB_CARS[maker][car];
+  const char *pack = CARDB_PACKS[cardb_base_pack(c->colors[0].pack)];
+  const int gem = has(pack, "gem_"), r35 = has(c->label, "[R35]");
+  int *const at[9] = { &d.wheel, &d.aero, &d.bonnet, &d.wing, &d.mirror, &d.vinyl, &d.neon, NULL, &d.neon };
+  short have[9][64];
+  int n[9] = { 0 };
+  for (int l = 1; l < 64; ++l) {
+    int k = DRESS_LADDER[gem][l][0];
+    if (k < 0 || k > 8 || !at[k] || (r35 && tg_bodypart_kind(k))) continue;
+    if (k == 8) k = 6;
+    have[k][n[k]++] = DRESS_LADDER[gem][l][1];
+  }
+#define ANY(m) (*rng = *rng * 1103515245u + 12345u, (int)((*rng >> 16 & 0x7FFFu) % (unsigned)(m)))
+  for (int k = 0; k < 7; ++k) {
+    if (!n[k] || !ANY(3)) continue;
+    const int v = have[k][ANY(n[k])], cols = k == 5 ? vinyl_colours(gem, v) : 0;
+    *at[k] = v + (k == 0) + (cols ? ANY(cols) : 0);
+  }
+#undef ANY
+  return d;
+}
+#endif
+
 static int tg_vinyl_value(const menu_state *m) {
   int v = m->tg.wl[m->sel];
   return v + (vinyl_colours(m->tg.gem, v) ? m->tg.col : 0);
@@ -15545,7 +15755,7 @@ void menu_vs_match_back(menu_state *m) {
 }
 
 int menu_vs_match_waits(const menu_state *m) {
-  return m->screen == MENU_VS_MATCH && m->vs.match_n > 4 && m->vs.match_wait && m->vs.match_t >= match_end(m);
+  return m->screen == MENU_VS_MATCH && m->vs.match_lanes && m->vs.match_wait && m->vs.match_t >= match_end(m);
 }
 
 void menu_vs_match_skip(menu_state *m) {
@@ -15632,7 +15842,17 @@ static int match_overlay_frame(int since);
 static void match_plate(const menu_state *m, int i, float x, float y, float sy, float a);
 static void match_engine(const menu_state *m, int f);
 #include "vslist.h"
+#include "vsresult.h"
 #endif
+
+int menu_vs_match_moves(const menu_state *m) {
+#ifndef FURA_LITE
+  return m->screen == MENU_VS_MATCH && m->vs.match_lanes && vsl_moves(m);
+#else
+  (void)m;
+  return 0;
+#endif
+}
 
 /* the frame its fade out starts on */
 static int match_end(const menu_state *m) {
@@ -15910,7 +16130,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     return 1;
   }
   if (m->screen == MENU_HUDOPT || m->screen == MENU_RUMBLE || m->screen == MENU_EXTRAS || m->screen == MENU_DISPLAY || m->screen == MENU_NETWORK ||
-      m->screen == MENU_LOCAL_SETUP || m->screen == MENU_NPC_VS || m->screen == MENU_LAB || m->screen == MENU_SAVEDATA || m->screen == MENU_GRAPHICS ||
+      m->screen == MENU_LOCAL_SETUP || m->screen == MENU_NPC_VS || m->screen == MENU_LAB || m->screen == MENU_SAVEDATA || m->screen == MENU_BENCHMARK || m->screen == MENU_GRAPHICS ||
       m->screen == MENU_OPTION) { /* a row, and a chip on it */
     optl_pointer(m, in);
     return 1;
@@ -16275,7 +16495,7 @@ static int viewer_rows(menu_state *m, orow *r) {
   r[n++] = (orow){ "LIGHTING", "FOLLOW VIEW keeps the car lit from the camera's side.\nFIXED keeps the lights still while the camera turns.", OK_STEP, &m->vw.light, 1, VW_LIGHT_NAME };
   r[n++] = (orow){ "CAR INFO", "Shows the car's name and the controls.", OK_STEP, &m->vw.info, 1, VW_INFO_NAME };
   r[n++] = (orow){ "RESET CAMERA", "Puts the camera back where it started.", OK_ACT, NULL, 0, NULL };
-  r[n++] = (orow){ "HIDE INTERFACE", "Hides everything but the car. Back or Esc brings it back.", OK_ACT, NULL, 0, NULL };
+  r[n++] = (orow){ "HIDE INTERFACE", m->pad_only ? "Hides everything but the car. BACK brings it back." : "Hides everything but the car. Back or Esc brings it back.", OK_ACT, NULL, 0, NULL };
   return n;
 }
 
@@ -17466,6 +17686,12 @@ static void step(menu_state *m) {
     savedata_step(m, &in);
     return;
   }
+#ifndef FURA_LITE
+  if (m->screen == MENU_BENCHMARK) {
+    bench_step(m, &in);
+    return;
+  }
+#endif
   if (m->screen == MENU_SERVERS) {
     servers_step(m, &in);
     return;
@@ -18110,7 +18336,7 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
     break;
   case MENU_CAR: case MENU_COLOR: case MENU_COURSE: case MENU_BGM: case MENU_TEN_COURSE: case MENU_TEN_LEVEL: case MENU_GARAGE: case MENU_NAME:
   case MENU_GHOST: case MENU_OPTION: case MENU_SAVE: case MENU_BINDINGS: case MENU_HUDOPT: case MENU_VOLUME: case MENU_PORTINFO: case MENU_RUMBLE: case MENU_DISPLAY: case MENU_NETWORK: case MENU_GRAPHICS: case MENU_SERVERS: case MENU_SAVEDATA: case MENU_LOCAL_SETUP: case MENU_NPC_VS: case MENU_DLC: case MENU_LAB:
-  case MENU_EXTRAS: case MENU_MODS:
+  case MENU_EXTRAS: case MENU_MODS: case MENU_BENCHMARK:
     bottom_kind = BK_HS_BB_GD;
     break;
   default: bottom_kind = BK_NONE; break;
@@ -18375,6 +18601,15 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
     anm_fill(0, 0, 0, 1.0f - fade);
     return;
   }
+#ifndef FURA_LITE
+  if (m->screen == MENU_BENCHMARK) {
+    if (m->t < FADE) fade = (float)(m->t + 1) / FADE;
+    draw_bench(m, clock, bars, screen_w, screen_h);
+    hud_draw_menu_keys(screen_w, screen_h, m->key_held, 0, 1);
+    anm_fill(0, 0, 0, 1.0f - fade);
+    return;
+  }
+#endif
   if (m->screen == MENU_SAVEDATA) {
     if (m->t < FADE) fade = (float)(m->t + 1) / FADE;
     draw_savedata(m, clock, bars, screen_w, screen_h);

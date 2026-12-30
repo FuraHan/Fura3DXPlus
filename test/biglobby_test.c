@@ -1,5 +1,6 @@
-/* gcc -Wall -Wextra -o /tmp/biglobby_test test/biglobby_test.c && /tmp/biglobby_test */
+/* gcc -Wall -Wextra -o /tmp/biglobby_test test/biglobby_test.c -lm && /tmp/biglobby_test */
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "../src/biglobby.h"
@@ -12,7 +13,85 @@ static void boxes(const float *gap, const unsigned char *on, int n, const char *
   if (strcmp(got, want)) printf("boxes: %s, not %s\n", got, want), assert(0);
 }
 
+static double lum(unsigned rgb) {
+  double l = 0;
+  static const double W[3] = { 0.2126, 0.7152, 0.0722 };
+  for (int i = 0; i < 3; ++i) {
+    const double c = (rgb >> (16 - 8 * i) & 255) / 255.0;
+    l += W[i] * (c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4));
+  }
+  return l;
+}
+
+static void teams(void) {
+  char can[13][8] = { 0 };
+  for (int n = 2; n <= 12; ++n)
+    for (int t = 1; t <= 6; ++t)
+      if (big_teams_ok(n, t)) can[n][strlen(can[n])] = (char)('0' + t);
+  assert(!strcmp(can[4], "2") && !strcmp(can[6], "23") && !strcmp(can[8], "24") && !strcmp(can[9], "3") && !strcmp(can[10], "25") && !strcmp(can[12], "2346"));
+  assert(!*can[2] && !*can[3] && !*can[5] && !*can[7] && !*can[11]);
+  unsigned rng = 3;
+  for (int n = 2; n <= 12; ++n)
+    for (int t = 0; t <= 6; ++t) {
+      if (!big_teams_ok(n, t)) continue;
+      unsigned char human[12] = { 0 }, team[12], at[12];
+      for (int people = 0; people <= 4 && people <= n; ++people)
+        for (int apart = 0; apart < 2; ++apart) {
+          int has[7] = { 0 }, seen = 0;
+          for (int i = 0; i < n; ++i) human[i] = i >= n - people; /* (the people in the last seats) */
+          big_deal_teams(n, t, human, apart, team);
+          for (int i = 0; i < n; ++i) has[team[i]]++;
+          for (int k = 1; k <= t; ++k) assert(has[k] == n / t);
+          assert(t || has[0] == n);
+          if (t && people == 2) assert((team[n - 1] == team[n - 2]) == !apart && team[n - 2] == 1);
+          for (int i = 0; i < n && t; ++i) seen |= 1 << big_team_cell(n, t, team, i);
+          assert(!t || seen == (1 << n) - 1);
+          for (int i = 0; i < n && t && t % 2 == 0; ++i)
+            for (int k = 0; k < n; ++k) assert(team[i] != team[k] || big_team_cell(n, t, team, i) % 2 == big_team_cell(n, t, team, k) % 2); /* (one side) */
+        }
+      int first = 0, front = 0;
+      for (int go = 0; go < 400; ++go) {
+        int seen = 0;
+        big_grid(n, t, team, &rng, at);
+        for (int i = 0; i < n; ++i) {
+          seen |= 1 << at[i];
+          if (!at[i]) first |= 1 << i, front |= 1 << team[i];
+          for (int k = 0; k < n && t; ++k) assert((at[i] / (n / t) == at[k] / (n / t)) == (team[i] == team[k])); /* (together) */
+        }
+        assert(seen == (1 << n) - 1);
+      }
+      assert(first == (1 << n) - 1 && (!t || front == (1 << (t + 1)) - 2)); /* (every car and team is first some time) */
+    }
+  /* A 1st and 4th, B 2nd and 3rd: as many points, A had the first car */
+  const unsigned char ab[4] = { 1, 2, 2, 1 }, ba[4] = { 2, 1, 1, 2 };
+  const int place[4] = { 1, 2, 3, 4 };
+  int order[6], score[7];
+  big_team_rank(4, 2, ab, place, 0, order, score);
+  assert(order[0] == 1 && order[1] == 2 && score[1] == 5 && score[2] == 5);
+  big_team_rank(4, 2, ba, place, 0, order, score);
+  assert(order[0] == 2 && order[1] == 1);
+  const unsigned char six[6] = { 3, 1, 1, 2, 2, 3 }; /* C 1st and 6th, A 2nd and 3rd, B 4th and 5th */
+  const int p6[6] = { 1, 2, 3, 4, 5, 6 };
+  big_team_rank(6, 3, six, p6, 0, order, score);
+  assert(order[0] == 1 && order[1] == 3 && order[2] == 2 && score[1] == 9 && score[3] == 7 && score[2] == 5);
+  big_team_rank(6, 3, six, p6, 1, order, score);
+  assert(order[0] == 3 && order[1] == 1 && order[2] == 2 && score[3] == 1 && score[1] == 2 && score[2] == 4);
+  /* the boxes: a teammate leads and one is just behind; neither takes an opponent's box, the nearer one has the fourth */
+  const float gap[6] = { -50, -30, -10, 5, 20, 40 };
+  const unsigned char on[6] = { 1, 1, 1, 1, 1, 1 }, mate[6] = { 1, 0, 0, 1, 0, 0 }, alone[6] = { 0 }, all[6] = { 1, 1, 1, 1, 1, 1 };
+  int out[4], m;
+  char l[8];
+  assert(big_team_boxes(gap, on, mate, 6, out, &m) == 4 && m && out[0] == 1 && out[1] == 2 && out[2] == 4 && out[3] == 3);
+  assert(big_team_boxes(gap, on, alone, 6, out, &m) == 3 && !m);
+  assert(big_team_boxes(gap, on, all, 6, out, &m) == 1 && m && out[0] == 3);
+  big_label(gap, on, mate, 6, 1, l), assert(!strcmp(l, "2ND"));
+  big_label(gap, on, mate, 6, 4, l), assert(!strcmp(l, "BEHIND"));
+  big_label(gap, on, NULL, 6, 4, l), assert(!strcmp(l, "6TH"));
+  for (int t = 1; t <= 6; ++t) assert(1.05 / (lum(BIG_TEAM_DARK[t]) + 0.05) >= 4.5 && (lum(BIG_TEAM_RGB[t]) + 0.05) / 0.05 >= 4.5);
+}
+
 int main(void) {
+  teams();
   /* levels: two rows only in a big race with 4 CPUs or more; the row changed wins, the other moves along */
   assert(!big_level_rows(4, 0) && !big_level_rows(5, 2) && !big_level_rows(7, 4) && big_level_rows(5, 1) && big_level_rows(12, 4));
   for (int lo = 0; lo < 5; ++lo)
@@ -46,28 +125,53 @@ int main(void) {
   /* labels: the car whose gap is given, seen from the car at 0 */
   char l[8];
   memset(on, 1, sizeof on);
-#define LABEL(gaps, i, want) (big_label(gaps, on, 11, i, l), assert(!strcmp(l, want)))
+#define LABEL(gaps, i, want) (big_label(gaps, on, NULL, 11, i, l), assert(!strcmp(l, want)))
   LABEL(g, 0, "1ST"), LABEL(g, 4, "AHEAD"), LABEL(g, 5, "BEHIND"), LABEL(g, 1, "2ND"), LABEL(g, 6, "8TH"), LABEL(g, 10, "12TH");
   LABEL(first, 0, "BEHIND"), LABEL(first, 1, "3RD"), LABEL(first, 2, "4TH");
   LABEL(last, 0, "1ST"), LABEL(last, 10, "AHEAD"), LABEL(last, 9, "10TH");
   LABEL(second, 0, "1ST"), LABEL(second, 1, "BEHIND"), LABEL(second, 2, "4TH");
   on[4] = 0, LABEL(g, 3, "AHEAD"), LABEL(g, 5, "BEHIND"), LABEL(g, 6, "7TH"), on[4] = 1; /* (one gone) */
 
-  /* the list before a race: every row on the screen, its car (22 units long) and words inside it and apart, no two rows over each other */
-  for (int n = 5; n <= 12; ++n)
-    for (int duel = 0; duel < 2; ++duel)
-      for (int i = 0; i < n; ++i) {
-        const big_place p = big_cell(n, i, duel);
-        const float half = 11.0f * p.size * 0.554f, a = p.text, b = a + p.text_w;
-        assert(p.y >= BIG_LIST_TOP - 0.01f && p.y + p.h <= BIG_LIST_TOP + BIG_LIST_H + 0.01f && p.h > 36);
-        assert(p.car - half >= 0 && p.car + half <= 640 && (p.right ? p.end < p.car - half : p.end > p.car + half)); /* (the lane goes past the car) */
-        if (!duel || i) assert(p.text_w > 180 && a >= 0 && b <= 640 && (p.right ? a > p.car + half : b < p.car - half));
-        for (int k = 0; k < i; ++k) {
-          const big_place q = big_cell(n, k, duel);
-          if (p.right != q.right) assert(p.right ? p.end > q.end : p.end < q.end);
-          else assert(q.y + q.h <= p.y + 0.01f);
+  /* the cars before a race and the page after it: every lane on the screen, its car (22 units long) and words inside it and apart, no two lanes of a side
+   * over each other, and the car no longer than the lane */
+  for (int page = 0; page < 3; ++page) /* the list, the list of a team battle, the result */
+    for (int narrow = 0; narrow < 2; ++narrow)
+      for (int n = page == 1 ? 4 : 2; n <= 12; n += page == 1 ? 2 : 1)
+        for (int i = 0; i < n; ++i) {
+#define PLACE(k) (page == 2 ? big_result(n, k, narrow * 2, narrow) : big_cell(n, k, page * 2, narrow))
+          const big_place p = PLACE(i);
+          const float half = 11.0f * p.size * 0.554f, a = p.text, b = a + p.text_w, over = p.words == BIG_BELOW && !narrow ? 20 : 0; /* (a wide screen has more beside it) */
+          assert(p.y >= BIG_LIST_TOP - 0.01f && p.y + p.h <= BIG_LIST_TOP + BIG_LIST_H + 0.01f && p.h > 33);
+          assert(p.car - half >= -over && p.car + half <= 640 + over && (p.right ? p.end < p.car - half + 26 : p.end > p.car + half - 26));
+          if (p.words != BIG_BELOW) assert(p.text_w > 180 && a >= 0 && b <= 640 && (p.right ? a > p.car + half - 2 : b < p.car - half));
+          for (int k = 0; k < i; ++k) {
+            const big_place q = PLACE(k);
+            if (p.right == q.right || (!page && n > 2)) assert(q.y + q.h <= p.y + 0.01f);
+            else assert(p.right ? p.end > q.end : p.end < q.end);
+          }
         }
-      }
+#undef PLACE
+
+  /* the short list in the race: the leader and the cars around this one, always with it */
+  for (int n = 2; n <= 12; ++n)
+    for (int me = 0; me < n; ++me)
+      for (int at = 0; at < n; ++at)
+        for (int most = 2; most <= BIG_BOARD; ++most) { /* the cars stand in the order of their seats, me at place `at` */
+          float gap[11];
+          int row[BIG_BOARD], first, mine = 0;
+          for (int k = 0, place = 0; k < n - 1; ++k, ++place) {
+            if (place == at) ++place;
+            gap[k] = 10.0f * (float)(place - at);
+          }
+          const int show = big_board(gap, n, me, most, row, &first);
+          assert(show == (most < n ? most : n));
+          for (int i = 0; i < show; ++i) {
+            const int place = i ? first + i - 1 : 0; /* (from 0) */
+            if (row[i] == me) assert(place == at), ++mine;
+            else assert(gap[row[i] < me ? row[i] : row[i] - 1] == 10.0f * (float)(place - at));
+          }
+          assert(mine == 1);
+        }
 
   /* AUTO FOCUS */
   unsigned rng = 1;

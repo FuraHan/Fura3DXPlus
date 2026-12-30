@@ -698,7 +698,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         if (Build.VERSION.SDK_INT >= 29) {
           android.content.ContentValues v = new android.content.ContentValues();
           v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, f.getName());
-          v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+          v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, path.endsWith(".txt") ? "text/plain" : "application/octet-stream"); /* (a text opens with a tap) */
           v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Fura3DXPlus");
           android.net.Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
           if (u == null) throw new IOException("no place in Downloads");
@@ -714,6 +714,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
       final String m = msg;
       runOnUiThread(() -> Toast.makeText(this, m, Toast.LENGTH_LONG).show());
     }).start();
+  }
+
+  /* a text to another app, chosen on the system's share sheet (the benchmark's result) */
+  void shareText(final String text) {
+    runOnUiThread(() -> {
+      android.content.Intent in = new android.content.Intent(android.content.Intent.ACTION_SEND);
+      in.setType("text/plain");
+      in.putExtra(android.content.Intent.EXTRA_TEXT, text);
+      try {
+        startActivity(android.content.Intent.createChooser(in, null));
+      } catch (Exception e) {
+        Toast.makeText(this, "No app to send it with", Toast.LENGTH_LONG).show();
+      }
+    });
   }
 
   /* the system's file picker; the file chosen copied into the folder, its name to the game (nativeSavePicked: "" none chosen, "?" not copied). many: songs for

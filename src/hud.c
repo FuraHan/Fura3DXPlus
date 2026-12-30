@@ -1,4 +1,5 @@
 #include "netdiag.h"
+#include "biglobby.h"
 #include "hud.h"
 #include "uifont.h"
 
@@ -391,6 +392,13 @@ typedef struct { GLuint tex; float w, h; } hud_sprite;
 static hud_sprite SPR[SPR_COUNT];
 static float FONT_CAP_TOP = 8, FONT_CAP_BOT = 24, FONT_ADV = 12, FONT_CELL = 30;
 /* arcade sprite pixels -> points: the touch style's 1.1, the arcade style's 1.6 (the arcade's own size); hud_set_style */
+#ifndef FURA_LITE
+static hud_vs_teams vs_teams; /* (n 0: no team battle) */
+static hud_board vs_board; /* (n 0: none) */
+static int map_mate(int k) { return vs_teams.n && vs_teams.other[k] == vs_teams.me; }
+#else
+static int map_mate(int k) { (void)k; return 0; }
+#endif
 static float HUD_K = 1.1f;
 static float CLUSTER_X = 948; /* (+ EDGE: hud_wide) */
 static float CLUSTER_Y = 286; /* where the arcade's (560, 228) goes (hud_lift moves it) */
@@ -1409,7 +1417,13 @@ static void draw_sign(const car_race *r) {
   sign_t[sl] += hud_ticks;
   const float k = 1.6f; /* the arcade's 640x480 to the 1024x768 screen */
   tint(1, 1, 1, a);
-  sprite_k(SPR_SIGN + sign - 1, (289 + 32) * k, (81 + 32) * k, 0, k);
+  float x = (289 + 32) * k, y = (81 + 32) * k;
+  if (vs_n > CAR_RIVALS) { /* (a team battle's fourth box is there: left of it, or where the place leaves no room, under it) */
+    const float box = 1024.0f + EDGE - 436.0f * HUD_K, half = 32 * k + 6;
+    if (box - 2.0f * half > TA_X + 139.0f * HUD_K) x = fminf(x, box - half);
+    else y = TA_Y + 143.0f * HUD_K + half;
+  }
+  sprite_k(SPR_SIGN + sign - 1, x, y, 0, k);
   tint(1, 1, 1, 1);
 }
 
@@ -1724,7 +1738,7 @@ static void draw_navi(const hud_state *h, const car_race *r) {
 
   }
   /* the arrows over the roads, each tip (+z) along its heading: the rivals' (car_icon's middle column: a ghost battle's ghost the green, the others
-   * the pink, issue 152) under the player's red */
+   * the pink, issue 152; a team battle's teammates the green too) under the player's red */
   glBindTexture(GL_TEXTURE_2D, NAVI.tex[1]);
   glDisable(GL_DEPTH_TEST);
   for (int who = 0; who <= CAR_OTHERS; ++who) {
@@ -1732,7 +1746,7 @@ static void draw_navi(const hud_state *h, const car_race *r) {
     if (!me && !r->rival_map[k]) continue;
     const float ax = me ? r->map_x : r->rival_map_x[k], az = me ? r->map_z : r->rival_map_z[k];
     const float gx = me ? fx : -sinf(r->rival_map_angle[k]), gz = me ? fz : -cosf(r->rival_map_angle[k]);
-    const float du = me ? 0.0f : 0.333f, dv = me || !(k == 0 && r->ghost_map) ? 0.0f : 0.5f;
+    const float du = me ? 0.0f : 0.333f, dv = me || !((k == 0 && r->ghost_map) || map_mate(k)) ? 0.0f : 0.5f;
     float v[4][5];
     for (int i = 0; i < 4; ++i) {
       float lx = i & 1 ? -NAVI_ICON : NAVI_ICON, lz = i & 2 ? NAVI_ICON : -NAVI_ICON;
@@ -1929,9 +1943,9 @@ enum { T_PLACE_SLASH = JID(0x176e), T_PLACE_D0 = JID(0x191b), T_PLACE_DOT = JID(
        T_VS_NAME = JID(0x37c), T_VS_TITLE = JID(0x56d), T_VS_CAR = JID(0xc12), T_VS_MINUS = JID(0x1770), T_VS_COMMA = JID(0x176f),
        T_VS_M = JID(0xc11), T_VS_HP = JID(0xbe7), T_VS_D0 = JID(0x1733), T_VS_GRADE = JID(0x173e), T_VS_D3 = JID(0x1736), UV_VS_ADVANTAGE = 0xb5,
        UV_VS_MINUS = 0xb3, UV_VS_COMMA = 0xb2, UV_VS_M = 0xb4, UV_VS_HP = 0x4c, UV_VS_D0 = 0x4d };
-static const short VS_BOX_X[CAR_RIVALS] = { 575, 463, 361 };
+static const short VS_BOX_X[HUD_VS_BOXES] = { 575, 463, 361, 259 };
 static const unsigned char VS_GRADE_UV[5] = { 0x59, 0x58, 0x57, 0x5a, 0x5b };
-static hud_vs_box vs_box[CAR_RIVALS];
+static hud_vs_box vs_box[HUD_VS_BOXES];
 static int vs_n, vs_cars;
 void hud_set_free_drive(int on) { free_drive = on != 0; }
 static int hide_minimap;
@@ -1941,9 +1955,77 @@ void hud_set_ping(int on) { ping_on = on != 0; }
 
 void hud_set_vs(const hud_vs_box *box, int n, int cars) {
   vs_cars = cars;
-  vs_n = n < 0 ? 0 : n > CAR_RIVALS ? CAR_RIVALS : n;
+  vs_n = n < 0 ? 0 : n > HUD_VS_BOXES ? HUD_VS_BOXES : n;
   for (int i = 0; i < vs_n; ++i) vs_box[i] = box[i];
+#ifndef FURA_LITE
+  vs_teams.n = vs_board.n = 0;
+#endif
 }
+
+#ifndef FURA_LITE
+void hud_set_vs_teams(const hud_vs_teams *t) { vs_teams = *t; }
+void hud_set_board(const hud_board *b) { vs_board = *b; }
+
+/* a team's chip: its letter on its colour, h high */
+static void team_chip(int team, float x, float y, float h) {
+  const unsigned c = BIG_TEAM_RGB[team];
+  const char t[2] = { (char)('A' + team - 1), 0 };
+  const float px = h / 8.6f;
+  hud_ui_rect(x, y, h, h, (float)(c >> 16) / 255.0f, (float)(c >> 8 & 255) / 255.0f, (float)(c & 255) / 255.0f, 1);
+  hud_ui_text(t, x + 0.5f * (h - hud_ui_text_width(t, px)), y + 0.5f * (h - 7.0f * px), px, 0.03f, 0.03f, 0.04f, 1);
+}
+
+static void place_word(int place, char *out, size_t n) { snprintf(out, n, "%d%s", place, place == 1 ? "ST" : place == 2 ? "ND" : place == 3 ? "RD" : "TH"); }
+
+/* a local race's order under the place and the distance: five cars, the leader and the ones around this car; in a team battle the teams over them */
+static void draw_board(const car_race *r) {
+  const int n = vs_board.n, me = vs_board.me, small = vs_board.small, touch = TA_Y > 0.0f; /* (touch: its minimap is higher up) */
+  const float z = small ? 1.4f : HUD_K, x = TA_X + 10.0f, w = (small ? 146.0f : 172.0f) * z, gap = 1.5f;
+  float gaps[CAR_OTHERS], y = TA_Y + (touch ? 124.0f : 122.0f) * HUD_K, h = 22.0f * z;
+  int row[BIG_BOARD];
+  char t[16];
+  for (int k = 0; k < n - 1; ++k) gaps[k] = r->vs_gap[k];
+  const int teams = vs_teams.n, cols = teams < 3 ? teams : teams == 4 ? 2 : 3, lines = teams ? (teams + cols - 1) / cols : 0;
+  const float room = ty(262) - MAP_UP - y - (teams ? 3.0f : 0.0f);
+  int most = n < BIG_BOARD ? n : BIG_BOARD;
+  while (most > 2 && (float)(most + lines) * (16.5f * z + gap) > room) --most;
+  h = fminf(h, room / (float)(most + lines) - gap);
+  const float px = fminf(h / 9.4f, 2.3f * z);
+  int first;
+  const int show = big_board(gaps, n, me, most, row, &first);
+  hud_ui_begin(ui_w, ui_h);
+  for (int i = 0; i < teams; ++i) {
+    const int tm = vs_teams.order[i];
+    const float cw = (w - 2.0f * (float)(cols - 1)) / (float)cols, tx0 = x + (cw + 2.0f) * (float)(i % cols), ty0 = y + (h + gap) * (float)(i / cols), tp = fminf(px, 2.0f * z);
+    const unsigned d = BIG_TEAM_DARK[tm];
+    hud_ui_rect(tx0, ty0, cw, h, (float)(d >> 16) / 255.0f, (float)(d >> 8 & 255) / 255.0f, (float)(d & 255) / 255.0f, 0.95f);
+    team_chip(tm, tx0, ty0, h);
+    if (vs_teams.first_car) place_word(vs_teams.score[tm], t, sizeof t);
+    else snprintf(t, sizeof t, "%d", vs_teams.score[tm]);
+    hud_ui_text(t, tx0 + cw - 5.0f - hud_ui_text_width(t, tp), ty0 + 0.5f * (h - 7.0f * tp), tp, 1, 1, 1, 1);
+  }
+  if (teams) y += (h + gap) * (float)lines + 3.0f;
+  for (int i = 0; i < show; ++i) {
+    const int s = row[i], own = s == me, place = i ? first + i : 1;
+    const float top = y + (h + gap) * (float)i, mid = top + 0.5f * (h - 7.0f * px), nw = 13.5f * px;
+    if (own) hud_ui_rect(x, top, w, h, 0.93f, 0.36f, 0.02f, 0.92f);
+    else hud_ui_rect(x, top, w, h, 0.03f, 0.03f, 0.05f, 0.62f);
+    snprintf(t, sizeof t, "%d", place);
+    hud_ui_text(t, x + nw - hud_ui_text_width(t, px), mid, px, 1, place > 1 ? 1.0f : 0.85f, place > 1 ? 1.0f : 0.25f, 1);
+    float at = x + nw + 4.0f * px;
+    if (teams) team_chip(vs_board.team[s], at, top + 2.0f, h - 4.0f), at += h + 2.0f;
+    if (own && vs_board.you) snprintf(t, sizeof t, "YOU");
+    else snprintf(t, sizeof t, vs_board.cpu[s] ? "CPU%d" : "%dP", s + 1);
+    hud_ui_text(t, at, mid, px, 1, 1, 1, 1);
+    if (own) continue;
+    const float g = gaps[s < me ? s : s - 1];
+    snprintf(t, sizeof t, "%dM", (int)fmaxf(fminf(g, 9999.0f), -9999.0f));
+    if (g < 0) hud_ui_text(t, x + w - 6.0f - hud_ui_text_width(t, px), mid, px, 1.0f, 0.50f, 0.45f, 1);
+    else hud_ui_text(t, x + w - 6.0f - hud_ui_text_width(t, px), mid, px, 0.45f, 0.95f, 0.90f, 1);
+  }
+  hud_ui_end();
+}
+#endif
 
 /* the place in a race of more than 4: the arcade has "/4" and no more, so the slash of its "/3" and the distance's digits */
 static void draw_place_of(int anim, int frame, int place) {
@@ -2010,7 +2092,7 @@ static void vs_text(int anim, int frame, int tmpl, int base, const unsigned shor
   }
 }
 
-static void draw_vs_box(int i, float gap) {
+static void draw_vs_box(int i, int at, float gap) { /* at: its place from the right */
   static int anim[2] = { -2, -2 };
   if (anim[0] == -2) {
     anim[0] = anm_find("cons_g_rival");
@@ -2050,7 +2132,7 @@ static void draw_vs_box(int i, float gap) {
   for (int k = 0; k < 5; ++k)
     sw[n++] = (anm_swap){ anm_sprite(T_CPU_DIGIT0 + k), text[k] == ' ' ? -1 : uv(UV_CPU_DIGIT0 + text[k] - '0') };
   int frame = neg ? 5 - digits : 4 + digits;
-  const float zoom = HUD_K / 1.6f, dx = (1024 + EDGE - (640 - VS_BOX_X[i]) * HUD_K) / 1.6f, dy = (TA_Y + 60 * HUD_K) / 1.6f;
+  const float zoom = HUD_K / 1.6f, dx = (1024 + EDGE - (640 - VS_BOX_X[at]) * HUD_K) / 1.6f, dy = (TA_Y + 60 * HUD_K) / 1.6f;
   anm_draw_xf(a, frame, 1, dx, dy, zoom, sw, n);
   /* the name (font 1: the menus' font 5 glyphs down to its 20-pixel cells, advances 8 and 16)
    * and the title (font 0: font 1's down to 15, advances 7 and 11), as the plate has them */
@@ -2086,6 +2168,9 @@ static void draw_vs_box(int i, float gap) {
   if (b->label[0] && anm_sprite_rect(a, frame, anm_sprite(T_CPU_DIGIT0), lr)) {
     const int first = !strcmp(b->label, "1ST");
     hud_ui_begin(ui_w, ui_h);
+#ifndef FURA_LITE
+    if (b->team) team_chip(b->team, 1.6f * (dx + zoom * lr[0]) - 25.0f, 1.6f * (dy + zoom * lr[3]) + 2.0f, 21.0f);
+#endif
     hud_ui_text(b->label, 1.6f * (dx + zoom * lr[0]), 1.6f * (dy + zoom * lr[3]) + 3.0f, 2.6f, 1.0f, first ? 0.8f : 1.0f, first ? 0.2f : 1.0f, 1.0f);
     hud_ui_end();
   }
@@ -2165,8 +2250,8 @@ static void draw_vs_last(const car_state *car, int story) {
     for (int i = 0; i < 3; ++i)
       if (r->story_on[i] && r->remain + r->story_gap[i] < lead) lead = r->remain + r->story_gap[i], first = 0;
   } else {
-    for (int i = 0; i < vs_n; ++i)
-      if (r->vs_on[vs_box[i].rival] && r->remain + r->vs_gap[vs_box[i].rival] < lead) lead = r->remain + r->vs_gap[vs_box[i].rival];
+    for (int i = 0; i < CAR_OTHERS; ++i) /* (all of them: in a team battle the leader may have no box) */
+      if (r->vs_on[i] && r->remain + r->vs_gap[i] < lead) lead = r->remain + r->vs_gap[i];
     first = r->vs_rank <= 0;
     if (!local_vs_all_last && r->vs_rank >= 2) { /* (LAN/online: only 2nd; Local Battle: show Keep going! on ALL trailing players) */
       last_t0[sl] = -1, last_alarm[sl] = -1;
@@ -2376,9 +2461,16 @@ static void draw_vs(const car_state *car) {
   draw_vs_place(r);
   el_end();
   el_begin(HUD_EL_RIVAL);
-  for (int i = 0; i < vs_n; ++i)
-    if (r->vs_on[vs_box[i].rival]) draw_vs_box(i, r->vs_gap[vs_box[i].rival]);
+  const int narrow = vs_n > CAR_RIVALS && 1024.0f + 2.0f * EDGE < 575.0f * HUD_K; /* (four would lie over the place: a team battle's without the leader's) */
+  for (int i = 0, at = 0; i < vs_n; ++i) {
+    if (narrow && !strcmp(vs_box[i].label, "1ST")) continue;
+    if (r->vs_on[vs_box[i].rival]) draw_vs_box(i, at, r->vs_gap[vs_box[i].rival]);
+    ++at;
+  }
   el_end();
+#ifndef FURA_LITE
+  if (vs_board.n) draw_board(r);
+#endif
   draw_junction(car);
   draw_vs_last(car, 0);
 }
@@ -2431,7 +2523,7 @@ static void xform(const float *m, const float v[4], float out[4]) {
 
 /* a versus mark's name, as the fonts on its templates draw it: font 4's 32-pixel cells
  * (advances 28 and 14) at each template's scale and colour, centred on it */
-static void mark_name(int anim, int frame, const short *name, float dx, float dy, float zoom) {
+static void mark_name(int anim, int frame, const short *name, int team, float dx, float dy, float zoom) {
   unsigned short g[5];
   unsigned char half[5];
   int len = 0;
@@ -2443,6 +2535,12 @@ static void mark_name(int anim, int frame, const short *name, float dx, float dy
   for (int t = 0; t < 2 && len; ++t) {
     float xf[6], mul[4], add[4];
     if (!anm_sprite_xf(anim, frame, anm_sprite(T[t]), xf, mul, add)) continue;
+#ifndef FURA_LITE
+    if (team) /* (a team battle: in its team's colour, not the seat's) */
+      for (int k = 0; k < 3; ++k) mul[k] = 0.8f, add[k] = (float)(BIG_TEAM_RGB[team] >> (16 - 8 * k) & 255) / 255.0f;
+#else
+    (void)team;
+#endif
     float s = xf[2], w = 0;
     for (int i = 0; i < len; ++i) w += half[i] ? 14 : 28;
     float x = xf[0] + s * (28 - w) / 2.0f, y = xf[1];
@@ -2455,7 +2553,7 @@ static void mark_name(int anim, int frame, const short *name, float dx, float dy
   }
 }
 
-typedef struct { int mark, slot, tg; float adv; const short *name; int crown; } rival_mark;
+typedef struct { int mark, slot, tg; float adv; const short *name; int crown, team; } rival_mark;
 /* the crowns over a ghost's mark (clRivalMarkConsole::setCrown), by area */
 static const int MARK_CROWN[8] = { PIC_cons_p_R_crown_c1, PIC_cons_p_R_crown_sk, PIC_cons_p_R_crown_wg, PIC_cons_p_R_crown_yk,
                                    PIC_cons_p_R_crown_ny, PIC_cons_p_R_crown_os, PIC_cons_p_R_crown_hk, PIC_cons_p_R_crown_fk };
@@ -2521,7 +2619,7 @@ static void draw_mark(const car_state *car, const rival_mark *m, int lead) {
     }
     if (adv > -200000.0f && adv < 3000.0f) {
       anm_draw_xf(a, f, 1, sx, sy, scale, sw, nsw);
-      if (m->name) mark_name(a, f, m->name, sx, sy, scale);
+      if (m->name) mark_name(a, f, m->name, m->team, sx, sy, scale);
     }
   } else {
     float mx = 640.0f - sx, lo = 320.0f - half_w + R_HALF_W, hi = 320.0f + half_w - R_HALF_W;
@@ -2533,7 +2631,7 @@ static void draw_mark(const car_state *car, const rival_mark *m, int lead) {
     if (m->tg) f += MARK_TG[m->mark];
     if (adv > 6000.0f && adv < 150000.0f) {
       anm_draw_xf(a, f, 1, mx, m->tg ? 470.0f : 450.0f, scale, sw, nsw);
-      if (m->name) mark_name(a, f, m->name, mx, 470.0f, scale);
+      if (m->name) mark_name(a, f, m->name, m->team, mx, 470.0f, scale);
     }
   }
 }
@@ -2544,11 +2642,11 @@ static void draw_rival_marks(const car_state *car) {
   rival_mark m[4];
   int n = 0;
   if (ten_level >= 0) {
-    if (car->rival_shown[0]) m[n++] = (rival_mark){ 1, 0, 0, r->ten_gap * 1000.0f, NULL, 0 };
+    if (car->rival_shown[0]) m[n++] = (rival_mark){ 1, 0, 0, r->ten_gap * 1000.0f, NULL, 0, 0 };
   } else if (vs_n) {
     for (int i = 0; i < vs_n; ++i) {
       const int k = vs_box[i].rival;
-      if (car->rival_shown[k] && r->vs_on[k]) m[n++] = (rival_mark){ vs_box[i].seat & 3, k, 1, r->vs_gap[k] * 1000.0f, vs_box[i].name, vs_box[i].crown };
+      if (car->rival_shown[k] && r->vs_on[k]) m[n++] = (rival_mark){ vs_box[i].seat & 3, k, 1, r->vs_gap[k] * 1000.0f, vs_box[i].name, vs_box[i].crown, vs_box[i].team };
     }
   } else {
     int count = story_n ? story_n : 1;
@@ -2556,7 +2654,7 @@ static void draw_rival_marks(const car_state *car) {
       if (!car->rival_shown[i]) continue;
       int irregular = 0;
       for (int k = 0; k < 11; ++k) irregular |= STORY_IRREGULAR[k][0] == story_sel && STORY_IRREGULAR[k][1] == i + 1;
-      m[n++] = (rival_mark){ i + 1, i, irregular, (story_n ? r->story_gap[i] : r->gap) * 1000.0f, NULL, 0 };
+      m[n++] = (rival_mark){ i + 1, i, irregular, (story_n ? r->story_gap[i] : r->gap) * 1000.0f, NULL, 0, 0 };
     }
   }
   int lead = -1; /* the console's first on its sort by advantage */

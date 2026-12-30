@@ -53,6 +53,14 @@ Sizes are for a 1280×720 screen.
 | `VIEW MODE: AUTO (1P FULL)` | `1P` on the full screen when `local_humans <= 1` | One player against 1 to 3 CPUs. The car selects of the CPUs are full screen too, with a badge (`2P CPU`). `SPLIT ALL` shows every seat |
 | `VIEW MODE: SPECTATE` (`v1.5.0`; takes the place of `AUTO` with `0` humans) | Free Cam on the full screen | Watch the CPUs race with one camera and choose the car it follows: [`CAMERA_MODES.md`](CAMERA_MODES.md) §6. The screens before the race are one full screen, as always with `0` humans |
 
+**Fewer pixels for a slow GPU (`v1.7.3`):** `RESOLUTION SCALE` (`GRAPHICS`) and `DYNAMIC RESOLUTION` (`DISPLAY`) work in Local Multi and NPC Versus too, in every view. Only the 3D gets smaller, the HUD keeps the screen's sharpness. A Switch has neither row (`render_hq` is off there, `main_switch.c`).
+
+- `DYNAMIC RESOLUTION` goes down a step after 60 frames with more than 3 late ones, to 58 % of the width and height at the lowest (from 20 FPS that takes about 10 seconds). It goes up again after 1200 frames without a late one. One view, two, three and four views each remember their own step until the game is closed. It is off on Mali GPUs, as in a race of one's own.
+- How: `local_draw_view()` draws a view's 3D into a corner of an off-screen target (`LOCAL_VP[4..7]`), `render_stretch()` puts it on the screen, then the HUD follows. The target keeps its full size, so a new step allocates nothing. At 100 % the views are drawn straight to the screen, as before. The steps are `gov_frame()` and `gov_for()` in `src/app.c`.
+- `render_stretch()` has its own shader. Android and Switch draw it only because its text is in `tools/vkprogs/` (`60f4947e8df7b348.txt`): change the shader and the file must change with it.
+- Checked on Linux by script, with OpenGL and with the phone's Vulkan layer: 2, 3 and 4 views, `TABLETOP` and NPC Versus with fewer pixels, and the steps down with `MT3DX_GOV_SLOW`. The first build on a phone showed black and frozen views, because the shader's file was missing. The build with the file passed the test version's runs on a phone and a Switch.
+- Where `render_hq` is off there is no step to go to, and `gov_frame()` has to stop looking for one: before 2026-12-30 every split-screen race on Switch froze about a second after its start. Test on a PC: `WMMT_NO_HQ=1 MT3DX_GOV_SLOW=99` with `MT3DX_LOCAL_TEST=4:cpu_split`.
+
 ## 3. From the menu to the finish
 
 1. **Play mode (`SELMENU_PLAY_TYPE`):** after the title, choose `Single Player`, `Local Multi` or `Experimental Lab`. The discs are baked into `menu_extra.bin` ([`UI_REFERENCE.md`](../dev/UI_REFERENCE.md)).
@@ -63,6 +71,7 @@ Sizes are for a 1280×720 screen.
    - `1P CONTROLLER` to `4P CONTROLLER`, one row for each human seat: what it drives with. On a PC 1P's is a choice: `KB + PAD`, `KB ONLY`, `PAD ONLY`
    - `COURSE`: `CHOOSE` (the area cards, step 4) or `RANDOM`
    - `CPU CARS`: `RANDOM`, or `CHOOSE` to pick each CPU's car yourself (step 3)
+   - `TEAMS`, `TEAM WIN`, `PLAYERS`, `START ORDER`, `CAR PARTS`: [`TEAM_BATTLE.md`](TEAM_BATTLE.md) §1
    - `VERSUS BOOST`: `OFF`, or `ARCADE` for the arcade's own help for the car behind, humans included (CPUs: [`AI_NPC.md`](AI_NPC.md) §3.6)
    - `VIEW MODE`: `SPLIT ALL` / `AUTO (1P FULL)`; with `0` humans `SPLIT ALL` / `SPECTATE`
    - `DISTANCE`: `3 km`, `5 km`, `10 km`, `15 km`, `30 km`, `50 km`
@@ -84,7 +93,7 @@ Sizes are for a 1280×720 screen.
    - **Sounds:** the arcade's `3 - 2 - 1 - GO`, `TIME EXTEND` and route signs. The 1 km warning (`approach4`) plays from one seat at a time, because several at once distort.
    - **Last stretch:** every seat from `1st` to `4th` gets its message (`Keep going!` / `Don't get caught!`) and the big count of metres left.
    - **Pause:** any human can pause. `1P` always can, with `START` (`+`) or `P` on the keyboard, even when `local_humans == 0`; without humans a tap does it too, and on Android the phone's BACK. The box says who paused (`1P PAUSED`, `2P PAUSED`) and offers `CONTINUE`, `RESTART`, `NEW RACE` and `EXIT`.
-   - **Finish:** the HUD goes, each seat shows its place (`1ST/4`, `2ND/4`), and after a moment you choose `NEW RACE`, `RESTART` or `EXIT`. `NEW RACE` lets everyone choose another car and course without going back to the main menu.
+   - **Finish:** the HUD goes, each seat shows its place (`1ST/4`, `2ND/4`), then the result page has everybody ([`RACE_SCREENS.md`](RACE_SCREENS.md)), and then you choose `NEW RACE`, `RESTART` or `EXIT`. `NEW RACE` lets everyone choose another car and course without going back to the main menu.
 
 ## 4. What each platform does
 

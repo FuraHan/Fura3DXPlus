@@ -234,6 +234,7 @@ static struct {
   car_rival rival[CAR_RIVALS];
   /* car_set_versus: the link race's machines (vs_n others), ramp, km and seed */
   int vs_on, vs_pcb, vs_n, vs_ramp;
+  unsigned char vs_grid[CAR_VERSUS_MAX]; /* car_versus_grid: the start place of each pcb */
   int ta_traffic; /* car_set_ta_traffic */
   int vs_race; /* the link's cars in the race now (0: not a versus) */
   float vs_km;
@@ -898,6 +899,7 @@ void car_set_versus(int pcb, const car_link_car *others, int n, int ramp, float 
   lx_reset();
   P.vs_on = io != NULL; /* (n 0: FREE DRIVE, a versus of this machine alone: the arcade's CSeq runs its traffic and junction votes for one) */
   P.vs_pcb = pcb;
+  for (int i = 0; i < CAR_VERSUS_MAX; ++i) P.vs_grid[i] = (unsigned char)i;
   P.vs_n = n < 0 ? 0 : n > car_versus_max() - 1 ? car_versus_max() - 1 : n;
   P.big = P.vs_n > CAR_RIVALS ? P.vs_n - CAR_RIVALS : 0;
   if (!pcb || !car_multi_sim()) big_reset(); /* (a local race's copies are set up from seat 0 on) */
@@ -907,6 +909,9 @@ void car_set_versus(int pcb, const car_link_car *others, int n, int ramp, float 
   P.vs_seed = seed;
   if (io) P.vs_io = *io;
 }
+#ifndef FURA_LITE
+void car_versus_grid(const unsigned char place[CAR_VERSUS_MAX]) { memcpy(P.vs_grid, place, sizeof P.vs_grid); }
+#endif
 
 const char *car_link_ramp_name(int ramp) {
   if (ramp < 0 || ramp >= CAR_LINK_RAMPS || !P.ready) return "";
@@ -1691,14 +1696,15 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
     WF(cfg + CFG_GOAL, MF(cfg + CFG_DIST) + P.vs_km * 1000000.0f);
     W8(cfg + CFG_LINK_NO_BAND, go_all_out ? 1u : 0u);
     if (go_all_out) fprintf(stderr, "versus: GO ALL OUT, no boost for the car behind\n");
-    /* the places: PCB ids in order (initJoin's from the join list) */
+    /* the places: PCB ids in order (initJoin's from the join list), or car_versus_grid's */
+    const unsigned char *grid = P.vs_grid;
     int place = 0;
-    for (int i = 0; i < P.vs_n; ++i) place += P.vs[i].pcb < P.vs_pcb;
+    for (int i = 0; i < P.vs_n; ++i) place += grid[P.vs[i].pcb] < grid[P.vs_pcb];
     W32(cfg + CFG_LINK_PLACE, (uint32_t)place);
     W32(cfg + CFG_LINK_OTHERS, (uint32_t)P.vs_n);
     for (int i = 0; i < P.vs_n && i < CAR_RIVALS; ++i) {
-      int pl = P.vs[i].pcb > P.vs_pcb;
-      for (int j = 0; j < P.vs_n; ++j) pl += P.vs[j].pcb < P.vs[i].pcb;
+      int pl = grid[P.vs[i].pcb] > grid[P.vs_pcb];
+      for (int j = 0; j < P.vs_n; ++j) pl += grid[P.vs[j].pcb] < grid[P.vs[i].pcb];
       W32(cfg + CFG_LINK_PCB + 4u * (uint32_t)i, (uint32_t)P.vs[i].pcb);
       W32(cfg + CFG_LINK_OTHER_PLACE + 4u * (uint32_t)i, (uint32_t)pl);
       W32(cfg + CFG_LINK_CAR + 4u * (uint32_t)i, P.vs[i].type);

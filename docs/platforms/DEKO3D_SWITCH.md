@@ -18,6 +18,8 @@ On a real Switch, handheld at `1280×720`, 25 s for each scene after 120 frames 
 | Odd physics steps | 0 | 0 | 388 to 631 | 0 |
 | Size of the NRO | 15.0 MB | 9.9 MB (34% smaller) | 15.0 MB | 9.9 MB |
 
+The debug build has other races and another length since `v1.7.3` ([`BENCHMARK.md`](../features/BENCHMARK.md)): do not compare its numbers with this table.
+
 With Mesa, 83 to 89% of the CPU's frame time went into turning OpenGL calls into GPU commands (`nouveau`, on the Cortex-A57), while the GPU was nearly idle. `deko3d` takes the same drawing down to between a third and an eighth of that, so 4 players run at 60 FPS too.
 
 ## 2. What is different
@@ -25,16 +27,17 @@ With Mesa, 83 to 89% of the CPU's frame time went into turning OpenGL calls into
 | Area | Mesa (`-DWMMT_EGL`) | `deko3d` (`-DWMMT_DK`, default) |
 |---|---|---|
 | Libraries | `libEGL`, `libGLESv2`, `libglapi`, `libdrm_nouveau` through SDL2 (about 10 MB) | [`platform/switch/dkgl.c`](../../platform/switch/dkgl.c) and `libdeko3d.a` (55 KB), with empty EGL functions so that no Mesa code is linked |
-| Shaders | Compiled on the Switch, which stutters the first time something is drawn | All 54 programs are compiled ahead by [`tools/vkglsl.py`](../../tools/vkglsl.py) `dksh` and `uam` into `platform/switch/dkgl_dksh.c` (105 KB, 8-byte aligned) |
+| Shaders | Compiled on the Switch, which stutters the first time something is drawn | All 56 programs are compiled ahead by [`tools/vkglsl.py`](../../tools/vkglsl.py) `dksh` and `uam` into `platform/switch/dkgl_dksh.c` (105 KB, 8-byte aligned) |
 | Window | `SDL_INIT_VIDEO`, `SDL_CreateWindow(SDL_WINDOW_OPENGL)`, `SDL_GL_SwapWindow()` | None of `SDL_INIT_VIDEO` / `SDL_CreateWindow`. `dkgl` takes `nwindowGetDefault()` with `dkSwapchainCreate` (two buffers, `RGBA8_Unorm` and `Z24S8`) |
 | Coordinates and depth | OpenGL's | `DkDeviceFlags_OriginLowerLeft \| DkDeviceFlags_DepthMinusOneToOne` keeps OpenGL's lower left origin, winding and `[-1, 1]` depth, so no shader changes |
 | RGB565 textures | Mesa sees to it | `DkImageFormat_RGB565_Unorm` has red and blue the other way round from `GL_UNSIGNED_SHORT_5_6_5`. A `DkImageSwizzle` (`Blue, Green, Red, One`) puts it right in hardware |
+| Cube maps | A cube with faces of two sizes reads black, as OpenGL says | New image memory holds leftovers of older pictures. Nagoya's first reflection cube has one 128-pixel face among 64s (the arcade's own data): each change of size made a new image, the faces before it were lost, and the road showed blue noise. Since `v1.7.3` `cube_upload()` in [`render.c`](../../src/render.c) gives such a cube as black, on every platform |
 | Texture and buffer memory | Mesa's | Parts of large `DkMemBlock` slabs (`16 MiB` for buffers, `32 MiB` for images), and a ring for each frame, guarded by a fence: commands (`2 MiB`), uniforms (`4 MiB`), vertices and uploads (`24 MiB`) |
 | Drawing off screen | Mesa's framebuffers | `dkCmdBufBindRenderTarget` with `DkBarrier_Fragments \| DkInvalidateFlags_Image`. The colour goes to a texture (`color_tex`) or a renderbuffer (`color_rbo`, also `GL_RGB565`), depth to `Z24S8` |
 | Docking | `SDL_WINDOWEVENT_SIZE_CHANGED` | Asks `appletGetOperationMode()` (`1280×720` or `1920×1080`), then `dkgl_resize()` and `app_resize()` |
 | System screens (`swkbd`, controller order) | The EGL context | `dkgl_wait_idle()` before `swkbdShow` and `hidLaShowControllerSupport`, so that the GPU is at rest |
 | Black level pass (`lv_present`) | An optional shader pass in `main_switch.c` | Left out under `WMMT_DK`; the picture goes straight to the screen |
-| Attract movie (`movie.c`) | A shader compiled at run time | `glCreateShader` does nothing under `WMMT_DK`, so there is no movie. The game itself does not need it |
+| Start video (`movie.c`) | A shader compiled at run time | Its shader is made ahead like the others since `v1.7.3`. Before, it was missing and the video was black, with sound |
 
 ## 3. Why Mesa can still be built
 

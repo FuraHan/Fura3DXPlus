@@ -388,6 +388,10 @@ typedef struct {
 } car_link_io;
 int car_versus_max(void); /* the cars a versus can have in this build: CAR_VERSUS_MAX, or 4 where the arcade's functions it needs were not found */
 void car_set_versus(int pcb, const car_link_car *others, int n, int ramp, float km, unsigned seed, const car_link_io *io);
+#ifndef FURA_LITE
+/* its start order, after car_set_versus (which puts everybody at his seat's place): place[pcb], 0 the first, the same in every copy */
+void car_versus_grid(const unsigned char place[CAR_VERSUS_MAX]);
+#endif
 /* GAME OPTIONS > TIME LIMIT: off holds the race's time left at 999 (it never runs out); a versus takes the host's. Set before car_start. */
 void car_set_timer_off(int off);
 /* GO ALL OUT: a versus without the boost of the car behind (yt::CConfig's NoRubberBand, the arcade's hidden mode: the brake held by every player at
@@ -543,6 +547,7 @@ typedef struct {
   float len_mm;    /* vehicle length, mm (~4800 sedan, ~7400 truck/van) */
   int kind;        /* 0 = highway traffic, 1 = rival racer */
   int seat;        /* rival seat index (0..3) when kind == 1, else -1 */
+  int team;        /* kind == 1: its team in a team battle (1 ..), 0: none */
 } car_ai_obs;
 
 int car_read_road(car_road_info *out);

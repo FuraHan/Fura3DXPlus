@@ -220,7 +220,27 @@ static void nx_boost_clocks_restore(void) {
 }
 #endif
 
+static int pad_kind = APP_PAD_SWITCH; /* the controller 1P used last (pad_kind_now) */
+
 const char *__wrap_bind_name(const bind_slot *s) {
+  if (s && s->kind == BIND_PAD && pad_kind >= APP_PAD_JOYCON_L) { /* one held sideways: SDL's Switch driver gives its buttons by their place, here is what stands on them */
+    const int l = pad_kind == APP_PAD_JOYCON_L;
+    switch (s->code) {
+    case BP_A: return l ? "DOWN ARROW" : "X";
+    case BP_B: return l ? "LEFT ARROW" : "A";
+    case BP_X: return l ? "RIGHT ARROW" : "Y";
+    case BP_Y: return l ? "UP ARROW" : "B";
+    case BP_BACK: return l ? "- (MINUS)" : "+ (PLUS)";
+    case BP_START: return "STICK PRESS";
+    case BP_LT: return "SL";
+    case BP_RT: return "SR";
+    case BP_DUP: return "STICK UP";
+    case BP_DDOWN: return "STICK DOWN";
+    case BP_DLEFT: return "STICK LEFT";
+    case BP_DRIGHT: return "STICK RIGHT";
+    default: break;
+    }
+  }
   if (s && s->kind == BIND_PAD) {
     switch (s->code) {
     case BP_A: return "A";
@@ -447,6 +467,17 @@ static const char *nx_slot_name(int slot) {
 }
 #endif
 
+/* each frame: the buttons' names follow the controller 1P holds */
+static int pad_last;
+static void pad_kind_now(void) {
+#ifdef __SWITCH__
+  static const HidNpadIdType IDS[8] = { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3, HidNpadIdType_No4, HidNpadIdType_No5, HidNpadIdType_No6, HidNpadIdType_No7, HidNpadIdType_No8 };
+  const u32 st = hidGetNpadStyleSet(IDS[pad_last]);
+  pad_kind = st & HidNpadStyleTag_NpadJoyLeft ? APP_PAD_JOYCON_L : st & HidNpadStyleTag_NpadJoyRight ? APP_PAD_JOYCON_R : APP_PAD_SWITCH;
+#endif
+  app_pad_kind(pad_kind);
+}
+
 static void pad_publish_names(void) {
   for (int i = 0; i < 4; ++i) {
 #ifdef __SWITCH__
@@ -583,6 +614,7 @@ static void pad_input_slot(int slot, int code, int down) {
   PAD_HELD[slot][code] = down;
   if (down) PAD_NEXT[slot][code] = now_s() + 0.4;
   int pl = slot == 8 ? 0 : pad_slot_to_player(slot);
+  if (pl == 0 && slot < 8 && down) pad_last = slot;
   if (pl >= 0) push_input_p(pl, BIND_PAD, code, down);
 }
 
@@ -1200,6 +1232,15 @@ int main(int argc, char **argv) {
     data = resolved_data;
     if (!save) save = resolved_save;
   }
+#ifndef FURA_LITE
+  /* the test version (docs/dev/TEST_VERSION.md): build.py makes the 0 a 1 in its copy of the program (not known by its name: a launcher may give none).
+   * It reads the installed game's data, never its save */
+  static const volatile char test_mark[] = "fura-test-version:0";
+  if (test_mark[sizeof test_mark - 2] == '1') {
+    save = "sdmc:/switch/Fura3DXPlus-Test/save";
+    setenv("MT3DX_TESTS", "1", 1);
+  }
+#endif
 
   snprintf(P.data_dir, sizeof P.data_dir, "%s", data);
   snprintf(P.save_dir, sizeof P.save_dir, "%s", save ? save : data);
@@ -1457,7 +1498,7 @@ int main(int argc, char **argv) {
     {
       char bp[1200];
       int auto_run = 0;
-      float dur = 25.0f;
+      float dur = 0.0f; /* (0: the benchmark's own length) */
       const char *found_bp = NULL;
       snprintf(bp, sizeof bp, "%s/../bench.txt", P.save_dir);
       if (file_exists(bp)) found_bp = bp;
@@ -1598,6 +1639,7 @@ int main(int argc, char **argv) {
 
     app_frame(dt);
 
+    pad_kind_now();
     pad_rumble_frame();
     wheel_frame();
 

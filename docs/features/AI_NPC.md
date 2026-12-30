@@ -93,6 +93,8 @@ The walls, splits and bends come from the arcade's own course data, through `CSe
 | **Side by side** | Keeps its lane, or leans on the other, sooner when a wall or a traffic car is there to squeeze it into | `wild` under 0.5 / over |
 | **Defence** | Keeps its line; covers the side once; goes on mirroring the racer behind and takes the inside before a bend | `wild` under 0.35 / up to 0.65 / over |
 
+In a team battle all this is only for cars of other teams. What drivers do for a teammate: [`TEAM_BATTLE.md`](TEAM_BATTLE.md) §2.
+
 ### 3.4 Pushing and Getting Off a Wall
 
 - **Pushing a traffic car:** decided by contact with its bumper, at any speed. After 0.2 to 0.6 s the driver falls back, a gap opens, and the path goes round. Alongside of a car is not behind it: the driver goes on past.
@@ -182,12 +184,13 @@ The power steps: `14` = 680 HP, `15` 700, `16` 720, `17` 740, `18` 760, `19` 780
   - `RIVAL 1 LEVEL` to `RIVAL 3 LEVEL`, one row for each: `EASY` to `ACE`, or `RANDOM`
   - `COURSE`: `CHOOSE` (the area cards) or `RANDOM`. Either way the start rolls past before the tuning
   - `RIVAL CARS`: `RANDOM`, or `CHOOSE`: maker, car and colour for `RIVAL 1`, then the next. BACK opens the one before, on the first rival it returns to this page
+  - `TEAMS`, `START ORDER` and `RIVAL PARTS`: [`TEAM_BATTLE.md`](TEAM_BATTLE.md) §1
   - `VERSUS BOOST`: `OFF` / `ARCADE` (§3.6)
   - `DISTANCE`: `3..50 km`
   - `TIME`: `MORNING` / `NIGHT` / `RANDOM`
 - Runs full-screen using the player's saved garage car (aero, wheels, tune, custom meter) and the native arcade Versus HUD (`hud_set_vs`), powered by the exact same `SIM_SLOTS[0..n-1]` loopback link as Local Multi (`G.local_npc_mode = 1`, `G.local_full_1p = 1`).
 - Before the race the course's page and the cars coming in cover the loading ([`BIG_LOBBY.md`](BIG_LOBBY.md) §2).
-- `RESTART` races the same rivals again. `NEW RACE` draws new cars (or asks for them again with `CHOOSE`), and new levels for `RANDOM`.
+- `RESTART` races the same rivals again, in a new start order with `START ORDER: RANDOM`. `NEW RACE` draws new cars (or asks for them again with `CHOOSE`), and new levels for `RANDOM`.
 - The Free Cam can follow any of the cars ([`CAMERA_MODES.md`](CAMERA_MODES.md) §6).
 
 ---

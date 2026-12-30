@@ -39,7 +39,7 @@
     { "id": 36, "enum": "MENU_VS", "category": "versus", "type": "port_custom", "draw_fn": "draw_vs", "screenshot": "42_versus_lobby.png", "notes": "Port-native LAN / Online Versus lobby built entirely with hud_ui_*" },
     { "id": 37, "enum": "MENU_VS_SEL", "category": "selectors", "type": "port_selmenu", "draw_fn": "draw_selmenu / draw_vs_discs", "screenshot": "05_main_menu.png", "notes": "Multi-purpose 2/3/4-disc selector controlled by m->sel_menu (Main, Play Type: 56_play_type_discs.png, Settings, Tune, Trans, Mode, Car Settings, Delete, Customize, Paint, Garage, VS Kind: 57_versus_discs.png)" },
     { "id": 38, "enum": "MENU_VS_AREA", "category": "versus", "type": "hybrid_3d_anm", "draw_fn": "draw_vs_area", "screenshot": null, "notes": "Versus area vote strip with player vote markers" },
-    { "id": 39, "enum": "MENU_VS_MATCH", "category": "versus", "type": "hybrid_3d_anm", "draw_fn": "draw_vs_match", "screenshot": "73_vs_list_npc.png", "notes": "Pre-race 3D cars fly-in matching showcase; from 5 cars on a list with lanes (vslist.h): NPC Versus 73_vs_list_npc.png, Local Multi 74_vs_list_local.png" },
+    { "id": 39, "enum": "MENU_VS_MATCH", "category": "versus", "type": "hybrid_3d_anm", "draw_fn": "draw_vs_match", "screenshot": "73_vs_list_npc.png", "notes": "Pre-race 3D cars fly-in; local races of the Full edition: lanes (vslist.h), 73_vs_list_npc.png, 74_vs_list_local.png, 80_vs_duel.png" },
     { "id": 40, "enum": "MENU_SHOGO", "category": "post_race", "type": "arcade_anm", "draw_fn": "draw_shogo", "screenshot": null, "notes": "New driver title (shogo) unlock & keep/replace prompt" },
     { "id": 41, "enum": "MENU_VS_STAR", "category": "post_race", "type": "hybrid_3d_anm", "draw_fn": "draw_vs_star", "screenshot": null, "notes": "Versus Outrun stars award animation" },
     { "id": 42, "enum": "MENU_INFO", "category": "settings", "type": "arcade_anm", "draw_fn": "draw_info", "screenshot": null, "notes": "Legacy arcade info screen" },
@@ -70,6 +70,7 @@
     { "id": 67, "enum": "MENU_EXTRAS", "category": "selectors", "type": "port_optlist", "draw_fn": "draw_extras", "screenshot": "65_extras.png", "notes": "The main menu's EXTRAS list (EXTRAS_ITEMS)" },
     { "id": 68, "enum": "MENU_VIEWER", "category": "selectors", "type": "hybrid_3d_anm", "draw_fn": "draw_viewer", "screenshot": "66_car_viewer.png", "notes": "EXTRAS > CAR VIEWER: 3D car, camera, background" },
     { "id": 70, "enum": "MENU_MODS", "category": "selectors", "type": "port_custom", "draw_fn": "draw_mods", "screenshot": "72_mods.png", "notes": "EXTRAS > MODS: liveries, name plates and music packs, their editors and the file list (not in Lite)" },
-    { "id": 69, "enum": "MENU_RANKVIEW", "category": "race_setup", "type": "arcade_anm", "draw_fn": "draw_rankview", "screenshot": null, "notes": "Time attack ranking of a course, opened by the course select's RANKING pill" }
+    { "id": 69, "enum": "MENU_RANKVIEW", "category": "race_setup", "type": "arcade_anm", "draw_fn": "draw_rankview", "screenshot": null, "notes": "Time attack ranking of a course, opened by the course select's RANKING pill" },
+    { "id": 71, "enum": "MENU_BENCHMARK", "category": "selectors", "type": "port_optlist", "draw_fn": "draw_bench", "screenshot": "75_benchmark.png", "notes": "EXTRAS > BENCHMARK: start, send or copy the result, and its numbers (not in Lite). A first look, to be polished with the team battle rows" }
   ]
 }

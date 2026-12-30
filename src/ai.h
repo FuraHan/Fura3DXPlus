@@ -9,6 +9,7 @@ enum { AI_EASY = 0, AI_NORMAL, AI_HARD, AI_EXPERT, AI_ACE, AI_DIFF_COUNT, AI_RAN
 
 typedef struct {
   int seat;
+  int team;            /* set before each step: its team in a team battle (as car_ai_obs.team), 0: none */
   int diff;            /* AI_EASY .. AI_ACE */
   float behind_m;      /* set before each step: how far the player is ahead (m, < 0 behind); 0: none, or VERSUS BOOST off */
   unsigned rng;
@@ -19,6 +20,8 @@ typedef struct {
   int lean, lean_t, lean_cd;                    /* the racer it leans on (seat + 1) */
   int guard_t, guard_cd, threat_f; /* covering one behind: frames left, wait, how long that one has been a threat */
   float guard_x;                   /* ... the place it covers (mm) */
+  int let_t;                       /* letting a faster car of its team through: frames left, */
+  float let_x;                     /* ... the place it goes to meanwhile (mm) */
   float hold_x, hold_w; /* the pace car's: a place across the road to keep (mm), and how much it gives for it (0: its own choice) */
   int react_timer;     /* frames until the next look at the road ahead */
   int jct_side;        /* -1 left, +1 right, 0 undecided */
@@ -54,6 +57,7 @@ typedef struct {
   int push_max;
   int push_total;
   int touches, touch_cd; /* contacts with a rival */
+  int mate_touches, lets; /* ... of its own team; how often it let one of those through */
   int passes, was_ahead; /* rivals overtaken; those ahead (bits) */
   int blocks, leans;
   int rival_brake;     /* frames on the brakes for nothing but a rival (0) */

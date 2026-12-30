@@ -40,6 +40,7 @@ static int cpu_diff = 4; /* AUTO: CPU's level, the highest to start with; kept b
 static int sticks_real, handheld, invert; /* DRONE STICKS, HANDHELD and INVERT STICK (bit 0 up / down, 1 left / right): saved with the options (freecam_prefs) */
 static const char *const FOCUS_NAME[BIG_FOCUS_COUNT] = { "OFF", "FIRST", "LAST", "SEQUENCE", "RANDOM" };
 static int focus; /* AUTO FOCUS (BIG_FOCUS_*): saved too */
+static int race_hud; /* a watched race opens with the race's own HUD: saved too */
 static int through = 1 << M_HELI; /* COLLISION: the cameras (bits) that go through walls: saved too */
 int showcase_name = 1; /* SHOWCASE CAR NAME: the options' row and this one's are the same */
 static fc_road_fn road_fn;
@@ -156,6 +157,7 @@ static struct {
   float rec_s, flash;
   float clock, btn_t, last_tap, mt0, lt0, help_t; /* seconds: the clock, the SHOW UI button's time left, the last tap, when the stick fingers touched down, the help line's time left */
   int cars, car, watch;    /* how many cars can be followed (0: only one's own), the one followed, a spectator */
+  int hud, hud_cam;        /* a spectator's race HUD in place of the controls (freecam_hud), and the camera from before it (+1; 0: none) */
   float car_t;             /* seconds on this car (AUTO FOCUS) */
   int focus_off;           /* ... it was switched off by hand: the message says so */
   float own_view[16], own_pos[3], own_fov, own_near; /* the followed car's own camera, as its last step left it (DRIVEN) */
@@ -189,6 +191,7 @@ static void from(int src) { /* an input of the keyboard (0), a pad (1) or a fing
 
 int freecam_active(void) { return F.active; }
 int freecam_car(void) { return F.active ? F.car : 0; }
+int freecam_hud(void) { return F.active && F.hud && !F.hidden; }
 int freecam_driven(void) { return F.active && !F.replay && cam_now() == M_DRIVEN; }
 void freecam_info(const char *s) { snprintf(F.info, sizeof F.info, "%s", s); }
 int freecam_take_capture(void) {
@@ -208,8 +211,8 @@ int freecam_take_exit(void) {
 }
 void freecam_request_exit(void) { if (F.active) F.exit_req = 1; }
 void freecam_prefs(int *v, int set) {
-  if (set) sticks_real = v[0] != 0, handheld = v[1] >= 0 && v[1] < 3 ? v[1] : 0, invert = v[2] & 3, showcase_name = v[3] != 0, through = v[4] >= 0 ? v[4] : through, focus = v[5] > 0 && v[5] < BIG_FOCUS_COUNT ? v[5] : 0; /* (-1: a line from before it) */
-  else v[0] = sticks_real, v[1] = handheld, v[2] = invert, v[3] = showcase_name, v[4] = through, v[5] = focus;
+  if (set) sticks_real = v[0] != 0, handheld = v[1] >= 0 && v[1] < 3 ? v[1] : 0, invert = v[2] & 3, showcase_name = v[3] != 0, through = v[4] >= 0 ? v[4] : through, focus = v[5] > 0 && v[5] < BIG_FOCUS_COUNT ? v[5] : 0, race_hud = v[6] == 1; /* (-1: a line from before it) */
+  else v[0] = sticks_real, v[1] = handheld, v[2] = invert, v[3] = showcase_name, v[4] = through, v[5] = focus, v[6] = race_hud;
 }
 void freecam_test(int mode, int moving, int hidden, int auto_mode) {
   if (!F.active) return;
@@ -268,6 +271,7 @@ void freecam_cars(int n, int watch) {
   if (!watch) return;
   F.moving = 1, F.mode = M_FOLLOW;
   F.loc[0] = 0.0f, F.loc[1] = 18.0f, F.loc[2] = -45.0f, F.pitch = -0.25f; /* (reset_view's) */
+  if (race_hud) F.hud = 1, F.hud_cam = 1 + M_FOLLOW, F.mode = M_DRIVEN;
   say("SPECTATE");
 }
 
@@ -499,7 +503,14 @@ static void set_hidden(int on) {
   F.hidden = on, F.btn_t = 0.0f, F.row = F.set = 0;
   if (on) say("TAP TWICE TO SHOW UI");
 }
-static void set_open(void) { F.set = !F.set, F.row = 0, F.srow = 0, F.hidden = 0; }
+/* a spectator's race HUD, with the car's own camera; back to the controls: the camera from before, unless another was chosen meanwhile */
+static void set_hud(int on) {
+  if (!F.watch || on == F.hud) return;
+  F.hud = race_hud = on, F.hidden = F.row = F.set = 0;
+  if (on) F.hud_cam = F.mode == M_DRIVEN ? 0 : 1 + F.mode, F.mode_req = 1 + M_DRIVEN;
+  else if (F.hud_cam && F.mode == M_DRIVEN) F.mode_req = F.hud_cam;
+}
+static void set_open(void) { set_hud(0), F.set = !F.set, F.row = 0, F.srow = 0, F.hidden = 0; }
 /* the camera's own button: MOUNT's place, CHASE CAR's side, the tripod to the car, a point of the path */
 static void action(void) {
   char s[32];
@@ -536,7 +547,7 @@ static int next_group(int m, int d) { /* the first camera of the next group */
 enum { R_START, R_SPEED, R_AUTO, R_CPU, R_PLAY, R_LEN, R_DEL, R_CLEAR, R_WALLS, R_STICKS, R_INVERT, R_HAND, R_NAME, R_LEVEL, R_FOCUS, R_COUNT };
 #define WALLED (1 << M_FREE | 1 << M_DRONE | 1 << M_FPV | 1 << M_PATH | 1 << M_ORBIT | 1 << M_FOLLOW | 1 << M_CHASE | 1 << M_HELI | 1 << M_TRIPOD) /* COLLISION is offered with these */
 static int solid(void) { return F.mode == M_DIRECTOR || !(through >> F.mode & 1); } /* (DIRECTOR has to show the car, and cuts anyway) */
-static int speed_in_set(void) { return F.replay || (F.cars > 1 && !F.watch); } /* (the left column is full there) */
+static int speed_in_set(void) { return F.replay || F.cars > 1; } /* (the left column is full there) */
 static int set_rows(int r[R_COUNT]) {
   int n = 0;
   if (F.replay) r[n++] = R_START;
@@ -630,6 +641,7 @@ void freecam_button(int bp, int down) {
   switch (bp) {
   case BP_A: toggle_scene(); break;
   case BP_X:
+    set_hud(0);
     F.row = F.row ? 0 : 1 + CAM[F.mode].group, F.sel = F.mode, F.set = 0;
     if (F.hidden) set_hidden(0), F.row = 1 + CAM[F.mode].group;
     break;
@@ -639,6 +651,10 @@ void freecam_button(int bp, int down) {
   case BP_BACK: F.cap_req |= 2; break;
   case BP_RSTICK: F.reset_req = 1; break;
   case BP_DUP: case BP_DDOWN: {
+    if (F.watch) {
+      set_hud(!F.hud);
+      break;
+    }
     const int d = bp == BP_DUP ? 1 : -1;
     if (!F.replay) set_speed(F.speed + d);
     else if (F.rspeed + d >= 0 && F.rspeed + d < 3) cycle_auto(d);
@@ -646,6 +662,8 @@ void freecam_button(int bp, int down) {
   }
   }
 }
+
+void freecam_next_car(void) { if (F.active && F.cars > 1) next_car(1); }
 
 void freecam_key(int k, int down) {
   if (!F.active || k < 0 || k >= FC_K_COUNT) return;
@@ -677,7 +695,7 @@ void freecam_key(int k, int down) {
   case FC_K_MODE: F.mode_req = 1 + next_mode(F.mode_req ? F.mode_req - 1 : F.mode, 1); break; /* (+1: 0 means none) */
   case FC_K_GROUP: F.mode_req = 1 + next_group(F.mode_req ? F.mode_req - 1 : F.mode, 1); break;
   case FC_K_SCENE: toggle_scene(); break;
-  case FC_K_AUTO: if (!F.watch) cycle_auto(1); break;
+  case FC_K_AUTO: if (F.watch) set_hud(!F.hud); else cycle_auto(1); break;
   case FC_K_HIDE: set_hidden(!F.hidden); break;
   case FC_K_RESET: F.reset_req = 1; break;
   case FC_K_EXIT: F.exit_req = 1; break;
@@ -696,7 +714,7 @@ void freecam_mouse(float dx, float dy, float wheel) {
 }
 
 /* ---- the screen's parts, drawn and tapped from one layout. In 1024 x 768 points, past them to the screen's sides (hud_ui_edge) ---- */
-enum { I_EXIT, I_SET, I_HIDE, I_GROUP, I_CAM = I_GROUP + G_COUNT, I_NCAR = I_CAM + M_COUNT, I_SCENE, I_AUTO, I_SPEED, I_START, I_ACT, I_ZOUT, I_ZOOM, I_ZIN, I_LEVEL, I_RESET,
+enum { I_EXIT, I_SET, I_HIDE, I_GROUP, I_CAM = I_GROUP + G_COUNT, I_NCAR = I_CAM + M_COUNT, I_PCAR, I_CNAME, I_HUD, I_SCENE, I_AUTO, I_SPEED, I_START, I_ACT, I_ZOUT, I_ZOOM, I_ZIN, I_LEVEL, I_RESET,
        I_UP, I_DOWN, I_TILTL, I_TILTR, I_PHOTO, I_REC, I_ROW, I_COUNT = I_ROW + R_COUNT };
 enum { K_BTN, K_GROUP, K_CAM, K_COL, K_ZOOM, K_ARROW, K_ROUND, K_ROW }; /* how it is drawn; those of K_GROUP, K_CAM, K_COL and K_ZOOM share a box */
 typedef struct { int id, kind, on, icon; float x, y, w, h; const char *key, *cap; char label[24]; } item;
@@ -714,8 +732,23 @@ static void ui_size(void) {
 #define COL_CAP 18.0f
 static float col_w(void) { return F.src == 2 ? 148.0f : 200.0f; }
 static const char *key_name(const char *kb, const char *pad) { return F.src == 0 ? kb : F.src == 1 ? pad : NULL; }
+/* the pad's buttons by their names on it (freecam_pad). A Joy-Con held sideways has no names that fit both: its four buttons are a picture of them with one lit (the
+ * characters 1 to 4: the right, lower, upper and left one), and it has no L, R, second stick or stick press. */
+enum { PK_LBRB = BP_LT + 1, PK_LTRT, PK_COUNT };
+static const char *const PAD_KEY[FC_PAD_COUNT][PK_COUNT] = {
+  [FC_PAD_XBOX] = { [BP_A] = "A", [BP_B] = "B", [BP_X] = "X", [BP_Y] = "Y", [BP_BACK] = "SELECT", [BP_START] = "START", [BP_LSTICK] = "L3", [BP_RSTICK] = "R3",
+                    [BP_LB] = "LB", [BP_RB] = "RB", [BP_LT] = "LT", [BP_RT] = "RT", [PK_LBRB] = "LB+RB", [PK_LTRT] = "LT+RT" },
+  [FC_PAD_SWITCH] = { [BP_A] = "A", [BP_B] = "B", [BP_X] = "X", [BP_Y] = "Y", [BP_BACK] = "-", [BP_START] = "+", [BP_LSTICK] = "PRESS L STICK", [BP_RSTICK] = "R STICK",
+                      [BP_LB] = "L", [BP_RB] = "R", [BP_LT] = "ZL", [BP_RT] = "ZR", [PK_LBRB] = "L+R", [PK_LTRT] = "ZL+ZR" },
+  [FC_PAD_JOYCON_L] = { [BP_A] = "\1", [BP_B] = "\2", [BP_X] = "\3", [BP_Y] = "\4", [BP_BACK] = "-", [BP_START] = "STICK", [BP_LT] = "SL", [BP_RT] = "SR", [PK_LTRT] = "SL+SR" },
+  [FC_PAD_JOYCON_R] = { [BP_A] = "\1", [BP_B] = "\2", [BP_X] = "\3", [BP_Y] = "\4", [BP_BACK] = "+", [BP_START] = "STICK", [BP_LT] = "SL", [BP_RT] = "SR", [PK_LTRT] = "SL+SR" },
+};
+static int pad_kind;
+void freecam_pad(int kind) { pad_kind = kind; }
+static const char *pk(int key) { return PAD_KEY[pad_kind][key]; }
 #define KEY_PX 1.7f
-static float key_w(const char *k) { return k ? hud_ui_text_width(k, KEY_PX) + 12.0f : 0.0f; }
+#define DOTS_W 28.0f
+static float key_w(const char *k) { return !k ? 0.0f : *k <= 4 ? DOTS_W : hud_ui_text_width(k, KEY_PX) + 12.0f; }
 static float btn_w(const char *widest, const char *key) { return hud_ui_text_width(widest, U.px) + 32.0f + (key ? key_w(key) + 8.0f : 0.0f); }
 #define BOX 4.0f /* a strip's border past its first and last button: the lit one is not on it */
 static item *add(item *it, int *n, int id, int kind, float x, float y, float w, const char *label, const char *key, int on) {
@@ -727,7 +760,7 @@ static item *add(item *it, int *n, int id, int kind, float x, float y, float w, 
 /* the groups' strip, or an open group's cameras: in the middle of the room between two sides, its letters smaller where it is tight */
 static void strip(item *it, int *n, int kind, int group, float y, float lo, float hi) {
   const int cams = kind == K_CAM, sel = F.src == 1 && F.row ? F.sel : F.mode;
-  const char *key = cams ? NULL : key_name("F", "X");
+  const char *key = cams ? NULL : key_name("F", pk(BP_X));
   float w[M_COUNT], all, px = U.px, pad = 14.0f;
   int id[M_COUNT], k = 0;
   for (int i = 0; i < M_COUNT; ++i)
@@ -757,7 +790,20 @@ static int layout(item *it) {
   int n = 0;
   ui_size();
   const float top = EDGE, under = top + U.h + GAP;
-  const char *kx = key_name("TAB", "B"), *kh = key_name("H", "Y"), *ks = key_name("O", "LB+RB"), *ex = F.watch ? "PAUSE" : "EXIT";
+  const char *kx = key_name("TAB", pk(BP_B)), *kh = key_name("H", pk(BP_Y)), *ks = key_name("O", pk(PK_LBRB)), *ex = F.watch ? "PAUSE" : "EXIT";
+  if (F.hud) { /* the race's own HUD has the screen: one row between its shift gate and its dials */
+    char who[16];
+    snprintf(who, sizeof who, "CPU%d", F.car + 1);
+    const char *kl = key_name("[", "<"), *kr = key_name("]", ">"), *kc = key_name("G", "UP");
+    const float wp = btn_w(ex, kx), wc = btn_w("CAMERAS", kc), wn = btn_w("CPU12", NULL), wa = F.src == 2 ? U.h + 14.0f : U.h, half = 0.5f * (wp + wc + wn + 2.0f * wa) + 2.0f * GAP;
+    float x = fminf(512.0f, U.r - 316.0f - half) - half;
+    add(it, &n, I_EXIT, K_BTN, x, U.bot, wp, ex, kx, 0), x += wp + 2.0f * GAP;
+    add(it, &n, I_PCAR, K_BTN, x, U.bot, wa, kl ? "" : "<", kl, 0), x += wa;
+    add(it, &n, I_CNAME, K_BTN, x, U.bot, wn, who, NULL, 1), x += wn;
+    add(it, &n, I_NCAR, K_BTN, x, U.bot, wa, kr ? "" : ">", kr, 0), x += wa + 2.0f * GAP;
+    add(it, &n, I_HUD, K_BTN, x, U.bot, wc, "CAMERAS", kc, 0);
+    return n;
+  }
   const float wx = btn_w(ex, kx), wh = btn_w("HIDE UI", kh), ws = btn_w("SETTINGS", ks);
   /* the open list and row first: they are over the rest */
   if (F.set) {
@@ -786,15 +832,16 @@ static int layout(item *it) {
 #define COL(id_, cap_, val_, key_, on_) add(it, &n, id_, K_COL, U.l + COL_PAD, y, w, val_, key_, on_)->cap = cap_, y += U.h + COL_CAP + GAP
     if (F.cars > 1) COL(I_NCAR, "CAR", CAR_NAME[F.car % 12], key_name("[ ]", "< >"), 0);
     if (F.replay) {
-      COL(I_SCENE, "REPLAY", F.playing ? "PLAYING" : "PAUSED", key_name("SPACE", "A"), F.playing);
+      COL(I_SCENE, "REPLAY", F.playing ? "PLAYING" : "PAUSED", key_name("SPACE", pk(BP_A)), F.playing);
       COL(I_AUTO, "REPLAY SPEED", RSPEED_NAME[F.rspeed], key_name("G", "UP/DOWN"), 0);
       COL(I_START, "GO TO", "START", key_name("HOME", NULL), 0);
     } else {
-      COL(I_SCENE, "SCENE", F.moving ? "MOVING" : "FROZEN", key_name("SPACE", "A"), F.moving);
+      COL(I_SCENE, "SCENE", F.moving ? "MOVING" : "FROZEN", key_name("SPACE", pk(BP_A)), F.moving);
       if (!F.watch && F.allow_auto) COL(I_AUTO, "AUTO DRIVE", AUTO_NAME[F.auto_mode], key_name("G", NULL), F.auto_mode != 0);
+      if (F.watch) COL(I_HUD, "VIEW", "RACE HUD", key_name("G", "UP"), 0);
       if (!speed_in_set()) COL(I_SPEED, "MOVE SPEED", SPEED_NAME[F.speed], key_name(NULL, "UP/DOWN"), 0);
     }
-    const char *ka = key_name("K", "ZL+ZR");
+    const char *ka = key_name("K", pk(PK_LTRT));
     if (F.mode == M_MOUNT) COL(I_ACT, "PLACE", SPOT[F.spot].name, ka, 0);
     if (F.mode == M_CHASE) COL(I_ACT, "SIDE", SIDE[F.side].name, ka, 0);
     if (F.mode == M_TRIPOD) COL(I_ACT, "TRIPOD", "TO THE CAR", ka, 0);
@@ -806,7 +853,7 @@ static int layout(item *it) {
 #undef COL
   }
   { /* the lens, LEVEL and RESET */
-    const char *km = key_name("-", "LB"), *kp = key_name("+", "RB"), *kr = key_name("BACKSPACE", "R3");
+    const char *km = key_name("-", pk(BP_LB)), *kp = key_name("+", pk(BP_RB)), *kr = key_name("BACKSPACE", pk(BP_RSTICK));
     const float bw = F.src == 2 ? U.h + 6.0f : 26.0f + key_w(km), mid = hud_ui_text_width("ZOOM 0.0X", U.px) + 20.0f, wl = btn_w("LEVEL", NULL), wr = btn_w("RESET", kr);
     float x = 512.0f - 0.5f * (2.0f * bw + mid + wl + wr + 2.0f * GAP + BOX);
     char s[16];
@@ -819,7 +866,7 @@ static int layout(item *it) {
   }
   for (int rec = 0; rec < 2; ++rec) { /* like a phone's: record above, the shutter below it */
     const float r = rec ? 32.0f : 46.0f;
-    item *q = add(it, &n, rec ? I_REC : I_PHOTO, K_ROUND, U.r - 46.0f - r, (rec ? 284.0f : 384.0f) - r, 2.0f * r, "", rec ? key_name("R", "SELECT") : key_name("P", "START"), 0);
+    item *q = add(it, &n, rec ? I_REC : I_PHOTO, K_ROUND, U.r - 46.0f - r, (rec ? 284.0f : 384.0f) - r, 2.0f * r, "", rec ? key_name("R", pk(BP_BACK)) : key_name("P", pk(BP_START)), 0);
     q->h = 2.0f * r;
   }
   if (F.src == 2 && CAM[F.mode].ctl != C_NONE) { /* the left thumb's: up and down, and with the arrows the tilt */
@@ -901,6 +948,8 @@ static void press(const item *q, float x) {
   case I_SET: set_open(); break;
   case I_HIDE: set_hidden(1); break;
   case I_NCAR: next_car(1); break;
+  case I_PCAR: next_car(-1); break;
+  case I_HUD: set_hud(!F.hud); break;
   case I_SCENE: toggle_scene(); break;
   case I_AUTO: cycle_auto(1); break;
   case I_SPEED: set_speed((F.speed + 1) % 3); break;
@@ -1594,6 +1643,16 @@ void freecam_apply(car_state *c, double t) {
 static void text_mid(const char *s, float cx, float cy, float px, float a) { hud_ui_text(s, cx - 0.5f * hud_ui_text_width(s, px) - INK * px, cy - 3.5f * px, px, 1.0f, 1.0f, 1.0f, a); }
 static void draw_key(const char *k, float x, float cy) { /* a key's name on a small cap */
   const float w = key_w(k);
+  if (*k <= 4) {
+    static const float AT[4][2] = { { 8, 0 }, { 0, 8 }, { 0, -8 }, { -8, 0 } };
+    hud_ui_rrect(x, cy - 0.5f * w, w, w, 0.5f * w, 0.0f, 0.0f, 0.0f, 0.55f);
+    for (int i = 0; i < 4; ++i) {
+      const int on = *k == 1 + i;
+      const float d = on ? 5.0f : 3.0f;
+      hud_ui_rrect(x + 0.5f * w + AT[i][0] - d, cy + AT[i][1] - d, 2.0f * d, 2.0f * d, d, 1.0f, 1.0f, 1.0f, on ? 1.0f : 0.5f);
+    }
+    return;
+  }
   hud_ui_rrect(x, cy - 10.0f, w, 20.0f, 5.0f, 0.0f, 0.0f, 0.0f, 0.55f);
   hud_ui_srrect(x, cy - 10.0f, w, 20.0f, 5.0f, 1.5f, 1.0f, 1.0f, 1.0f, 0.55f);
   hud_ui_text(k, x + 6.0f - INK * KEY_PX, cy - 6.0f, KEY_PX, 1.0f, 1.0f, 1.0f, 0.95f);
@@ -1712,13 +1771,13 @@ static void draw_timeline(void) {
   hud_ui_rrect(bx + bw * f - 11.0f, cy - 11.0f, 22.0f, 22.0f, 11.0f, 1, 1, 1, 1);
 }
 /* what no button shows: how this camera moves, by the input in use (keyboard, pad, touch) */
-static const char *help_text(void) {
-  static const char *const FLY[3] = { "WASD: MOVE   Q/E: DOWN/UP   ARROWS OR RIGHT DRAG: LOOK   SHIFT: FAST   Z/C: TILT", "STICKS: MOVE, LOOK   ZL/ZR: DOWN/UP   L3: FAST   R3: RESET", "ARROWS: MOVE   DRAG ANYWHERE: LOOK" };
-  static const char *const GAME[3] = { "WASD: FLY   Q/E: DOWN/UP   ARROWS OR RIGHT DRAG: TURN, CAMERA   SHIFT: FAST", "LEFT STICK: FLY   RIGHT STICK: TURN, CAMERA   ZL/ZR: DOWN/UP   L3: FAST", "LEFT THUMB: FLY   RIGHT THUMB: TURN, CAMERA" };
-  static const char *const REAL[3] = { "W/S: UP/DOWN   A/D: TURN   ARROWS: FLY   Q/E: CAMERA DOWN/UP   SHIFT: FAST", "LEFT STICK: UP/DOWN, TURN   RIGHT STICK: FLY   ZL/ZR: CAMERA DOWN/UP   L3: FAST", "LEFT THUMB: UP/DOWN, TURN   RIGHT THUMB: FLY   UP/DOWN: CAMERA" };
+static const char *help_of(void) { /* (its %s: the pad's down and up, fast, reset) */
+  static const char *const FLY[3] = { "WASD: MOVE   Q/E: DOWN/UP   ARROWS OR RIGHT DRAG: LOOK   SHIFT: FAST   Z/C: TILT", "STICKS: MOVE, LOOK   %s/%s: DOWN/UP   %s: FAST   %s: RESET", "ARROWS: MOVE   DRAG ANYWHERE: LOOK" };
+  static const char *const GAME[3] = { "WASD: FLY   Q/E: DOWN/UP   ARROWS OR RIGHT DRAG: TURN, CAMERA   SHIFT: FAST", "LEFT STICK: FLY   RIGHT STICK: TURN, CAMERA   %s/%s: DOWN/UP   %s: FAST", "LEFT THUMB: FLY   RIGHT THUMB: TURN, CAMERA" };
+  static const char *const REAL[3] = { "W/S: UP/DOWN   A/D: TURN   ARROWS: FLY   Q/E: CAMERA DOWN/UP   SHIFT: FAST", "LEFT STICK: UP/DOWN, TURN   RIGHT STICK: FLY   %s/%s: CAMERA DOWN/UP   %s: FAST", "LEFT THUMB: UP/DOWN, TURN   RIGHT THUMB: FLY   UP/DOWN: CAMERA" };
   static const char *const FPV[3] = { "W/S: FASTER/SLOWER   ARROWS OR RIGHT DRAG: TURN, DIVE, CLIMB   A/D: SLIDE THE NOSE", "LEFT STICK: FASTER, SLOWER   RIGHT STICK: TURN, DIVE, CLIMB", "LEFT THUMB: FASTER, SLOWER   RIGHT THUMB: TURN, DIVE, CLIMB" };
-  static const char *const ROUND[3] = { "W/S: CLOSER/FURTHER   A/D: ROUND THE CAR   Q/E: DOWN/UP   ARROWS OR RIGHT DRAG: LOOK", "LEFT STICK: CLOSER, ROUND THE CAR   RIGHT STICK: LOOK   ZL/ZR: DOWN/UP", "UP AND DOWN: CLOSER, FURTHER   LEFT AND RIGHT: ROUND THE CAR" };
-  static const char *const STICK[3] = { "WASD: MOVE   Q/E: DOWN/UP   ARROWS OR RIGHT DRAG: LOOK   SHIFT: FAST   Z/C: TILT", "STICKS: MOVE, LOOK   ZL/ZR: DOWN/UP   L3: FAST   R3: RESET", "LEFT THUMB: MOVE   RIGHT THUMB: LOOK" };
+  static const char *const ROUND[3] = { "W/S: CLOSER/FURTHER   A/D: ROUND THE CAR   Q/E: DOWN/UP   ARROWS OR RIGHT DRAG: LOOK", "LEFT STICK: CLOSER, ROUND THE CAR   RIGHT STICK: LOOK   %s/%s: DOWN/UP", "UP AND DOWN: CLOSER, FURTHER   LEFT AND RIGHT: ROUND THE CAR" };
+  static const char *const STICK[3] = { "WASD: MOVE   Q/E: DOWN/UP   ARROWS OR RIGHT DRAG: LOOK   SHIFT: FAST   Z/C: TILT", "STICKS: MOVE, LOOK   %s/%s: DOWN/UP   %s: FAST   %s: RESET", "LEFT THUMB: MOVE   RIGHT THUMB: LOOK" };
   const int s = F.src;
   switch (F.mode) {
   case M_DRONE: return sticks_real ? REAL[s] : GAME[s];
@@ -1729,6 +1788,14 @@ static const char *help_text(void) {
   case M_PATH: if (F.npt < 2) return "MOVE THE CAMERA, ADD A POINT   MOVE ON, ADD THE NEXT"; break;
   }
   return FLY[s];
+}
+static const char *help_text(void) {
+  static char t[120];
+  const char *f = help_of();
+  if (!strchr(f, '%')) return f;
+  if (pad_kind >= FC_PAD_JOYCON_L) return "SL/SR: DOWN/UP   TO FLY, HOLD BOTH JOY-CONS OR USE A PRO CONTROLLER"; /* (one stick, which has the D-pad's work) */
+  snprintf(t, sizeof t, f, pk(BP_LT), pk(BP_RT), pk(BP_LSTICK), pad_kind == FC_PAD_SWITCH ? "PRESS R STICK" : pk(BP_RSTICK));
+  return t;
 }
 
 /* The lines over the bottom row, upward from it: the help or a message (which takes its place), then the followed car's. Between what is left and right of them, on two
@@ -1742,6 +1809,7 @@ static int lines(line *l) {
   const int note = F.toast_t > 0.0f;
   for (int k = 0; k < 2; ++k) {
     const char *s = k ? F.info : note ? F.toast : help_text();
+    if (F.hud && !F.hidden && (k || !note)) continue; /* (the race's HUD says it) */
     if (k ? F.cars < 2 || !F.info[0] || F.set : note ? 0 : F.help_t <= 0.0f || F.set) continue;
     line *q = &l[n++];
     *q = (line){ .n = 1, .px = k ? 2.2f : note ? 2.5f : F.src == 2 ? 2.4f : 1.9f, .a = k ? 1.0f : clampf((note ? F.toast_t : F.help_t) / 0.4f, 0.0f, 1.0f) };

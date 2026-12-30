@@ -85,6 +85,9 @@ void ai_reset(ai_slot *a, int seat, int difficulty, unsigned seed) {
   a->over = 1.0f;
 }
 
+/* is that racer on its team? */
+static int mate(const ai_slot *a, const car_ai_obs *o) { return a->team && o->kind == 1 && o->team == a->team; }
+
 /* a car's rear bumper to our nose, m, when it is in our way (else 99; one we are alongside of is not: we go on past it) */
 static float bumper_gap(const car_ai_obs *o, float odo, float sx, float extra_mm) {
   const float gap = ((o->odo - odo) - 0.5f * (o->len_mm + MY_LEN)) * 0.001f;
@@ -94,7 +97,7 @@ static float bumper_gap(const car_ai_obs *o, float odo, float sx, float extra_mm
 
 /* counters for the ai_bench log: what each sudden loss of speed was against, and how long traffic is pushed */
 static void telemetry(ai_slot *a, float v, float odo, float sx, const car_ai_obs *obs, int n_obs) {
-  int near[2] = { 0, 0 }, push = 0, touch = 0;
+  int near[2] = { 0, 0 }, push = 0, touch = 0, friend = 0;
   for (int i = 0; i < n_obs; ++i) {
     if (obs[i].kind == 1 && obs[i].seat == a->seat) continue;
     if (fabsf(obs[i].odo - odo) < 0.5f * (obs[i].len_mm + MY_LEN) + 1500.0f && fabsf(obs[i].sx - sx) < MY_HALF_W + obs[i].half_w_mm + 700.0f) near[obs[i].kind != 0] = 1;
@@ -102,7 +105,8 @@ static void telemetry(ai_slot *a, float v, float odo, float sx, const car_ai_obs
     if (obs[i].kind != 0) {
       const float dz = obs[i].odo - odo;
       const int bit = 1 << (obs[i].seat & 31);
-      touch |= fabsf(dz) < MY_LEN + 150.0f && fabsf(obs[i].sx - sx) < 2.0f * MY_HALF_W + 120.0f;
+      const int near_it = fabsf(dz) < MY_LEN + 150.0f && fabsf(obs[i].sx - sx) < 2.0f * MY_HALF_W + 120.0f;
+      touch |= near_it, friend |= near_it && mate(a, &obs[i]);
       if (dz > 6000.0f) a->was_ahead |= bit;
       else if (dz < -6000.0f && a->was_ahead & bit) a->was_ahead &= ~bit, a->passes++;
     }
@@ -111,7 +115,7 @@ static void telemetry(ai_slot *a, float v, float odo, float sx, const car_ai_obs
   a->push_total += push;
   if (a->push_ticks > a->push_max) a->push_max = a->push_ticks;
   if (a->hit_cd > 0) a->hit_cd--;
-  if (touch && a->touch_cd <= 0) a->touches++;
+  if (touch && a->touch_cd <= 0) a->touches++, a->mate_touches += friend;
   a->touch_cd = touch ? 30 : a->touch_cd - 1;
   if (a->prev_v - v > 1.5f && a->hit_cd == 0) { /* (the brakes take about 0.25 m/s a frame) */
     if (near[0]) a->traffic_hits++;
@@ -150,6 +154,7 @@ static float force_of(float slide) { return slide_curve(SLIDE_A, SLIDE_F, slide)
 #define EARLY_S 0.7f
 #define FAR_COST 400.0f
 #define SOFT_COST 30.0f
+#define MATE_ROOM 900.0f  /* mm it likes to have beside a car of its own team */
 #define HALF_LEN 2.3f    /* m */
 #define TOUCH_MM 1100.0f /* the middle of the car this near to a wall: it scrapes it */
 
@@ -400,22 +405,22 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
       }
     }
     for (int i = 0; i < n_obs; ++i) {
-      const int rival = obs[i].kind == 1;
+      const int rival = obs[i].kind == 1, friend = mate(a, &obs[i]);
       if (!seen(a, &obs[i], odo, v)) continue;
       const float near = meet(a, &obs[i], odo, v, d, step, row_t, r);
       if (near >= 1e8f) continue;
       const float now = near > 0.0f ? 0.6f : 1.0f; /* (out of its lane well before: a pass put off is a pass too late) */
       const float ox = obs[i].sx + (rival ? 0.0f : a->misjudge * clampf((v - obs[i].speed_mps) / 15.0f, 0.0f, 1.0f)), body = MY_HALF_W + obs[i].half_w_mm + 120.0f;
-      const float wide = body + (rival ? 350.0f - 200.0f * a->wild : margin);
+      const float wide = body + (friend ? MATE_ROOM : rival ? 350.0f - 200.0f * a->wild : margin);
       for (int j = 0; j < COLS; ++j) {
         const float lat = fabsf(sx + ((float)j - mid_c) * COL_MM - ox);
         if (rival && obs[i].seat + 1 == a->foe && a->foe_side && near <= 0.0f && (sx + ((float)j - mid_c) * COL_MM - ox) * (float)a->foe_side < 0.0f) cost[r][j] += 25.0f; /* (the side it has gone for) */
         if (lat >= wide) continue;
         if (lat < body) {
-          cost[r][j] += (rival ? 0.35f : 1.0f) * now * CAR_COST * (1.0f - 0.5f * lat / body);
+          cost[r][j] += (rival && !friend ? 0.35f : 1.0f) * now * CAR_COST * (1.0f - 0.5f * lat / body);
           if (near <= 0.0f && !rival) hit[r][j] = (signed char)i;
         } else {
-          cost[r][j] += (rival ? 6.0f : 14.0f) * (1.0f - (lat - body) / (wide - body));
+          cost[r][j] += (rival && !friend ? 6.0f : 14.0f) * (1.0f - (lat - body) / (wide - body));
         }
       }
     }
@@ -461,7 +466,7 @@ static void plan_path(ai_slot *a, const ai_profile *pr, const car_road_info *roa
       if (!seen(a, &obs[i], odo, v) || meet(a, &obs[i], odo, v, d, step, row_t, r) > 0.0f) continue;
       const int rival = obs[i].kind == 1;
       if (rival && obs[i].seat + 1 == a->foe) a->plan_side = x > obs[i].sx ? 1 : -1; /* (the nearest row there is wins) */
-      const float ox = obs[i].sx + (rival ? 0.0f : a->misjudge * clampf((v - obs[i].speed_mps) / 15.0f, 0.0f, 1.0f)), body = MY_HALF_W + obs[i].half_w_mm + 120.0f, wide = body + (rival ? 350.0f - 200.0f * a->wild : margin);
+      const float ox = obs[i].sx + (rival ? 0.0f : a->misjudge * clampf((v - obs[i].speed_mps) / 15.0f, 0.0f, 1.0f)), body = MY_HALF_W + obs[i].half_w_mm + 120.0f, wide = body + (mate(a, &obs[i]) ? MATE_ROOM : rival ? 350.0f - 200.0f * a->wild : margin);
       if (fabsf(x - ox) < 0.7f * body) continue; /* (through it: no side) */
       if (x > ox) lo_m[r] = fmaxf(lo_m[r], fminf(xm, 0.001f * (ox + wide)));
       else hi_m[r] = fminf(hi_m[r], fmaxf(xm, 0.001f * (ox - wide)));
@@ -491,14 +496,19 @@ static float wheel(ai_slot *a, const car_road_info *road, float v, float along, 
  * None of them makes it brake. It attacks one ahead: the path search takes that one for slower than it is, so it pulls out on the better side and stays
  * there; covered, HARD and up try the other side once; when it does not work it waits before the next try. One closing from behind it covers, a wild one
  * goes on mirroring it and takes the inside of the next bend. Beside one, a wild one leans on it, the sooner when a wall or a traffic car is there to
- * squeeze it into. All of it moves only the lane it would like: walls, splits and traffic are the path search's, before that. */
+ * squeeze it into. All of it moves only the lane it would like: walls, splits and traffic are the path search's, before that.
+ * In a team battle all of that is for the other teams; a faster car of its own it lets through, and it covers like a wilder driver than it is. */
 static void tactics(ai_slot *a, const ai_profile *pr, const car_road_info *road, const car_ai_obs *obs, int n_obs, float v, float odo, float sx,
                     float mid, float half, float *lane_x, float *lane_w) {
-  const car_ai_obs *ahead = NULL, *behind = NULL, *beside = NULL, *foe = NULL;
+  const car_ai_obs *ahead = NULL, *behind = NULL, *beside = NULL, *foe = NULL, *friend = NULL;
   for (int i = 0; i < n_obs; ++i) {
     const car_ai_obs *o = &obs[i];
     const float dz = (o->odo - odo) * 0.001f;
     if (o->kind != 1 || o->seat == a->seat) continue;
+    if (mate(a, o)) {
+      if (dz < -4.4f && (!friend || o->odo > friend->odo)) friend = o;
+      continue;
+    }
     if (o->seat + 1 == a->foe) foe = o;
     if (fabsf(dz) < 4.4f) beside = o;
     else if (dz > 0.0f && (!ahead || o->odo < ahead->odo)) ahead = o;
@@ -528,19 +538,29 @@ static void tactics(ai_slot *a, const ai_profile *pr, const car_road_info *road,
     return;
   }
 
-  if (a->guard_cd > 0) a->guard_cd--;
   const float back = behind ? (odo - behind->odo) * 0.001f : 99.0f;
-  const int threat = back < 8.0f + 18.0f * a->wild && behind->speed_mps > v - 1.5f;
+  if (a->let_t <= 0 && friend && (odo - friend->odo) * 0.001f < fminf(26.0f, back) && friend->speed_mps > v + 0.5f && fabsf(friend->sx - sx) < 2300.0f) {
+    const float l = friend->sx - 2800.0f, r = friend->sx + 2800.0f, lo = mid - half, hi = mid + half; /* (to the side it is on already, if there is room) */
+    if (l > lo || r < hi) a->let_t = 120, a->let_x = r < hi && (sx >= friend->sx || l < lo) ? r : l, a->lets++;
+  }
+  if (a->let_t > 0 && --a->let_t && !a->foe) {
+    *lane_x = a->let_x, *lane_w = 0.25f;
+    return;
+  }
+
+  const float cover = a->wild + (a->team ? 0.2f : 0.0f);
+  if (a->guard_cd > 0) a->guard_cd--;
+  const int threat = back < 8.0f + 18.0f * cover && behind->speed_mps > v - 1.5f;
   a->threat_f = threat ? a->threat_f + 1 : 0;
   if (a->guard_t > 0 && (back > 40.0f || --a->guard_t <= 0)) a->guard_t = 0, a->guard_cd = (int)wait;
-  if (a->guard_t <= 0 && a->guard_cd <= 0 && a->wild >= 0.35f && a->threat_f > 4 * pr->react_frames)
-    a->guard_t = a->wild < 0.65f ? 90 : 240, a->guard_x = behind->sx, a->blocks++;
+  if (a->guard_t <= 0 && a->guard_cd <= 0 && cover >= 0.35f && a->threat_f > 4 * pr->react_frames)
+    a->guard_t = cover < 0.65f ? 90 : 240, a->guard_x = behind->sx, a->blocks++;
   if (a->guard_t > 0 && !a->foe) {
-    if (a->wild >= 0.65f) { /* (mirrors it, as quick as it is) */
+    if (cover >= 0.65f) { /* (mirrors it, as quick as it is) */
       const float k = bend(road, 1.5f * v, 0.8f * v, 0.8f * v);
       a->guard_x += ((fabsf(k) > 0.003f ? mid - copysignf(0.85f * half, k) : behind->sx) - a->guard_x) / (float)(3 * pr->react_frames);
     }
-    *lane_x = clampf(a->guard_x, mid - half, mid + half), *lane_w = 0.10f + 0.25f * a->wild;
+    *lane_x = clampf(a->guard_x, mid - half, mid + half), *lane_w = 0.10f + 0.25f * cover;
   }
 }
 
@@ -695,12 +715,13 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   if (dv >= -0.6f) in->throttle = 1.0f;
   else if (dv < -1.4f && (a->force * a->slide >= 0.0f || fabsf(a->slide) < 0.1f)) /* (on the brakes its nose does not come round from one slide to the other) */
     in->brake = clampf((-dv - 1.0f) * (0.35f + 0.5f * a->rough), 0.0f, over ? 0.45f : 1.0f);
-  /* right behind another racer with no way past: they push, but the coolest, which come off the gas at its bumper */
+  /* right behind another racer with no way past: they push, but the coolest, and nobody one of its own team: off the gas at its bumper */
   for (int i = 0; i < n_obs; ++i) {
     if (obs[i].kind != 1 || obs[i].seat == a->seat) continue;
     const float g = bumper_gap(&obs[i], odo, sx, -150.0f), closing = v - obs[i].speed_mps;
     if (g < 15.0f && in->brake > 0.0f && a->block_gap > 1e8f && a->tight_m > 1e8f && a->back_off <= 0 && !over && path_v(a, along) >= v) a->rival_brake++;
-    if (a->wild < 0.25f && g < 0.5f + 0.2f * fmaxf(closing, 0.0f) && closing > -0.5f) in->throttle = 0.0f;
+    const int friend = mate(a, &obs[i]); /* (a few metres off: the one ahead needs a moment to let it through) */
+    if ((friend || a->wild < 0.25f) && g < (friend ? 2.5f + 0.8f * fmaxf(closing, 0.0f) : 0.5f + 0.2f * fmaxf(closing, 0.0f)) && closing > -0.5f) in->throttle = 0.0f;
   }
   if (!over) a->gas_ticks += in->throttle >= 1.0f;
 }

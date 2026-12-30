@@ -379,6 +379,10 @@ void render_blur_size(int *w, int *h);
  * every frame. 0 if the GPU has not what it takes (and nothing changes). */
 int render_hq(int samples, float bloom); /* (samples 1: none, the rest of the chain as it is) */
 void render_hq_scale(float scale);
+/* the share of the screen's size the 3D is drawn at now: RESOLUTION SCALE and the frame rate's steps (1 without render_hq) */
+float render_hq_share(void);
+/* the lower left part of a texture (u by v of it) over the viewport, smoothly; tex 0 only asks whether it can. 0: it can't */
+int render_stretch(uint32_t tex, float u, float v);
 /* With render_hq: screen-space ambient occlusion of strength k (0 none, 1 full), from the
  * depth of each frame whose view render_hq_view gave (the race's): near and far planes, the
  * tangents of the half angles across (x) and up (y). */

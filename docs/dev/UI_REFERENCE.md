@@ -210,7 +210,7 @@ A screen never reads SDL keys or Switch buttons itself. It gets a `menu_in` (`sr
 | `select`, `tab` | an item or chip itself | `menu_pointer()`, for mouse and touch |
 | `any` | any press | for screens that any button closes |
 
-On Switch `platform/switch/main_switch.c` replaces `bind_name` and `bind_axis_name` (`-Wl,--wrap`), so that the Controls menu shows the console's names (`A`, `B`, `X`, `Y`, `ZL`, `ZR`, `L`, `R`, `+`, `-`).
+On Switch `platform/switch/main_switch.c` replaces `bind_name` and `bind_axis_name` (`-Wl,--wrap`), so that the Controls menu shows the console's names (`A`, `B`, `X`, `Y`, `ZL`, `ZR`, `L`, `R`, `+`, `-`), or those of one Joy-Con held sideways. The Free Cam's names are in `PAD_KEY` (`src/freecam.c`); a frontend says which controller it is with `app_pad_kind()`. A new hint for a pad button takes its name from there.
 
 ### Where BACK goes
 
@@ -222,7 +222,7 @@ BACK returns to the screen that opened this one, with the disc or row it was ope
 | Garage; maker select of a save without a car | The play type discs; the Lab, if the Lab opened it. Lite: the main menu |
 | Local Multi, Experimental Lab | The play type discs |
 | NPC Versus | The versus select, on its disc; the Lab, if the Lab opened it |
-| Car viewer, MODS, DLC Manager | Extras, on their row. An editor or a page of MODS goes back to its tab first |
+| Car viewer, MODS, DLC Manager, Benchmark | Extras, on their row. An editor or a page of MODS goes back to its tab first |
 | Local modes, 1P's maker select | The setup page. On a CPU's maker select: the car chosen before it |
 | Local modes, course cards | A vote is taken back first. Then the cars: the last CPU's if you choose them, otherwise every player's. The setup page if there is no car to choose. Only 1P's BACK leaves the page |
 | Time attack ranking | The course select |

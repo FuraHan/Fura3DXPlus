@@ -2342,6 +2342,48 @@ void render_hq_scale(float scale) {
   render_hq_level(hq.level);
 }
 
+float render_hq_share(void) { return hq.on ? hq.scale : 1.0f; }
+
+/* tex's lower left part (u by v of it) over the whole viewport */
+int render_stretch(uint32_t tex, float u, float v) {
+  static GLuint prog;
+  static GLint part;
+  if (!prog) {
+    static const char *const VS = "attribute vec2 aPos; uniform vec2 uPart; varying vec2 vUV;\n"
+                                  "void main() { gl_Position = vec4(aPos, 0.0, 1.0); vUV = (aPos * 0.5 + 0.5) * uPart; }\n";
+    static const char *const FS1 = "precision highp float; uniform sampler2D uTex; varying vec2 vUV;\n"
+                                   "void main() { gl_FragColor = vec4(texture2D(uTex, vUV).rgb, 1.0); }\n";
+    const char *attribs[] = { "aPos" };
+    prog = gl_compile_program(VS, FS1, attribs, 1);
+    if (!prog) return 0;
+    part = glGetUniformLocation(prog, "uPart");
+    glUseProgram(prog);
+    glUniform1i(glGetUniformLocation(prog, "uTex"), 0);
+  }
+  if (!tex) return 1; /* (only asked whether it can) */
+  static const float quad[] = { -1, -1, 1, -1, -1, 1, 1, 1 };
+  glBindVertexArrayOES(0);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glDisable(GL_BLEND);
+  glUseProgram(prog);
+  glUniform2f(part, u, v);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, tex);
+  glEnableVertexAttribArray(0);
+  glDisableVertexAttribArray(1);
+  glDisableVertexAttribArray(2);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  glEnableVertexAttribArray(1);
+  glEnableVertexAttribArray(2);
+  glEnable(GL_DEPTH_TEST);
+  glEnable(GL_CULL_FACE);
+  return 1;
+}
+
 void render_hq_options(int bloom, int ao, int paint, int wet) {
   hq.opt_bloom = bloom, hq.opt_ao = ao, hq.opt_paint = paint, hq.opt_wet = wet;
   render_hq_level(hq.level);

@@ -160,8 +160,20 @@ typedef struct {
   int title, plate, hp, grade, power, handling, steps, seat, rival;
   char label[8]; /* under the distance: which car it is (big_label), "" for none */
   int crown; /* a ghost battle's rival holds this area's crown: 1 + the area (src/ghost.h), over its mark */
+  int team;  /* a team battle: its team (biglobby.h, 1 A ..), 0 none */
 } hud_vs_box;
+#define HUD_VS_BOXES 4 /* (a team battle's fourth: the nearest teammate) */
 void hud_set_vs(const hud_vs_box *box, int n, int cars);
+#ifndef FURA_LITE
+/* a team battle's teams, after hud_set_vs (which clears them): n teams, this car's own (me), how they stand (big_team_rank's; first_car: the score is a
+ * place) and the team of each of the race's others (as vs_gap has them) */
+typedef struct { int n, me, first_car, order[6], score[7]; unsigned char other[CAR_OTHERS]; } hud_vs_teams;
+void hud_set_vs_teams(const hud_vs_teams *t);
+/* the short list under the place in a local race, after hud_set_vs (which clears it): n cars by their seats, this one's (me; you: called YOU), which are CPUs and
+ * their teams. small: a view of a quarter of the screen */
+typedef struct { int n, me, you, small; unsigned char cpu[CAR_OTHERS + 1], team[CAR_OTHERS + 1]; } hud_board;
+void hud_set_board(const hud_board *b);
+#endif
 /* FREE DRIVE (a versus of this machine alone): the route choice shown without the boxes */
 void hud_set_free_drive(int on);
 void hud_set_hide_minimap(int on);

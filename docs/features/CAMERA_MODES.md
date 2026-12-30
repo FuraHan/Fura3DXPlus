@@ -112,6 +112,8 @@ Changing the camera starts from the picture as it is where that makes sense. `RE
 | Reset the camera | `R3` | `Backspace` | `RESET` |
 | Exit (back to the pause menu) | `B` | `Tab` | `EXIT`, or the phone's back key |
 
+The buttons on the screen have the names of the controller in use: on Switch `L`, `R`, `+`, `-` (since `v1.7.3`), elsewhere an Xbox pad's. One Joy-Con held sideways can change cameras, cars and the scene, but not fly: it has only one stick, which does the D-pad's work.
+
 **`DRONE STICKS`:** `GAME` is as the other cameras: left stick flies, right stick turns. `REAL` is a drone pilot's: the left stick climbs and turns, the right one flies; `ZL` / `ZR` tilt the camera. With `FPV`, `REAL` turns up and down round: push the stick forward and the nose goes down.
 
 **`INVERT STICK`** (`OFF`, `UP/DOWN`, `LEFT/RIGHT`, `BOTH`) turns the looking stick round for `DRONE` and `FPV`, on a pad and on the touch stick. Not the mouse.
@@ -160,7 +162,7 @@ Not in split-screen with players, nor in online versus (the versus sim cannot fr
 
 ## 6. Spectator (`v1.5.0`, Full edition only)
 
-**Status:** works, checked on Linux by script (every camera, changing the car, pause, restart, new race, the race's end, the touch layout's picture). Not tested on Switch and Android, nor by hand.
+**Status:** works, checked on Linux by script (every camera, changing the car, pause, restart, new race, the race's end, the touch layout's picture). Watched races ran on Linux, a phone and a Switch in the test version of `v1.7.3`; not every camera was tried by hand there.
 
 Watch a race of 2 to 12 CPU drivers with one full-screen camera: `LOCAL MULTI`, `HUMAN PLAYERS: 0`, `VIEW MODE: SPECTATE`. Each driver's level is set there too ([`LOCAL_MULTIPLAYER.md`](LOCAL_MULTIPLAYER.md)). It is the Free Cam of §5 with a car to choose:
 
@@ -169,9 +171,12 @@ Watch a race of 2 to 12 CPU drivers with one full-screen camera: `LOCAL MULTI`, 
 | Previous / next car | D-pad left / right | `[` / `]` | `CAR` (next) |
 | Roll | hold `L3`, D-pad left / right | `Z` / `C` | `< TILT` / `TILT >` |
 | Pause menu | `B` | `Tab` | `PAUSE` |
+| Race HUD / cameras (`v1.7.3`) | D-pad up or down | `G` | `RACE HUD` / `CAMERAS` |
 
 All other controls are those of §5; `AUTO DRIVE` and `CPU LEVEL` are gone, nobody plays.
 
+- **`RACE HUD`** (`v1.7.3`) shows the followed car as its driver sees it: the car's own camera and the arcade's HUD with its dials, map, place and rivals. One row at the bottom has `PAUSE`, the car with `<` and `>`, and `CAMERAS`, which brings the free camera and its buttons back. The game remembers which of the two you used last. When the followed car finishes, its place is shown on black, as in split screen; choose another car to watch the rest.
+- `MOVE SPEED` is in SETTINGS here, as in NPC Versus.
 - `LEFT` and `RIGHT` of `CHASE CAR` see the other racers as traffic.
 - It starts in `FOLLOW` behind `1P`, the scene running, and has all cameras of §5. `DIRECTOR` changes the camera, not the car.
 - **`AUTO FOCUS`** in SETTINGS changes the car by itself, here and in NPC Versus:
@@ -184,7 +189,7 @@ All other controls are those of §5; `AUTO DRIVE` and `CPU LEVEL` are gone, nobo
 - The race ends when every car is in. `CONTINUE`, `RESTART`, `NEW RACE` and `EXIT` are as in any local race.
 - **In an NPC Versus race** the Free Cam has the same `CAR` control. Leaving it gives you your own car back.
 
-**How it works:** `freecam_cars(n, watch)` after `freecam_begin()` gives the Free Cam more than one car. `freecam_car()` says which one, and `src/app.c` draws and sounds only that seat. `freecam_switch()` gives the last car its own camera back. `freecam_focus()` runs `AUTO FOCUS`; the choice itself is `big_focus()` in `src/biglobby.h`. `local_watch()` in `src/app.c` is true for a watched race.
+**How it works:** `freecam_cars(n, watch)` after `freecam_begin()` gives the Free Cam more than one car. `freecam_car()` says which one, and `src/app.c` draws and sounds only that seat. `freecam_switch()` gives the last car its own camera back. `freecam_focus()` runs `AUTO FOCUS`; the choice itself is `big_focus()` in `src/biglobby.h`. `local_watch()` in `src/app.c` is true for a watched race. With `freecam_hud()` the race draws its HUD on the followed car, and `freecam_draw()` only the row of buttons.
 
 **Test hooks:** `MT3DX_LOCAL_TEST=4:watch` starts one, `MT3DX_WATCH=<car>[:<mode>]` (0 is `1P`) changes the car and the camera ([`TESTING.md`](../TESTING.md)).
 

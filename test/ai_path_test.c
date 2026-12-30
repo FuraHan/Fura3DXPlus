@@ -7,7 +7,7 @@
 #include <stdlib.h>
 
 #define M 1000.0f
-typedef struct { float odo, sx, v, len, half; int rival, chase; } other; /* chase: as fast as the driver and this many m/s more */
+typedef struct { float odo, sx, v, len, half; int rival, chase, mate; } other; /* chase: as fast as the driver and this many m/s more; mate: of its team */
 typedef struct {
   float lo, hi;                                   /* the road, m */
   float wide_from, wide_to, wide_hi;              /* its right side is further out here */
@@ -15,6 +15,7 @@ typedef struct {
   float s_from, s_len, s_k;                       /* an S-bend: s_len m to the left at s_k (1/m), the same to the right */
   other car[4];
   int n, jct;
+  int team;                                       /* a team battle: the driver's own is 1, a rival's 2 */
   float wild;                                     /* > 0: the driver's place on the chart, else its level's */
 } world;
 
@@ -42,14 +43,14 @@ static result drive(world w, int diff, float sx, float v, float secs) {
   result r = { 0 };
   ai_ghost_put(&g, diff, 0.0f, sx, v, 0.0f);
   if (w.wild > 0.0f) g.ai.wild = w.wild;
-  g.jct = w.jct;
+  g.jct = w.jct, g.ai.team = w.team;
   r.min_v = v;
   for (int f = 0; f < (int)(secs * 60.0f); ++f) {
     car_road_info road;
     car_ai_obs obs[4];
     car_input in;
     look(&w, g.odo, g.sx, &road);
-    for (int i = 0; i < w.n; ++i) obs[i] = (car_ai_obs){ w.car[i].odo * M, w.car[i].sx * M, w.car[i].v, w.car[i].half * M, w.car[i].len * M, w.car[i].rival, w.car[i].rival ? 1 : -1 };
+    for (int i = 0; i < w.n; ++i) obs[i] = (car_ai_obs){ w.car[i].odo * M, w.car[i].sx * M, w.car[i].v, w.car[i].half * M, w.car[i].len * M, w.car[i].rival, w.car[i].rival ? 1 : -1, w.car[i].mate ? 1 : 2 };
     ai_ghost_step(&g, &road, k_at(&w, g.odo), obs, w.n, 0.07f, 1e9f, &in);
     r.brake += in.brake > 0.0f;
     r.min_v = fminf(r.min_v, g.v), r.gap = 1e9f;
@@ -187,6 +188,28 @@ int main(void) {
     check(d == AI_ACE ? r.a.blocks && r.sx > 1.0f : d == AI_EASY ? !r.a.blocks : 1, "one closing from behind", d, r); /* (ACE covers it, EASY does not) */
     r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f, .n = 1, .car = { { 0, 3.6f, 60, 4.6f, 0.94f, 1 } } }, d, 1, 60, 1.5f);
     check(!r.wall && (d == AI_ACE ? r.a.leans && r.sx > 1.5f : d == AI_EASY ? !r.a.leans && !r.hit : 1), "side by side at a wall", d, r); /* (ACE squeezes it, EASY keeps its lane) */
+    /* a team battle: the same against another team, never against its own */
+    const float cool[2] = { 0.16f, 0.95f };
+    for (int i = 0; i < 2; ++i) {
+      world t = { .lo = -6, .hi = 6, .isl_from = 1e9f, .wild = cool[i], .team = 1, .n = 1, .car = { { -16, 4, 60, 4.6f, 0.94f, 1, 1 } } };
+      r = drive(t, d, -3, 60, 4);
+      check(!r.wall && r.a.blocks && !r.a.lets, "covers another team", d, r);
+      t.car[0].mate = 1;
+      r = drive(t, d, -3, 60, 4);
+      check(!r.wall && !r.a.blocks, "does not cover its own", d, r);
+      t.car[0].sx = -3;
+      r = drive(t, d, -3, 60, 4);
+      check(!r.wall && !r.a.blocks && r.a.lets && fabsf(r.sx + 3) > 2.0f, "lets its own through", d, r);
+      t.car[0] = (other){ 0, 3.6f, 60, 4.6f, 0.94f, 1, 0, 1 };
+      r = drive(t, d, 1, 60, 6);
+      check(!r.wall && !r.a.leans && !r.hit, "does not lean on its own", d, r);
+      t.car[0] = (other){ 40, 0, 55, 4.6f, 0.94f, 1, 0, 1 };
+      r = drive(t, d, 0, 62, 10);
+      check(!r.wall && !r.brake && !r.hit && !r.a.foe && r.gap > 1e8f, "past a slower one of its own", d, r);
+      t.lo = -1.8f, t.hi = 1.8f, t.car[0] = (other){ 20, 0, 55, 4.6f, 0.94f, 1, 0, 1 };
+      r = drive(t, d, 0, 57, 10);
+      check(!r.brake && r.hit < 20, "does not push its own", d, r);
+    }
   }
   /* NPC Versus: tuned after the player; Local Multi: near a full tune */
   for (int base = 0; base <= CAR_TUNE_TOTAL; ++base)

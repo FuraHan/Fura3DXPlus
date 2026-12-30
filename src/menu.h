@@ -207,6 +207,11 @@ typedef struct {
    * exports found (names, a line about each) and the one chosen, the lines of what happened; sd_phone: Android's (a file picker, Downloads) */
   int sd_row, sd_mode, sd_act, sd_n, sd_pick, sd_phone, sd_folder;
   char sd_name[12][96], sd_file[12][96], sd_info[12][96], sd_msg[2][96]; /* (sd_name: sd_file as shown, in capitals) */
+#define MENU_BENCH_CELL 16
+  /* the benchmark (MENU_BENCHMARK): its row, the action asked of the app (MENU_BENCH_*), whether the platform shares a text (Android), the last run's
+   * numbers (a scene each: its name, FPS, 1% low, CPU, GPU, the game's speed, what holds it back), the lines of what happened */
+  int bench_row, bench_act, bench_share, bench_shown;
+  char bench_cell[3][7][MENU_BENCH_CELL], bench_msg[2][96];
   int ten_beep; /* the 10 out run's beep as the rival's line is near (HUD OPTIONS), on by default */
   int ten_set; /* the 10 out run's soundtrack chosen on the BGM select: 0..4 (app.c's TEN_LOOP rows), 5 none */
   int ten_random; /* the 32-man level's BGM select left on RANDOM: the arcade's changing music (app.c ten_ext_music) */
@@ -721,7 +726,9 @@ typedef struct {
      * are in, before the race's loading page (the cars first, then the loading);
      * menu_vs_match_back on to that page once it is over (match_played) */
     int match_t, match_n, match_me, match_played;
-    int match_duel, match_wait; /* more than 4 cars (vslist.h): this player's large and the rivals in a list; the course is not in: it stays */
+    int match_teams;            /* a team battle's teams */
+    int match_lanes, match_wait; /* a local race's (vslist.h) in place of the arcade's screen; the course is not in: it stays */
+    float match_sub; /* the part of a frame past match_t, on a screen faster than 60 Hz */
     struct {
       int maker, car, color, power, handling;
       short glyph[5];
@@ -731,6 +738,7 @@ typedef struct {
       int cage;   /* its roll cage's colour (0 the body's) */
       int stock_hp; /* a stand-in's (a car this build has not, shown as another): the real car's stock horsepower, 0 the car's own */
       int cpu;    /* a local race's: a CPU drives it (vslist.h) */
+      unsigned char team; /* ... its team (biglobby.h), 0 none */
     } match[MENU_MATCH_CARS];
   } vs;
   /* Ghost Versus Battle (src/ghostmenu.h): MENU_GHOST's step, what the store said (src/ghost.h), who is raced; what the race gave waits for
@@ -804,6 +812,9 @@ typedef struct {
   int npc_row;           /* focused row on MENU_NPC_VS */
   int npc_start_req;     /* set to 1 when START is pressed on MENU_NPC_VS */
   int npc_disc;          /* the versus select's disc used last is NPC VERSUS (vs.kind and vs.browse tell the others) */
+  /* NPC Versus' [1] and Local Multi's [0]: the teams (0 OFF; one the cars cannot have counts as OFF: menu_teams), who wins (0 the points, 1 the first
+   * car), the people's teams (0 one after the other, 1 spread), the start order (0 RANDOM, 1 the seats'), the cars' parts (0 RANDOM, 1 stock) */
+  struct { int teams, first_car, apart, fixed, stock; } crowd[2];
   /* Experimental Lab (MENU_LAB: sandboxed local mode launcher with physics/scale presets & sliders) */
   int lab_active;        /* 1 while launched from Experimental Lab (blocks TA records / garage save writes) */
   int lab_mode;          /* 0 SPLIT-SCREEN, 1 1P VS AI, 2 TIME ATTACK, 3 FREE DRIVE */
@@ -895,7 +906,9 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_SAVEDATA /* GAMEPLAY's SAVE DATA: export, import */,
        MENU_EXTRAS /* the main menu's EXTRAS: a list of tools and modes (menu.c EXTRAS_ITEMS) */, MENU_VIEWER /* EXTRAS' CAR VIEWER */,
        MENU_RANKVIEW /* the course select's RANKING: the attract loop's ranking screen, held, its course changed by the player */,
-       MENU_MODS /* EXTRAS' MODS: the player's liveries, name plates and music packs (modmenu.h) */ };
+       MENU_MODS /* EXTRAS' MODS: the player's liveries, name plates and music packs (modmenu.h) */,
+       MENU_BENCHMARK /* EXTRAS' BENCHMARK (docs/features/BENCHMARK.md) */ };
+enum { MENU_BENCH_START = 1, MENU_BENCH_SEND, MENU_BENCH_FOLDER }; /* (menu_state bench_act) */
 enum { MENU_SD_MAIN, MENU_SD_PICK, MENU_SD_SURE, MENU_SD_DONE };
 enum { MENU_SD_ACT_NONE, MENU_SD_ACT_EXPORT, MENU_SD_ACT_LIST, MENU_SD_ACT_IMPORT, MENU_SD_ACT_FOLDER, MENU_SD_ACT_PHONE_PICK, MENU_SD_ACT_RESTART };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS, MENU_GAME_GHOST };
@@ -1021,8 +1034,23 @@ void menu_own_id(const menu_own *o, unsigned id[2]);
 int menu_free_dup(const menu_state *m, int maker, int car);
 /* the array slot of the car on hand (m->maker, m->car; a new car in the choosing: its free dup), and of a card */
 int menu_slot(const menu_state *m);
+/* the benchmark (Full): its own rules and car in a copy of the player's menus (story: on the title page of its episode too), and the DISPLAY and
+ * GRAPHICS pages as text, a row a line */
+void menu_bench_rules(menu_state *m, int story);
+void menu_test_rules(menu_state *m);
+void menu_settings_text(menu_state *m, char *out, size_t size);
 /* the special colour the current car wears (0 its own, n the nth), and how many its card has (plays / 60 up to the car's ten) */
 int menu_ccolor(const menu_state *m);
+/* a car's dress-up, as a versus profile sends it (menu_state's of the car) */
+typedef struct {
+  int aero, mirror, wing, bonnet, wheel, neon, vinyl;
+  int cage; /* (its roll cage's colour: 0 the body's) */
+} vs_dress_t;
+#ifndef FURA_LITE
+/* a random one of the parts that car has */
+vs_dress_t menu_random_dress(int maker, int car, unsigned *rng);
+int menu_teams(const menu_state *m, int npc); /* the teams of its race: 0 none */
+#endif
 int menu_cc_unlocked(const menu_state *m, int mk, int sl);
 /* the mip bias the HUD OPTIONS' TEXTURES setting means (0 soft, -1, -2, -3 sharper) */
 float menu_mip_bias(const menu_state *m);
@@ -1196,6 +1224,18 @@ int menu_vs_match_done(const menu_state *m);
 void menu_vs_match_back(menu_state *m);
 void menu_vs_match_skip(menu_state *m); /* on to its fade out */
 int menu_vs_match_waits(const menu_state *m); /* the list stands there until the course is in */
+int menu_vs_match_moves(const menu_state *m); /* its cars are coming in */
+#ifndef FURA_LITE
+/* the page after a local race (vsresult.h): m's vs.match has the cars by their places, seat[] who each of them was, gap[] the metres to the winner, time the
+ * winner's; order and score as big_team_rank has them. t: its frame, _in: everything stands, _stay: it is over */
+typedef struct { int n, t, teams, first_car, seat[MENU_MATCH_CARS], order[6], score[7]; float gap[MENU_MATCH_CARS], time; } menu_standing;
+#define MENU_STANDING_STAMP 56 /* the frame 1ST lands on (a sound) */
+int menu_standing_in(const menu_standing *r);
+int menu_standing_stay(const menu_standing *r);
+int menu_standing_covers(const menu_standing *r);
+int menu_standing_scene3d(const menu_state *m, const menu_standing *r, menu_scene *s);
+void menu_standing_draw(const menu_state *m, const menu_standing *r, float screen_w, float screen_h, void (*draw3d)(void *), void *ctx);
+#endif
 /* the arcade's omakase: a random card (1..8), Hakone at half the odds */
 int menu_vs_random_card(void);
 /* the host's song for everyone's race (the GO's): the BGM line and the song as day_decide's */

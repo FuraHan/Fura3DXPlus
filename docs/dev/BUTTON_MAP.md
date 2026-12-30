@@ -95,17 +95,19 @@ and the CAR VIEWER read the stick itself.
 
 Keyboard (`fc_key_of` in `platform/sdl2/main_sdl.c`): W A S D fly, E / Q up / down, arrows look, Shift fast, Z / C tilt, `+` / `-` zoom,
 F next camera, Shift + F next group, O SETTINGS (then the arrows and Enter), K the camera's own button, Space scene (freeze / run), G AUTO DRIVE (in a replay its speed), H hide the UI, Backspace reset, **Tab** exit,
-`[` `]` scrub the replay, in a race of several cars the previous / next car (spectator, NPC Versus), Home start, P photo, R record.
+`[` `]` scrub the replay, in a race of several cars the previous / next car (spectator, NPC Versus), G for a spectator: race HUD / cameras, Home start, P photo, R record.
 While the Free Cam is up, these also reach the bindings (Space and Backspace are menu keys, Tab / C the camera).
 
 Pad (`freecam_button`): L / R zoom (both: SETTINGS), ZL / ZR down / up (held; both: the camera's own button), d-pad left / right tilt (held; in a replay scrub; in a race of several cars
-the previous / next car, with L stick held tilt), d-pad up / down speed (in a replay its speed), A scene, X the cameras' row,
+the previous / next car, with L stick held tilt), d-pad up / down speed (in a replay its speed, for a spectator race HUD / cameras), A scene, X the cameras' row,
 Y hide, B exit, `+` photo, `-` record, L stick fast (held), R stick reset. With the row or SETTINGS open the d-pad, A and B belong to it.
 
 ## 5. Touch and mouse
 
 Touch keys are the HUD layout (`MENU_LAYOUT`, `docs/features/`): pedals, steering, shift, camera, pause. Menu pills and keys need a
 hit box (`ch_hit`) and the same action as a key. The mouse: left click is a tap; right-drag looks in the Free Cam.
+
+The test version's pages ([`TEST_VERSION.md`](TEST_VERSION.md)) take the menu keys of section 1. While a test runs, PAUSE, START, BACK or a tap ends it; nothing else is heard.
 
 ## Free-ish keys (nothing uses them)
 

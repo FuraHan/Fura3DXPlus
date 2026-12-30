@@ -208,11 +208,11 @@ static int big_override(uint32_t fn) {
 
 /* before CSeq::Init */
 static void big_prepare(uint32_t cfg) {
-  const int rows = (P.vs_n + 4) / 4;
-  WF(cfg + CFG_DIST, MF(cfg + CFG_DIST) + GRID_MM * (float)(rows - 1 - P.vs_pcb / 4));
-  W32(cfg + CFG_LINK_PLACE, (uint32_t)(P.vs_pcb & 3));
+  const int rows = (P.vs_n + 4) / 4, slot = P.vs_grid[P.vs_pcb];
+  WF(cfg + CFG_DIST, MF(cfg + CFG_DIST) + GRID_MM * (float)(rows - 1 - slot / 4));
+  W32(cfg + CFG_LINK_PLACE, (uint32_t)(slot & 3));
   W32(cfg + CFG_LINK_OTHERS, CAR_RIVALS);
-  for (int i = 0; i < CAR_RIVALS; ++i) W32(cfg + CFG_LINK_PCB + 4u * (uint32_t)i, (uint32_t)i + 1u), W32(cfg + CFG_LINK_OTHER_PLACE + 4u * (uint32_t)i, (uint32_t)i + (i >= (P.vs_pcb & 3)));
+  for (int i = 0; i < CAR_RIVALS; ++i) W32(cfg + CFG_LINK_PCB + 4u * (uint32_t)i, (uint32_t)i + 1u), W32(cfg + CFG_LINK_OTHER_PLACE + 4u * (uint32_t)i, (uint32_t)i + (i >= (slot & 3)));
   P.big_rx = rc_alloc(LINK_BUF * (uint32_t)P.vs_n);
   P.big_pace = rc_alloc(sizeof BIG.traf_pace);
   P.big_jct = P.big_lent = 0;

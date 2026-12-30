@@ -53,6 +53,9 @@ int app_p1_input_mode(void);
 int app_local_split(void); /* a local mode with a view for each player: touch keys are each view's own matter */
 int app_local_active(void);
 void app_set_pad_info(int slot, const char *name);
+/* whose names the pad's buttons have on the screen (an Xbox pad's until told): two Joy-Cons or a Pro Controller, a left or a right Joy-Con held sideways */
+enum { APP_PAD_XBOX, APP_PAD_SWITCH, APP_PAD_JOYCON_L, APP_PAD_JOYCON_R };
+void app_pad_kind(int kind);
 /* Platform capability adaptation: console/handheld platforms without a keyboard call app_pad_only(1)
  * so Local Multi locks P1 to Pad 1 and hides the PC keyboard toggle. Platforms with a native OS
  * controller pairing UI (e.g. Nintendo Switch) call app_pad_pair_row(1) and poll app_pad_pair_req(). */
@@ -208,9 +211,11 @@ void app_suspend(int away);
 void app_memory_warning(void);
 const char *app_error(void);
 
-/* Debug/Benchmark profiler & optional hands-free Switch benchmark runner (Mesa vs deko3d). */
-void app_bench_enable(const char *backend, int auto_run, float seconds_per_scenario);
+/* The benchmark (docs/features/BENCHMARK.md; no-ops in Lite). The Switch's debug build: every race recorded, or (auto_run) the benchmark at once, this many
+ * seconds a scene (0: all of it), then the game closes; its files at the end. app_share_hook: hands a text to another app (Android's share sheet). */
+void app_bench_enable(const char *backend, int auto_run, float seconds);
 void app_bench_flush(void);
+void app_share_hook(void (*share)(const char *text));
 
 /* Cross-platform DLC file picker capability (enabled on desktop PC; omitted on Switch). */
 void app_dlc_pick_row(int on);
