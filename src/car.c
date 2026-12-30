@@ -2902,7 +2902,7 @@ int car_title_list(const unsigned char *data, int n, int out[3]) {
 }
 
 const char *car_jct_block_name(int id) {
-  if (!P.ready || id <= 0 || id >= CAR_JCT_BLOCKS) return NULL;
+  if (!rc_mem || id <= 0 || id >= CAR_JCT_BLOCKS) return NULL; /* (not P.ready: a story's movie is drawn before its race, and every board stayed up) */
   const char *name = (const char *)VA(M32(JCT_BLOCK_NAMES + 4 * (uint32_t)id));
   /* a few carry the scene file's prefix ("yazirushi_all:..."); no strchr in the patched SDK */
   for (const char *p = name; *p; ++p)

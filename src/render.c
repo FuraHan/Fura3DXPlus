@@ -855,12 +855,20 @@ static int gloss_open(wpk_scene *s) {
 static size_t cube_upload(wpk_scene *s, uint32_t i) {
   static const GLenum types[3] = { GL_UNSIGNED_SHORT_5_6_5, GL_UNSIGNED_SHORT_4_4_4_4,
                                    GL_UNSIGNED_SHORT_5_5_5_1 };
+  const uint8_t *tbl = (const uint8_t *)s->cube_tbl + 72u * i;
   size_t done = 0;
+  int even = 1; /* (Nagoya's first cube has one 128 face among 64s: GL reads such a cube as black, the Switch's and the phone's layers as noise or as a reflection PC has not) */
+  for (int f = 1; f < 6; ++f) even &= !memcmp(tbl, tbl + 12 * f, 2);
   glGenTextures(1, &s->cubes[i]);
   glBindTexture(GL_TEXTURE_CUBE_MAP, s->cubes[i]);
   glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
   for (int f = 0; f < 6; ++f) {
-    const uint8_t *r = (const uint8_t *)s->cube_tbl + 72u * i + 12u * (uint32_t)f;
+    if (!even) {
+      glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + (GLenum)f, 0, GL_RGB, 1, 1, 0, GL_RGB, types[0], "\0"); /* (one black pixel) */
+      done += 2;
+      continue;
+    }
+    const uint8_t *r = tbl + 12u * (uint32_t)f;
     uint16_t size, fmt;
     uint32_t off, bytes;
     memcpy(&size, r, 2);
