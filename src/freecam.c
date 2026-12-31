@@ -193,6 +193,7 @@ int freecam_active(void) { return F.active; }
 int freecam_car(void) { return F.active ? F.car : 0; }
 int freecam_hud(void) { return F.active && F.hud && !F.hidden; }
 int freecam_driven(void) { return F.active && !F.replay && cam_now() == M_DRIVEN; }
+const float *freecam_own_view(void) { return F.active && !F.replay ? F.own_view : NULL; }
 void freecam_info(const char *s) { snprintf(F.info, sizeof F.info, "%s", s); }
 int freecam_take_capture(void) {
   int r = F.cap_req;

@@ -12974,14 +12974,15 @@ static void app_frame_body(float dt) {
     /* the tail lamps' trails (CTailLampTrail, each car's lamp source: clRaceThread::race lets them make trail while racing) */
     if (G.menu.trail_on) {
       static int trail_view;
-      if (G.car.view != trail_view) trail_view = G.car.view, trail_reset(); /* (they are kept in the camera's space: a change of view starts them again) */
+      const int trail_cam = G.car.cinematic ? -1 : G.car.view; /* (SHOWCASE cuts from place to place: none while it has the camera) */
+      if (trail_cam != trail_view) trail_view = trail_cam, trail_reset(); /* (they are kept in the camera's space: a change of view starts them again) */
       trail_step(0, G.car.body, G.race_pack, G.aero_set, G.car.cam_view, 0); /* (not the player's own car: only the others leave trails) */
       for (int k = 0; k < CAR_RIVALS && 1 + k < TRAIL_SLOTS; ++k) {
         float tb[16];
         const float *rb = G.car.rival_body[k];
         if (fx_oth_s != 1.0f && G.car.rival_shown[k]) { lab_scale_body(rb, fx_oth_s, tb); rb = tb; }
         trail_step(1 + k, rb, G.rival_pack[k], G.dressed ? G.rival_dress[k].aero : 0, G.car.cam_view,
-                   G.car.rival_shown[k] && G.rival_model[k] && k < G.n_rival);
+                   G.car.rival_shown[k] && G.rival_model[k] && k < G.n_rival && !G.car.cinematic);
       }
     }
     hud_ten_cutin(&G.car.race, 1);
@@ -13410,7 +13411,18 @@ static void app_frame_body(float dt) {
         lights_draw_halos(&proj, &view, hb, movie ? G.movie_pack[i] : G.rival_pack[i], G.dressed ? G.rival_dress[i].aero : 0, &G.rp);
       }
   }
-  if (!movie && G.menu.trail_on) trail_draw(&proj, G.interp_alpha, shaken ? c->cam_shake : NULL, &G.rp); /* (the tail lamps' trails: kept in the camera's space) */
+  if (!movie && G.menu.trail_on && !freecam_replay_active()) { /* the tail lamps' trails: kept in the space of the race's camera (none are made in a replay) */
+    const float *own = freecam_own_view();
+    if (own) { /* the Free Cam looks at them from somewhere else: back into the world, then as it sees that */
+      mat4 back = mat4_identity();
+      for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) back.m[4 * i + j] = own[4 * j + i];
+        back.m[12 + i] = -(own[4 * i] * own[12] + own[4 * i + 1] * own[13] + own[4 * i + 2] * own[14]);
+      }
+      const mat4 seen = mat4_mul(vp, back);
+      trail_draw(&seen, G.interp_alpha, NULL, &G.rp);
+    } else trail_draw(&proj, G.interp_alpha, shaken ? c->cam_shake : NULL, &G.rp);
+  }
   /* the car's under neon (clCarDisp::update: clNeon::setPosture with the car's frame at its
    * hubs' mean height) */
   if ((CAM_CHASE() || movie) && G.menu.neon[G.menu.maker][menu_slot(&G.menu)]) {

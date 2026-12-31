@@ -34,6 +34,7 @@ static inline int freecam_car(void) { return 0; }
 static inline void freecam_focus(float dt, const int *place, const unsigned char *over) { (void)dt; (void)place; (void)over; }
 static inline int freecam_hud(void) { return 0; }
 static inline int freecam_driven(void) { return 0; }
+static inline const float *freecam_own_view(void) { return NULL; }
 static inline void freecam_switch(car_state *from, const car_state *to) { (void)from; (void)to; }
 static inline void freecam_info(const char *s) { (void)s; }
 static inline void freecam_step(float dt, const car_state *c, const float *axes) { (void)dt; (void)c; (void)axes; }
@@ -93,6 +94,8 @@ void freecam_focus(float dt, const int *place, const unsigned char *over);
 void freecam_switch(car_state *from, const car_state *to);
 /* the picture is the followed car's own camera */
 int freecam_driven(void);
+/* the view (world -> camera) the followed car's own camera has, which the Free Cam's has taken the place of since freecam_apply; NULL: not open, or a replay */
+const float *freecam_own_view(void);
 /* 1: a spectator wants the race's own HUD on the followed car (drawn by the race; freecam_draw adds its row of buttons) */
 int freecam_hud(void);
 /* a line about the followed car over the hints (its place, its speed) */
