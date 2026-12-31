@@ -1161,7 +1161,7 @@ static void draw_plate(int kmh) {
     for (int i = 0, div = 100; i < 3; ++i, div /= 10)
       if (kmh >= div || i == 2) pl_blit(HUD_PART_SPEED, base + kmh / div % 10, 7 + 19 * i, 24);
   }
-  if (pl_on(HUD_PART_KMH) && !SPEED_MPH) pl_blit(HUD_PART_KMH, SPR_KMH, 72, 40); /* (mph: the text below, the arcade's art says km/h) */
+  if (pl_on(HUD_PART_KMH) && !SPEED_MPH) pl_blit(HUD_PART_KMH, SPR_KMH, 72, 40); /* (mph: a text, draw_consoles; the arcade's art says km/h) */
   if (!pl_on(HUD_PART_POWER)) {
   } else if (plate_steps_ok()) {
     draw_plate_steps();
@@ -1172,11 +1172,6 @@ static void draw_plate(int kmh) {
     pl_blit(HUD_PART_POWER, SPR_GRADE + plate_grade, 166, 40);
   }
   glDisableVertexAttribArray(1);
-  if (SPEED_MPH && pl_on(HUD_PART_KMH)) { /* (inside the plate's el_begin, so a moved plate takes it along) */
-    hud_ui_begin(ui_w, ui_h);
-    hud_ui_text("MPH", pl_x(HUD_PART_KMH, 72), pl_y(HUD_PART_KMH, 38), 2.2f * pl_k(HUD_PART_KMH), 1, 1, 1, 1);
-    hud_ui_end();
-  }
 }
 
 static mat4 ui_proj; /* (hud_ui_begin's, below) */
@@ -1195,7 +1190,7 @@ void hud_plate_draw(uint32_t tex, const hud_plate_layout *l, float x, float y, f
   tint_add(0, 0, 0);
   tint(1, 1, 1, 1);
   const int mph = SPEED_MPH;
-  SPEED_MPH = 0; /* (its MPH would open hud_ui_begin again in here) */
+  SPEED_MPH = 0; /* (the arcade's km/h) */
   draw_plate(285);
   SPEED_MPH = mph;
   glUseProgram(prog);
@@ -3875,6 +3870,11 @@ static void draw_consoles(const hud_state *h, const car_state *car, const mat4 *
   draw_ta(h, car, proj);
   el_begin(HUD_EL_PLATE);
   plate_race();
+  if (SPEED_MPH && SPR[SPR_PLATE].tex && pl_on(HUD_PART_KMH)) { /* (as the other texts, only when the sprites are done: they need the state it changes) */
+    hud_ui_begin(ui_w, ui_h);
+    hud_ui_text("MPH", pl_x(HUD_PART_KMH, 72), pl_y(HUD_PART_KMH, 38), 2.2f * pl_k(HUD_PART_KMH), 1, 1, 1, 1);
+    hud_ui_end();
+  }
   draw_plate_text();
   draw_plate_ph();
   el_end();
