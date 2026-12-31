@@ -142,7 +142,9 @@ void menu_ghost_me(const menu_state *m, ghost *me) {
   memcpy(me->name, k >= 0 ? m->own[k].name : m->name, sizeof me->name);
   me->title = (short)menu_title(m);
   me->cls = (signed char)m->class_car[mk][sl];
-  me->maker = (signed char)mk, me->car = (signed char)m->car, me->color = (signed char)m->color;
+  int gmk = mk, gcar = m->car; /* (a ghost is kept and sent: a car pack's as its base car, in that one's first colour) */
+  cardlc_told(&gmk, &gcar);
+  me->maker = (signed char)gmk, me->car = (signed char)gcar, me->color = (signed char)(cardb_is_custom(mk) ? 0 : m->color);
   me->ccolor = (unsigned char)m->ccolor[mk][sl], me->vinyl = (unsigned char)m->vinyl[mk][sl], me->bonnet = (unsigned char)m->bonnet[mk][sl];
   me->wing = (unsigned char)m->wing[mk][sl], me->aero = (unsigned char)m->aero[mk][sl], me->mirror = (unsigned char)m->mirror[mk][sl];
   me->wheel = (unsigned char)m->wheel[mk][sl], me->neon = (unsigned char)m->neon[mk][sl];
@@ -185,7 +187,7 @@ static void gb_enter(menu_state *m) {
   ghost_card(&m->gb.me, m->save_slot);
   /* the online services on: the server's store, as this card (its key made the first time); else this machine's */
   m->gb.online = m->gb.fail = m->gb.taken = 0;
-  if (MENU_SRV_GB(m) && !MENU_GATED(m, MENU_OFF_GB) && !m->srv.gate_offline && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
+  if (!cardb_is_custom(m->maker) && MENU_SRV_GB(m) && !MENU_GATED(m, MENU_OFF_GB) && !m->srv.gate_offline && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
     const int k = menu_own_find(m, m->maker, m->car, menu_slot(m) / MENU_GARAGE_CARS);
     char tok[65];
     if (k >= 0 && app_card_token(k, tok)) {
@@ -1181,6 +1183,12 @@ static int draw_pre_ghost(const menu_state *m, float fade) {
  * or not a crown is raced for; any other battle the white room. The crown's layout (menu_p_pre_tg_rival_crown) has The battle for No.1! in it ---- */
 static int gb_match(const menu_state *m) { return m->game == MENU_GAME_GHOST && m->vs.state != MENU_VS_LOADING; }
 static int gb_match_end(const menu_state *m) { return (m->gb.who.crown ? 260 : 250) + (m->gb.rematch ? 50 : 0); }
+/* the player's card on this machine's own pages: the car itself, where gb.me has a car pack's as its base car */
+static ghost gb_me_shown(const menu_state *m) {
+  ghost g = m->gb.me;
+  if (cardb_is_custom(m->maker)) g.maker = (signed char)m->maker, g.car = (signed char)m->car, g.color = (signed char)m->color;
+  return g;
+}
 static void gb_match_open(menu_state *m) {
   menu_ghost_me(m, &m->gb.me);
   if (getenv("MT3DX_GHOST_MATCH")) { /* test: "<crown area or -1> <re-match 0/1>" */
@@ -1191,8 +1199,9 @@ static void gb_match_open(menu_state *m) {
   go(m, MENU_VS_MATCH);
   m->vs.match_t = m->vs.match_played = 0;
   m->vs.match_n = 2, m->vs.match_me = 0;
+  const ghost me = gb_me_shown(m);
   for (int i = 0; i < 2; ++i) {
-    const ghost *g = i ? &m->gb.who : &m->gb.me;
+    const ghost *g = i ? &m->gb.who : &me;
     typeof(m->vs.match[0]) *q = &m->vs.match[i];
     memset(q, 0, sizeof *q);
     q->maker = g->maker, q->car = g->car, q->color = g->color, q->ccolor = g->ccolor, q->power = g->power, q->handling = g->handling, q->title = g->title;
@@ -1223,8 +1232,9 @@ static void gb_match_draw(const menu_state *m, void (*draw3d)(void *), void *ctx
   if (draw3d) draw3d(ctx);
   if (f >= 80 && GB.cars >= 0 && ID.plate >= 0) {
     int pf = match_overlay_frame(f - 80);
+    const ghost me = gb_me_shown(m);
     for (int i = 0; i < 2; ++i) {
-      const ghost *g = i ? &m->gb.who : &m->gb.me, *o = i ? &m->gb.me : &m->gb.who;
+      const ghost *g = i ? &m->gb.who : &me, *o = i ? &me : &m->gb.who;
       int dot = anm_sprite(i ? PIC_menu_f_font_dot02 : PIC_menu_f_font_dot01), ph = is_r35(gb_car(g)) || is_r35(gb_car(o));
       float r[4], h = anm_sprite_height(dot);
       if (!anm_sprite_rect(GB.cars, pf, dot, r)) continue;
@@ -1441,7 +1451,7 @@ static void coin_pic(int pic, float cx, float cy, float k, float rot, float a, i
 }
 static void coin_draw(const menu_state *m, int t, void (*draw3d)(void *), void *ctx) {
   /* n of the big pictures: one row of five at most, the second row full under the first */
-  const ghost *me = &m->gb.me;
+  const ghost shown = gb_me_shown(m), *me = &shown;
   anm_swap hide[4] = { { anm_sprite(PIC_menu_f_24_1_font), -1 }, { anm_sprite(PIC_menu_f_20_font), -1 }, { anm_sprite(PIC_menu_f_20_font2), -1 }, { anm_sprite(PIC_menu_f_20_font3), -1 } };
   anm_swap logo = { anm_sprite(PIC_menu_p_carsel_logo_38RS), anm_sprite(chosen_car(m, m->car)->logo) };
   menu_scene *s = ctx;

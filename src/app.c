@@ -39,7 +39,7 @@
 #include "capture.h"
 #include "pose.h"
 #include "replay.h"
-#include "cardb.h"
+#include "cardlc.h"
 #include "carwheel.h"
 #include "gulldb.h"
 #include "partdb.h"
@@ -194,7 +194,8 @@ static void set_car_light(render_params *rp, const car_light *l, const mat4 *vie
  * pack (TENDB_CHAR's chara -1: Yuuji's white R33, issue 108), data/chara/<its folder in
  * lower case>.wpk (pack_cars.py --chara), used only when the data has it */
 #define TEN_PACK0 (CARDB_NPACKS + RIVALDB_NCHARA)
-#define NPACKS (TEN_PACK0 + TENDB_NCHAR)
+#define CARDLC_PACK0 (TEN_PACK0 + TENDB_NCHAR) /* the car packs' models (cardlc.h) */
+#define NPACKS (CARDLC_PACK0 + CARDLC_MAX)
 
 /* what the menus want loaded, for the loading (load_wants_now) */
 typedef struct {
@@ -431,10 +432,12 @@ static struct {
   int ten_mute;     /* the car's sound is off: from the start and from each beaten rival till its countdown is past the 2, for good after the last */
   int ten_white;    /* frames since the 10-in-a-row's white went up (0: none) */
   int sign, sign_t; /* the route sign over the car, and frames to its next sound */
-  int best_ms[CAR_COURSES]; /* the player's best time on each course (data_dir/records), 0 = none */
-  /* the machine's best time of each car type (model pack) on each course, from data_dir/records */
-  struct { int course, pack, ms; } car_best[CAR_BEST_MAX];
-  int n_car_best;
+  /* the save's bests (data_dir/records), by board (MENU_RANK_BOARDS: the arcade's gearbox, a modded car's own gears) */
+  struct {
+    int best_ms[CAR_COURSES]; /* the player's best time on each course, 0 = none */
+    struct { int course, pack, ms; } car_best[CAR_BEST_MAX]; /* the best of each car type (model pack; the second board: cardlc_key) on each course */
+    int n_car_best;
+  } bests[MENU_RANK_BOARDS];
   int race_pack;   /* the race's car (CARDB pack) */
   /* the titles (src/title.h): the card before the race (judgeTitle's PRE) and its mileage then */
   title_card title_pre;
@@ -1131,6 +1134,10 @@ static int track_use(int city, int zone) {
 #define REC_MAX_TEXT (4L << 20)
 static const unsigned char MAGIC_RANK[4] = { 'S', 'R', 'K', 1 }; /* the machine ranking's runs: the own file and the ones that are shared */
 static const unsigned char MAGIC_CARD[4] = { 'S', 'P', 'B', 1 }; /* a save's bests: its own, never merged */
+#ifndef FURA_LITE
+/* the same two for runs with a modded car's own gears: kinds of their own, so that no game before v1.8 takes them for the arcade's */
+static const unsigned char MAGIC_RANK_OWN[4] = { 'F', 'R', 'G', 1 }, MAGIC_CARD_OWN[4] = { 'F', 'P', 'G', 1 };
+#endif
 
 static uint64_t rec_next(uint64_t *s) {
   *s ^= *s >> 12, *s ^= *s << 25, *s ^= *s >> 27;
@@ -1252,25 +1259,31 @@ static void records_mkdir(void) {
 
 /* ---- the player's bests of a save: save_dir/records/card<n>.dat (save n's): a line with the player's best on each course (ms, 0 = none), then a line
  * "car <course> <pack> <ms>" for each car type's best on a course. Read once from the plain save_dir/records<n> of the builds before it, when there is no .dat yet. ---- */
-int app_best_ms(int course) { return course >= 0 && course < CAR_COURSES ? G.best_ms[course] : 0; }
+int app_best_ms(int course) { return course >= 0 && course < CAR_COURSES ? G.bests[0].best_ms[course] : 0; }
 
-static void card_path(char *p, size_t n, int slot) { snprintf(p, n, "%s/records/card%d.dat", G.save_dir, slot); }
+static void card_path(char *p, size_t n, int board, int slot) { snprintf(p, n, "%s/records/%s%d.dat", G.save_dir, board ? "gears" : "card", slot); }
+static const unsigned char *card_magic(int board) {
+#ifndef FURA_LITE
+  if (board) return MAGIC_CARD_OWN;
+#endif
+  (void)board;
+  return MAGIC_CARD;
+}
 
-static void records_save(void);
-static void records_load(void) {
+static void records_save(int board);
+static void records_load_board(int board) {
   char path[1100];
   char *text = NULL;
   size_t n = 0;
-  memset(G.best_ms, 0, sizeof G.best_ms);
-  G.n_car_best = 0;
+  memset(&G.bests[board], 0, sizeof G.bests[board]);
   if (!G.menu.save_slot) return;
-  card_path(path, sizeof path, G.menu.save_slot);
+  card_path(path, sizeof path, board, G.menu.save_slot);
   unsigned char *b = rec_slurp(path, REC_MAX_BYTES, &n);
   if (b) {
-    text = rec_unpack(MAGIC_CARD, b, n, NULL);
+    text = rec_unpack(card_magic(board), b, n, NULL);
     if (!text) fprintf(stderr, "records: %s could not be read (changed or damaged): the bests start over\n", path);
     free(b);
-  } else { /* (a save from before the folder: its plain file, once) */
+  } else if (!board) { /* (a save from before the folder: its plain file, once) */
     snprintf(path, sizeof path, "%s/records%d", G.save_dir, G.menu.save_slot);
     text = (char *)rec_slurp(path, REC_MAX_BYTES, &n);
   }
@@ -1281,34 +1294,38 @@ static void records_load(void) {
     int v = 0;
     if (sscanf(p, "%d%n", &v, &used) != 1) break;
     p += used;
-    G.best_ms[i] = v > 0 ? v : 0;
+    G.bests[board].best_ms[i] = v > 0 ? v : 0;
   }
   int course, pack, ms;
-  while (G.n_car_best < CAR_BEST_MAX && sscanf(p, " car %d %d %d%n", &course, &pack, &ms, &used) == 3) {
+  while (G.bests[board].n_car_best < CAR_BEST_MAX && sscanf(p, " car %d %d %d%n", &course, &pack, &ms, &used) == 3) {
     p += used;
     if (course >= 0 && course < CAR_COURSES && ms > 0) {
-      G.car_best[G.n_car_best].course = course;
-      G.car_best[G.n_car_best].pack = pack;
-      G.car_best[G.n_car_best++].ms = ms;
+      G.bests[board].car_best[G.bests[board].n_car_best].course = course;
+      G.bests[board].car_best[G.bests[board].n_car_best].pack = pack;
+      G.bests[board].car_best[G.bests[board].n_car_best++].ms = ms;
     }
   }
   /* the courses without a card (issue 73), after the car lines: "best <course> <ms>" (an older build stops before them and keeps the rest) */
   while (sscanf(p, " best %d %d%n", &course, &ms, &used) == 2) {
     p += used;
-    if (course >= CAR_CARDS && course < CAR_COURSES && ms > 0) G.best_ms[course] = ms;
+    if (course >= CAR_CARDS && course < CAR_COURSES && ms > 0) G.bests[board].best_ms[course] = ms;
   }
   free(text);
-  if (getenv("MT3DX_CARD_TEST")) { /* test: the bests as read, and the first course's best set to this many ms, kept (a second start reads it back) */
+  if (!board && getenv("MT3DX_CARD_TEST")) { /* test: the bests as read, and the first course's best set to this many ms, kept (a second start reads it back) */
     const int tc = getenv("MT3DX_CARD_TEST_COURSE") ? atoi(getenv("MT3DX_CARD_TEST_COURSE")) : 0; /* (that course's instead: 12..14 the reverse ones) */
     if (tc >= 0 && tc < CAR_COURSES) {
-      fprintf(stderr, "records: save %d: course %d best %d ms, %d car bests\n", G.menu.save_slot, tc, G.best_ms[tc], G.n_car_best);
-      G.best_ms[tc] = atoi(getenv("MT3DX_CARD_TEST"));
+      fprintf(stderr, "records: save %d: course %d best %d ms, %d car bests\n", G.menu.save_slot, tc, G.bests[board].best_ms[tc], G.bests[board].n_car_best);
+      G.bests[board].best_ms[tc] = atoi(getenv("MT3DX_CARD_TEST"));
     }
-    records_save();
+    records_save(0);
   }
 }
 
-static void records_save(void) {
+static void records_load(void) {
+  for (int b = 0; b < MENU_RANK_BOARDS; ++b) records_load_board(b);
+}
+
+static void records_save(int board) {
   if (G.menu.lab_active) return; /* Experimental Lab is sandboxed: never overwrite real TA records */
   char path[1100], *text = malloc(64 * 1024);
   if (!G.menu.save_slot || !text) {
@@ -1316,17 +1333,17 @@ static void records_save(void) {
     return;
   }
   size_t len = 0;
-  for (int i = 0; i < CAR_CARDS; ++i) len += (size_t)snprintf(text + len, 64 * 1024 - len, "%d%c", G.best_ms[i], i + 1 < CAR_CARDS ? ' ' : '\n');
-  for (int i = 0; i < G.n_car_best && len < 64 * 1024 - 80; ++i)
-    len += (size_t)snprintf(text + len, 64 * 1024 - len, "car %d %d %d\n", G.car_best[i].course, G.car_best[i].pack, G.car_best[i].ms);
+  for (int i = 0; i < CAR_CARDS; ++i) len += (size_t)snprintf(text + len, 64 * 1024 - len, "%d%c", G.bests[board].best_ms[i], i + 1 < CAR_CARDS ? ' ' : '\n');
+  for (int i = 0; i < G.bests[board].n_car_best && len < 64 * 1024 - 80; ++i)
+    len += (size_t)snprintf(text + len, 64 * 1024 - len, "car %d %d %d\n", G.bests[board].car_best[i].course, G.bests[board].car_best[i].pack, G.bests[board].car_best[i].ms);
   for (int i = CAR_CARDS; i < CAR_COURSES; ++i) /* (the reverse courses' after the car lines: records_load) */
-    if (G.best_ms[i] > 0) len += (size_t)snprintf(text + len, 64 * 1024 - len, "best %d %d\n", i, G.best_ms[i]);
+    if (G.bests[board].best_ms[i] > 0) len += (size_t)snprintf(text + len, 64 * 1024 - len, "best %d %d\n", i, G.bests[board].best_ms[i]);
   size_t olen = 0;
-  unsigned char *out = rec_pack(MAGIC_CARD, text, len, &olen);
+  unsigned char *out = rec_pack(card_magic(board), text, len, &olen);
   free(text);
   if (!out) return;
   records_mkdir();
-  card_path(path, sizeof path, G.menu.save_slot);
+  card_path(path, sizeof path, board, G.menu.save_slot);
   rec_put(path, out, olen);
   free(out);
 }
@@ -1339,8 +1356,9 @@ static void records_save(void) {
  * been changed, or is not one, is left out whole. Every save together, as the arcade keeps it for every card. */
 static int car_by_label(const char *label, int *maker, int *car, int *slot);
 #define REC_OWN "my-times.rec"
-static menu_rank_row OWN_ROW[MENU_RANK_COURSES][MENU_RANK_KEEP]; /* the runs made here: what my-times.rec keeps, whatever the others' files push out of the shown ranking */
-static unsigned char OWN_N[MENU_RANK_COURSES];
+static const char *const REC_FILE[2] = { REC_OWN, "own-gears.rec" }; /* by board (menu.h MENU_RANK_BOARDS) */
+static menu_rank_row OWN_ROW[MENU_RANK_BOARDS][MENU_RANK_COURSES][MENU_RANK_KEEP]; /* the runs made here: what my-times.rec keeps, whatever the others' files push out of the shown ranking */
+static unsigned char OWN_N[MENU_RANK_BOARDS][MENU_RANK_COURSES];
 /* my-times.rec's runs in a car this build has not (the Gemballa cars, made on a Japan build or the export build with them, issue 79): not shown, but
  * written back as they were, so that the file loses nothing when the same save folder goes back to the build that has them */
 static char *OWN_KEPT;
@@ -1350,7 +1368,7 @@ static unsigned long REC_SIG; /* the folder as it was read (names, sizes, times)
 static int REC_FILES, REC_RUNS;
 
 static int rank_same(const menu_rank_row *a, const menu_rank_row *b) {
-  return a->ms == b->ms && a->maker == b->maker && a->car == b->car && a->hp == b->hp && a->grade == b->grade && a->cls == b->cls && !memcmp(a->name, b->name, sizeof a->name);
+  return a->ms == b->ms && a->maker == b->maker && a->car == b->car && a->hp == b->hp && a->grade == b->grade && a->cls == b->cls && !memcmp(a->name, b->name, sizeof a->name) && a->gears == b->gears && !strcmp(a->mod, b->mod);
 }
 
 static int rank_has(const menu_rank_row *t, int n, const menu_rank_row *r) {
@@ -1360,34 +1378,37 @@ static int rank_has(const menu_rank_row *t, int n, const menu_rank_row *r) {
 }
 
 /* a run into the own list (sorted, 30 a course, a tie behind the older run): 1 if it is kept */
-static int own_add(int course, const menu_rank_row *row) {
+static int own_add(int board, int course, const menu_rank_row *row) {
   if (course < 0 || course >= MENU_RANK_COURSES) return 0;
-  menu_rank_row *t = OWN_ROW[course];
-  int n = OWN_N[course], at = 0;
+  menu_rank_row *t = OWN_ROW[board][course];
+  int n = OWN_N[board][course], at = 0;
   if (rank_has(t, n, row)) return 0;
   while (at < n && t[at].ms <= row->ms) at++;
   if (at >= MENU_RANK_KEEP) return 0;
   if (n < MENU_RANK_KEEP) n++;
   for (int i = n - 1; i > at; --i) t[i] = t[i - 1];
   t[at] = *row;
-  OWN_N[course] = (unsigned char)n;
+  OWN_N[board][course] = (unsigned char)n;
   return 1;
 }
 
-/* one line of a records file's text: 1 and the run, or 0 */
-static int rank_parse(const char *line, int *course_out, menu_rank_row *row) {
-  int course, ms, hp, grade, nm[5];
+/* one line of a records file's text: 1 and the run, or 0. The own gears' board: "gears <course slot> <ms> <hp> <grade> <class> <name: 5> <gears> <the mod's name>" */
+static int rank_parse(int board, const char *line, int *course_out, menu_rank_row *row) {
+  int course, ms, hp, grade, nm[5], gears = 0;
   char label[220];
   int cls = 0; /* ("rank2" has the class after the grade; a "rank" line from before it, class N) */
-  if (!(sscanf(line, "rank2 %d %d %d %d %d %d %d %d %d %d %219[^\n]", &course, &ms, &hp, &grade, &cls, &nm[0], &nm[1], &nm[2], &nm[3], &nm[4], label) == 11 ||
+  if (board) {
+    if (sscanf(line, "gears %d %d %d %d %d %d %d %d %d %d %d %32[^\r\n]", &course, &ms, &hp, &grade, &cls, &nm[0], &nm[1], &nm[2], &nm[3], &nm[4], &gears, label) != 12 || gears < 1 || gears > 10) return 0;
+  } else if (!(sscanf(line, "rank2 %d %d %d %d %d %d %d %d %d %d %219[^\n]", &course, &ms, &hp, &grade, &cls, &nm[0], &nm[1], &nm[2], &nm[3], &nm[4], label) == 11 ||
         sscanf(line, "rank %d %d %d %d %d %d %d %d %d %219[^\n]", &course, &ms, &hp, &grade, &nm[0], &nm[1], &nm[2], &nm[3], &nm[4], label) == 10))
     return 0;
-  int mk, c, sl;
+  int mk = 0, c = 0, sl;
   char *cr = strchr(label, '\r');
   if (cr) *cr = 0;
-  if (course < 0 || course >= MENU_RANK_COURSES || ms <= 0 || ms > 3599999 || !car_by_label(label, &mk, &c, &sl)) return 0;
+  if (course < 0 || course >= MENU_RANK_COURSES || ms <= 0 || ms > 3599999 || (!board && !car_by_label(label, &mk, &c, &sl))) return 0;
   memset(row, 0, sizeof *row);
   row->ms = ms, row->maker = (signed char)mk, row->car = (signed char)c;
+  if (board) row->gears = (signed char)gears, snprintf(row->mod, sizeof row->mod, "%.32s", label);
   row->hp = (short)(hp >= 0 && hp <= 3000 ? hp : 0);
   row->grade = (signed char)(grade >= 0 && grade < 5 ? grade : 2);
   row->cls = (signed char)(cls >= 0 && cls <= 46 ? cls : 0);
@@ -1397,7 +1418,7 @@ static int rank_parse(const char *line, int *course_out, menu_rank_row *row) {
 }
 
 /* the lines of a text into the ranking shown (and, for the own file, into the own list): the runs it gave */
-static int rank_add_text(const char *text, int own) {
+static int rank_add_text(int board, const char *text, int own) {
   int got = 0, lines = 0;
   char line[320];
   for (const char *p = text; *p && lines++ < 20000;) {
@@ -1408,11 +1429,11 @@ static int rank_add_text(const char *text, int own) {
     p = e ? e + 1 : p + strlen(p);
     int course;
     menu_rank_row row;
-    if (!rank_parse(line, &course, &row)) {
+    if (!rank_parse(board, line, &course, &row)) {
       int c2, ms2;
       char *cr = strchr(line, '\r');
       if (cr) *cr = 0;
-      if (own && !strncmp(line, "rank", 4) && sscanf(line, "%*s %d %d", &c2, &ms2) == 2 && OWN_KEPT_N < 4000) { /* (a car this build has not: kept) */
+      if (own && !board && !strncmp(line, "rank", 4) && sscanf(line, "%*s %d %d", &c2, &ms2) == 2 && OWN_KEPT_N < 4000) { /* (a car this build has not: kept) */
         size_t l = strlen(line);
         char *k = realloc(OWN_KEPT, OWN_KEPT_LEN + l + 2);
         if (k) {
@@ -1426,51 +1447,64 @@ static int rank_add_text(const char *text, int own) {
       }
       continue;
     }
-    if (own) own_add(course, &row);
-    if (!rank_has(G.menu.rank_row[course], G.menu.rank_n[course], &row)) menu_rank_add(&G.menu, course, &row);
+    if (own) own_add(board, course, &row);
+    if (!rank_has(G.menu.rank_row[board][course], G.menu.rank_n[board][course], &row)) menu_rank_add(&G.menu, board, course, &row);
     got++;
   }
   return got;
 }
 
-/* a records file into the ranking: the runs it gave, -1 if it is not one (or has been changed), -2 if it is a save's bests (not a ranking file: left alone) */
+static const unsigned char *rank_magic(int board) {
+#ifndef FURA_LITE
+  if (board) return MAGIC_RANK_OWN;
+#endif
+  (void)board;
+  return MAGIC_RANK;
+}
+/* a records file into its ranking: the runs it gave, -1 if it is not one (or has been changed), -2 if it is a save's bests (not a ranking file: left alone) */
 static int rank_read_file(const char *path, int own) {
   size_t n = 0;
   unsigned char *b = rec_slurp(path, REC_MAX_BYTES, &n);
   if (!b) return -1;
-  if (n >= 4 && !memcmp(b, MAGIC_CARD, 4)) {
-    free(b);
-    return -2;
-  }
-  char *text = rec_unpack(MAGIC_RANK, b, n, NULL);
+  int board = 0;
+  for (int k = 0; k < MENU_RANK_BOARDS; ++k)
+    if (n >= 4 && !memcmp(b, card_magic(k), 4)) {
+      free(b);
+      return -2;
+    }
+#ifndef FURA_LITE
+  board = n >= 4 && !memcmp(b, MAGIC_RANK_OWN, 4);
+#endif
+  char *text = rec_unpack(rank_magic(board), b, n, NULL);
   free(b);
   if (!text) return -1;
-  int got = rank_add_text(text, own);
+  int got = rank_add_text(board, text, own);
   free(text);
   return got;
 }
 
 /* the own runs, packed, into the folder's own file */
-static int rank_write_own(void) {
+static int rank_write_own(int board) {
   size_t cap = (size_t)MENU_RANK_COURSES * MENU_RANK_KEEP * 320 + OWN_KEPT_LEN + 16, len = 0;
   char *text = malloc(cap);
   if (!text) return 0;
   text[0] = 0;
-  if (OWN_KEPT_LEN) memcpy(text, OWN_KEPT, OWN_KEPT_LEN), len = OWN_KEPT_LEN, text[len] = 0; /* (the runs in cars this build has not, as they were) */
+  if (OWN_KEPT_LEN && !board) memcpy(text, OWN_KEPT, OWN_KEPT_LEN), len = OWN_KEPT_LEN, text[len] = 0; /* (the runs in cars this build has not, as they were) */
   for (int course = 0; course < MENU_RANK_COURSES; ++course)
-    for (int i = 0; i < OWN_N[course]; ++i) {
-      const menu_rank_row *r = &OWN_ROW[course][i];
-      len += (size_t)snprintf(text + len, cap - len, "rank2 %d %d %d %d %d %d %d %d %d %d %s\n", course, r->ms, r->hp, r->grade, r->cls, r->name[0], r->name[1], r->name[2], r->name[3],
+    for (int i = 0; i < OWN_N[board][course]; ++i) {
+      const menu_rank_row *r = &OWN_ROW[board][course][i];
+      if (board) len += (size_t)snprintf(text + len, cap - len, "gears %d %d %d %d %d %d %d %d %d %d %d %s\n", course, r->ms, r->hp, r->grade, r->cls, r->name[0], r->name[1], r->name[2], r->name[3], r->name[4], r->gears, r->mod);
+      else len += (size_t)snprintf(text + len, cap - len, "rank2 %d %d %d %d %d %d %d %d %d %d %s\n", course, r->ms, r->hp, r->grade, r->cls, r->name[0], r->name[1], r->name[2], r->name[3],
                               r->name[4], CARDB_CARS[r->maker][r->car].label);
       if (len >= cap - 340) break;
     }
   size_t olen = 0;
-  unsigned char *out = rec_pack(MAGIC_RANK, text, len, &olen);
+  unsigned char *out = rec_pack(rank_magic(board), text, len, &olen);
   free(text);
   if (!out) return 0;
   records_mkdir();
   char path[1400];
-  snprintf(path, sizeof path, "%s/records/" REC_OWN, G.save_dir);
+  snprintf(path, sizeof path, "%s/records/%s", G.save_dir, REC_FILE[board]);
   int ok = rec_put(path, out, olen);
   free(out);
   return ok;
@@ -1509,8 +1543,17 @@ static void records_reload(void) {
   memset(G.menu.rank_n, 0, sizeof G.menu.rank_n);
   memset(OWN_N, 0, sizeof OWN_N);
   free(OWN_KEPT), OWN_KEPT = NULL, OWN_KEPT_LEN = 0, OWN_KEPT_N = 0;
-  snprintf(path, sizeof path, "%s/" REC_OWN, dir);
   int migrate = 0, runs = 0;
+#ifndef FURA_LITE
+  struct stat own_st;
+  snprintf(path, sizeof path, "%s/%s", dir, REC_FILE[1]);
+  if (stat(path, &own_st) == 0) {
+    const int got = rank_read_file(path, 1);
+    if (got < 0) fprintf(stderr, "records: %s could not be read (changed or damaged): its runs are not counted\n", path);
+    else runs += got;
+  }
+#endif
+  snprintf(path, sizeof path, "%s/" REC_OWN, dir);
   size_t n = 0;
   unsigned char *probe = rec_slurp(path, REC_MAX_BYTES, &n);
   if (probe) {
@@ -1523,7 +1566,7 @@ static void records_reload(void) {
     snprintf(old, sizeof old, "%s/ranking", G.save_dir);
     char *text = (char *)rec_slurp(old, REC_MAX_BYTES, &n); /* (the plain file of the builds before: read once, and left as it is) */
     if (text) {
-      int got = rank_add_text(text, 1);
+      int got = rank_add_text(0, text, 1);
       free(text);
       runs += got;
       migrate = got > 0;
@@ -1534,7 +1577,7 @@ static void records_reload(void) {
   while (d && (e = readdir(d))) {
     struct stat st;
     size_t nl = strlen(e->d_name);
-    if (e->d_name[0] == '.' || nl > 200 || !strcmp(e->d_name, REC_OWN) || (nl > 4 && !strcmp(e->d_name + nl - 4, ".tmp"))) continue;
+    if (e->d_name[0] == '.' || nl > 200 || !strcmp(e->d_name, REC_OWN) || !strcmp(e->d_name, REC_FILE[1]) || (nl > 4 && !strcmp(e->d_name + nl - 4, ".tmp"))) continue;
     snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
     int got = rank_read_file(path, 0);
@@ -1547,15 +1590,16 @@ static void records_reload(void) {
     fprintf(stderr, "records: %s: %d runs\n", e->d_name, got);
   }
   if (d) closedir(d);
-  if (migrate && rank_write_own()) fprintf(stderr, "records: the old ranking file is now %s/" REC_OWN "\n", dir);
+  if (migrate && rank_write_own(0)) fprintf(stderr, "records: the old ranking file is now %s/" REC_OWN "\n", dir);
   REC_SIG = records_signature(&REC_FILES);
   REC_RUNS = runs;
   int shown = 0;
-  for (int c = 0; c < MENU_RANK_COURSES; ++c) shown += G.menu.rank_n[c];
+  for (int b = 0; b < MENU_RANK_BOARDS; ++b)
+    for (int c = 0; c < MENU_RANK_COURSES; ++c) shown += G.menu.rank_n[b][c];
   fprintf(stderr, "records: %d file(s) in %s, %d runs read, %d shown\n", REC_FILES, dir, runs, shown);
 }
 
-static void ranking_save(void);
+static void ranking_save(int board);
 static void ranking_load(void) {
   records_reload();
   if (getenv("MT3DX_RANK_TEST")) { /* test: a run of this many ms on course 0 as a run of the player's, through the code a finished run takes */
@@ -1568,9 +1612,9 @@ static void ranking_load(void) {
       menu_rank_row row = { atoi(getenv("MT3DX_RANK_TEST")), { 65, 66, 67, 68, 69 }, (signed char)mk, (signed char)c, 700, 1, 0 };
       int slot = getenv("MT3DX_RANK_TEST_SLOT") ? atoi(getenv("MT3DX_RANK_TEST_SLOT")) : 0; /* (that ranking slot's instead: 15 the port's Hakone Outbound) */
       if (slot < 0 || slot >= MENU_RANK_COURSES) slot = 0;
-      int shown = menu_rank_add(&G.menu, slot, &row), kept = own_add(slot, &row);
+      int shown = menu_rank_add(&G.menu, 0, slot, &row), kept = own_add(0, slot, &row);
       fprintf(stderr, "records: test run %d ms: place %d, own %d\n", row.ms, shown, kept);
-      if (shown || kept) ranking_save();
+      if (shown || kept) ranking_save(0);
     }
   }
 }
@@ -1586,14 +1630,15 @@ static void records_poll(void) {
   if (sig != REC_SIG) records_reload();
 }
 
-static void ranking_save(void) {
-  rank_write_own();
+static void ranking_save(int board) {
+  rank_write_own(board);
   REC_SIG = records_signature(&REC_FILES); /* (what the game wrote is not a change to read) */
 }
 
 static void records_show(int course) {
-  float best = (float)G.best_ms[course] * 0.001f;
-  int slot = car_course_ta_slot(course), top = slot >= 0 ? menu_rank_best(&G.menu, slot) : 0;
+  const int board = G.car.own_gears != 0;
+  float best = (float)G.bests[board].best_ms[course] * 0.001f;
+  int slot = car_course_ta_slot(course), top = slot >= 0 ? menu_rank_best(&G.menu, board, slot) : 0;
   hud_set_records(top ? (float)top * 0.001f : best, best); /* (the course's record: the machine's fastest run, else the player's) */
 }
 
@@ -1607,16 +1652,17 @@ static void records_goal(int course, const car_race *race, menu_result *res, int
 #ifdef WMMT_EGL
   if (getenv("WMMT_TA_FAKE_MS")) ms = atoi(getenv("WMMT_TA_FAKE_MS")); /* test: this finishing time */
 #endif
-  int best = G.best_ms[course];
-  int slot = car_course_ta_slot(course), top = slot >= 0 ? menu_rank_best(&G.menu, slot) : best; /* (the machine's fastest) */
+  const int board = G.car.own_gears != 0; /* (a modded car's own gears: records of their own, not the server's either) */
+  int best = G.bests[board].best_ms[course];
+  int slot = car_course_ta_slot(course), top = slot >= 0 ? menu_rank_best(&G.menu, board, slot) : best; /* (the machine's fastest) */
   int faster = 0; /* kept runs ahead of this one */
   const menu_rank_row *shown_rows = NULL;
-  const int n_shown = slot >= 0 ? menu_rank_view(&G.menu, slot, &shown_rows) : 0; /* (the server's while online) */
+  const int n_shown = slot >= 0 ? menu_rank_view(&G.menu, board, slot, &shown_rows) : 0; /* (the server's while online) */
   for (int i = 0; i < n_shown; ++i) faster += shown_rows[i].ms < ms;
   int k = 0;
-  const int rec_pack = cardb_base_pack(G.race_pack); /* (a story rival's own car has its standard one's records: it drives the same, and its model's number is the build's own) */
-  while (k < G.n_car_best && (G.car_best[k].course != course || G.car_best[k].pack != rec_pack)) k++;
-  int car = k < G.n_car_best ? G.car_best[k].ms : 0;
+  const int rec_pack = board ? cardlc_key(G.race_pack - CARDLC_PACK0) : cardb_base_pack(G.race_pack); /* (a story rival's own car has its standard one's records: it drives the same, and its model's number is the build's own) */
+  while (k < G.bests[board].n_car_best && (G.bests[board].car_best[k].course != course || G.bests[board].car_best[k].pack != rec_pack)) k++;
+  int car = k < G.bests[board].n_car_best ? G.bests[board].car_best[k].ms : 0;
   memset(res, 0, sizeof *res);
   res->new_course = !top || ms < top;
   res->new_car = !car || ms < car;
@@ -1639,30 +1685,36 @@ static void records_goal(int course, const car_race *race, menu_result *res, int
     res->car_record = car ? ((float)car + 0.5f) * 0.001f : 0.0f;
     return;
   }
-  if (res->new_personal) G.best_ms[course] = ms;
+  if (res->new_personal) G.bests[board].best_ms[course] = ms;
   if (res->new_car) {
-    if (k == G.n_car_best && k < CAR_BEST_MAX) {
-      G.car_best[k].course = course;
-      G.car_best[k].pack = rec_pack;
-      G.n_car_best++;
+    if (k == G.bests[board].n_car_best && k < CAR_BEST_MAX) {
+      G.bests[board].car_best[k].course = course;
+      G.bests[board].car_best[k].pack = rec_pack;
+      G.bests[board].n_car_best++;
     }
-    if (k < G.n_car_best) G.car_best[k].ms = ms;
+    if (k < G.bests[board].n_car_best) G.bests[board].car_best[k].ms = ms;
   }
-  if (res->new_personal || res->new_car) records_save();
+  if (res->new_personal || res->new_car) records_save(board);
   /* the run into the machine's ranking (any run, not only a best: the ranking is of every run, up to the 30 fastest) */
   if (slot >= 0 && ms <= RANKING_MAX_MS) {
-    menu_rank_row row = { ms, { 0 }, (signed char)G.menu.maker, (signed char)G.menu.car, 0, 2 };
+    int told_mk = G.menu.maker, told_car = G.menu.car; /* (a car pack's: as its base car) */
+    cardlc_told(&told_mk, &told_car);
+    menu_rank_row row = { ms, { 0 }, (signed char)told_mk, (signed char)told_car, 0, 2 };
     int power, handling;
     menu_tune(&G.menu, &power, &handling);
     row.hp = (short)car_tune_hp(CARDB_CARS[G.menu.maker][G.menu.car].hp, power);
     row.grade = (signed char)car_tune_grade(power, handling);
     row.cls = G.menu.class_car[G.menu.maker][menu_slot(&G.menu)];
     memcpy(row.name, G.menu.name, sizeof row.name);
-    int shown = menu_rank_add(&G.menu, slot, &row), kept = own_add(slot, &row);
-    if (shown || kept) ranking_save();
-    /* and to the server's ranking while the online services are on */
+    if (board) {
+      row.maker = row.car = 0, row.gears = (signed char)G.car.own_gears;
+      cardlc_row_name(G.race_pack - CARDLC_PACK0, row.mod, sizeof row.mod);
+    }
+    int shown = menu_rank_add(&G.menu, board, slot, &row), kept = own_add(board, slot, &row);
+    if (shown || kept) ranking_save(board);
+    /* and to the server's ranking while the online services are on (not with a car pack's car) */
     char tok[65];
-    if (MENU_SRV_TA(&G.menu) && !MENU_GATED(&G.menu, MENU_OFF_TA) && G.menu.srv.list[G.menu.srv.sel].url[0] && app_card_token(G.menu.own_sel, tok)) {
+    if (!cardb_is_custom(G.menu.maker) && MENU_SRV_TA(&G.menu) && !MENU_GATED(&G.menu, MENU_OFF_TA) && G.menu.srv.list[G.menu.srv.sel].url[0] && app_card_token(G.menu.own_sel, tok)) {
       tarank_run tr;
       memset(&tr, 0, sizeof tr);
       tr.course = course, tr.ms = ms, tr.top_kmh = res->top_speed;
@@ -1703,9 +1755,9 @@ static void title_card_now(title_card *c) {
   for (int i = 0; i < 20; ++i) bits += m->st_bits >> i & 1;
   c->st_wins = 20 * m->st_div + bits; /* getStoryClearCount: the episodes cleared */
   c->st_streak = m->st_streak_car[mk][sl];
-  for (int k = 0; k < G.n_car_best; ++k) {
-    int slot = car_course_ta_slot(G.car_best[k].course);
-    if (G.car_best[k].pack == cardb_base_pack(G.race_pack) && slot >= 0 && slot < TITLE_TA_SLOTS) c->ta_ms[slot] = G.car_best[k].ms; /* (the arcade's titles: its 15) */
+  for (int k = 0; k < G.bests[0].n_car_best; ++k) {
+    int slot = car_course_ta_slot(G.bests[0].car_best[k].course);
+    if (G.bests[0].car_best[k].pack == cardb_base_pack(G.race_pack) && slot >= 0 && slot < TITLE_TA_SLOTS) c->ta_ms[slot] = G.bests[0].car_best[k].ms; /* (the arcade's titles: its 15) */
   }
   memcpy(c->ten, m->ten_result, sizeof c->ten);
   c->vs_wins = m->vs_wins_car[mk][sl];
@@ -2100,6 +2152,8 @@ static int options_load(void) {
 #ifndef FURA_LITE
   int fcp[7] = { 0, 0, 0, 1, -1, 0, 0 }; /* (the Free Cam's DRONE STICKS, HANDHELD, INVERT STICK, SHOWCASE CAR NAME, COLLISION, AUTO FOCUS and the spectator's race HUD, after it; the last five not in a file from before them) */
   if (n >= 3 && fscanf(f, " freecam %d %d %d %d %d %d %d", &fcp[0], &fcp[1], &fcp[2], &fcp[3], &fcp[4], &fcp[5], &fcp[6]) >= 2) freecam_prefs(fcp, 1);
+  int og = 0; /* (GEARS of NPC Versus, Local Multi and free driving, after it: the arcade's unless the file says the car's own) */
+  if (n >= 3 && fscanf(f, " owngears %d", &og) == 1) G.menu.own_gears = og != 0;
 #endif
   hud_set_refusing(G.menu.refuse_on);
 #ifdef FURA_LITE
@@ -2132,8 +2186,8 @@ static int options_load(void) {
 
 static void options_save(void) {
   if (bench_on() || tr_on()) return; /* (its own settings, not the player's) */
-  static int last[149] = { -1 };
-  int now[149] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[150] = { -1 };
+  int now[150] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -2187,6 +2241,7 @@ static void options_save(void) {
   now[138] = G.menu.refuse_on;
   now[139] = G.menu.touch_speed, now[140] = G.menu.touch_curve, now[141] = G.menu.auto_center;
   freecam_prefs(&now[142], 0);
+  now[149] = G.menu.own_gears;
   hud_set_refusing(G.menu.refuse_on); /* (the HUD's copy, as it changes) */
   static int host_was[3] = { -1, -1, -1 }; /* (HOST PORT and SCREEN RESOLUTION: not in now[], full) */
   const int host_now = host_was[0] != G.menu.host_fixed || host_was[1] != G.menu.host_room || host_was[2] != G.menu.out_scale;
@@ -2274,6 +2329,7 @@ static void options_save(void) {
   fprintf(f, "touchsteer %d %d autocenter %d\n", now[139], now[140], now[141]);
 #ifndef FURA_LITE
   fprintf(f, "freecam %d %d %d %d %d %d %d\n", now[142], now[143], now[144], now[145], now[146], now[147], now[148]);
+  fprintf(f, "owngears %d\n", now[149]);
 #endif
   fclose(f);
   memcpy(last, now, sizeof last);
@@ -2356,7 +2412,9 @@ static void garage_load(void) {
     if (sscanf(line, "own %d %lld %lf %199[^\n]", &a, &born, &odo, label) == 4) {
       if (garage_unknown(line, label)) continue;
       int mk, c, sl;
-      if (car_by_label(label, &mk, &c, &sl) && menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS) < 0 && G.menu.n_own < MENU_OWN_MAX &&
+      const int known = car_by_label(label, &mk, &c, &sl);
+      if (known && cardb_is_custom(mk) && a >= CARDB_CARS[mk][c].ncolors) a = 0; /* (its pack made again with fewer colours: the card stays) */
+      if (known && menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS) < 0 && G.menu.n_own < MENU_OWN_MAX &&
           a >= 0 && a < CARDB_CARS[mk][c].ncolors) {
         G.menu.own[G.menu.n_own++] = (menu_own){ (signed char)mk, (signed char)c, (signed char)a, born, odo, (signed char)((sl - c) / MENU_GARAGE_CARS), { -2, -1, -1, -1, -1 } };
         G.menu.own[G.menu.n_own - 1].odo0 = odo; /* (this time's distance counts from here) */
@@ -2562,7 +2620,8 @@ static void garage_load(void) {
     int mk = G.menu.own[k].maker, sl = menu_own_slot(&G.menu.own[k]);
     if (cardb_is_rival(mk, G.menu.own[k].car)) { /* (a story rival's car wears nothing, whatever the file says) */
       G.menu.dress_lv[mk][sl] = G.menu.aero[mk][sl] = G.menu.mirror[mk][sl] = G.menu.wing[mk][sl] = G.menu.bonnet[mk][sl] = G.menu.neon[mk][sl] = G.menu.ccolor[mk][sl] = 0;
-      G.menu.wheel[mk][sl] = G.menu.vinyl[mk][sl] = G.menu.livery[mk][sl] = 0;
+      G.menu.wheel[mk][sl] = G.menu.vinyl[mk][sl] = 0;
+      if (!cardb_is_custom(mk) || !cardlc_livery(G.menu.own[k].car)) G.menu.livery[mk][sl] = 0;
       G.menu.cage[mk][sl] = 0;
       continue;
     }
@@ -2856,8 +2915,7 @@ static void save_erase(int n) {
   }
   { /* (and the bests in the records folder) */
     char path[1100];
-    card_path(path, sizeof path, n);
-    remove(path);
+    for (int b = 0; b < MENU_RANK_BOARDS; ++b) card_path(path, sizeof path, b, n), remove(path);
   }
   ghost_forget_save(n);
   if (G.menu.save_slot == n) {
@@ -2876,8 +2934,7 @@ static void save_take(void) {
     char path[1100];
     snprintf(path, sizeof path, "%s/records%d", G.save_dir, G.menu.save_slot);
     remove(path);
-    card_path(path, sizeof path, G.menu.save_slot);
-    remove(path);
+    for (int b = 0; b < MENU_RANK_BOARDS; ++b) card_path(path, sizeof path, b, G.menu.save_slot), remove(path);
     ghost_forget_save(G.menu.save_slot);
     free(GARAGE_KEPT), GARAGE_KEPT = NULL, GARAGE_KEPT_LEN = 0, GARAGE_KEPT_OWN = 0; /* (a new garage: no cards kept from the one loaded before) */
     garage_save();
@@ -3141,6 +3198,9 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
     snprintf(G.error, sizeof G.error, "cannot load %s/menu.bin", data_dir);
     return -1;
   }
+#ifndef FURA_LITE
+  cardlc_load(CARDLC_PACK0); /* (before the menus and the garage) */
+#endif
   if (getenv("MT3DX_ANM_LIST")) { /* test: the arcade ids of the pictures the named animations use (comma-separated) */
     char names[512];
     snprintf(names, sizeof names, "%s", getenv("MT3DX_ANM_LIST"));
@@ -3502,19 +3562,68 @@ int app_dlc_pick_req(void) {
   return 1;
 }
 
-void app_dlc_import_path(const char *path) {
-  if (!path || !*path) {
-    G.menu.dlc_status[0] = 0;
+#ifdef FURA_LITE
+void app_dlc_import_path(const char *path, int more) { (void)path; (void)more; }
+int app_dlc_importing(void) { return 0; }
+#else
+/* The packs chosen for IMPORT, one after the other: the game goes on drawing between them. They are read (dlc_scan) once, after the last one. */
+static struct {
+  char *path[DLC_MAX_PACKS * 2];
+  int n, at;   /* those given so far, and the next one's place */
+  int more;    /* those still to come (a phone copies them one by one) */
+  int ok, bad;
+  int told;    /* the next one's line has been on the screen */
+  char why[96]; /* the first that failed, and its reason */
+} IMP;
+void app_dlc_import_path(const char *path, int more) {
+  if (IMP.n < (int)(sizeof IMP.path / sizeof IMP.path[0])) IMP.path[IMP.n++] = strdup(path ? path : "");
+  else IMP.bad++;
+  IMP.more = more;
+}
+int app_dlc_importing(void) { return IMP.at < IMP.n; }
+
+/* the line under the list, with what the game has no place for */
+void app_dlc_limits(char *s, unsigned long n) {
+  int cars = 0;
+  for (int i = 0; i < dlc_count(); ++i) cars += dlc_get(i)->type == DLC_TYPE_CARS && dlc_get(i)->enabled;
+  const size_t at = strlen(s);
+  if (dlc_left_out()) snprintf(s + at, n - at, ". ONLY %d PACKS FIT: %d LEFT OUT", DLC_MAX_PACKS, dlc_left_out());
+  else if (cars > CARDLC_MAX) snprintf(s + at, n - at, ". ONLY %d CARS FIT: %d LEFT OUT, SWITCH SOME OFF", CARDLC_MAX, cars - CARDLC_MAX);
+}
+
+static void dlc_import_step(void) {
+  if (!IMP.n || !G.in_menu || (G.menu.screen != MENU_DLC && G.menu.screen != MENU_EXTRAS && G.menu.screen != MENU_START)) return; /* (as car_packs_watch: no car is on show there) */
+  menu_state *m = &G.menu;
+  char *s = m->dlc_status;
+  m->dlc_confirm = 0;
+  if (IMP.at < IMP.n || IMP.more) {
+    const char *path = IMP.at < IMP.n ? IMP.path[IMP.at] : "", *name = path;
+    for (const char *c = path; *c; ++c)
+      if (*c == '/' || *c == '\\') name = c + 1;
+    snprintf(s, sizeof m->dlc_status, "IMPORTING %d OF %d%s%.60s", IMP.at + 1, IMP.n + IMP.more, *name ? ": " : "", name);
+    if (IMP.at == IMP.n || !IMP.told++) return; /* (the line first, the work in the next frame) */
+    app_car_packs_free();
+    const char *why = dlc_import_file(path);
+    if (!why) IMP.ok++;
+    else if (!IMP.bad++) snprintf(IMP.why, sizeof IMP.why, "%.40s%s%s", name, *name ? " IS " : "", why);
+    free(IMP.path[IMP.at]);
+    IMP.path[IMP.at++] = NULL;
+    IMP.told = 0;
     return;
   }
-  if (dlc_import_file(path) == 0) {
-    snprintf(G.menu.dlc_status, sizeof G.menu.dlc_status, "IMPORTED DLC PACK! (%d INSTALLED)", dlc_count());
-    G.menu.dlc_row = 0;
-    G.menu.dlc_confirm = 0;
-  } else {
-    snprintf(G.menu.dlc_status, sizeof G.menu.dlc_status, "IMPORT FAILED: INVALID .F3DLC OR ZIP ARCHIVE");
+  app_car_packs_free();
+  dlc_scan();
+  m->dlc_row = 0;
+  if (!IMP.bad) snprintf(s, sizeof m->dlc_status, "%d PACK%s IMPORTED (%d INSTALLED)", IMP.ok, IMP.ok == 1 ? "" : "S", dlc_count());
+  else {
+    snprintf(s, sizeof m->dlc_status, "%d OF %d IMPORTED. %s", IMP.ok, IMP.ok + IMP.bad, IMP.why);
+    if (IMP.bad > 1) snprintf(s + strlen(s), sizeof m->dlc_status - strlen(s), ", AND %d MORE FAILED", IMP.bad - 1);
   }
+  app_dlc_limits(s, sizeof m->dlc_status);
+  fprintf(stderr, "dlc: %s\n", s);
+  memset(&IMP, 0, sizeof IMP);
 }
+#endif
 
 static void sync_hood_bounds(const wpk_scene *model) {
   float max_y = 13.0f, max_z = 22.0f;
@@ -3843,7 +3952,14 @@ static int dlc_times_load(dlc_time *t) {
   if (f) fclose(f);
   return n;
 }
-int app_dlc_best_ms(const char *id, int *lap_ms) {
+/* the line's name: a time with a modded car's own gears is another one */
+static const char *dlc_time_id(const char *id, int own) {
+  static char s[64];
+  snprintf(s, sizeof s, own ? "own#%.59s" : "%.63s", id);
+  return s;
+}
+int app_dlc_best_ms(const char *id, int own, int *lap_ms) {
+  id = dlc_time_id(id, own);
   dlc_time t[DT_MAX];
   int n = dlc_times_load(t);
   for (int i = 0; i < n; ++i)
@@ -3852,7 +3968,8 @@ int app_dlc_best_ms(const char *id, int *lap_ms) {
   return 0;
 }
 /* a finished run: keeps the better total and lap; returns 1 if the total is a new record */
-static int dlc_time_put(const char *id, int total_ms, int lap_ms) {
+static int dlc_time_put(const char *id, int own, int total_ms, int lap_ms) {
+  id = dlc_time_id(id, own);
   dlc_time t[DT_MAX];
   int n = dlc_times_load(t), k = 0, rec = 1;
   while (k < n && strcmp(t[k].id, id)) k++;
@@ -3882,7 +3999,7 @@ static void track_fmt(char *out, size_t n, float s) {
   snprintf(out, n, "%d'%02d\"%03d", ms / 60000, ms / 1000 % 60, ms % 1000);
 }
 static void track_run_begin(const dlc_pack *pk) { /* the timer from the start line, the stored bests behind it */
-  int lap_ms = 0, best_ms = app_dlc_best_ms(pk->id, &lap_ms);
+  int lap_ms = 0, best_ms = app_dlc_best_ms(pk->id, G.car.own_gears != 0, &lap_ms);
   G.track_pk = pk;
   snprintf(G.dlc_course_id, sizeof G.dlc_course_id, "%s", pk->id);
   snprintf(G.dlc_course_name, sizeof G.dlc_course_name, "%s", pk->name);
@@ -3913,7 +4030,7 @@ static void track_frame(void) {
   if (!ev) return;
   char a[24], msg[64];
   if (ev & TRACK_EV_FINISH) {
-    int rec = dlc_time_put(G.dlc_course_id, (int)(ti->total_s * 1000.0f + 0.5f), (int)(ti->best_lap_s * 1000.0f + 0.5f));
+    int rec = dlc_time_put(G.dlc_course_id, G.car.own_gears != 0, (int)(ti->total_s * 1000.0f + 0.5f), (int)(ti->best_lap_s * 1000.0f + 0.5f));
     G.track_finish_shown = 1 + rec;
     fprintf(stderr, "track: finish %s total %.3f best lap %.3f%s\n", G.dlc_course_id, (double)ti->total_s, (double)ti->best_lap_s, rec ? " (record)" : "");
     G.car.race.state = CAR_RACE_GOAL, G.car.race.over = 1, G.car.race.total = ti->total_s;
@@ -3939,7 +4056,7 @@ static void track_result(menu_result *res) {
   snprintf(res->name, sizeof res->name, "%s", G.dlc_course_name);
   for (int i = 0; i < ti->n_done && i < MENU_SECTIONS; ++i) res->section[i] = ti->sec_t[i] + 0.0005f; /* (the page cuts to ms: rounded here, as dlc_times.txt keeps them) */
   res->total = ti->total_s + 0.0005f;
-  int b = app_dlc_best_ms(G.dlc_course_id, NULL); /* (stored at the finish) */
+  int b = app_dlc_best_ms(G.dlc_course_id, G.car.own_gears != 0, NULL); /* (stored at the finish) */
   res->course_record = res->car_record = res->personal = b > 0 ? (float)b * 0.001f + 0.0005f : ti->total_s + 0.0005f;
   res->new_course = res->new_car = res->new_personal = G.track_finish_shown == 2;
   res->top_speed = (int)G.top_kmh;
@@ -4510,6 +4627,9 @@ static const char *pack_name(int k) {
   i ^= 1;
   if (k < CARDB_NPACKS) snprintf(name[i], sizeof name[i], "cars/%s", CARDB_PACKS[k]);
   else if (k < TEN_PACK0) snprintf(name[i], sizeof name[i], "chara/%s", RIVALDB_CHARA[k - CARDB_NPACKS]);
+#ifndef FURA_LITE
+  else if (k >= CARDLC_PACK0) snprintf(name[i], sizeof name[i], "of car pack %d", k - CARDLC_PACK0); /* (its file: cardlc_model) */
+#endif
   else { /* (CHARA_NIS_BCNR33_YUJI: chara/nis_bcnr33_yuji) */
     int n = snprintf(name[i], sizeof name[i], "chara/%s", TENDB_CHAR[k - TEN_PACK0].name + 6);
     for (int c = 6; c < n && c < (int)sizeof name[i]; ++c)
@@ -4537,11 +4657,20 @@ static void pack_step(int k, int ctx) {
   if (G.pack_state[k] == 0) {
     char path[1200];
     snprintf(path, sizeof path, "%s/%s.wpk", G.data_dir, pack_name(k));
+#ifndef FURA_LITE
+    if (k >= CARDLC_PACK0) snprintf(path, sizeof path, "%s", cardlc_model(k - CARDLC_PACK0));
+#endif
     if (wpk_open(s, path) != 0) {
       fprintf(stderr, "no %s, the FD3S stands in\n", path);
       pack_set(k, -1);
       return;
     }
+#ifndef FURA_LITE
+    if (k >= CARDLC_PACK0) { /* (the reflections' picture, the arcade's, which no car pack may bring: from the car it drives as) */
+      snprintf(path, sizeof path, "%s/%s.wpk", G.data_dir, pack_name(cardb_base_pack(k)));
+      wpk_borrow(s, path);
+    }
+#endif
     s->two_sided = 1;
     s->skip_paints = 1; /* paint_step, for the car under the cursor */
     pack_set(k, 2);
@@ -5046,7 +5175,7 @@ static void load_wants_now(const menu_scene *shown, load_wants *w) {
   int screen = G.menu.screen == MENU_OPTION || ahead ? MENU_MAKER : G.menu.screen;
   int sel = ahead ? G.menu.maker : G.menu.screen == MENU_OPTION ? G.menu.opt_sel : G.menu.sel;
 #define WANT(k)                                                     \
-  if ((k) >= 0 && (k) < NPACKS && !listed[k]) {               \
+  if ((k) >= 0 && (k) < NPACKS && !listed[k] && !((k) >= CARDLC_PACK0 && G.menu.screen == MENU_DLC)) { \
     listed[k] = 1;                                                  \
     w->order[w->n++] = (k);                                         \
   }
@@ -5075,16 +5204,18 @@ static void load_wants_now(const menu_scene *shown, load_wants *w) {
   int race_cars = w->n - before;
   /* the phone: only the maker on show, each car in its first paint */
   int reach = G.phone ? 0 : G.low_memory ? 1 : CARDB_MAKERS / 2, first = 0;
-  int on_show = screen == MENU_MAKER ? (sel >= CARDB_MAKERS ? CARDB_HIDDEN : sel) : G.menu.maker; /* (a slot past the makers: the Special Vehicles button; RANDOM is the local seats' alone) */
-  /* the hidden cars' page: its cars alone */
-  if (on_show == CARDB_HIDDEN) {
+  int at = screen == MENU_CAR ? sel : G.menu.car;
+  const int on_show = screen == MENU_MAKER ? menu_maker_page(&G.menu, sel, &at) : G.menu.maker;
+  /* the hidden cars' page, or a car packs' manufacturer's: its cars alone */
+  if (on_show >= CARDB_HIDDEN) {
     /* (a page that goes round: from the car in front, or the one it opens on, outwards; the near ones before the course) */
-    const int n = CARDB_NCARS[CARDB_HIDDEN], at = screen == MENU_MAKER ? (G.menu.maker == CARDB_HIDDEN ? G.menu.car : CARDB_DEVILZ) : screen == MENU_CAR ? sel : G.menu.car;
+    const int own = cardb_is_custom(on_show), from = own ? cardlc_maker_first(cardlc_maker_of(at)) : 0;
+    const int n = own ? cardlc_maker_first(cardlc_maker_of(at) + 1) - from : CARDB_NCARS[on_show];
     /* (after a memory warning the near ones' first paints, and none once the car is chosen) */
     for (int all = 0; all < (G.low_memory ? screen <= MENU_COLOR : G.phone ? 1 : 2); ++all)
       for (int d = 0; d <= (G.low_memory || G.phone ? 6 : n / 2); ++d) {
         for (int sign = 1; sign >= -1; sign -= 2) {
-          const cardb_car *c = &CARDB_CARS[CARDB_HIDDEN][((at + sign * d) % n + n) % n];
+          const cardb_car *c = &CARDB_CARS[on_show][from + ((at - from + sign * d) % n + n) % n];
           for (int j = 0; j < (all ? c->ncolors : 1); ++j) WANT(c->colors[j].pack);
         }
         if (!all && d <= 6) first = w->n;
@@ -5267,7 +5398,7 @@ static void car_packs_trim(int keep_near, const load_wants *w) {
     if (rival >= 0) want[rival] = 1;
   }
   for (int i = 0; G.dressed && i < G.n_rival; ++i) want[G.rival_pack[i]] = 1;
-  if (keep_near && G.phone && G.menu.maker != CARDB_HIDDEN) /* (w asks for the phone's first paints alone) */
+  if (keep_near && G.phone && G.menu.maker < CARDB_HIDDEN) /* (w asks for the phone's first paints alone) */
     for (int i = 0; i < CARDB_NCARS[G.menu.maker]; ++i) {
       const cardb_car *c = &CARDB_CARS[G.menu.maker][i];
       for (int j = 0; j < c->ncolors; ++j) want[c->colors[j].pack] = 1;
@@ -5313,6 +5444,39 @@ static void car_paints_trim(const load_wants *w, int force) {
     }
   load_sync(NULL);
 }
+
+void app_car_packs_free(void) {
+#ifndef FURA_LITE
+  for (int k = 0; k < 4; ++k) snd_set_own(k, NULL);
+  load_pause();
+  for (int k = CARDLC_PACK0; k < NPACKS; ++k) {
+    if (G.pack_state[k] > 0) wpk_free(&G.packs[k]);
+    if (G.pack_state[k]) pack_set(k, 0);
+    if (G.paint_state[k]) paint_set(k, 0);
+  }
+  if (G.race_model >= G.packs + CARDLC_PACK0 && G.race_model < G.packs + NPACKS) G.race_model = &G.fd3s, G.race_pack = 0;
+  const load_wants none = { 0 };
+  load_sync(&none);
+#endif
+}
+
+#ifndef FURA_LITE
+/* the car packs changed in the DLC Manager: the car select has them at once. Only there, or on the way out of it: no car is on show, none is in hand after it */
+static void car_packs_watch(void) {
+  static unsigned seen;
+  if (!seen) seen = 1; /* (the scan as the game started) */
+  if (seen == dlc_changes() || !G.in_menu || (G.menu.screen != MENU_DLC && G.menu.screen != MENU_EXTRAS && G.menu.screen != MENU_START)) return;
+  seen = dlc_changes();
+  if (!cardlc_changed()) return;
+  garage_save();
+  app_car_packs_free();
+  cardlc_load(CARDLC_PACK0);
+  menu_cars_changed(&G.menu);
+  for (int p = 0; p < (int)(sizeof G.local_menu / sizeof G.local_menu[0]); ++p) menu_cars_changed(&G.local_menu[p]);
+  menu_garage_reset(&G.menu);
+  garage_load();
+}
+#endif
 
 void app_memory_warning(void) {
   fprintf(stderr, "memory warning: car models of far makers freed\n");
@@ -5578,13 +5742,20 @@ static void eye_in(const mat4 *m, const float *p, float *out);
 /* ---- the player's liveries (livery.c): the page of a car's body with its paint, sticker and livery in one stands in for it while the car is drawn.
  * It is made before the frame (livery_sync, livery_race), as that paints in a framebuffer of its own; the draw only finds it. ---- */
 int app_livery_kit(int pack, int aero) { return aero == 1 && pack >= 0 && pack < CARDB_NPACKS && !strcmp(CARDB_PACKS[pack], "gem_964_38RS"); }
+const char *app_livery_car(int pack) {
+#ifndef FURA_LITE
+  if (pack >= CARDLC_PACK0 && pack < CARDLC_PACK0 + CARDLC_COUNT) return cardlc_livery(pack - CARDLC_PACK0);
+#endif
+  return pack >= 0 && pack < CARDB_NPACKS ? CARDB_PACKS[pack] : NULL;
+}
 static int livery_on(wpk_scene *s, int pack, int aero, int paint, int vinyl, int slot, int small, int make, uint32_t *old) {
-  if (slot <= 0 || !s || pack < 0 || pack >= CARDB_NPACKS) return -1;
+  const char *car = app_livery_car(pack);
+  if (slot <= 0 || !s || !car) return -1;
   if (app_livery_kit(pack, aero)) return -1;
   const int i = wpk_body_page(s);
   if (i < 0) return -1;
   const int what = paint | vinyl << 8 | aero << 16 | pack << 20;
-  const uint32_t tex = make ? liv_make(CARDB_PACKS[pack], slot, s->textures[i], what, small) : liv_find(CARDB_PACKS[pack], slot, s->textures[i], what, small);
+  const uint32_t tex = make ? liv_make(car, slot, s->textures[i], what, small) : liv_find(car, slot, s->textures[i], what, small);
   if (!tex) return -1;
   *old = s->textures[i], s->textures[i] = tex;
   return i;
@@ -5613,6 +5784,9 @@ static void livery_sync(const menu_scene *s) {
 }
 const char *app_car_file(int pack) {
   static char p[1200];
+#ifndef FURA_LITE
+  if (pack >= CARDLC_PACK0 && pack < CARDLC_PACK0 + CARDLC_COUNT) return cardlc_model(pack - CARDLC_PACK0);
+#endif
   snprintf(p, sizeof p, "%s/cars/%s.wpk", G.data_dir, pack >= 0 && pack < CARDB_NPACKS ? CARDB_PACKS[pack] : "");
   return p;
 }
@@ -5624,7 +5798,7 @@ float app_car_tall(int pack) {
 }
 unsigned app_paint_page(int pack, int paint) {
   wpk_scene *s = car_pack(pack);
-  const int i = s && pack < CARDB_NPACKS ? wpk_body_page(s) : -1;
+  const int i = s && app_livery_car(pack) ? wpk_body_page(s) : -1;
   if (i < 0) return 0;
   wpk_paint(s, paint);
   return s->textures[i];
@@ -6159,6 +6333,11 @@ int app_vs_build(void) { return VS_BUILD; }
 /* and this machine's round trip to the host (net.c's PING, once a second; protocol 182): 1 + ms / 10, 0 not known, 255 at most (the lobby's) */
 #define VS_PROFILE_PING 29
 #define VS_PROFILE_LEN 30
+/* and a car pack's car, which the bytes before give as the standard car it drives as: its number (cardlc_id, u32, 0 none) and its colour. A build
+ * without them, or a player without the pack, shows the standard car */
+#define VS_PROFILE_CUSTOM 30
+#define VS_PROFILE_SOURCE 35 /* and the mod's own number behind it (cardlc_source, u64, 0 none: a pack or a game from before it) */
+#define VS_PROFILE_SENT 43
 _Static_assert(RENDER_CAGE_COLORS == MENU_CAGE_COLORS, "the roll cage's colours: render.h and menu.h");
 _Static_assert(CAR_LINK_PACKET == 0x278 && NET_PLAYERS == 4 && VS_PROFILE_LEN == 30 && MENU_VS_TUNED == 76 && MENU_VS_READY == 12 && MENU_VS_PRACTICE == 13 && MENU_VS_DAY_OMAKASE == 72 && MENU_VS_CARDS == 9,
                "the versus's wire changed: bump VS_BUILD (app.c) and note it in docs/VERSUS.md, then update this assert");
@@ -6258,7 +6437,7 @@ static void vs_profile(unsigned char *p) {
   if (getenv("MT3DX_CARPICK")) /* test: the versus in that car too (the race's own pick below comes after the profile has gone out) */
     for (int mk = 0; mk < CARDB_ALL; ++mk)
       for (int ci = 0; ci < CARDB_NCARS[mk]; ++ci)
-        if (strstr(CARDB_CARS[mk][ci].label, getenv("MT3DX_CARPICK"))) G.menu.maker = mk, G.menu.car = ci, G.menu.color = 0, mk = CARDB_ALL, ci = 999;
+        if (strstr(CARDB_CARS[mk][ci].label, getenv("MT3DX_CARPICK"))) G.menu.maker = mk, G.menu.car = ci, G.menu.color = 0, mk = CARDB_ALL - 1, ci = 999;
   if (getenv("MT3DX_CARPICK")) { /* (its MT3DX_CARPICK_COLOR and _AERO in the profile too: the cars flying in show them) */
     const char *e;
     if ((e = getenv("MT3DX_CARPICK_COLOR")) && atoi(e) >= 0 && atoi(e) < CARDB_CARS[G.menu.maker][G.menu.car].ncolors) G.menu.color = atoi(e);
@@ -6266,7 +6445,11 @@ static void vs_profile(unsigned char *p) {
   }
   menu_tune(&G.menu, &power, &handling);
   p[0] = (unsigned char)(G.menu.maker + CARDB_MAKER0), p[1] = (unsigned char)G.menu.car, p[2] = (unsigned char)G.menu.color; /* (the arcade's maker: vs_car) */
-  if (cardb_is_rival(G.menu.maker, G.menu.car)) p[2] = (unsigned char)(G.menu.car == CARDB_BLACKBIRD && CARDB_BLACKBIRD_RS); /* (one colour: which Blackbird it is, vs_blackbird) */
+  if (cardb_is_custom(G.menu.maker)) {
+    int told_mk = G.menu.maker, told_car = G.menu.car;
+    cardlc_told(&told_mk, &told_car);
+    p[0] = (unsigned char)(told_mk + CARDB_MAKER0), p[1] = (unsigned char)told_car, p[2] = 0;
+  } else if (cardb_is_rival(G.menu.maker, G.menu.car)) p[2] = (unsigned char)(G.menu.car == CARDB_BLACKBIRD && CARDB_BLACKBIRD_RS); /* (one colour: which Blackbird it is, vs_blackbird) */
   p[3] = (unsigned char)power, p[4] = (unsigned char)handling;
   for (int i = 0; i < 5; ++i) p[VS_PROFILE_CAR + i] = G.menu.name[i] >= 0 ? (unsigned char)G.menu.name[i] : 255;
   int title = menu_title(&G.menu);
@@ -6283,6 +6466,11 @@ static void vs_profile(unsigned char *p) {
   p[VS_PROFILE_CAGE] = (unsigned char)(G.menu.cage[mk][sl] > 0 && G.menu.cage[mk][sl] < MENU_CAGE_COLORS ? G.menu.cage[mk][sl] : 0);
   unsigned h = car_data_hash();
   for (int i = 0; i < 4; ++i) p[VS_PROFILE_DATA + i] = (unsigned char)(h >> 8 * i);
+  const unsigned pack = cardb_is_custom(G.menu.maker) ? cardlc_id(G.menu.car) : 0;
+  for (int i = 0; i < 4; ++i) p[VS_PROFILE_CUSTOM + i] = (unsigned char)(pack >> 8 * i);
+  p[VS_PROFILE_CUSTOM + 4] = (unsigned char)(pack ? G.menu.color : 0);
+  const unsigned long long source = pack ? cardlc_source(G.menu.car) : 0;
+  for (int i = 0; i < 8; ++i) p[VS_PROFILE_SOURCE + i] = (unsigned char)(source >> 8 * i);
   const double rt = net_rtt_ms();
   p[VS_PROFILE_PING] = (unsigned char)(rt < 0 || vs_host_is_open() ? 0 : rt >= 2530 ? 255 : 1 + (int)(rt / 10)); /* (the host's own: none) */
 }
@@ -6351,10 +6539,34 @@ static const cardb_gone *vs_gone(const net_player *pl) {
   return NULL;
 }
 
+/* a player in a car pack's car: the standard car it drives as there (another than here, if the two packs were made for other ones); NULL any other car */
+static const cardb_car *vs_drives(const net_player *pl) {
+#ifndef FURA_LITE
+  const unsigned char *p = pl->profile, *d = p + VS_PROFILE_CUSTOM;
+  const int m = (int)p[0] - CARDB_MAKER0;
+  if (pl->profile_len >= VS_PROFILE_CUSTOM + 5 && (d[0] | d[1] | d[2] | d[3]) && m >= 0 && m < CARDB_CUSTOM && p[1] < CARDB_NCARS[m]) return &CARDB_CARS[m][p[1]];
+#endif
+  (void)pl;
+  return NULL;
+}
+
 static int vs_car(const net_player *pl, int *mk, int *car, int *color, int *stand_in) {
   const unsigned char *p = pl->profile;
   *stand_in = 0;
   if (pl->profile_len < VS_PROFILE_CAR) return 0;
+#ifndef FURA_LITE
+  if (vs_drives(pl)) { /* (a car pack's, if this machine has the mod too; the car it drives as is the other player's choice) */
+    const unsigned char *d = p + VS_PROFILE_CUSTOM;
+    const unsigned pack = (unsigned)d[0] | (unsigned)d[1] << 8 | (unsigned)d[2] << 16 | (unsigned)d[3] << 24;
+    unsigned long long source = 0;
+    for (int k = 0; k < 8 && pl->profile_len >= VS_PROFILE_SOURCE + 8; ++k) source |= (unsigned long long)p[VS_PROFILE_SOURCE + k] << 8 * k;
+    const int i = cardlc_find(pack, source);
+    if (i >= 0) {
+      *mk = CARDB_CUSTOM, *car = i, *color = d[4] < CARDB_CARS[CARDB_CUSTOM][i].ncolors ? d[4] : 0;
+      return 1;
+    }
+  }
+#endif
   int m = (int)p[0] - CARDB_MAKER0;
   if (m < 0) { /* (a maker this build leaves out) */
     static int z33_mk = -1, z33 = -1;
@@ -6909,8 +7121,10 @@ static void vs_traverse_frame(void) {
   menu_state *m = &G.menu;
   const int on = MENU_SRV_VS(m) && !MENU_GATED(m, MENU_OFF_VS) && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0];
   char tok[65];
-  if (on && app_card_token(m->own_sel, tok)) punch_server(m->srv.list[m->srv.sel].url, tok, m->name, m->maker + CARDB_MAKER0, m->car);
-  else punch_server(NULL, NULL, m->name, m->maker + CARDB_MAKER0, m->car);
+  int told_mk = m->maker, told_car = m->car; /* (a car pack's: as its base car) */
+  cardlc_told(&told_mk, &told_car);
+  if (on && app_card_token(m->own_sel, tok)) punch_server(m->srv.list[m->srv.sel].url, tok, m->name, told_mk + CARDB_MAKER0, told_car);
+  else punch_server(NULL, NULL, m->name, told_mk + CARDB_MAKER0, told_car);
   const double now = now_ms() * 1e-3;
   char key[24] = "", sip[16];
   for (int i = 0, k = 0; m->vs.invite[i] && k < 23; ++i)
@@ -7027,8 +7241,10 @@ static void vs_lobby_frame(void) {
   const int on = MENU_SRV_VS(m) && !MENU_GATED(m, MENU_OFF_VS) && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0];
   char tok[65];
   const int keyed = on && app_card_token(m->own_sel, tok);
-  if (keyed) lobby_server(m->srv.list[m->srv.sel].url, tok, m->name, m->maker + CARDB_MAKER0, m->car);
-  else lobby_server(NULL, NULL, m->name, m->maker + CARDB_MAKER0, m->car);
+  int told_mk = m->maker, told_car = m->car; /* (a car pack's: as its base car) */
+  cardlc_told(&told_mk, &told_car);
+  if (keyed) lobby_server(m->srv.list[m->srv.sel].url, tok, m->name, told_mk + CARDB_MAKER0, told_car);
+  else lobby_server(NULL, NULL, m->name, told_mk + CARDB_MAKER0, told_car);
   { /* the list again every srv.list_s while it is up (the server's pace: 0 only on REFRESH), but not once nobody has pressed anything for
      * BROWSE_IDLE s; REFRESH pressed again sooner than srv.refresh_s after the last list asked: asked when that gap is over, once.
      * Test: MT3DX_VSPUBLIC=1 a hosted game PUBLIC, MT3DX_VSAUTO=join in the browser joins its first game */
@@ -7308,7 +7524,7 @@ static int vs_practice_go(net_go *go) {
   p->id = G.vs_id;
   vs_name(p->name, sizeof p->name);
   vs_profile(p->profile);
-  p->profile_len = VS_PROFILE_LEN;
+  p->profile_len = VS_PROFILE_SENT;
   return 1;
 }
 
@@ -7728,10 +7944,10 @@ static void vs_menu(void) {
     if (m->vs.state != MENU_VS_OFF) m->vs.state = MENU_VS_OFF, m->vs.n = 0;
     return;
   }
-  unsigned char profile[VS_PROFILE_LEN];
+  unsigned char profile[VS_PROFILE_SENT];
   vs_profile(profile);
   int st_now = menu_vs_status(m);
-  net_poll(now, st_now, name, profile, VS_PROFILE_LEN);
+  net_poll(now, st_now, name, profile, sizeof profile);
   if (st_now == MENU_VS_LOADED) G.vs_loaded_sent++;
   if (net_refused() && !m->vs.hosting) { /* turned away: the password asked for (again), kicked, or full */
     const int why = net_refused();
@@ -7939,7 +8155,7 @@ static void vs_menu(void) {
       m->vs.match[k].vinyl = d.vinyl;
       m->vs.match[k].cage = d.cage;
       m->vs.match[k].ccolor = !stand_in && pl->profile_len > VS_PROFILE_CC ? pl->profile[VS_PROFILE_CC] : 0;
-      { const cardb_gone *gn = stand_in ? vs_gone(pl) : NULL; m->vs.match[k].stock_hp = gn ? gn->hp : vs_blackbird(pl) >= 0 ? CARDB_BLACKBIRD_HP[vs_blackbird(pl)] : 0; }
+      { const cardb_gone *gn = stand_in ? vs_gone(pl) : NULL; m->vs.match[k].stock_hp = gn ? gn->hp : vs_blackbird(pl) >= 0 ? CARDB_BLACKBIRD_HP[vs_blackbird(pl)] : vs_drives(pl) ? vs_drives(pl)->hp : 0; }
       m->vs.match[k].title = pl->profile_len >= VS_PROFILE_DRESS ? p[VS_PROFILE_NAME] | p[VS_PROFILE_NAME + 1] << 8 : 0;
     }
     m->vs.ramp = go.ramp < MENU_VS_RAMPS ? go.ramp : 0;
@@ -8200,11 +8416,11 @@ static void vs_practice_poll(void) {
     return;
   }
   char name[NET_NAME + 1];
-  unsigned char profile[VS_PROFILE_LEN];
+  unsigned char profile[VS_PROFILE_SENT];
   vs_name(name, sizeof name);
   vs_profile(profile);
   if (vs_host_is_open()) vs_host_poll(now, name);
-  net_poll(now, MENU_VS_PRACTICE, name, profile, VS_PROFILE_LEN);
+  net_poll(now, MENU_VS_PRACTICE, name, profile, sizeof profile);
   if (net_host_closed()) {
     G.practice_pull = "THE HOST CLOSED THE GAME";
     return;
@@ -8495,6 +8711,10 @@ static void menu_frame(float dt, double frame_start) {
   G.menu.ready = all_in || G.pre_wait >= (G.hd_maps ? PRE_WAIT_HD : PRE_WAIT_MAX);
   const double mp0 = now_ms();
   int go = G.restart ? 1 : menu_update(&G.menu, menu_dt(dt)); /* (the pause menu's RESTART: the race starts again at once, the menus as they were) */
+#ifndef FURA_LITE
+  dlc_import_step();
+  car_packs_watch();
+#endif
   const double mp1 = now_ms();
   restart_now = G.restart;
   G.restart = 0;
@@ -8591,6 +8811,7 @@ static void menu_frame(float dt, double frame_start) {
         int power = 0, handling = 0;
         menu_tune(&G.menu, &power, &handling);
         car_spec spec = { (unsigned)col->type, col->gears, { 0 }, (int)CARDB_TYRES[cardb_base_pack(col->pack)][6], power, handling };
+        spec.own_gears = (G.menu.fr_kind ? G.menu.ta_own_gears : G.menu.own_gears) ? cardlc_gears(col->pack) : 0;
         for (int i = 0; i < 6; ++i) spec.tyres[i] = CARDB_TYRES[cardb_base_pack(col->pack)][i]; /* (a rival's own car has no row of its own) */
         load_pause();
         G.fr_streamed = 0; /* (the map goes up a few MB a frame from the first one: fr_stream_step) */
@@ -8672,7 +8893,7 @@ static void menu_frame(float dt, double frame_start) {
         aero_model(col->pack, set);
         wheel_model(G.menu.wheel[G.menu.maker][menu_slot(&G.menu)]);
         effects_reset(); /* (after G.race_pack: the backfire's exhausts are this car's, not the last race's) */
-        snd_set_car((unsigned)col->type, power);
+        snd_set_car((unsigned)col->type, power); snd_set_own(0, cardlc_sound(col->pack));
         snd_set_rev_tone(G.menu.rev_tone_on);
         hud_set_tune(car_tune_hp(CARDB_CARS[G.menu.maker][G.menu.car].hp, power), car_tune_grade(power, handling));
         hud_set_class(G.menu.class_car[G.menu.maker][menu_slot(&G.menu)]);
@@ -8750,7 +8971,7 @@ static void menu_frame(float dt, double frame_start) {
     if (getenv("MT3DX_CARPICK")) { /* test: the race in the car whose name has this text (its first colour), whatever the card is */
       for (int mk = 0; mk < CARDB_ALL; ++mk)
         for (int ci = 0; ci < CARDB_NCARS[mk]; ++ci)
-          if (strstr(CARDB_CARS[mk][ci].label, getenv("MT3DX_CARPICK"))) G.menu.maker = mk, G.menu.car = ci, G.menu.color = 0, mk = CARDB_ALL, ci = 999;
+          if (strstr(CARDB_CARS[mk][ci].label, getenv("MT3DX_CARPICK"))) G.menu.maker = mk, G.menu.car = ci, G.menu.color = 0, mk = CARDB_ALL - 1, ci = 999;
       /* (and MT3DX_CARPICK_COLOR=n its colour n, MT3DX_CARPICK_CC=n the special colour n, MT3DX_CARPICK_AERO=n aero set n: the issue 91 and 89 checks; the
        * last two are the card's slot's, so they stay in the save: a copy of one) */
       const char *e;
@@ -8783,6 +9004,8 @@ static void menu_frame(float dt, double frame_start) {
     G.n_ten = 0;
     int ten = G.rival == TEN_FIRST, course = menu_ta_course(&G.menu); /* (a card's, or its reverse: issue 73) */
     int gh = !ten && !vs && G.menu.game == MENU_GAME_GHOST;
+    /* (a modded car's own gears: free driving and the time attack where chosen; everything else has the arcade's) */
+    if (vs ? G.menu.vs.free && G.vs_go.n < 2 && G.menu.own_gears : !ten && G.menu.game == MENU_GAME_TA && G.menu.ta_own_gears) spec.own_gears = cardlc_gears(col->pack);
     car_set_ghost(NULL);
     car_set_ten(0, 0, NULL, 0);
     if (ten) {
@@ -8821,14 +9044,16 @@ static void menu_frame(float dt, double frame_start) {
         car_link_car *o = &others[G.n_rival];
         memset(o, 0, sizeof *o);
         o->pcb = k;
-        o->type = (unsigned)oc->type;
+        const cardb_car *drives = vs_drives(pl);
+        const int size = cardb_base_pack(drives ? drives->colors[0].pack : oc->pack); /* (the tyres of the car it drives as) */
+        o->type = (unsigned)(drives ? drives->colors[0].type : oc->type);
         { const cardb_gone *gn = vs_gone(pl); if (gn && gn->type > 0) o->type = (unsigned)gn->type; /* (a stand-in drives as the car it stands in for: the export
                                                                                                   * build's sim has the Gemballas' ECarTypes, only not their models) */
           if (vs_blackbird(pl) >= 0) o->type = (unsigned)CARDB_BLACKBIRD_TYPE[vs_blackbird(pl)];
           fprintf(stderr, "versus: machine %d drives %s, drawn as %s (ECarType %u)%s\n", k, gn ? gn->label : "its car", pack_name(oc->pack), o->type,
                   gn ? ": a car this build has not" : vs_color(pl) ? "" : ": a car this build does not know, as this machine's own"); }
-        for (int j = 0; j < 6; ++j) o->tyres[j] = CARDB_TYRES[cardb_base_pack(oc->pack)][j];
-        o->spokes = (int)CARDB_TYRES[cardb_base_pack(oc->pack)][6];
+        for (int j = 0; j < 6; ++j) o->tyres[j] = CARDB_TYRES[size][j];
+        o->spokes = (int)CARDB_TYRES[size][6];
         o->power = pl->profile_len >= VS_PROFILE_CAR && pl->profile[3] <= CAR_TUNE_MAX ? pl->profile[3] : 0;
         o->handling = pl->profile_len >= VS_PROFILE_CAR && pl->profile[4] <= CAR_TUNE_MAX ? pl->profile[4] : 0;
         G.rival_pack[G.n_rival] = oc->pack;
@@ -8998,7 +9223,7 @@ static void menu_frame(float dt, double frame_start) {
                   pack_name(G.rival_pack[i]), RIVALDB[rows[i]].select, RIVALDB[rows[i]].race);
       }
       /* the car's own engine sound, meters (morning or night) and gear pattern */
-      snd_set_car((unsigned)col->type, power);
+      snd_set_car((unsigned)col->type, power); snd_set_own(0, cardlc_sound(col->pack));
       snd_set_rev_tone(G.menu.rev_tone_on); /* (GAME OPTIONS > REV LIMIT BUZZER) */
       { /* GRAPHICS > DRAW DISTANCE: the maps' draw ranges and the far plane */
         const int s = G.menu.view_far >= 0 && G.menu.view_far < MENU_FAR_STEPS ? G.menu.view_far : 0;
@@ -9011,7 +9236,7 @@ static void menu_frame(float dt, double frame_start) {
       hud_set_class(G.menu.class_car[G.menu.maker][menu_slot(&G.menu)]);
       hud_set_card(menu_title(&G.menu), G.menu.name);
       hud_set_meter(menu_meter(&G.menu));
-      hud_set_car(col_base, z == 1);
+      hud_set_car(col->pack, z == 1);
       hud_set_course(course);
       hud_set_story(G.menu.story_sel >= 0 || vs || gh); /* a versus: the story's console (no records) */
       hud_set_tg(gh);
@@ -9072,7 +9297,7 @@ static void menu_frame(float dt, double frame_start) {
       hud_set_ta_name(NULL);
 #ifndef FURA_LITE
       if (G.dlc_tier_a == 1) { /* a DLC route: its own record, its own name over the stock course's */
-        int b = app_dlc_best_ms(G.dlc_course_id, NULL);
+        int b = app_dlc_best_ms(G.dlc_course_id, G.car.own_gears != 0, NULL);
         hud_set_records((float)b * 0.001f, (float)b * 0.001f);
         hud_set_ta_name(G.dlc_course_name);
       }
@@ -9128,8 +9353,9 @@ static void menu_frame(float dt, double frame_start) {
   livery_sync(has3d ? &scene : NULL);
   const double mp4 = now_ms();
   /* NOW LOADING: the car select's cars on show, or the race title's course */
-  int waiting = (has3d && !scene_ready(&scene)) || (G.menu.screen == MENU_PRE && !G.menu.ready);
+  int waiting = (has3d && G.menu.screen != MENU_MAKER && !scene_ready(&scene)) || (G.menu.screen == MENU_PRE && !G.menu.ready);
   G.menu.loading = waiting ? G.menu.loading + 1 : 0;
+  G.menu.maker_ready = has3d && scene_ready(&scene);
   G.load_hurry = waiting || pre || menu_booting(&G.menu);
   G.load_wait = has3d && waiting;
   if (G.menu.screen != MENU_COURSE && G.menu.screen != MENU_TEN_COURSE && G.menu.screen != MENU_VS_AREA) G.mini_shown = NULL;
@@ -9204,6 +9430,49 @@ static int near_eye(const float *m, const float *eye, float far) {
 
 /* one pass of the race's cars, seen from eye_pos: the player's own (own: not from its roof),
  * the rivals' and the traffic's (those within far, 0 all) */
+#ifndef FURA_LITE
+/* the car packs' characters who run (WPK_POSE): what each one's legs are doing, by its place in the race (0 the player's, 1 + i a rival's; split screen: the
+ * seat). The gaits, their speeds and the pace of the steps are kaiffu's (ac_ksanim.c), which are a human's slowed down for the speeds here */
+static struct { float at[3], kmh, phase; int gait, pose; } RUN[16];
+/* a moment on, dt seconds: hold: a replay, which may stand still in the middle of a step. foot: car_state's */
+static void run_step(int k, const wpk_scene *model, const float *body, float dt, int hold, float *foot) {
+  if (!model || !model->n_poses || k >= (int)(sizeof RUN / sizeof RUN[0])) return;
+  const float dx = body[12] - RUN[k].at[0], dy = body[13] - RUN[k].at[1], dz = body[14] - RUN[k].at[2], way = sqrtf(dx * dx + dy * dy + dz * dz);
+  if (dt <= 0 || (hold && way < 1e-4f)) return;
+  memcpy(RUN[k].at, body + 12, sizeof RUN[k].at);
+  const float kmh = way * 0.1f / dt * 3.6f;
+  if (kmh > 600.0f) return; /* (put somewhere else) */
+  RUN[k].kmh += (kmh - RUN[k].kmh) * (1.0f - expf(-8.0f * dt));
+  const float v = RUN[k].kmh, UP[3] = { 1.5f, 40.0f, 120.0f };
+  int g = RUN[k].gait;
+  while (g < 3 && v > UP[g]) ++g;
+  while (g > 0 && v < 0.85f * UP[g - 1]) --g;
+  RUN[k].gait = g;
+  if (!g) {
+    RUN[k].phase = 0, RUN[k].pose = 0;
+    return;
+  }
+  const float was = RUN[k].phase, now = was + dt * (0.35f + 2.25f * v / (v + 90.0f)), other = 0.4583f; /* (where the other foot lands: tools' runner.py) */
+  if (foot && (now >= 1.0f || (was < other && now >= other))) *foot = v;
+  RUN[k].phase = now - floorf(now);
+  RUN[k].pose = 1 + (g - 1) * RUN_STEPS + (int)(RUN[k].phase * RUN_STEPS) % RUN_STEPS;
+}
+/* every car of a replay's moment (split screen's are the seats': NPC Versus, the player's seat 0) */
+static void run_replay(const car_state *c, float dt) {
+  const int seats = G.local_phase != 0;
+  run_step(0, seats ? car_pack(G.local_pack[0]) : G.race_model, c->body, dt, 1, NULL);
+  for (int i = 0; i < (seats ? G.local_n - 1 : CAR_RIVALS); ++i)
+    if (c->rival_shown[i]) run_step(1 + i, seats ? car_pack(G.local_pack[1 + i]) : G.rival_model[i], c->rival_body[i], dt, 1, NULL);
+}
+#define run_pose(k) RUN[k].pose
+#define run_is(model) ((model) && (model)->n_poses > 0)
+#else
+#define run_step(k, model, body, dt, hold, foot) ((void)0)
+#define run_replay(c, dt) ((void)0)
+#define run_pose(k) 0
+#define run_is(model) 0
+#endif
+
 static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_pos, int pass, int movie, int own,
                            float far, render_params *rp) {
   const car_lab_cfg *lab = car_lab_get();
@@ -9228,6 +9497,7 @@ static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_
     rp->wheels = (const float (*)[16])c->rival_tyre[i];
     rp->wheel_rot = c->rival_tyre_rot[i];
     rp->braking = c->rival_brake[i];
+    rp->pose = movie ? 0 : run_pose(1 + i);
     if (!movie && G.dressed) {
       /* a versus' other car: dressed up as its player's */
       const vs_dress_t *d = &G.rival_dress[i];
@@ -9252,6 +9522,7 @@ static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_
       if (oth_s != 1.0f) lab_scale_mat(&m, oth_s);
       wpk_draw(model, vp, &m, eye, pass, rp);
     }
+    rp->pose = 0;
     rp->wheels = NULL;
   }
   for (int i = 0; i < c->n_traffic; ++i) {
@@ -9378,7 +9649,9 @@ static void draw_race_cars(const car_state *c, const mat4 *vp, const float *eye_
                                G.menu.livery[G.menu.maker][menu_slot(&G.menu)], 0, 0, &lold);
       mat4 own_m = car_m;
       if (own_s != 1.0f) lab_scale_mat(&own_m, own_s);
+      rp->pose = movie ? 0 : run_pose(0);
       wpk_draw(cs, vp, &own_m, eye_car, pass, rp);
+      rp->pose = 0;
       vinyl_off(cs, li, lold);
       vinyl_off(cs, vi, vold);
     }
@@ -10052,6 +10325,7 @@ static void local_race_start(void) {
     memset(&specs[p], 0, sizeof specs[p]);
     specs[p].type = (unsigned)cols[p]->type;
     specs[p].gears = cols[p]->gears;
+    specs[p].own_gears = G.menu.own_gears && !bench_on() ? cardlc_gears(cols[p]->pack) : 0;
     for (int j = 0; j < 6; ++j) specs[p].tyres[j] = CARDB_TYRES[cardb_base_pack(cols[p]->pack)][j];
     specs[p].spokes = (int)CARDB_TYRES[cardb_base_pack(cols[p]->pack)][6];
     specs[p].power = pw;
@@ -10160,7 +10434,10 @@ static void local_race_start(void) {
   for (int i = 0; i < 3; ++i) G.rp.range[i] = G.range_base[i] * MENU_FAR_K[s] * split_scale;
   G.view_far = 20000.0f * MENU_FAR_K[s] * (split_scale < 1.0f ? 0.75f : 1.0f);
   snd_split_clear();
-  for (int p = 0; p < G.local_n && p < 4; ++p) snd_set_car_p(p, specs[p].type, specs[p].power);
+  for (int p = 0; p < G.local_n && p < 4; ++p) {
+    const menu_state *m = &G.local_menu[p];
+    snd_set_car_p(p, specs[p].type, specs[p].power), snd_set_own(p, cardlc_sound(CARDB_CARS[m->maker][m->car].colors[0].pack));
+  }
   snd_car3 = 3;
   snd_set_rev_tone(G.menu.rev_tone_on);
   snd_car_mute(0);
@@ -10396,6 +10673,13 @@ static void local_draw_seat_frame(int seat, int vw, int vh) {
   hud_ui_end();
 }
 
+/* a seat's cars on show loaded, at once; the maker select's only when the cursor has stood on a button for a third of a second */
+static void local_scene_load(menu_state *m, const menu_scene *s) {
+  m->maker_ready = scene_ready(s);
+  if (m->maker_ready || (m->screen == MENU_MAKER && (m->from >= 0 || m->t < 20))) return;
+  for (int i = 0; i < s->n; ++i) pack_load_now(s->cars[i].pack, s->cars[i].paint != 0);
+  load_sync(NULL);
+}
 static void local_menu_frame(float dt, double frame_start) {
   (void)frame_start;
   G.in_menu = 1;
@@ -10507,10 +10791,7 @@ static void local_menu_frame(float dt, double frame_start) {
   if (local_menu_full()) {
     menu_scene scene;
     int has3d = menu_scene3d(&G.local_menu[pick], &scene);
-    if (has3d && !scene_ready(&scene)) {
-      for (int i = 0; i < scene.n; ++i) pack_load_now(scene.cars[i].pack, scene.cars[i].paint != 0);
-      load_sync(NULL);
-    }
+    if (has3d) local_scene_load(&G.local_menu[pick], &scene);
     G.local_menu[pick].loading = 0;
     menu_draw(&G.local_menu[pick], G.hud.screen_w, G.hud.screen_h, has3d ? menu_draw3d : NULL, &scene, mini_draw);
     if (G.local_phase == 1 && G.local_cpu[pick]) { /* (a CPU's car being chosen: whose) */
@@ -10559,10 +10840,7 @@ static void local_menu_frame(float dt, double frame_start) {
 
     menu_scene scene;
     int has3d = menu_scene3d(&G.local_menu[seat], &scene);
-    if (has3d && !scene_ready(&scene)) {
-      for (int i = 0; i < scene.n; ++i) pack_load_now(scene.cars[i].pack, scene.cars[i].paint != 0);
-      load_sync(NULL);
-    }
+    if (has3d) local_scene_load(&G.local_menu[seat], &scene);
     G.local_menu[seat].loading = 0;
     menu_draw(&G.local_menu[seat], 1024.0f, 768.0f, has3d ? menu_draw3d : NULL, &scene, mini_draw);
 
@@ -10602,7 +10880,9 @@ static void local_draw_car(int q, const mat4 *vp, const mat4 *m, const float *ey
   const uint32_t vt = vinyl_tex(pack, body, paint, d->vinyl, d->bonnet, &page1, kit);
   const int vi = vinyl_on(model, vt, page1, &vold);
   const int li = G.local_npc_mode && !q ? livery_on(model, pack, body, paint, d->vinyl, G.menu.livery[G.menu.maker][menu_slot(&G.menu)], 0, 0, &lold) : -1;
+  rp->pose = run_pose(q);
   wpk_draw(model, vp, m, eye, pass, rp);
+  rp->pose = 0;
   vinyl_off(model, li, lold);
   vinyl_off(model, vi, vold);
   if (d->wheel) draw_wheels(d->wheel, pack, body, vp, m, eye, pass, rp);
@@ -10889,14 +11169,14 @@ static void local_draw_view(int p, int rv_w, int rv_h, mat4 *view_out, mat4 *pro
   float spot_buf[1 + CAR_OTHERS][16];
   const float *spot[1 + CAR_OTHERS];
   int ns = 0;
-  if (c->spot) {
+  if (c->spot && !run_is(car_pack(G.local_pack[p]))) {
     float ps = G.local_cpu[p] ? oth_s : own_s;
     lab_scale_body(c->body, ps, spot_buf[ns]);
     spot[ns] = spot_buf[ns];
     ns++;
   }
   for (int i = 0; i < G.local_n - 1; ++i)
-    if (c->rival_shown[i] && c->rival_spot[i]) {
+    if (c->rival_shown[i] && c->rival_spot[i] && !run_is(car_pack(G.local_pack[i < p ? i : i + 1]))) {
       int q = i < p ? i : i + 1;
       float rs = G.local_cpu[q] ? oth_s : own_s;
       lab_scale_body(c->rival_body[i], rs, spot_buf[ns]);
@@ -11032,7 +11312,7 @@ static void local_race_frame(float dt) {
       if (c->race.over) snprintf(info, sizeof info, "%s   FINISHED, PLACE %d OF %d", who, place, G.local_n);
       else snprintf(info, sizeof info, "%s   PLACE %d OF %d   %.0f %s   %.1f KM TO GO", who, place, G.local_n, (double)kmh, G.menu.speed_mph ? "MPH" : "KM/H", (double)fmaxf(c->race.remain, 0.0f) * 0.001);
       freecam_info(info);
-      if (freecam_replay_active()) replay_unpack(freecam_replay_t(), c0);
+      if (freecam_replay_active()) replay_unpack(freecam_replay_t(), c0), run_replay(c0, dt);
       if (freecam_take_exit()) {
         capture_stop();
         if (replay_saved) *c0 = *replay_saved, free(replay_saved), replay_saved = NULL;
@@ -11210,6 +11490,7 @@ static void local_race_frame(float dt) {
       car_unseen(!local_seen(p));
       car_update(&G.local_car[p], &in);
       car_unseen(0);
+      run_step(p, car_pack(G.local_pack[p]), G.local_car[p].body, 1.0f / 60.0f, 0, &G.local_car[p].foot);
       G.local_car[p].lamp_tick++;
       junction_step_slot(p, &G.local_car[p].race, G.local_car[p].race.play_state == 2 && G.local_car[p].race.countdown <= 0.0f);
       haptic_set_levels(G.menu.rum);
@@ -11342,6 +11623,7 @@ static void local_race_frame(float dt) {
       const menu_state *m = &G.local_menu[freecam_car()];
       snd_car3 = freecam_car();
       snd_set_car_p(3, (unsigned)CARDB_CARS[m->maker][m->car].colors[m->color].type, G.local_power[snd_car3]);
+      snd_set_own(3, cardlc_sound(CARDB_CARS[m->maker][m->car].colors[0].pack));
     }
     for (int s = 0; s < heard && s < 4; ++s) {
       const int p = s == 3 ? snd_car3 : s;
@@ -11690,6 +11972,7 @@ static void local_test_open(const char *e) {
       } else if (!npc) {
         G.local_menu[p].maker = 2; G.local_menu[p].car = p; G.local_menu[p].color = 0;
       }
+      if (test_env("LOCAL_MODS") && CARDLC_COUNT) G.local_menu[p].maker = CARDB_CUSTOM, G.local_menu[p].car = p % CARDLC_COUNT, G.local_menu[p].color = 0;
     }
 #ifndef FURA_LITE
     local_team_up(teams, first_car, apart);
@@ -12425,13 +12708,13 @@ static void app_frame_body(float dt) {
   /* a versus: the server hears from this app all through the race (and its end) */
   if (G.vs_race && net_is_open()) {
     char name[NET_NAME + 1];
-    unsigned char profile[VS_PROFILE_LEN]; /* (was VS_PROFILE: three bytes short of what vs_profile writes) */
+    unsigned char profile[VS_PROFILE_SENT]; /* (was VS_PROFILE: three bytes short of what vs_profile writes) */
     vs_name(name, sizeof name);
     vs_profile(profile);
     /* (a host relays the others' packets all through it too) */
     if (vs_host_is_open()) vs_host_poll(now_ms() * 1e-3, name);
     /* (LOADED still for the race's first seconds: a machine slower to load sees it, not only 1) */
-    net_poll(now_ms() * 1e-3, G.race_frames < 180 ? MENU_VS_LOADED : 1, name, profile, VS_PROFILE_LEN);
+    net_poll(now_ms() * 1e-3, G.race_frames < 180 ? MENU_VS_LOADED : 1, name, profile, sizeof profile);
     if (getenv("MT3DX_VSLEAVE") && G.race_frames > (int)(atof(getenv("MT3DX_VSLEAVE")) * 60.0)) { /* test: leave the race after n s: closing the game (BYE), or with
                                                                                                     * MT3DX_VSLEAVE_SILENT=1 vanishing (no BYE, as a lost connection) */
       fprintf(stderr, "MT3DX_VSLEAVE: leaving the race%s\n", getenv("MT3DX_VSLEAVE_SILENT") ? " silently" : "");
@@ -12679,7 +12962,7 @@ static void app_frame_body(float dt) {
       freecam_leave(0);
     } else {
       freecam_step(dt, &G.car, G.menu.axis_raw);
-      if (freecam_replay_active()) replay_unpack(freecam_replay_t(), &G.car);
+      if (freecam_replay_active()) replay_unpack(freecam_replay_t(), &G.car), run_replay(&G.car, dt);
       if (freecam_frozen()) snd_quiet();
       if (freecam_take_exit()) freecam_leave(1);
     }
@@ -12954,10 +13237,11 @@ static void app_frame_body(float dt) {
       car_effect se;
       lab_scale_body(G.car.body, fx_own_s, sb);
       lab_scale_effect(G.car.body, &G.car.effect, fx_own_s, CARDB_TYRES[cardb_base_pack(G.race_pack)][2] * 0.01f, &se);
-      spark_step(0, sb, &se);
+      spark_step(0, sb, run_is(G.race_model) ? NULL : &se);
     } else {
-      spark_step(0, G.car.body, &G.car.effect);
+      spark_step(0, G.car.body, run_is(G.race_model) ? NULL : &G.car.effect); /* (a character leaves no sparks, smoke or tyre marks) */
     }
+    run_step(0, G.race_model, G.car.body, 1.0f / 60.0f, 0, &G.car.foot);
     if (!G.fr_custom_map) {
       junction_step(&G.car.race, (G.vs_race || G.menu.vs.free) && G.car.race.play_state == 2 && G.car.race.countdown <= 0.0f);
       stagefx_player(car_kmh(&G.car), G.menu.game == MENU_GAME_TA && G.rival < 0 && !G.vs_race && !G.n_ten ? car_course_id(G.race_course) : -1,
@@ -12973,8 +13257,9 @@ static void app_frame_body(float dt) {
         lab_scale_effect(G.car.rival_body[k], &G.car.rival_effect[k], fx_oth_s, 3.0f, &se);
         spark_step(1 + k, sb, &se);
       } else {
-        spark_step(1 + k, G.car.rival_body[k], G.car.rival_shown[k] ? &G.car.rival_effect[k] : NULL);
+        spark_step(1 + k, G.car.rival_body[k], G.car.rival_shown[k] && !run_is(G.rival_model[k]) ? &G.car.rival_effect[k] : NULL);
       }
+      if (G.car.rival_shown[k]) run_step(1 + k, G.rival_model[k], G.car.rival_body[k], 1.0f / 60.0f, 0, NULL);
     }
     static unsigned fd_steps; /* (free drive's log, every 10 s of steps) */
     /* FREE DRIVE's road: its GO's 99 km (net.c's most) made 999 once it runs, and again whenever under 10 km are left (test: MT3DX_FREEGOAL=<km> the first) */
@@ -13204,8 +13489,8 @@ static void app_frame_body(float dt) {
       if (goal && G.track_on) track_result(&res); /* (a DLC route is its own: the stock records and ranking stay as they were) */
 #ifndef FURA_LITE
       if (goal && G.dlc_tier_a) { /* its own records on the page: the stock ones are not this route's */
-        int ms = (int)(race->total * 1000.0f + 0.5f), prev = app_dlc_best_ms(G.dlc_course_id, NULL);
-        int rec = dlc_time_put(G.dlc_course_id, ms, 0);
+        int ms = (int)(race->total * 1000.0f + 0.5f), prev = app_dlc_best_ms(G.dlc_course_id, G.car.own_gears != 0, NULL);
+        int rec = dlc_time_put(G.dlc_course_id, G.car.own_gears != 0, ms, 0);
         float best = (float)(rec || prev <= 0 ? ms : prev) * 0.001f;
         res.course_record = res.car_record = res.personal = best;
         res.new_course = res.new_car = res.new_personal = rec;
@@ -13215,7 +13500,10 @@ static void app_frame_body(float dt) {
       }
 #endif
       menu_finish_open(&G.menu, goal, goal ? &res : NULL);
-      if (!G.track_on) title_race_over(TITLE_TA, goal, race, menu_ta_course(&G.menu), goal && res.rank == 1);
+      if (!G.track_on) { /* (a run with a modded car's own gears wins no title) */
+        const int arcade = !G.car.own_gears;
+        title_race_over(TITLE_TA, goal && arcade, race, arcade ? menu_ta_course(&G.menu) : -1, goal && arcade && res.rank == 1);
+      }
       garage_save();
     }
   }
@@ -13406,13 +13694,13 @@ static void app_frame_body(float dt) {
     /* (clCarEffectManager::update 0x85faa57: in the story the player's own pool shows only in
      * the odd periods, the races; not in the realtime movies before them, where the stopped
      * cars' pools lay bands of light out from their doors) */
-    if (c->spot && !movie) {
+    if (c->spot && !movie && !run_is(G.race_model)) { /* (a character has no headlights) */
       lab_scale_body(c->body, lp_own_s, spot_buf[n]);
       spot[n] = spot_buf[n];
       n++;
     }
     for (int i = 0; i < CAR_RIVALS; ++i)
-      if (c->rival_shown[i] && c->rival_spot[i] && (movie ? G.movie_model[i] : G.rival_model[i])) {
+      if (c->rival_shown[i] && c->rival_spot[i] && (movie ? G.movie_model[i] : G.rival_model[i]) && !run_is(G.rival_model[i])) {
         lab_scale_body(c->rival_body[i], lp_oth_s, spot_buf[n]);
         spot[n] = spot_buf[n];
         n++;
@@ -13422,13 +13710,13 @@ static void app_frame_body(float dt) {
   /* the headlights' flares (clCarLampHalo, visible with SInfoCarDisp +0x146 as the pools: the movies' cars always, so the
    * story's cut scenes show them though the player's own pool is left out): what a camera in front of a car sees */
   if (!getenv("WMMT_NO_HALO")) {
-    if ((CAM_CHASE() || movie) && (movie || c->spot)) {
+    if ((CAM_CHASE() || movie) && (movie || (c->spot && !run_is(G.race_model)))) {
       float hb[16];
       lab_scale_body(c->body, lp_own_s, hb);
       lights_draw_halos(&proj, &view, hb, G.race_pack, G.aero_set, &G.rp);
     }
     for (int i = 0; i < CAR_RIVALS; ++i)
-      if (c->rival_shown[i] && (movie || c->rival_spot[i]) && (movie ? G.movie_model[i] : G.rival_model[i]) && (movie || i < G.n_rival)) {
+      if (c->rival_shown[i] && (movie || (c->rival_spot[i] && !run_is(G.rival_model[i]))) && (movie ? G.movie_model[i] : G.rival_model[i]) && (movie || i < G.n_rival)) {
         float hb[16];
         lab_scale_body(c->rival_body[i], lp_oth_s, hb);
         lights_draw_halos(&proj, &view, hb, movie ? G.movie_pack[i] : G.rival_pack[i], G.dressed ? G.rival_dress[i].aero : 0, &G.rp);

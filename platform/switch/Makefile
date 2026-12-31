@@ -84,7 +84,7 @@ GFX_LIBS	:=	$(SDL_LIBS) -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lcurl -lz -lnx -lm
 EXCL_CFILES	:=	main_sdl.c net_stub.c dkgl.c dkgl_dksh.c
 endif
 ifeq ($(FURA_LITE),1)
-EXCL_CFILES	+=	ai.c dlc.c track.c collide.c cmapphys.c freecam.c camhit.c capture.c replay.c toogg.c music.c livery.c
+EXCL_CFILES	+=	ai.c dlc.c cardlc.c track.c collide.c cmapphys.c freecam.c camhit.c capture.c replay.c toogg.c music.c livery.c
 endif
 APP_AUTHOR	:=	FuraHan
 APP_VERSION	:=	1.7.3

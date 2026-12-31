@@ -15,7 +15,7 @@
 #define make_dir(p) mkdir(p, 0777)
 #endif
 
-#include "cardb.h"
+#include "cardlc.h"
 #include "ghostdb.h"
 #include "cardkey.h"
 #include "http.h"

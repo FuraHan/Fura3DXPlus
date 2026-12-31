@@ -1104,6 +1104,7 @@ int wpk_open(wpk_scene *s, const char *path) {
     s->chunks[i].group = 0;
     if (v2) memcpy(&s->chunks[i].group, r + 32, 4);
     s->has_flare |= s->chunks[i].group == WPK_FLARE;
+    if (s->chunks[i].group >= WPK_POSE && s->chunks[i].group < WPK_POSE + 1024 && (int)(s->chunks[i].group - WPK_POSE) >= s->n_poses) s->n_poses = (int)(s->chunks[i].group - WPK_POSE) + 1;
   }
   free(chunk_tbl);
   if (!tables_ok(s, &h, size)) {
@@ -1602,6 +1603,7 @@ int wpk_upload(wpk_scene *s, size_t budget) {
   for (; s->next_tex < s->n_tex && done < budget; ++s->next_tex) {
     uint32_t i = s->next_tex;
     if (s->skip_paints && s->is_paint[i]) continue; /* wpk_upload_paints */
+    if (s->loaded[i]) continue; /* (wpk_borrow's) */
     if (s->share_idx && s->share_idx[i] != 0xFFFF) continue; /* the stock pack's */
     size_t n = tex_upload(s, i);
     done += n ? n : 1;
@@ -1754,6 +1756,22 @@ void wpk_share(wpk_scene *s, const wpk_scene *base) {
   }
   s->n_paints = n;
 }
+
+#ifndef FURA_LITE
+void wpk_borrow(wpk_scene *s, const char *path) {
+  wpk_scene from;
+  if (wpk_open(&from, path) != 0) return;
+  const wpk_tex *tex = s->tex_tbl, *ftex = from.tex_tbl;
+  for (uint32_t i = 0; i < s->n_tex; ++i)
+    for (uint32_t j = 0; !tex[i].size && !s->loaded[i] && j < from.n_tex; ++j) {
+      if (strcmp(tex[i].name, ftex[j].name) != 0 || !tex_upload(&from, j)) continue;
+      s->textures[i] = s->loaded[i] = from.loaded[j];
+      from.textures[j] = from.loaded[j] = 0;
+      s->tex_alpha[i] = from.tex_alpha[j];
+    }
+  wpk_free(&from);
+}
+#endif
 
 void wpk_share_sync(wpk_scene *s) {
   const wpk_scene *base = s->share;
@@ -3121,9 +3139,11 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
               int pass, render_params *p) {
   const scene_prog *pr = &progs[pass == WPK_CUTOUT];
   mat4 model_wheels = *model, lowered; /* (the tyres' frame; the body's is lowered by the suspension kit) */
-  if (p->body_y != 0.0f) {
+  /* (a character stands where a car's tyres do: on the hubs' mean height) */
+  const float down = s->n_poses && p->wheels ? 0.25f * (p->wheels[0][13] + p->wheels[1][13] + p->wheels[2][13] + p->wheels[3][13]) : p->body_y;
+  if (down != 0.0f) {
     lowered = *model;
-    for (int r = 0; r < 3; ++r) lowered.m[12 + r] += model->m[4 + r] * p->body_y;
+    for (int r = 0; r < 3; ++r) lowered.m[12 + r] += model->m[4 + r] * down;
     model = &lowered;
   }
   mat4 mvp = mat4_mul(*view_proj, *model);
@@ -3191,6 +3211,11 @@ void wpk_draw(const wpk_scene *s, const mat4 *view_proj, const mat4 *model, cons
       continue;
     }
     if (wheel >= 0 && p->wheel_side && wheel != p->wheel_side - 1) continue;
+    if (s->n_poses && ch->group >= WPK_POSE && ch->group < WPK_FLARE) {
+      if ((int)(ch->group - WPK_POSE) != (p->pose < s->n_poses ? p->pose : 0)) continue;
+      range = p->range[WPK_GROUND];
+      goto ranged;
+    }
     const int door = ch->group == WPK_DOOR || ch->group == WPK_DOOR + 1 ? (int)(ch->group - WPK_DOOR) : -1;
     if (door >= 0) {
       range = p->range[WPK_GROUND];

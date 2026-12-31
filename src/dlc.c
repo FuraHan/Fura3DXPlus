@@ -10,6 +10,7 @@ int car_area_city(int area);
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include <zlib.h>
 
@@ -23,16 +24,18 @@ int car_area_city(int area);
 static char DLC_ROOT[1024];
 static char DLC_STATE_PATH[1100];
 static dlc_pack PACKS[DLC_MAX_PACKS];
+static int LEFT_OUT; /* (packs with no place there) */
 static int N_PACKS = 0;
 
 static int path_exists(const char *p);
 static int is_dir(const char *p);
 static int safe_rel_path(const char *s);
 static int json_get_str(const char *json, const char *key, char *out, size_t out_sz);
+static int json_get_num(const char *json, const char *key, float *out);
 
 typedef struct {
   char id[64];
-  int enabled;
+  int enabled, pose;
 } dlc_state_kv;
 
 static dlc_state_kv STATE_KV[DLC_MAX_PACKS * 2];
@@ -105,6 +108,39 @@ static void rm_rf(const char *path) {
   rmdir(path);
 }
 
+/* a car's "car_rpm" ("idle limiter"), "car_gears" and "car_dial" (its parts, each "kind picture x y xi yi a b lo hi lo2 n;"); what makes no sense is left out */
+static void parse_gauge(const char *json, dlc_gauge *g) {
+  char t[1200] = "";
+  float more, n = 0;
+  memset(g, 0, sizeof *g);
+  json_get_str(json, "car_dial", t, sizeof t);
+  if (!strcmp(t, "none")) {
+    g->hidden = 1;
+    return;
+  }
+  t[0] = 0;
+  json_get_str(json, "car_rpm", t, sizeof t);
+  if (sscanf(t, "%f %f %f", &g->idle, &g->limiter, &more) != 2 || !(g->idle >= 0 && g->limiter > g->idle + 500 && g->limiter <= 40000)) {
+    memset(g, 0, sizeof *g);
+    return;
+  }
+  json_get_num(json, "car_gears", &n);
+  g->gears = n >= 1 && n <= 10 ? (int)n : 0;
+  t[0] = 0;
+  json_get_str(json, "car_dial", t, sizeof t);
+  for (const char *s = t; s && *s && g->nparts < DLC_DIAL_PARTS; s = strchr(s, ';') ? strchr(s, ';') + 1 : NULL) {
+    dlc_dial_part p = { 0 };
+    char kind;
+    if (sscanf(s, " %c %d %f %f %f %f %f %f %f %f %f %d", &kind, &p.pic, &p.x, &p.y, &p.xi, &p.yi, &p.a, &p.b, &p.lo, &p.hi, &p.lo2, &p.n) != 12) break;
+    const float f[] = { p.x, p.y, p.xi, p.yi, p.a, p.b, p.lo, p.hi, p.lo2 };
+    int ok = strchr("piosrblhckvgu", kind) != NULL && p.n >= 0 && p.n <= 60 && (!strchr("srblhc", kind) || p.hi > p.lo);
+    for (size_t k = 0; k < sizeof f / sizeof f[0]; ++k) ok = ok && f[k] >= -40000 && f[k] <= 40000;
+    if (!ok) break;
+    p.kind = kind;
+    g->part[g->nparts++] = p;
+  }
+}
+
 /* ---------- State persistence (save/dlc_state.cfg) ---------- */
 static void state_load(void) {
   N_STATE_KV = 0;
@@ -121,9 +157,11 @@ static void state_load(void) {
     char *ke = eq - 1;
     while (ke >= k && isspace((unsigned char)*ke)) *ke-- = 0;
     if (!valid_id(k)) continue;
-    int val = atoi(eq + 1) != 0;
+    int val = 0, pose = 0; /* (a car pack's pose is the second number: a game from before it reads the first alone) */
+    sscanf(eq + 1, "%d %d", &val, &pose);
+    val = val != 0;
     snprintf(STATE_KV[N_STATE_KV].id, sizeof STATE_KV[N_STATE_KV].id, "%s", k);
-    STATE_KV[N_STATE_KV].enabled = val;
+    STATE_KV[N_STATE_KV].enabled = val, STATE_KV[N_STATE_KV].pose = pose > 0 && pose <= 1000 ? pose : 0;
     N_STATE_KV++;
   }
   fclose(f);
@@ -142,10 +180,33 @@ static void state_save(void) {
   FILE *f = fopen(tmp, "w");
   if (!f) return;
   for (int i = 0; i < N_PACKS; ++i) {
-    fprintf(f, "%s=%d\n", PACKS[i].id, PACKS[i].enabled ? 1 : 0);
+    fprintf(f, "%s=%d", PACKS[i].id, PACKS[i].enabled ? 1 : 0);
+    fprintf(f, PACKS[i].car_pose ? " %d\n" : "\n", PACKS[i].car_pose);
   }
   fclose(f);
   rename(tmp, DLC_STATE_PATH);
+}
+
+/* each car pack's pose: drawn the first time it is seen, kept with its state, forgotten with the pack (added again, it draws another) */
+static void poses(void) {
+  static unsigned seed;
+  int changed = 0;
+  for (int k = 0; k < N_STATE_KV; ++k) {
+    int here = !STATE_KV[k].pose;
+    for (int i = 0; i < N_PACKS && !here; ++i) here = !strcmp(PACKS[i].id, STATE_KV[k].id);
+    changed |= !here;
+  }
+  for (int i = 0; i < N_PACKS; ++i) {
+    dlc_pack *p = &PACKS[i];
+    if (p->type != DLC_TYPE_CARS) continue;
+    for (int k = 0; k < N_STATE_KV; ++k)
+      if (!strcmp(STATE_KV[k].id, p->id)) p->car_pose = STATE_KV[k].pose;
+    if (p->car_pose) continue;
+    if (!seed) seed = (unsigned)time(NULL);
+    seed = seed * 1664525u + 1013904223u;
+    p->car_pose = 1 + (int)((seed >> 12) % 1000), changed = 1;
+  }
+  if (changed) state_save();
 }
 
 /* ---------- Minimal flat JSON string extractor for manifest.json ---------- */
@@ -390,7 +451,9 @@ static uint32_t rd32(const uint8_t *p) {
 }
 
 /* why an archive was not installed, in the log */
+static const char *ZIP_WHY = ""; /* (why the last archive was not installed) */
 static int zip_fail(const char *zip_path, const char *why, const char *what) {
+  ZIP_WHY = why;
   fprintf(stderr, "dlc: %s was not installed: %s%s%s\n", zip_path, why, *what ? ": " : "", what);
   return -1;
 }
@@ -594,10 +657,13 @@ static int cmp_pack(const void *a, const void *b) {
 }
 
 static void load_manifest_dir(const char *folder_name, const char *dir_path) {
-  if (N_PACKS >= DLC_MAX_PACKS) return;
   char mf[1100];
   snprintf(mf, sizeof mf, "%s/manifest.json", dir_path);
   if (!path_exists(mf)) return;
+  if (N_PACKS >= DLC_MAX_PACKS) {
+    LEFT_OUT++;
+    return;
+  }
   FILE *f = fopen(mf, "rb");
   if (!f) return;
   char buf[8192];
@@ -622,6 +688,20 @@ static void load_manifest_dir(const char *folder_name, const char *dir_path) {
   pk->type = parse_type(typ);
   snprintf(pk->dir, sizeof pk->dir, "%s", dir_path);
   parse_manifest_map_course(buf, dir_path, pk);
+  if (pk->type == DLC_TYPE_CARS) {
+    float n = 1;
+    json_get_str(buf, "car_model", pk->car_model, sizeof pk->car_model);
+    json_get_str(buf, "car_pictures", pk->car_pictures, sizeof pk->car_pictures);
+    json_get_str(buf, "car_sound", pk->car_sound, sizeof pk->car_sound);
+    json_get_str(buf, "car_base", pk->car_base, sizeof pk->car_base);
+    json_get_str(buf, "car_maker", pk->car_maker, sizeof pk->car_maker);
+    char src[20] = { 0 };
+    json_get_str(buf, "car_source", src, sizeof src);
+    if (strlen(src) == 16 && strspn(src, "0123456789abcdef") == 16) pk->car_source = strtoull(src, NULL, 16);
+    json_get_num(buf, "car_colors", &n);
+    pk->car_colors = n >= 1 && n <= 12 ? (int)n : 1;
+    parse_gauge(buf, &pk->car_gauge);
+  }
   pk->enabled = state_lookup(pk->id, 1);
   N_PACKS++;
 }
@@ -633,8 +713,12 @@ void dlc_init(const char *dlc_root, const char *save_dir) {
   dlc_scan();
 }
 
+static unsigned CHANGES;
+unsigned dlc_changes(void) { return CHANGES; }
+
 int dlc_scan(void) {
-  N_PACKS = 0;
+  ++CHANGES;
+  N_PACKS = LEFT_OUT = 0;
   state_load();
   if (!DLC_ROOT[0] || !is_dir(DLC_ROOT)) return 0;
 
@@ -669,12 +753,14 @@ int dlc_scan(void) {
   closedir(d);
 
   if (N_PACKS > 1) qsort(PACKS, (size_t)N_PACKS, sizeof(dlc_pack), cmp_pack);
+  poses();
   fprintf(stderr, "dlc: %d pack(s) found in %s\n", N_PACKS, DLC_ROOT);
   return N_PACKS;
 }
 
 const char *dlc_root_dir(void) { return DLC_ROOT; }
 int dlc_count(void) { return N_PACKS; }
+int dlc_left_out(void) { return LEFT_OUT; }
 const dlc_pack *dlc_get(int idx) { return (idx >= 0 && idx < N_PACKS) ? &PACKS[idx] : NULL; }
 
 const char *dlc_type_name(int type) {
@@ -699,6 +785,7 @@ int dlc_is_enabled(const char *id) {
 int dlc_set_enabled(int idx, int on) {
   if (idx < 0 || idx >= N_PACKS) return -1;
   PACKS[idx].enabled = on != 0;
+  ++CHANGES;
   state_save();
   return 0;
 }
@@ -710,21 +797,21 @@ int dlc_uninstall(int idx) {
   rm_rf(PACKS[idx].dir);
   for (int i = idx; i + 1 < N_PACKS; ++i) PACKS[i] = PACKS[i + 1];
   N_PACKS--;
+  ++CHANGES;
   state_save();
   return 0;
 }
 
-int dlc_import_file(const char *path) {
-  if (!path || !*path || !DLC_ROOT[0]) return -1;
-  if (!path_exists(path) || is_dir(path)) return -1;
+const char *dlc_import_file(const char *path) {
+  if (!DLC_ROOT[0]) return "NO DLC FOLDER";
+  if (!path || !*path || !path_exists(path) || is_dir(path)) return "CANNOT BE OPENED";
   mkdir_p(DLC_ROOT);
   if (install_zip(path, DLC_ROOT) != 0) {
     fprintf(stderr, "dlc: failed to import %s\n", path);
-    return -1;
+    return ZIP_WHY;
   }
   fprintf(stderr, "dlc: imported %s into %s\n", path, DLC_ROOT);
-  dlc_scan();
-  return 0;
+  return NULL;
 }
 
 int dlc_resolve_path(const char *pack_id, const char *rel, char *out, size_t out_sz) {

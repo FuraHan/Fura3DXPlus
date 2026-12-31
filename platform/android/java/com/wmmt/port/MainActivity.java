@@ -51,7 +51,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   static native void nativePadAxisP(int slot, int axis, float v);
   static native void nativePadInfo(int slot, String name);
   static native void nativeVsSetAddr(String addr);
-  static native void nativeImportDlc(String path);
+  static native void nativeImportDlc(String path, int more);
+  static native boolean nativeDlcBusy();
   private static final int REQ_PICK_DLC = 401;
   static native void nativeTouchUi(int ui);
   static native void nativeTilt(float radians);
@@ -805,43 +806,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     }
     if (req == REQ_PICK_DLC) {
       hideBars();
-      if (res == RESULT_OK && data != null && data.getData() != null) {
-        final android.net.Uri uri = data.getData();
-        Toast.makeText(this, "Importing DLC pack...", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-          try {
-            String fname = "import.F3DLC";
-            try (android.database.Cursor cur = getContentResolver().query(uri, null, null, null, null)) {
-              if (cur != null && cur.moveToFirst()) {
-                int idx = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-                if (idx >= 0) {
-                  String n = cur.getString(idx);
-                  if (n != null && !n.isEmpty()) fname = n.replace('/', '_').replace('\\', '_');
-                }
-              }
-            } catch (Exception ignored) {}
-            java.io.File out = new java.io.File(getCacheDir(), fname);
-            try (java.io.InputStream in = getContentResolver().openInputStream(uri);
-                 java.io.OutputStream os = new java.io.FileOutputStream(out)) {
-              if (in == null) throw new java.io.IOException("Cannot open selected file");
-              byte[] buf = new byte[65536];
-              int n;
-              while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
-            }
-            nativeImportDlc(out.getAbsolutePath());
-          } catch (Exception e) {
-            runOnUiThread(() -> Toast.makeText(this, "DLC import failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
-          }
-        }, "dlc-import").start();
-      }
+      final java.util.ArrayList<android.net.Uri> packs = picked(res, data);
+      if (!packs.isEmpty()) new Thread(() -> importDlc(packs), "dlc-import").start();
       return;
     }
     if (req != PICK_SAVE) return;
-    final java.util.ArrayList<android.net.Uri> all = new java.util.ArrayList<>();
-    if (data != null && data.getClipData() != null) /* (more than one) */
-      for (int k = 0; k < data.getClipData().getItemCount(); ++k) all.add(data.getClipData().getItemAt(k).getUri());
-    else if (data != null && data.getData() != null) all.add(data.getData());
-    if (res != RESULT_OK || all.isEmpty() || pickTo == null) {
+    final java.util.ArrayList<android.net.Uri> all = picked(res, data);
+    if (all.isEmpty() || pickTo == null) {
       nativeSavePicked(utf8(""));
       return;
     }
@@ -850,14 +821,48 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
       for (android.net.Uri u : all) copyPicked(u, to);
     }).start();
   }
-  private void copyPicked(android.net.Uri u, String to) {
-    String name = "imported";
+  /* the files chosen in the system's picker */
+  private static java.util.ArrayList<android.net.Uri> picked(int res, android.content.Intent data) {
+    final java.util.ArrayList<android.net.Uri> all = new java.util.ArrayList<>();
+    if (res != RESULT_OK || data == null) return all;
+    if (data.getClipData() != null) /* (more than one) */
+      for (int k = 0; k < data.getClipData().getItemCount(); ++k) all.add(data.getClipData().getItemAt(k).getUri());
+    else if (data.getData() != null) all.add(data.getData());
+    return all;
+  }
+  private String pickedName(android.net.Uri u, String name) {
     try (android.database.Cursor c = getContentResolver().query(u, null, null, null, null)) {
       if (c != null && c.moveToFirst()) {
         int k = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
         if (k >= 0 && c.getString(k) != null) name = c.getString(k);
       }
     } catch (Exception e) { }
+    return name;
+  }
+  /* the DLC Manager's IMPORT: a pack is copied once the one before it is in and its copy deleted, so that many need no more space than one */
+  private void importDlc(java.util.ArrayList<android.net.Uri> packs) {
+    synchronized (MainActivity.class) {
+      for (int i = 0; i < packs.size(); ++i) {
+        while (nativeDlcBusy()) android.os.SystemClock.sleep(20);
+        java.io.File out = new java.io.File(getCacheDir(), pickedName(packs.get(i), "import.F3DLC").replaceAll("[^A-Za-z0-9._-]", "_"));
+        String path = "";
+        try (java.io.InputStream in = getContentResolver().openInputStream(packs.get(i));
+             java.io.OutputStream os = new java.io.FileOutputStream(out)) {
+          if (in == null) throw new java.io.IOException("Cannot open selected file");
+          byte[] buf = new byte[65536];
+          int n;
+          while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+          path = out.getAbsolutePath();
+        } catch (Exception e) {
+          android.util.Log.e("wmmt", "DLC import: " + e);
+          out.delete();
+        }
+        nativeImportDlc(path, packs.size() - 1 - i); /* ("": the game's line says that one failed) */
+      }
+    }
+  }
+  private void copyPicked(android.net.Uri u, String to) {
+    String name = pickedName(u, "imported");
     final int in = to.indexOf("/incoming"); /* (the first: a pack can have that name) */
     final boolean mods = in >= 0; /* (MODS' picks keep their ending, and their letters: a song's title comes from its name) */
     name = name.replaceAll(mods ? "[/\\\\\\p{Cntrl}]" : "[^A-Za-z0-9._-]", "_");
@@ -1140,6 +1145,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
+        intent.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
         startActivityForResult(intent, REQ_PICK_DLC);
       } catch (Exception e) {
         Toast.makeText(this, "No file picker available: " + e.getMessage(), Toast.LENGTH_LONG).show();

@@ -1,5 +1,5 @@
 #include "ai.h"
-#include "cardb.h"
+#include "cardlc.h"
 #include <math.h>
 #include <string.h>
 

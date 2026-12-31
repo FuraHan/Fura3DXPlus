@@ -16,6 +16,8 @@
 #include "gl.h"
 #include "mathx.h"
 #include "meterdb.h"
+#include "cardlc.h"
+#include "dlc.h"
 #include "sound.h"
 #include "storydemo.h"
 #include "storycut.h"
@@ -767,6 +769,19 @@ typedef struct {
 static hud_meter_slot METER_SLOTS[4];
 static int meter_slot_cur = 0;
 
+static void meter_drop(void) {
+  memset(meter_warm, 0, sizeof meter_warm);
+  for (int v = 0; v < 2; ++v)
+    for (int i = 0; i < METERDB_MAX_PARTS; ++i)
+      if (METER[v][i].tex) {
+        const GLuint tex = METER[v][i].tex;
+        glDeleteTextures(1, &tex);
+        for (int k = 0; k < 2 * METERDB_MAX_PARTS; ++k) /* (a pack's dials use one picture in several places) */
+          if (METER[k / METERDB_MAX_PARTS][k % METERDB_MAX_PARTS].tex == tex) METER[k / METERDB_MAX_PARTS][k % METERDB_MAX_PARTS].tex = 0;
+      }
+  memset(METER, 0, sizeof METER);
+}
+
 void hud_set_slot(int slot) {
   if (slot < 0 || slot >= 4 || slot == meter_slot_cur) return;
   hud_meter_slot *cur = &METER_SLOTS[meter_slot_cur];
@@ -784,16 +799,57 @@ void hud_set_slot(int slot) {
   memcpy(meter_warm, nxt->warm, sizeof meter_warm);
 }
 
+#ifndef FURA_LITE
+/* a car pack's own dials: a meterdb row for each slot, made from the pack's parts (dlc_dial_part); own_part draws them. The pictures are twice their size on a
+ * 768 px high screen */
+static meterdb_car OWN_METER[4];
+static dlc_gauge OWN_GAUGE[4];
+static unsigned OWN_ID[4];
+static const dlc_gauge *own_gauge(void) { return meter_car >= OWN_METER && meter_car < OWN_METER + 4 ? &OWN_GAUGE[meter_car - OWN_METER] : NULL; }
+/* what is added to the number of a gear: on the arcade's gearbox a mod with more gears than its base car counts up to its own last one */
+static int own_first(const car_state *car) { return !car->own_gears && own_gauge() && own_gauge()->gears > meter_car->gears ? own_gauge()->gears - meter_car->gears : 0; }
+static int own_cells(int kind) { return kind == 'v' ? 22 : strchr("kg", kind) ? 11 : kind == 'u' ? 2 : 1; } /* pictures side by side in one */
+/* 1: the pack's dials are in; 0: it has none of its own */
+static int own_meter(int pack, int zone) {
+  unsigned id = 0;
+  const dlc_gauge *g = cardlc_gauge(pack, &id);
+  meterdb_car *m = &OWN_METER[meter_slot_cur];
+  int w = 0, h = 0;
+  if (!g) return 0;
+  if (meter_car == m && meter_night == zone && OWN_ID[meter_slot_cur] == id) return 1;
+  meter_drop();
+  OWN_GAUGE[meter_slot_cur] = *g, OWN_ID[meter_slot_cur] = id;
+  memset(m, 0, sizeof *m);
+  m->gears = METERDB[cardb_base_pack(pack)].gears, m->n[zone] = m->n_in[zone] = g->nparts;
+  for (int i = 0; i < g->nparts; ++i) {
+    const dlc_dial_part *p = &g->part[i];
+    /* (the input: only for what asks for it, the dials' box and lowest edge: a needle's kind leaves the part out of both) */
+    m->parts[zone][i] = (meterdb_part){ p->x, p->y, 0, 0, p->kind == 'p' ? METER_FIXED : p->kind == 'i' ? METER_LAMP_ON : p->kind == 'o' ? METER_LAMP_OFF : METER_SPEED, 0, 0 };
+    m->parts_in[zone][i] = m->parts[zone][i];
+    m->parts_in[zone][i].x = p->xi, m->parts_in[zone][i].y = p->yi;
+    for (int j = 0; j < i; ++j)
+      if (g->part[j].pic == p->pic) METER[0][i] = METER[0][j];
+    unsigned char *px = METER[0][i].tex ? NULL : cardlc_dial(pack, p->pic, &w, &h);
+    if (px) METER[0][i] = (hud_sprite){ upload(px, (unsigned)w, (unsigned)h), 0.317f * (float)w / (float)own_cells(p->kind), 0.317f * (float)h };
+    free(px);
+    METER[1][i] = METER[0][i];
+    METER_BOTTOM[0][i] = METER_BOTTOM[1][i] = 0.5f * METER[0][i].h;
+  }
+  meter_car = m, meter_night = zone;
+  return 1;
+}
+#endif
+
 void hud_set_car(int pack, int night) {
   if (getenv("MT3DX_METER_PACK")) pack = atoi(getenv("MT3DX_METER_PACK")); /* test: this car's meters (CARDB_PACKS index) */
   /* the race title page's already (hud_warm) */
   int zone = 2 * meter_style + (night != 0);
+#ifndef FURA_LITE
+  if (own_meter(pack, zone)) return;
+#endif
+  pack = cardb_base_pack(pack); /* (a story rival's own car: its standard one's; a car pack's too) */
   if (meter_car && pack >= 0 && pack < METER_CARS && meter_car == &METERDB[pack] && meter_night == zone) return;
-  memset(meter_warm, 0, sizeof meter_warm);
-  for (int v = 0; v < 2; ++v)
-    for (int i = 0; i < METERDB_MAX_PARTS; ++i)
-      if (METER[v][i].tex) glDeleteTextures(1, &METER[v][i].tex);
-  memset(METER, 0, sizeof METER);
+  meter_drop();
   meter_car = pack >= 0 && pack < METER_CARS ? &METERDB[pack] : NULL;
   meter_night = zone;
   FILE *f = meter_car && meter_sprites ? fopen(meter_path, "rb") : NULL;
@@ -919,6 +975,65 @@ static float meter_input(const meterdb_part *p, const car_state *car) {
 static int meter_kit = 1;
 void hud_set_turbo(int on) { meter_kit = getenv("MT3DX_METER_KIT") ? atoi(getenv("MT3DX_METER_KIT")) : on != 0; } /* (test: MT3DX_METER_KIT=0/1) */
 
+#ifndef FURA_LITE
+/* a part of a pack's own dials (dlc_dial_part), its middle at (cx, cy) */
+static void own_part(int i, float cx, float cy, float k, const car_state *car, int lamp) {
+  const dlc_gauge *g = own_gauge();
+  const dlc_dial_part *p = &g->part[i];
+  const hud_sprite *sp = &METER[0][i];
+  const float w = sp->w * k, h = sp->h * k, kmh = car_kmh(car), r = car->rev_rate;
+  /* the base car's idle, 1000, to its limiter are the mod's idle to its limiter */
+  const float limit = r > 0.05f ? car->rpm / r : 8500.0f, x = limit > 2000.0f ? fmaxf(-0.1f, (car->rpm - 1000.0f) / (limit - 1000.0f)) : 0.0f;
+  const float rpm = fmaxf(0.0f, g->idle + (g->limiter - g->idle) * x);
+  float v[4 * 64], t = p->hi > p->lo ? ((p->kind == 's' ? kmh : strchr("bh", p->kind) ? car->boost : rpm) - p->lo) / (p->hi - p->lo) : 0;
+  int n = 0;
+  if (!sp->tex || (p->kind == 'i' && !lamp) || (p->kind == 'o' && lamp)) return;
+  if (strchr("pio", p->kind)) return draw_k(sp, cx, cy, 0, k);
+  if (strchr("srb", p->kind)) return draw_k(sp, cx, cy, p->a + p->b * (p->kind == 'b' ? fminf(1.05f, fmaxf(0.0f, t)) : t), k);
+#define OWN_V(X, Y, U, V) (v[4 * n] = (X), v[4 * n + 1] = (Y), v[4 * n + 2] = (U), v[4 * n + 3] = (V), ++n)
+  glBindTexture(GL_TEXTURE_2D, sp->tex);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
+  if (strchr("lhc", p->kind)) {
+    if (t >= 1 && p->kind == 'l' && p->lo2 > 0 && car->lamp_tick % 5 < 2) return; /* (all its lamps are lit: they blink, as the arcade's shift light) */
+    t = fminf(1.0f, fmaxf(0.0f, t));
+    if (p->n) t = floorf(t * (float)p->n + 0.001f) / (float)p->n;
+    if (t <= 0) return;
+    if (p->kind != 'c') {
+      const float u0 = p->a < 0 ? 1 - t : 0, u1 = p->a < 0 ? 1 : t;
+      for (int q = 0; q < 4; ++q) OWN_V(cx + ((q & 1 ? u1 : u0) - 0.5f) * w, cy + ((float)(q >> 1) - 0.5f) * h, q & 1 ? u1 : u0, (float)(q >> 1));
+    } else {
+      const float oy = p->lo2 * k, R = (oy + 0.5f * h) * 1.02f; /* (a strip of slices to the bow's middle; past the picture's edge nothing shows) */
+      for (int q = 0; q <= 24; ++q) {
+        const float a = (p->a + p->b * t * (float)q / 24.0f) * (float)M_PI / 180.0f, dx = R * sinf(a), dy = oy - R * cosf(a);
+        OWN_V(cx, cy + oy, 0.5f, 0.5f + oy / h);
+        OWN_V(cx + dx, cy + dy, 0.5f + dx / w, 0.5f + dy / h);
+      }
+    }
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, n);
+    return;
+  }
+  /* numbers and the unit: a cell of the picture each */
+  const float unit = SPEED_MPH ? 0.621371f : 1.0f;
+  const int gear = car->gear > 0 ? car->gear + own_first(car) : 0;
+  int cell[6], count = 0, most = p->n < 1 ? 1 : p->n > 6 ? 6 : p->n;
+  int num = p->kind == 'k' ? (int)(kmh * unit + 0.5f) : p->kind == 'v' ? (int)(rpm / 50.0f + 0.5f) * 50 : gear; /* (revs by the 50: the last digits only flicker) */
+  if (p->kind == 'u') cell[count++] = SPEED_MPH != 0;
+  else if (p->kind == 'g' && !gear) cell[count++] = 10;
+  else
+    do cell[count++] = num % 10 + (p->kind == 'v' && p->lo2 > 0 && rpm > p->lo2 ? 11 : 0);
+    while ((num /= 10) > 0 && count < most);
+  const float cells = (float)own_cells(p->kind), right = cx + p->b * k * (p->a > 0 ? -0.5f : 0.5f * (float)(count - 1));
+  for (int q = 0; q < count; ++q) {
+    n = 0;
+    for (int c = 0; c < 4; ++c)
+      OWN_V(right - (float)q * p->b * k + ((float)(c & 1) - 0.5f) * w, cy + ((float)(c >> 1) - 0.5f) * h, (float)(cell[q] + (c & 1)) / cells, (float)(c >> 1));
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+  }
+#undef OWN_V
+}
+#endif
+
 static void draw_meters(const car_state *car) {
   if (!meter_car) return;
   glEnableVertexAttribArray(1);
@@ -932,6 +1047,12 @@ static void draw_meters(const car_state *car) {
   int lamp = car->rev_rate > 0.86f && car->lamp_tick % 5 >= 2; /* (CSeq::Get2DInfoMeter: on 3 frames of 5, A(0x89827c1)) */
   for (int i = 0; i < count; ++i) {
     const meterdb_part *p = &parts[i];
+#ifndef FURA_LITE
+    if (own_gauge()) {
+      own_part(i, inside ? 512.0f + (p->x - 320.0f) * HUD_K : CLUSTER_X + (p->x - 560) * HUD_K, CLUSTER_Y + (p->y - 228) * HUD_K, HUD_K, car, lamp);
+      continue;
+    }
+#endif
     if ((p->input == METER_LAMP_ON && !lamp) || (p->input == METER_LAMP_OFF && lamp) || (p->kit && !meter_kit)) continue;
     float deg = p->a0 + p->a1 * meter_input(p, car);
     if (p->add) glBlendFunc(GL_SRC_ALPHA, GL_ONE); /* the R35's glowing night needles */
@@ -961,6 +1082,12 @@ static void draw_meters_bottom(const car_state *car) {
   int lamp = car->rev_rate > 0.86f && car->lamp_tick % 5 >= 2;
   for (int i = 0; i < count; ++i) {
     const meterdb_part *p = &parts[i];
+#ifndef FURA_LITE
+    if (own_gauge()) {
+      own_part(i, 512.0f + (p->x - 320.0f) * k, p->y * k + dy, k, car, lamp);
+      continue;
+    }
+#endif
     if ((p->input == METER_LAMP_ON && !lamp) || (p->input == METER_LAMP_OFF && lamp) || (p->kit && !meter_kit)) continue;
     if (p->add) glBlendFunc(GL_SRC_ALPHA, GL_ONE);
     draw_k(&METER[1][i], 512.0f + (p->x - 320.0f) * k, p->y * k + dy, p->a0 + p->a1 * meter_input(p, car), k);
@@ -979,16 +1106,74 @@ static float SHIFT_X = 62, SHIFT_Y = 530; /* pattern centre, above ◀ ▶ (hud_
 static const float KNOB[7][2] = { { 28, 33 }, { 17, 10 }, { 9, 61 }, { 34, 10 }, { 25, 61 }, { 50, 10 }, { 42, 61 } };
 static const float TAG[2] = { 75, 63 };
 
+#ifndef FURA_LITE
+/* a leaning piece, hw and hh to each side of (cx, cy), out of the middle of sprite `id`: its middle there, half its size and its lean */
+static void shift_piece(int id, float cx, float cy, float hw, float hh, float lean, float u, float w, float uw, float uh, float ulean) {
+  float v[16];
+  for (int i = 0; i < 4; ++i) {
+    const float x = i & 1 ? 1.0f : -1.0f, y = i & 2 ? 1.0f : -1.0f;
+    v[i * 4 + 0] = cx + x * hw - y * hh * lean;
+    v[i * 4 + 1] = cy + y * hh;
+    v[i * 4 + 2] = (u + x * uw - y * uh * ulean) / SPR[id].w;
+    v[i * 4 + 3] = (w + y * uh) / SPR[id].h;
+  }
+  glBindTexture(GL_TEXTURE_2D, SPR[id].tex);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, v);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, v + 2);
+  glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+/* the shifter's own numbers end at 6: 7 and up are the speed's digits, made as narrow and as upright as those. h: a digit's height */
+static void shift_number(int n, float cx, float cy, float h) {
+  const float w = n > 9 ? 0.32f * h : 0.62f * h;
+  for (int k = n > 9 ? 2 : 1, x = 0; k--; ++x, n /= 10)
+    shift_piece(SPR_BIG + n % 10, cx + (k || x ? (x ? -1.0f : 1.0f) * 0.9f * w : 0), cy, w, 0.55f * h, 0.22f, 19.7f, 18, 11, 11, 0.42f);
+}
+/* the pattern of a mod with more gears than the arcade's: that one, `first` added to each number */
+static void shift_renumber(float ox, float oy, int gears, int first) {
+  for (int g = 1; g <= gears; ++g) {
+    const int n = g + first, own = n <= 6;
+    const float x = ox + KNOB[g][0] * SHIFT_K, y = oy + (KNOB[g][1] - 0.5f) * SHIFT_K;
+    if (own) shift_piece(SPR_SHIFT6, x, y, 6.5f * SHIFT_K, 5.5f * SHIFT_K, 0.2f, KNOB[n][0], KNOB[n][1] - 0.5f, 6.5f, 5.5f, 0.2f);
+    else {
+      shift_piece(SPR_SHIFT6, x, y, 6.5f * SHIFT_K, 5.5f * SHIFT_K, 0.2f, 31.5f, 15.5f, 0, 0, 0); /* (one of its black points) */
+      tint(0.52f, 0.52f, 0.52f, 1);
+      shift_number(n, x, y - 0.4f * SHIFT_K, 9.4f * SHIFT_K);
+      tint(1, 1, 1, 1);
+    }
+  }
+}
+#endif
+
 static void draw_shifter(const car_state *car) {
-  int gears = meter_car ? meter_car->gears : 6;
+  int gears = meter_car ? meter_car->gears : 6, first = 0; /* (added to the knobs' numbers) */
+#ifndef FURA_LITE
+  /* a car with its own gears: 1 to 3 have no pattern, only the ball; more than 6 are the first six, then the last six once the car is past the 6th */
+  const int bare = car->own_gears && car->own_gears < 4;
+  first = car->own_gears > 6 && car->gear > 6 ? car->own_gears - 6 : own_first(car);
+  if (car->own_gears) gears = car->own_gears;
+#else
+  const int bare = 0;
+#endif
   gears = gears < 4 ? 4 : gears > 6 ? 6 : gears;
   int pattern = SPR_SHIFT4 + gears - 4;
   if (!SPR[pattern].tex) return;
   glEnableVertexAttribArray(1);
   float ox = SHIFT_X - 30 * SHIFT_K, oy = SHIFT_Y - 36 * SHIFT_K; /* pattern top-left */
-  sprite_k(pattern, SHIFT_X, SHIFT_Y, 0, SHIFT_K);
-  int g = car->gear < 0 ? 0 : car->gear > gears ? gears : car->gear;
-  sprite_k((car->manual ? SPR_BALL_MT : SPR_BALL_AT) + g, ox + KNOB[g][0] * SHIFT_K, oy + KNOB[g][1] * SHIFT_K, 0, SHIFT_K);
+  int g = car->own_gears ? car->gear - first : car->gear; /* the knob */
+  g = g < 0 ? 0 : g > gears ? gears : g;
+  const float x = ox + KNOB[bare ? 0 : g][0] * SHIFT_K, y = oy + KNOB[bare ? 0 : g][1] * SHIFT_K;
+  int n = g; /* the gear's number */
+  if (!bare) sprite_k(pattern, SHIFT_X, SHIFT_Y, 0, SHIFT_K);
+#ifndef FURA_LITE
+  if (first && SPR[SPR_SHIFT6].tex) {
+    n = g ? g + first : 0;
+    shift_renumber(ox, oy, gears, first);
+  }
+#endif
+  sprite_k((car->manual ? SPR_BALL_MT : SPR_BALL_AT) + (n <= 6 ? n : 0), x, y, 0, SHIFT_K);
+#ifndef FURA_LITE
+  if (n > 6) shift_number(n, x - 0.5f * SHIFT_K, y - 1.5f * SHIFT_K, 12 * SHIFT_K); /* (on the blank ball) */
+#endif
   sprite_k(car->manual ? SPR_TAG_MT : SPR_TAG_AT, ox + TAG[0] * SHIFT_K, oy + TAG[1] * SHIFT_K, 0, SHIFT_K);
   glDisableVertexAttribArray(1);
 }
@@ -3486,7 +3671,12 @@ static void draw_countdown(const car_state *car) {
      * its place ("2速に入れろ"); these files' English "Put the gear in" fills it, so the digit
      * goes after the text instead (its right edge, 416 on the screen, and a space) */
     int f = (int)(t * 60.0f) % 30;
-    const int digit = anm_sprite(KEEP_SHIFT_DIGIT[car->start_gear >= 1 && car->start_gear <= 6 ? car->start_gear : 0]);
+    int gear = car->start_gear >= 1 && car->start_gear <= 6 ? car->start_gear : 2;
+#ifndef FURA_LITE
+    if (car->own_gears) gear = car->start_gear;
+    gear += own_first(car);
+#endif
+    const int digit = gear <= 6 ? anm_sprite(KEEP_SHIFT_DIGIT[gear]) : -1;
 #if WMMT_LANG_EN
     anm_swap none = { anm_sprite(T_KEEP_SHIFT), -1 };
     anm_draw_ex(keep, f, 1, 0, 0, &none, 1);

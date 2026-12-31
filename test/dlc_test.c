@@ -112,8 +112,8 @@ static void test_zip(void) {
     if (k >= 150) z[p] = (unsigned char)rand();
     f = fopen(at("c.zip"), "wb"), fwrite(z, 1, k < 150 ? p : n, f), fclose(f);
     z[p] = was;
-    const int r = dlc_import_file(at("c.zip"));
-    assert(!there("dlc/.unpacking") && (r != 0 || there("dlc/pack/data/x.wav") || there("dlc/c")));
+    const char *r = dlc_import_file(at("c.zip"));
+    assert(!there("dlc/.unpacking") && (r || there("dlc/pack/data/x.wav") || there("dlc/c")));
   }
 }
 

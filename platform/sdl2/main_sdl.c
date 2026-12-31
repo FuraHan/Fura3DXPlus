@@ -332,8 +332,9 @@ static void push_typed(const char *s) {
   SDL_UnlockMutex(P.mx);
 }
 
-/* files let go over the window (from the event loop's thread), and songs chosen for a music pack: the game takes one a frame */
-static struct in_file { char *path, pack[64]; } *in_files; /* (pack: "" dropped) */
+/* files let go over the window (from the event loop's thread), songs chosen for a music pack and packs to import: the game takes one a frame */
+static struct in_file { char *path, pack[64]; } *in_files; /* (pack: "" dropped, DLC_FILES chosen in the DLC Manager) */
+#define DLC_FILES "*dlc" /* (no music pack's id: it has a *) */
 static int n_in_files;
 static void push_file(const char *path, const char *pack) {
   char *s = path[0] ? SDL_strdup(path) : NULL;
@@ -346,8 +347,11 @@ static void take_file(void) {
   struct in_file f = { 0 };
   SDL_LockMutex(P.mx);
   if (n_in_files) f = in_files[0], memmove(in_files, in_files + 1, sizeof *in_files * (size_t)--n_in_files);
+  int more = 0;
+  for (int i = 0; i < n_in_files; ++i) more += !strcmp(in_files[i].pack, DLC_FILES);
   SDL_UnlockMutex(P.mx);
-  if (f.path && f.pack[0]) app_file_song(f.pack, f.path);
+  if (f.path && !strcmp(f.pack, DLC_FILES)) app_dlc_import_path(f.path, more);
+  else if (f.path && f.pack[0]) app_file_song(f.pack, f.path);
   else if (f.path) app_file_dropped(f.path);
   SDL_free(f.path);
 }
@@ -361,7 +365,7 @@ static void path_ansi(const wchar_t *w, char *out, int n) {
 }
 #endif
 /* the system's dialog for a file of these kinds ("*.png *.jpg"): 1 with its path; 0 cancelled, -1 there is no dialog. The game waits for it.
- * pack: as many songs as the player likes, each to push_file */
+ * pack: as many files as the player likes, each to push_file */
 static int file_dialog(const char *kinds, const char *pack, char *out, int n) {
   int got = -1;
   out[0] = 0;
@@ -1118,7 +1122,7 @@ static int game(void *arg) {
     }
     if (app_dlc_pick_req()) { /* (DLC MANAGER: IMPORT) */
       char path[1024];
-      if (file_dialog("*.F3DLC *.f3dlc *.zip", NULL, path, sizeof path) == 1) app_dlc_import_path(path);
+      file_dialog("*.F3DLC *.f3dlc *.zip", DLC_FILES, path, sizeof path); /* (as many as the player likes) */
       last = now_s();
     }
     take_file();

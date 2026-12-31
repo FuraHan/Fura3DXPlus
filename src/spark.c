@@ -2,7 +2,7 @@
 #include "lights.h"
 #include "sparkdb.h"
 #include "backfiredb.h"
-#include "cardb.h"
+#include "cardlc.h"
 #include "anm.h"
 #include "hud.h"
 #include "spriteids.h" /* JID(n) */

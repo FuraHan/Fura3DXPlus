@@ -5,9 +5,12 @@
  */
 #include "../src/freecam.c"
 #include "../src/camhit.c"
+#include "../src/cardlc.h"
 
 /* ---- what it takes from the rest of the game ---- */
 static float edge = 170.0f;
+const cardb_car *cardlc_cars[CARDB_CUSTOM + 1]; /* (ai.c: no car packs) */
+int cardlc_n[CARDB_CUSTOM + 1];
 float hud_ui_edge(void) { return edge; }
 float hud_ui_text_width(const char *s, float px) { return (float)strlen(s) * 12.0f * 7.0f / 17.0f * px; } /* (the game font's) */
 void hud_ui_begin(float w, float h) { (void)w, (void)h; }

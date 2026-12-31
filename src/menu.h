@@ -94,7 +94,11 @@ typedef struct {
   char name[40];                             /* a DLC course's own name, over the stock one (empty: the stock course's) */
 } menu_result;
 
+#ifdef FURA_LITE
 #define MENU_GARAGE_MAKERS 7 /* CARDB_ALL: the makers and the hidden cars */
+#else
+#define MENU_GARAGE_MAKERS 8 /* (and the car packs' page: cardlc.h) */
+#endif
 /* the port's save slots (MENU_SAVE): what the screen shows of each, filled by the app */
 #define MENU_SAVES 4
 typedef struct {
@@ -128,6 +132,11 @@ typedef struct {
 #define PORT_VERSION "1.7.3" /* the release's version, shown on the INFORMATION screen (and in CHANGELOG.md's heading) */
 #define MENU_RANK_COURSES 16 /* the arcade's 15 slots (stage - 363) and the port's Hakone Outbound (car.c, issue 73) */
 #define MENU_RANK_KEEP 30
+#ifdef FURA_LITE
+#define MENU_RANK_BOARDS 1
+#else
+#define MENU_RANK_BOARDS 2 /* the arcade's, and the modded cars' with their own gears (car_spec.own_gears): two rankings that never mix */
+#endif
 typedef struct {
   int ms;
   short name[5];            /* namedb.h's characters, -1 past its end */
@@ -136,6 +145,8 @@ typedef struct {
   signed char grade;        /* the handling grade (car_tune_grade) */
   signed char cls;          /* the car's class when it ran (GetClass 0 N .. 46 SSS) */
   signed char foreign;      /* an online row's car this build has not (an Export build's Gemballa): its plate "???", no horsepower */
+  signed char gears;        /* the own gears' board: how many, */
+  char mod[33];             /* and the modded car's name (maker and car are 0: another game may not have it) */
 } menu_rank_row;
 
 typedef struct {
@@ -260,6 +271,8 @@ typedef struct {
   int maker, car, color; /* the car select's choice (src/cardb.h; maker CARDB_HIDDEN: the hidden cars) */
   /* the maker select's "Special Vehicles" key (the hidden cars) pressed; the maker under the cursor
    * when it was (where the maker select comes back to) */
+  float maker_scroll; /* how far the maker select's row has moved to the left (the car packs' manufacturers are past its end) */
+  int maker_was, maker_go, maker_in, maker_ready; /* its cars' slide: the button before (-1 none), frames since the move and since the models are in; whether they are (the app's) */
   int hidden, hidden_go, hidden_from;
   /* the colour select's ALL PARTS key (a new kind of car's, in the hidden cars key's place):
    * on, the card is made with every part and tune it can have (own_register: the dress-up
@@ -408,6 +421,9 @@ typedef struct {
   /* the time attack's traffic: the course select's TRAFFIC key, off as the
    * arcade's (its hidden button set SConfigPlay +0xac); kept with the options */
   int ta_traffic;
+  /* a modded car's gears (car_spec.own_gears), 0 the arcade's gearbox, 1 as many as the car has: NPC Versus, Local Multi and free driving (kept with
+   * the options); the time attack's, back on the arcade's each time the game mode select comes up */
+  int own_gears, ta_own_gears;
   /* an owned car's colour before the colour select's choice went onto it (-1 none): its card's
    * back key gives it back (only the card's tap keeps the new one) */
   int card_color_was;
@@ -462,8 +478,9 @@ typedef struct {
   int exit_req;       /* EXIT chosen: the player closes (or the console shuts down) */
   int name_car;  /* the NAME screen names a car just registered (not the player), then its keep question */
   int save_auto; /* the one card taken without the save screen: the screen after it follows once the app has loaded it */
-  menu_rank_row rank_row[MENU_RANK_COURSES][MENU_RANK_KEEP];
-  unsigned char rank_n[MENU_RANK_COURSES];
+  menu_rank_row rank_row[MENU_RANK_BOARDS][MENU_RANK_COURSES][MENU_RANK_KEEP];
+  unsigned char rank_n[MENU_RANK_BOARDS][MENU_RANK_COURSES];
+  int rank_board; /* the one the ranking viewer shows */
   /* the server's ranking (src/tarank.c: each course's top ten), shown instead of the machine's while rank_online (the online services on) */
   menu_rank_row rank_on_row[MENU_RANK_COURSES][10];
   unsigned char rank_on_n[MENU_RANK_COURSES];
@@ -852,7 +869,7 @@ typedef struct {
   int dlc_pick_row;      /* 1: platform exposes a native OS file picker for .F3DLC import (PC) */
   int dlc_pick_req;      /* 1 when IMPORT .F3DLC FILE is activated; consumed once by app_dlc_pick_req() */
   int backup_req;        /* 1 once OPTION > BACK UP SAVE is chosen: the app copies the save folder's files (app.c backup_save) */
-  char dlc_status[96];   /* transient status banner in DLC Manager (import/rescan feedback) */
+  char dlc_status[200];  /* transient status banner in DLC Manager (import/rescan feedback) */
   int vs_kbd_row;        /* 1: platform provides a native OS software keyboard (e.g. Switch swkbd) */
   int vs_kbd_req;        /* 1 when ONLINE VERSUS keyboard is requested; consumed once by app_vs_kbd_req() */
   int local_mp;          /* 1: this menu_state is running inside a split-viewport local MP seat */
@@ -997,6 +1014,8 @@ int menu_photo_bg(void);
 /* A new game's progress: every car stock and without parts, no story or 10-in-a-row results
  * (the OPTION screen's choices stay). */
 void menu_garage_reset(menu_state *m);
+void menu_cars_changed(menu_state *m); /* the car packs' page is another one: no car of it is in hand any more */
+int menu_maker_page(const menu_state *m, int slot, int *car); /* a slot of the maker select: its page of the car table, and the car it opens on */
 /* The driven car's story and 10-in-a-row results back to its per car arrays; car k's
  * (own[k]) into st_div, st_bits and ten_result, k the car driven. */
 void menu_own_store(menu_state *m);
@@ -1023,10 +1042,10 @@ void menu_title_due(menu_state *m, const int titles[3]);
 int menu_title(const menu_state *m);
 /* The save's car of this maker and car (-1 none). */
 /* a finished run into the course's ranking: its place (1 first), 0 not kept; the time of the fastest, 0 none */
-int menu_rank_add(menu_state *m, int course, const menu_rank_row *row);
-int menu_rank_best(const menu_state *m, int course);
-/* the ranking shown for a ranking slot: the server's while online, else the machine's; its rows (fastest first) and their count */
-int menu_rank_view(const menu_state *m, int course, const menu_rank_row **rows);
+int menu_rank_add(menu_state *m, int board, int course, const menu_rank_row *row);
+int menu_rank_best(const menu_state *m, int board, int course);
+/* the ranking shown for a ranking slot: the server's while online (the arcade's board only), else the machine's; its rows (fastest first) and their count */
+int menu_rank_view(const menu_state *m, int board, int course, const menu_rank_row **rows);
 int menu_own_find(const menu_state *m, int maker, int car, int dup);
 /* a card's number in the ghost battle's store (ghost.h) */
 void menu_own_id(const menu_own *o, unsigned id[2]);
@@ -1071,7 +1090,7 @@ int menu_story_points(menu_state *m, int won);
 int menu_story_loop(const menu_state *m);
 /* the time attack's course (car.c's numbering) of the chosen card (its menu order, m->course); a versus' m->course is car.c's already */
 int menu_ta_course(const menu_state *m);
-int app_dlc_best_ms(const char *id, int *lap_ms); /* a DLC course's best total (ms, 0 none) and best lap (Tier B) */
+int app_dlc_best_ms(const char *id, int own, int *lap_ms); /* (own: with a modded car's own gears) */ /* a DLC course's best total (ms, 0 none) and best lap (Tier B) */
 int app_best_ms(int course); /* the app's: the player's best time on a course (ms, 0 none), for the card check's time attack page */
 int menu_story_losses(const menu_state *m);
 /* The episode's end: a WIN clears its losses, a LOSE counts one */

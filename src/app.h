@@ -155,6 +155,8 @@ void app_file_list(int on); /* 1: no window for files here (the Switch): MODS sh
 void app_file_song(const char *pack, const char *path);
 /* MODS' liveries: a car model's file, its page as this paint has it (a texture, 0 not read yet), and how high it stands (0 not read yet) */
 const char *app_car_file(int pack);
+void app_car_packs_free(void); /* the car packs' models out of GL and their files closed (before the packs' files change) */
+const char *app_livery_car(int pack); /* the name a car model's liveries are kept under, NULL when it takes none */
 int app_livery_kit(int pack, int aero); /* 1 a body kit whose page has another layout than its car's: no livery on it */
 unsigned app_paint_page(int pack, int paint);
 float app_car_tall(int pack);
@@ -220,7 +222,9 @@ void app_share_hook(void (*share)(const char *text));
 /* Cross-platform DLC file picker capability (enabled on desktop PC; omitted on Switch). */
 void app_dlc_pick_row(int on);
 int app_dlc_pick_req(void);
-void app_dlc_import_path(const char *path);
+void app_dlc_import_path(const char *path, int more); /* a pack to import, and how many come after it ("": one that could not be read) */
+int app_dlc_importing(void);                          /* 1 while one given is not in yet: its file must stay */
+void app_dlc_limits(char *s, unsigned long n);               /* the packs and cars there is no place for, behind the DLC Manager's line */
 
 /* Cycle global camera distance (NEAR (ARCADE) / MEDIUM / FAR / HIGH) in-race (default keyboard V). */
 void app_cam_dist_cycle(void);

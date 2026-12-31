@@ -51,7 +51,8 @@ static struct {
   int exit_sent;
   char data_dir[512], save_dir[512];
   char dlc_import_path[512];
-  int dlc_import_dirty;
+  int dlc_import_dirty; /* 1 a pack to import, 2 the game has it (0 once it is in: its file can go) */
+  int dlc_import_more;
   pthread_mutex_t mx;
   pthread_cond_t cv;
   ANativeWindow *window; /* the surface to draw on (NULL while there is none) */
@@ -883,16 +884,15 @@ static void *game(void *arg) {
       char imp_path[512];
       int imp_go = 0;
       pthread_mutex_lock(&A.mx);
-      if (A.dlc_import_dirty) {
-        snprintf(imp_path, sizeof imp_path, "%s", A.dlc_import_path);
+      snprintf(imp_path, sizeof imp_path, "%s", A.dlc_import_path);
+      const int imp_more = A.dlc_import_more;
+      if (A.dlc_import_dirty == 1) A.dlc_import_dirty = 2, imp_go = 1;
+      else if (A.dlc_import_dirty == 2 && !app_dlc_importing()) {
+        if (imp_path[0]) unlink(imp_path);
         A.dlc_import_dirty = 0;
-        imp_go = 1;
       }
       pthread_mutex_unlock(&A.mx);
-      if (imp_go && imp_path[0]) {
-        app_dlc_import_path(imp_path);
-        unlink(imp_path);
-      }
+      if (imp_go) app_dlc_import_path(imp_path, imp_more);
     }
     if (app_exit_requested() && !A.exit_sent) { /* the main menu's EXIT: MainActivity closes the app */
       A.exit_sent = 1;
@@ -1102,11 +1102,20 @@ JNIEXPORT void JNICALL JFN(nativeVsSetAddr)(JNIEnv *env, jclass cls, jstring add
   if (s) (*env)->ReleaseStringUTFChars(env, addr, s);
 }
 
-JNIEXPORT void JNICALL JFN(nativeImportDlc)(JNIEnv *env, jclass cls, jstring path) {
+/* 1 while the pack given last is not in yet */
+JNIEXPORT jboolean JNICALL JFN(nativeDlcBusy)(JNIEnv *env, jclass cls) {
+  pthread_mutex_lock(&A.mx);
+  const int busy = A.dlc_import_dirty;
+  pthread_mutex_unlock(&A.mx);
+  return busy != 0;
+}
+
+/* a pack to import ("": it could not be read), and how many come after it */
+JNIEXPORT void JNICALL JFN(nativeImportDlc)(JNIEnv *env, jclass cls, jstring path, jint more) {
   const char *s = path ? (*env)->GetStringUTFChars(env, path, NULL) : NULL;
   pthread_mutex_lock(&A.mx);
   snprintf(A.dlc_import_path, sizeof A.dlc_import_path, "%s", s ? s : "");
-  A.dlc_import_dirty = 1;
+  A.dlc_import_dirty = 1, A.dlc_import_more = more;
   pthread_mutex_unlock(&A.mx);
   if (s) (*env)->ReleaseStringUTFChars(env, path, s);
 }

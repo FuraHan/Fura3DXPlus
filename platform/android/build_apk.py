@@ -32,7 +32,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 API = 28
 WIN = os.name == "nt"
 TERMUX = os.environ.get("PREFIX", "").startswith("/data/data/com.termux")  # building on the phone itself, in Termux (docs/ANDROID_ON_DEVICE.md)
-NATIVE_SRCS = ("platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/dlc.c src/track.c src/freecam.c src/camhit.c src/capture.c src/replay.c src/pose.c src/collide.c src/cmapphys.c src/sound.c src/anm.c "
+NATIVE_SRCS = ("platform/android/main_android.c platform/sdl2/bgm.c src/app.c src/render.c src/hud.c src/car.c src/ai.c src/dlc.c src/cardlc.c src/track.c src/freecam.c src/camhit.c src/capture.c src/replay.c src/pose.c src/collide.c src/cmapphys.c src/sound.c src/anm.c "
                "src/menu.c src/bind.c src/lights.c src/spark.c src/stagefx.c src/trail.c src/haptic.c src/ffb.c src/net.c src/vs_host.c src/nat.c src/http.c src/cardkey.c src/tarank.c src/lobby.c src/stun.c src/punch.c src/savedata.c src/s3mod.c src/anytext.c src/toogg.c src/music.c src/livery.c src/ztnx_ipc.c src/title.c src/ghost.c src/phys/rc_runtime.c").split()
 STORE_PASS = "super3dxdebug"
 
@@ -353,7 +353,7 @@ def compile_native(clang, termux, work, gfx, gfx_libs, env, lite=False, abi="arm
         run(clang + ["-O2", "-fPIC", "-ffp-contract=off", "-DRC_FPT=double", "-w"] + cpu_flags + phys_extra + ["-Isrc/phys", "-c", "src/phys/phys_rc.c", "-o", phys_o], env=env)
     say("compiling the game%s..." % (" (lite)" if lite else ""))
     so = os.path.join(work, "apk", "lib", lib_dir, "libwmmt.so")
-    srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/track.c", "src/collide.c", "src/cmapphys.c", "src/freecam.c", "src/camhit.c", "src/capture.c", "src/replay.c", "src/toogg.c", "src/music.c", "src/livery.c"))]
+    srcs = [s for s in NATIVE_SRCS if not (lite and s in ("src/ai.c", "src/dlc.c", "src/cardlc.c", "src/track.c", "src/collide.c", "src/cmapphys.c", "src/freecam.c", "src/camhit.c", "src/capture.c", "src/replay.c", "src/toogg.c", "src/music.c", "src/livery.c"))]
     ogg_srcs, ogg_flags = ([], []) if lite else vorbis()  # (Lite has no music packs)
     srcs += ogg_srcs
     srcs += [g for g in gfx if not g.startswith("-")]  # (vkgl.c and its SPIR-V table)

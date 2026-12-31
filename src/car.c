@@ -136,6 +136,7 @@ void f_89fdfe8(void); /* clMovieSystem::GetRTMovieCarDisp(int, SInfoCarDisp *) *
 #define GHOST_TIRE_HOOK RCA(898f18d) /* and CRivalSetting::GetSettingPt a ghost's without a run, at [esp + 0x10] */
 #define COMPENSATE_HOOK RCA(8984557) /* CSeq::Exec right after CLinx::Compensate */
 /* CMachine fields */
+#define M_SPEED 0x77cu            /* its speed as the automatic gearbox reads it, mm/s */
 #define M_ENGINE 0x2c4u          /* CTransmission (engine state at +8: rad/s, AT flag at +0x34, gear at +0x3c) */
 #define M_TURBO 0x340u           /* CTurbo (boost at +4) */
 #define M_AREA_PROC 0x938u       /* CAreaProcessorBase*, followed by its SAreaProcessorInfo */
@@ -215,6 +216,9 @@ static const int TRAFFIC_MODEL[4] = { CAR_TRAFFIC_RC2, CAR_TRAFFIC_NZE121, CAR_T
 #define TRAFFIC_TYPE0 42u
 #define TRAFFIC_SLOT0 4 /* COtherGen's cars are 4..15 (0..3 the player and the rivals) */
 
+#ifndef FURA_LITE
+#include "owngears.h"
+#endif
 static struct {
   char image[1024], config[1024];
   int course;
@@ -224,6 +228,9 @@ static struct {
   int jct_prev;
   int view;
   int manual, lever, top_lever; /* lever 0..gears-1, -1 = neutral */
+#ifndef FURA_LITE
+  og_state og; /* a modded car's own gears */
+#endif
   int traffic_model[CAR_TRAFFIC];
   int oncomer_model[CAR_ONCOMER]; /* the oncoming lane's cars' models by id (on_oncomer_setup) */
   int has_rival, n_rival;
@@ -1603,6 +1610,9 @@ void car_carry_gear(int on) { CARRY = on && GK.keep >= 1 ? GK.keep : 0; }
 int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   /* a fresh arcade memory image per race, like a fresh boot of CSeq::Init */
   P.ready = 0;
+#ifndef FURA_LITE
+  memset(&P.og, 0, sizeof P.og);
+#endif
   cmapphys_detach(); /* (a custom map's overrides are for its own machine: car_skip_countdown attaches them again) */
   if (P.tg) P.n_rival = 0, P.tg = 0; /* (the ghost was rival 0) */
   rc_record = 0, rc_run_in = NULL, rc_run_in_len = 0;
@@ -3143,6 +3153,9 @@ static uint32_t movie;
 float car_movie_start(car_state *c, int id, const car_spec *player, const car_rival *rivals, int n) {
   cmapphys_detach();
   P.ready = 0;
+#ifndef FURA_LITE
+  memset(&P.og, 0, sizeof P.og);
+#endif
   movie = 0;
   if (rc_load_image(P.image) != 0) return 0;
   rc_reset_heap();
@@ -3276,6 +3289,20 @@ void car_story_end(int first) {
  * 120 km/h at most here, the car's own forward speed below that). */
 #define START_OFS RCA(9802920)     /* yt::CSeq::StartOfsAry: [1] the start's lateral offset */
 #define WARP_SPEED 33333.333f    /* SetFirstPos's speed for the warp (mm/s: 120 km/h) */
+/* the gear that is in, 0 neutral: the real one of a car with its own gears (owngears.h); and a gear put in without a shift */
+static int gear_in(void) {
+#ifndef FURA_LITE
+  if (P.og.own.n) return og_gear(&P.og, P.m + M_ENGINE);
+#endif
+  return (int)M32(P.m + M_ENGINE + 0x3c);
+}
+static void gear_put(int g) {
+#ifndef FURA_LITE
+  if (P.og.own.n) { og_put(&P.og, P.m + M_ENGINE, g); return; }
+#endif
+  W32(P.m + M_ENGINE + 0x3c, (uint32_t)g);
+}
+
 static int hits; /* car_hits */
 #define SPARK_CLEAR 30 /* frames without the scrape before its next start is a hit */
 void car_hits(int on) { hits = on != 0; }
@@ -3287,8 +3314,11 @@ void car_reset(car_state *c) {
   float odo = MF(slit + 0x1bc), speed = fminf(fmaxf(c->speed * 1000.0f, 0.0f), getenv("MT3DX_WARPKEEP") ? 1e9f : WARP_SPEED); /* (MT3DX_WARPKEEP: the car's own speed, as a cutscene's restart keeps it) */
   call(f_89c50c0, 4, P.first_pt, slit, fbits(odo), M32(START_OFS + 4));
   call(f_89ba05c, 3, P.m, P.first_pt, fbits(speed));
+#ifndef FURA_LITE
+  if (P.og.own.n) og_after(&P.og, P.m + M_ENGINE, speed);
+#endif
   if (P.manual) { /* the lever to the gear SetFirstPos chose (CTransmission::SetFirst) */
-    int g = (int)M32(P.m + M_ENGINE + 0x3c);
+    int g = gear_in();
     P.lever = g < 1 ? 0 : g - 1 > P.top_lever ? P.top_lever : g - 1;
   }
   read_body(c); /* car_update's displacement from here */
@@ -3379,10 +3409,17 @@ static void first_frame(car_state *c) {
   c->race.ghost_map = 0;
   memset(c->race.rival_map, 0, sizeof c->race.rival_map);
   c->gear = P.manual ? 2 : 1;
+#ifndef FURA_LITE
+  if (P.spec.own_gears > 0) {
+    og_start(&P.og, P.m + M_ENGINE, P.spec.own_gears, MF(P.m + M_SPEED));
+    P.top_lever = P.og.own.n - 1;
+  }
+#endif
+  c->own_gears = P.spec.own_gears;
   { /* the gear SetFirstPos chose (CTransmission::SetFirst): the one the countdown asks for */
-    int g = (int)M32(P.m + M_ENGINE + 0x3c);
-    if (P.spec.gears <= 5 && g > 2) g = 2; /* (3rd is out of the power band of a 4 or 5 speed car: the rolling start asks for 2nd) */
-    c->start_gear = g >= 1 && g <= 6 ? g : 2;
+    int g = gear_in();
+    if (P.spec.gears <= 5 && g > 2 && !P.spec.own_gears) g = 2; /* (3rd is out of the power band of a 4 or 5 speed car: the rolling start asks for 2nd) */
+    c->start_gear = g >= 1 && g <= 10 ? g : 2;
     if (P.manual) P.lever = c->start_gear - 1 > P.top_lever ? P.top_lever : c->start_gear - 1; /* (the lever starts where the engine's gear is: no shift of its own at the start) */
     if (getenv("MT3DX_LOG")) fprintf(stderr, "start gear: engine says %d, shown %d\n", g, c->start_gear);
   }
@@ -3397,7 +3434,7 @@ void car_set_manual(car_state *c, int manual) {
   W32(P.m + M_ENGINE + 0x34, P.manual ? 0u : 1u);
   /* the lever takes over from the gear the automatic was in */
   if (P.manual) {
-    int g = (int)M32(P.m + M_ENGINE + 0x3c);
+    int g = gear_in();
     P.lever = g < 1 ? 0 : g - 1 > P.top_lever ? P.top_lever : g - 1;
   }
 }
@@ -3653,6 +3690,9 @@ void car_update(car_state *c, const car_input *in) {
     WF(P.gin + 8, 0.0f);
   } else WF(P.gin + 4, in->throttle), WF(P.gin + 8, in->brake);
   W32(P.gin + 0x14, P.manual ? (uint32_t)P.lever : 0xffffffffu);
+#ifndef FURA_LITE
+  if (P.og.own.n) W32(P.gin + 0x14, (uint32_t)og_before(&P.og, P.m + M_ENGINE, P.manual, 0x302u >> (M32(STATE) & 31u) & 1u, P.lever, MF(P.m + M_SPEED)));
+#endif
   /* Experimental Lab: capture rigid-body horizontal speed (P.m + 0xab0) before step.
    * Zero overhead when !LAB.active (single branch). */
   float lab_inv_m = 0.0f, lab_pre_spd_ms = 0.0f;
@@ -3695,6 +3735,9 @@ void car_update(car_state *c, const car_input *in) {
   /* the arcade frame: the traffic's AI and life, the car, what everything hit, the
    * checkpoints and the time, the sounds' cues */
   call(f_8983f64, 1, P.gin_ptr);
+#ifndef FURA_LITE
+  if (P.og.own.n) og_after(&P.og, P.m + M_ENGINE, MF(P.m + M_SPEED));
+#endif
   if (car_sim_active() == 0) ps_drive(); /* (the play style's loggers, after the frame: its contact records are this frame's; the player's car only) */
   /* Experimental Lab: smooth rigid-body linear momentum modifiers (P.m + 0xab0, inv_mass at +0x68).
    * P.m + 0xab0 * inv_mass is world velocity in mm/s (verified: 1000x c->speed in m/s).
@@ -4220,7 +4263,7 @@ void car_update(car_state *c, const car_input *in) {
     memcpy(pvel, v, sizeof pvel);
     phys_have = 1;
   }
-  int gear = (int)M32(P.m + M_ENGINE + 0x3c);
+  int gear = gear_in();
   /* a manual car while a countdown runs (the 10-in-a-row's restart after a beaten rival: the engine's gear is the rolling start's 2nd while the
    * driver's lever, the port's own, is still where it was, 5th): the lever's gear is the one that is in once the race runs, so it is the one shown
    * (the display dropped to 2 and jumped back at the start, issue 11) */
@@ -4233,7 +4276,7 @@ void car_update(car_state *c, const car_input *in) {
     if (prev_gear >= 3 && c->race.play_state == 2 && c->race.countdown <= 0.0f && !GK.active && prev_gear - gear >= 2 && fabsf(prev_speed) > 10.0f && fabsf(c->speed) > 0.9f * fabsf(prev_speed) &&
         (!P.manual || (!in->gear && !in->shift_down && gear - 1 != P.lever))) {
       fprintf(stderr, "gear: fell from %d to %d in one step at %.0f km/h with no shift asked for (a cutscene's restart): put back\n", prev_gear, gear, (double)fabsf(c->speed) * 3.6);
-      W32(P.m + M_ENGINE + 0x3c, (uint32_t)prev_gear);
+      gear_put(prev_gear);
       gear = prev_gear;
       if (P.manual) P.lever = prev_gear - 1 > P.top_lever ? P.top_lever : prev_gear - 1;
     }
@@ -4243,7 +4286,7 @@ void car_update(car_state *c, const car_input *in) {
     if (CARRY && CARRY_LIVE) { /* the story's second race: the gear the first one ended in, from the first step, whether or not a countdown runs */
       if (gear != CARRY) {
         fprintf(stderr, "gear: a story select's next race starts in %d, the first one ended in %d (the countdown %.1f, play state %d): keeping %d\n", gear, CARRY, (double)c->race.countdown, c->race.play_state, CARRY);
-        W32(P.m + M_ENGINE + 0x3c, (uint32_t)CARRY), gear = CARRY;
+        gear_put(CARRY), gear = CARRY;
         if (P.manual) P.lever = CARRY - 1 > P.top_lever ? P.top_lever : CARRY - 1;
       }
     }
@@ -4257,13 +4300,13 @@ void car_update(car_state *c, const car_input *in) {
      * under the speed it had is that one: the arcade's gear goes back in. */
     if (GK.active && c->race.countdown > 0.0f && GK.spd > 15.0f && fabsf(c->speed) < 0.6f * GK.spd) {
       fprintf(stderr, "gear: not kept: the restart's speed %.0f km/h is well under the %.0f it had (a rolling start): the arcade's %d stays\n", (double)fabsf(c->speed) * 3.6, (double)GK.spd * 3.6, GK.forced ? GK.orig : gear);
-      if (GK.forced && GK.orig >= 1) W32(P.m + M_ENGINE + 0x3c, (uint32_t)GK.orig), gear = GK.orig;
+      if (GK.forced && GK.orig >= 1) gear_put(GK.orig), gear = GK.orig;
       GK.active = 0, GK.keep = 0;
     }
     if (GK.active) {
       if (c->race.countdown > 0.0f) {
-        if (!GK.forced) GK.orig = (int)M32(P.m + M_ENGINE + 0x3c), GK.forced = 1;
-        if (gear != GK.keep) W32(P.m + M_ENGINE + 0x3c, (uint32_t)GK.keep), gear = GK.keep;
+        if (!GK.forced) GK.orig = gear_in(), GK.forced = 1;
+        if (gear != GK.keep) gear_put(GK.keep), gear = GK.keep;
         if (P.manual) P.lever = GK.keep - 1 > P.top_lever ? P.top_lever : GK.keep - 1;
       } else {
         GK.active = 0;

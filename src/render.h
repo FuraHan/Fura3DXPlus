@@ -92,6 +92,9 @@ enum { WPK_GROUND, WPK_SHORT, WPK_LONG, WPK_GROUPS };
  * pivots by render_params.doors (src/gulldb.h) */
 #define WPK_DOOR 0x190u
 #define WPK_WHEEL_LOW 0x188u
+/* a car pack's character who runs: WPK_POSE is it standing, then RUN_STEPS stills each of its walk, its jog and its run (render_params.pose picks one) */
+#define WPK_POSE 0xf000u
+#define RUN_STEPS 24
 /* a car's shadow volume (pack.py --shadow): drawn by render_shadows alone */
 #define WPK_SHADOW 0xffffu
 /* a map's flare models (its lua's FlareModel: Tokyo's neon signs and their glows; pack.py --flare): drawn with the long range buildings, and again
@@ -168,6 +171,7 @@ typedef struct {
   unsigned char *ao_file;
   size_t ao_size;
   uint32_t *ao_tex, n_ao;
+  int n_poses; /* its WPK_POSE stills, 0 for a car */
 } wpk_scene;
 
 typedef struct {
@@ -231,6 +235,7 @@ typedef struct {
   int wheel_custom, wheel_side;
   /* the race's wheel models (WPK_WHEEL_LOW), not the menus' (WPK_WHEEL_MID): the race's cars, clCarConstructParam mode 0 and 3 */
   int race_wheels;
+  int pose; /* which of a character's stills (WPK_POSE) */
   /* how much of the screen (render_screen_env) the cars' reflections take, 0 none: the
    * car it was drawn for alone */
   float over;
@@ -318,6 +323,10 @@ void wpk_free_paints(wpk_scene *s);
  * wpk_share_sync, before each draw of s, takes base's textures as they are then (its paint) */
 void wpk_share(wpk_scene *s, const wpk_scene *base);
 void wpk_share_sync(wpk_scene *s);
+#ifndef FURA_LITE
+/* s (just opened) gets its empty textures from another pack's file, by name, as its own */
+void wpk_borrow(wpk_scene *s, const char *path);
+#endif
 int wpk_warm_paints(wpk_scene *s, int budget);
 
 /* Draw one scene with a model matrix; eye is in the scene's local space.

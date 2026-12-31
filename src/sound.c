@@ -337,6 +337,18 @@ void snd_preview(int which) {
   }
 }
 
+#ifdef FURA_LITE
+#define own_update(slot, car, rpm, gas, gain, pan) 0
+#define own_backfire(slot, k, vol, pan) 0
+#define own_quiet(from) ((void)0)
+#define own_turbo(slot) 1
+#define own_feet(slot) 0
+#define own_only_feet(slot) 0
+#else
+#include "ownsound.h"
+#define own_turbo(slot) (!OWN[slot] || (OWN[slot]->flags & 1))
+#endif
+
 void snd_set_balance(float engine, float turbo) {
   bal_engine = engine < 0 ? 0 : engine > 2 ? 2 : engine;
   bal_turbo = turbo < 0 ? 0 : turbo > 2 ? 2 : turbo;
@@ -383,6 +395,9 @@ void snd_update(car_state *car, const car_input *in, float dt) {
     LOOPS[S_MUF0 + i].pitch = band_pitch(&engine_set->muffler_bands[i], E.rpm);
     LOOPS[S_MUF0 + i].pan = p1_split_pan;
   }
+  const int turbo = own_turbo(0);
+  if (own_update(0, car, E.rpm, (accel - 0.2f) * 1.25f, p1_split_gain, p1_split_pan)) /* (accel is 0.2 off the throttle, 1 on it, 0 in a shift) */
+    for (int i = 0; i < 4; ++i) LOOPS[S_ENG0 + i].vol = LOOPS[S_MUF0 + i].vol = 0;
 
   /* the arcade's own requests (car_se, yt::CSE::Mc_Req): the turbine and the wind as loops,
    * the blow-off valve once it is not playing, the backfire (backfire1, 2 by turns) and the
@@ -391,17 +406,17 @@ void snd_update(car_state *car, const car_input *in, float dt) {
   /* (the turbine's level against the engine: measured on a recording of the arcade's own Evo IX, fully tuned, at full
    * boost, its whine (5 to 6.5 kHz) sat 19 dB under the engine's 80 to 1500 Hz; with 0.73 here it sat 9 to 11 dB under:
    * a jet over the engine. 0.25 gives the arcade's balance) */
-  LOOPS[S_TURBIN].vol = se->turbo ? p1_split_gain * bal_turbo * 0.25f * se->turbin_vol : 0.0f;
+  LOOPS[S_TURBIN].vol = se->turbo && turbo ? p1_split_gain * bal_turbo * 0.25f * se->turbin_vol : 0.0f;
   LOOPS[S_TURBIN].pitch = loop_pitch(se->turbin_hz);
   LOOPS[S_TURBIN].pan = p1_split_pan;
-  LOOPS[S_AIR].vol = p1_split_gain * 0.73f * se->air_vol;
+  LOOPS[S_AIR].vol = own_only_feet(0) ? 0.0f : p1_split_gain * 0.73f * se->air_vol;
   LOOPS[S_AIR].pitch = loop_pitch(se->air_hz);
   LOOPS[S_AIR].pan = p1_split_pan;
   /* the rotary's rev tone (Mc_Req: while +0x1d is set, SNDVolumeRev(+0x84 at the air's scale) and SNDFrequencyRev(22000) on loop 5,
    * race_se/rx7_rev1); off with REV TONE OFF (snd_set_rev_tone) */
   {
     static int was;
-    const int on = se->rev && rev_tone;
+    const int on = se->rev && rev_tone && turbo;
     LOOPS[S_REV].vol = on ? p1_split_gain * bal_engine * 0.73f * REV_LEVEL * se->rev_vol : 0.0f;
     LOOPS[S_REV].pitch = loop_pitch(REV_HZ);
     LOOPS[S_REV].pan = p1_split_pan;
@@ -409,22 +424,22 @@ void snd_update(car_state *car, const car_input *in, float dt) {
     was = on;
   }
   E.valb_left -= dt;
-  if (se->valb && E.valb_left <= 0) {
+  if (se->valb && turbo && E.valb_left <= 0) {
     play_shot_pan(valb_sample, p1_split_gain * 0.73f * 0.73f * se->valb_vol, 1.0f, p1_split_pan);
     E.valb_left = SAMPLES[valb_sample].rate > 0 ? (float)SAMPLES[valb_sample].n / (float)SAMPLES[valb_sample].rate : 0.5f;
   }
   if (se->backfire && !E.backfire_on) {
     int id = (E.backfire_k++ & 1) ? S_BACKFIRE1 : S_BACKFIRE2;
-    play_shot_pan(id, p1_split_gain * 0.73f * se->backfire_vol, shot_pitch(se->backfire_hz), p1_split_pan);
+    if (!own_backfire(0, E.backfire_k, p1_split_gain * 0.73f * se->backfire_vol, p1_split_pan)) play_shot_pan(id, p1_split_gain * 0.73f * se->backfire_vol, shot_pitch(se->backfire_hz), p1_split_pan);
   }
   E.backfire_on = se->backfire;
-  if (se->gyap && !E.gyap_on) play_shot_pan(S_GYAP, p1_split_gain * 0.73f * se->gyap_vol, shot_pitch(se->gyap_hz), p1_split_pan);
+  if (se->gyap && !E.gyap_on && !own_feet(0)) play_shot_pan(S_GYAP, p1_split_gain * 0.73f * se->gyap_vol, shot_pitch(se->gyap_hz), p1_split_pan);
   E.gyap_on = se->gyap;
 
   /* the tyres' squeal and the wall's scrape as the arcade's physics asks (Mc_Req: SNDVolumeSlip / SNDFrequencySlip, SNDVolumeWall /
    * SNDFrequencyWall, each level x 0.73), the squeal at its loop's own gain (the loop bank 0x9320a80: slip 1.55); before, the port's guess
    * from the car's slide and its wall contact */
-  LOOPS[S_SLIP].vol = 0.73f * 1.55f * se->slip_vol * bal_tires;
+  LOOPS[S_SLIP].vol = own_feet(0) ? 0.0f : 0.73f * 1.55f * se->slip_vol * bal_tires;
   LOOPS[S_SLIP].pitch = loop_pitch(se->slip_hz);
   /* (the arcade's scrape comes of its wall contact record, CMachine +0xd4/+0xd5, which the port's own wall handling does not fill:
    * Set_SE_Effect_Reactive leaves +0x98 at 0. The port's contact stands in for it until that is known) */
@@ -436,6 +451,7 @@ void snd_update(car_state *car, const car_input *in, float dt) {
     LOOPS[S_WALL].vol = car->wall_hit > 0 && kmh > 10 ? fminf(0.6f, 0.2f + kmh / 300.0f) : 0;
     LOOPS[S_WALL].pitch = 0.9f + 0.3f * fminf(1.0f, kmh / 250.0f);
   }
+  if (own_only_feet(0)) LOOPS[S_WALL].vol = 0.0f;
   /* the turbine and brake loops the car was given (car.c read_se: Mc_Load's choice; snd_set_car's from the power tune until it is known) */
   if (se->loop_b >= 0) LOOPS[S_TURBIN].s = &SAMPLES[se->loop_b <= 3 ? S_TURBIN : se->loop_b <= 6 ? S_TURBIN2 : S_TURBIN3];
   LOOPS[S_BRAKE].s = &SAMPLES[se->loop_c >= 9 && SAMPLES[S_BRAKE2].n ? S_BRAKE2 : S_BRAKE];
@@ -449,7 +465,7 @@ void snd_update(car_state *car, const car_input *in, float dt) {
   }
 
   /* the brakes' squeal (Mc_Req: SNDVolumeBrake(+0x88 x 0.73), SNDFrequencyBrake(+0x8c) on the loop of race_se/brake1 or 2, its gain 1.6) */
-  LOOPS[S_BRAKE].vol = 0.73f * 1.6f * se->brake_vol * bal_tires;
+  LOOPS[S_BRAKE].vol = own_feet(0) ? 0.0f : 0.73f * 1.6f * se->brake_vol * bal_tires;
   LOOPS[S_BRAKE].pitch = loop_pitch(se->brake_hz);
   {
     static int was;
@@ -502,7 +518,7 @@ void snd_update(car_state *car, const car_input *in, float dt) {
    * rail, crash2/3 a guard rail (a car's contact keeps the last wall's). +0xf0 is yt::CPassing's (CMachine +0x2a4): a car passed close by, crash1 at
    * 33000 Hz. None of them is a landing: the arcade has no landing sound of its own (one-shot table 0x9320b88: 4 crash1 .. 8 crash5, 50 crash6). */
   static unsigned hit_frame = ~0u;
-  if (car->lamp_tick != hit_frame) { /* (once an arcade frame, as Mc_Req: a smooth motion's frames see one frame's request more than once) */
+  if (car->lamp_tick != hit_frame && !own_only_feet(0)) { /* (once an arcade frame, as Mc_Req: a smooth motion's frames see one frame's request more than once) */
     static int f0_was;
     const unsigned frame = hit_frame = car->lamp_tick; /* (the arcade's frame counter: crash2 on one frame in four) */
     const int c8 = se->hit_kind == 1 ? S_CRASH6 : (frame & 3) == 0 ? S_CRASH2 : S_CRASH3;
@@ -535,6 +551,7 @@ void snd_split_clear(void) {
   for (int i = 0; i < N_LOOP; ++i) LOOPS[i].pan = 0.0f;
   for (int s = 0; s < SND_SPLIT_EXTRA; ++s)
     for (int i = 0; i < SND_SPLIT_LOOPS; ++i) SPLIT[s].loops[i].vol = 0.0f;
+  own_quiet(1);
 }
 
 void snd_update_p(int slot, car_state *car, const car_input *in, float dt, float pan, float gain) {
@@ -578,25 +595,28 @@ void snd_update_p(int slot, car_state *car, const car_input *in, float dt, float
     sb->loops[4 + i].pitch = band_pitch(&sb->engine_set->muffler_bands[i], sb->rpm);
     sb->loops[4 + i].pan = pan;
   }
+  const int turbo = own_turbo(slot);
+  if (own_update(slot, car, sb->rpm, (accel - 0.2f) * 1.25f, gain, pan))
+    for (int i = 0; i < 8; ++i) sb->loops[i].vol = 0;
   const car_se *se = &car->se;
   if (se->loop_b >= 0) sb->loops[8].s = &SAMPLES[se->loop_b <= 3 ? S_TURBIN : se->loop_b <= 6 ? S_TURBIN2 : S_TURBIN3];
-  sb->loops[8].vol = se->turbo ? gain * bal_turbo * 0.25f * se->turbin_vol : 0.0f;
+  sb->loops[8].vol = se->turbo && turbo ? gain * bal_turbo * 0.25f * se->turbin_vol : 0.0f;
   sb->loops[8].pitch = loop_pitch(se->turbin_hz);
   sb->loops[8].pan = pan;
-  sb->loops[9].vol = (se->rev && rev_tone) ? gain * bal_engine * 0.73f * REV_LEVEL * se->rev_vol : 0.0f;
+  sb->loops[9].vol = (se->rev && rev_tone && turbo) ? gain * bal_engine * 0.73f * REV_LEVEL * se->rev_vol : 0.0f;
   sb->loops[9].pitch = loop_pitch(REV_HZ);
   sb->loops[9].pan = pan;
   sb->valb_left -= dt;
-  if (gain > 0.01f && se->valb && sb->valb_left <= 0) {
+  if (gain > 0.01f && se->valb && turbo && sb->valb_left <= 0) {
     play_shot_pan(sb->valb_sample, gain * 0.73f * 0.73f * se->valb_vol, 1.0f, pan);
     sb->valb_left = SAMPLES[sb->valb_sample].rate > 0 ? (float)SAMPLES[sb->valb_sample].n / (float)SAMPLES[sb->valb_sample].rate : 0.5f;
   }
   if (gain > 0.01f && se->backfire && !sb->backfire_on) {
     int id = (sb->backfire_k++ & 1) ? S_BACKFIRE1 : S_BACKFIRE2;
-    play_shot_pan(id, gain * 0.73f * se->backfire_vol, shot_pitch(se->backfire_hz), pan);
+    if (!own_backfire(slot, sb->backfire_k, gain * 0.73f * se->backfire_vol, pan)) play_shot_pan(id, gain * 0.73f * se->backfire_vol, shot_pitch(se->backfire_hz), pan);
   }
   sb->backfire_on = se->backfire;
-  if (gain > 0.01f && se->gyap && !sb->gyap_on)
+  if (gain > 0.01f && se->gyap && !sb->gyap_on && !own_feet(slot))
     play_shot_pan(S_GYAP, gain * 0.73f * se->gyap_vol, shot_pitch(se->gyap_hz), pan);
   sb->gyap_on = se->gyap;
 }
@@ -605,6 +625,7 @@ void snd_quiet(void) {
   for (int i = 0; i < N_LOOP; ++i) LOOPS[i].vol = 0;
   for (int i = 0; i < N_OTHER; ++i) OTHERS[i].vol = 0, other_key[i] = -1;
   snd_split_clear();
+  own_quiet(0);
 }
 
 /* ---- audio thread ---- */
@@ -668,6 +689,11 @@ void snd_mix(short *out, int frames) {
     for (int s = 0; s < SND_SPLIT_EXTRA; ++s)
       for (int i = 0; i < SND_SPLIT_LOOPS; ++i) mix_voice(&SPLIT[s].loops[i], acc, acc_r, n, 1, car);
     for (int i = 0; i < N_OTHER; ++i) mix_voice(&OTHERS[i], acc, acc_r, n, 1, car);
+#ifndef FURA_LITE
+    for (int s = 0; s <= SND_SPLIT_EXTRA; ++s)
+      for (int i = 0; i < OWN_LOOPS; ++i) mix_voice(&OWN_VOICE[s][i], acc, acc_r, n, 1, car);
+    ++mixes;
+#endif
     if (BAR.played_seq != BAR.seq) { BAR.played_seq = BAR.seq; BAR.pos = 0; BAR.cur_vol = BAR.vol; }
     mix_voice(&BAR, acc, acc_r, n, 1, sfx);
     for (int i = 0; i < N_SHOT; ++i) {

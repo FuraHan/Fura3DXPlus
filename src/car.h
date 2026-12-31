@@ -188,6 +188,7 @@ typedef struct {
   float boost;      /* the turbo's boost (CTurbo +4) */
   int gear;         /* 1..5 as the arcade gearbox reports it, 0 = neutral */
   int start_gear;   /* the gear the rolling start asks the manual for (the countdown's "Put the gear in N") */
+  int own_gears;    /* a modded car's own number of gears, `gear` counts up to it (src/owngears.h); 0: the arcade's gearbox */
   int manual;       /* 0 = automatic (the arcade's AT setting), 1 = manual */
   int on_ground;
   float wall_hit;   /* >0 for a short time after scraping a wall (for effects) */
@@ -199,6 +200,7 @@ typedef struct {
   float vel[3];
   int vel_ok, sparked;
   int shift_event;  /* +1 up / -1 down since last cleared */
+  float foot;       /* a car pack's character: a foot has landed since last cleared, at this speed (km/h) */
   car_se se;        /* the arcade's own sound request this frame */
   /* the arcade's camera for this frame (CMachine::GetInfoCarCamera) */
   float cam_view[16]; /* world -> camera, GL column-major */
@@ -327,6 +329,7 @@ typedef struct {
   float tyres[6];
   int spokes;
   int power, handling;
+  int own_gears; /* a modded car's own number of gears, 1..10 (src/owngears.h); 0: the arcade's gearbox. Not in Lite */
 } car_spec;
 extern const car_spec CAR_SPEC_FD3S;
 /* GetHorsePower (0x8568a44): the horsepower at a power tune, the car's stock figure

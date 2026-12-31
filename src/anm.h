@@ -15,6 +15,9 @@ float anm_edge(void); /* that edge, in layout (1024-wide) px */
 int anm_wide_drawn(void);
 /* Opens data_dir/menu.bin (needs a GL context); sprites are uploaded as they are drawn. */
 int anm_load(const char *data_dir);
+/* One more sprite after them: w x h RGBA packed with zlib, which must stay where it is. 1 if it was added. */
+void anm_drop_added(void); /* all of anm_add's gone again */
+int anm_add(int id, int w, int h, const unsigned char *z, unsigned zsize);
 /* Once a frame: drops the textures of sprites not drawn for three seconds. */
 void anm_trim(void);
 /* Upload every sprite of an animation now (or keep them from anm_trim): one drawn mid-race

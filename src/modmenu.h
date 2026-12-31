@@ -424,7 +424,7 @@ static const char *md_car_name(void) {
   menu_car_name(md.lv.mk, md.lv.cr, md.lv.col, name, sizeof name);
   return name;
 }
-static const char *md_car_id(const menu_state *m) { return CARDB_PACKS[md_car(m)->pack]; }
+static const char *md_car_id(const menu_state *m) { return app_livery_car(md_car(m)->pack); }
 static void md_lv_scan(const menu_state *m) { /* the car's liveries, for the list */
   livery l;
   md.lv.n = 0;
@@ -445,14 +445,16 @@ static int md_lv_row(int slot) { /* its row, -1 none */
 static void md_car_set(menu_state *m, int own, int mk, int cr, int col) {
   if (own >= 0 && own < m->n_own) mk = m->own[own].maker, cr = m->own[own].car, col = m->own[own].color, md.lv.used = m->own[own].used;
   else own = -1;
-  if (mk < 0 || mk >= CARDB_ALL || cr < 0 || cr >= CARDB_NCARS[mk] || cardb_is_rival(mk, cr)) {
-    if (mk >= 0) md_say(1, "The story rivals' cars wear no livery");
+  if (mk < 0 || mk >= CARDB_ALL || cr < 0 || cr >= CARDB_NCARS[mk] ||
+      (cardb_is_custom(mk) ? !app_livery_car(CARDB_CARS[mk][cr].colors[0].pack) : cardb_is_rival(mk, cr))) {
+    if (mk >= 0) md_say(1, cardb_is_custom(mk) ? "This DLC car does not support liveries" : "The story rivals' cars wear no livery");
     if (md.lv.set) return;
     own = -1, mk = cr = col = 0;
   }
   md.lv.set = 1, md.lv.own = own, md.lv.mk = mk, md.lv.cr = cr, md.lv.col = col;
   md.shown = 0, md_lv_scan(m), md_forget();
 }
+static void mods_car_forget(void) { md.lv.set = 0; }
 static void md_car_keep(menu_state *m) { /* (the garage was sorted or changed: the same car found again) */
   int k = -1;
   if (md.lv.set && md.lv.own >= 0) {
@@ -770,6 +772,8 @@ static void md_lv_s3mod(menu_state *m, const char *path, const s3_info *info) {
   for (int a = 0; pack < CARDB_NPACKS && a < CARDB_ALL && mk < 0; ++a)
     for (int c = 0; c < CARDB_NCARS[a] && mk < 0; ++c)
       if (!cardb_is_rival(a, c) && CARDB_CARS[a][c].colors[0].pack == pack) mk = a, cr = c;
+  for (int i = 0; i < CARDLC_COUNT && mk < 0; ++i) /* (or a car pack's) */
+    if (cardlc_livery(i) && !strcmp(cardlc_livery(i), info->car)) mk = CARDB_CUSTOM, cr = i, pack = CARDB_CARS[mk][cr].colors[0].pack;
   const int k = mk >= 0 ? liv_free_slot(info->car) : 0;
   if (!k) {
     md_say(1, "%s: %s", s3_base(path), mk < 0 ? "For a car this game does not have" : "All places of its car are taken: delete a livery first");

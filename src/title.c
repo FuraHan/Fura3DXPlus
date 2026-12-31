@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "cardb.h"
+#include "cardlc.h"
 #include "namedb.h"
 #include "phys/rc_addr.h"
 #include "titledb.h"

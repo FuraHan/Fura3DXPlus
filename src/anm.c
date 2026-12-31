@@ -385,6 +385,25 @@ static int same_sprite(int a, int b) {
   return a == b || (a >= 0 && b >= 0 && (uint32_t)a < A.nsprites && (uint32_t)b < A.nsprites && A.ids[a] == A.ids[b]);
 }
 
+static uint32_t ADDED; /* (the table's last ones) */
+int anm_add(int id, int w, int h, const unsigned char *z, unsigned zsize) {
+  const uint32_t i = A.nsprites, n = i + 1;
+  if (!A.ext || !A.emb || n > 65535) return 0; /* (no menu_extra.bin: nowhere to note that it is not in menu.bin) */
+#define GROW(p) { void *g = realloc(p, n * sizeof *(p)); if (!g) return 0; (p) = g; }
+  GROW(A.ext) GROW(A.emb) GROW(A.tex) GROW(A.offset) GROW(A.zsize) GROW(A.used) GROW(A.size) GROW(A.ids) GROW(A.cols)
+#undef GROW
+  A.tex[i] = 0, A.used[i] = 0, A.cols[i][0] = A.cols[i][1] = 0;
+  A.ids[i] = id, A.offset[i] = 0, A.zsize[i] = zsize, A.ext[i] = 1, A.emb[i] = z;
+  A.size[i][0] = (float)w, A.size[i][1] = (float)h;
+  A.nsprites = n;
+  ++ADDED;
+  return 1;
+}
+void anm_drop_added(void) {
+  for (; ADDED > 0; --ADDED)
+    if (A.tex[--A.nsprites]) glDeleteTextures(1, &A.tex[A.nsprites]);
+}
+
 int anm_sprite(int arcade_id) {
   for (uint32_t i = 0; i < A.nsprites; ++i)
     if (A.ids[i] == arcade_id) return (int)i;

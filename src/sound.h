@@ -16,6 +16,12 @@ int snd_init(const char *data_dir);
 void snd_set_car(unsigned type, int power);
 /* Multi-player split-screen audio (slots 0..3): per-seat engine, muffler, gear shift, turbo, blow-off valve, backfire & rev tone. */
 void snd_set_car_p(int slot, unsigned type, int power);
+/* The engine sound of a car pack (its file) for a seat, over the one snd_set_car gave it; NULL: none. Call it after each snd_set_car. */
+#ifdef FURA_LITE
+#define snd_set_own(slot, path) ((void)(slot), (void)(path))
+#else
+void snd_set_own(int slot, const char *path);
+#endif
 /* Game thread, once per frame: turn the car state into voice parameters. */
 void snd_update(car_state *car, const car_input *in, float dt);
 /* Multi-player split-screen per-seat update with stereo pan (-1..+1) and mix gain (0..1). */

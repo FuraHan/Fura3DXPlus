@@ -2,9 +2,16 @@
  *
  *   gcc -O1 -Isrc test/ai_path_test.c -lm -o /tmp/ai_path_test && /tmp/ai_path_test
  */
+#include <stddef.h>
+#include "../src/cardb.h"
+static const cardb_car *stock_page(int maker) { return CARDB_CARS[maker]; } /* (cardlc.h, in ai.c, changes what these names mean) */
+static int stock_cars(int maker) { return CARDB_NCARS[maker]; }
 #include "../src/ai.c"
 #include <stdio.h>
 #include <stdlib.h>
+
+const cardb_car *cardlc_cars[CARDB_CUSTOM + 1]; /* (no car packs) */
+int cardlc_n[CARDB_CUSTOM + 1];
 
 #define M 1000.0f
 typedef struct { float odo, sx, v, len, half; int rival, chase, mate; } other; /* chase: as fast as the driver and this many m/s more; mate: of its team */
@@ -153,6 +160,7 @@ static void test_pace(void) {
 }
 
 int main(void) {
+  for (int mk = 0; mk < CARDB_CUSTOM; ++mk) cardlc_cars[mk] = stock_page(mk), cardlc_n[mk] = stock_cars(mk);
   test_pace();
   for (int d = 0; d < AI_DIFF_COUNT; ++d) {
     result r, q;
