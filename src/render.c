@@ -462,6 +462,35 @@ PFNGLBINDVERTEXARRAYOESPROC wmmt_glBindVertexArrayOES;
 PFNGLDELETEVERTEXARRAYSOESPROC wmmt_glDeleteVertexArraysOES;
 #endif
 
+#if defined(WMMT_EGL) && !defined(WMMT_VK) && !defined(WMMT_DK)
+#define GPU_FENCES
+/* OpenGL ES 3's fences; the types under their Apple names, ES 2's header has them under no other */
+static PFNGLFENCESYNCAPPLEPROC fence_new;
+static PFNGLCLIENTWAITSYNCAPPLEPROC fence_wait;
+static PFNGLDELETESYNCAPPLEPROC fence_free;
+static void fences_find(void) {
+  const char *v = (const char *)glGetString(GL_VERSION);
+  if (!v || !strstr(v, "OpenGL ES 3")) return;
+  fence_new = (PFNGLFENCESYNCAPPLEPROC)eglGetProcAddress("glFenceSync");
+  fence_wait = (PFNGLCLIENTWAITSYNCAPPLEPROC)eglGetProcAddress("glClientWaitSync");
+  fence_free = (PFNGLDELETESYNCAPPLEPROC)eglGetProcAddress("glDeleteSync");
+}
+#endif
+
+int render_gpu_wait(double ms) {
+#ifdef GPU_FENCES
+  GLsync f = fence_new && fence_wait && fence_free ? fence_new(GL_SYNC_GPU_COMMANDS_COMPLETE_APPLE, 0) : 0;
+  if (f) {
+    const GLenum r = fence_wait(f, GL_SYNC_FLUSH_COMMANDS_BIT_APPLE, (GLuint64)(ms * 1e6));
+    fence_free(f);
+    if (r != GL_WAIT_FAILED_APPLE) return r != GL_TIMEOUT_EXPIRED_APPLE;
+  }
+#endif
+  (void)ms;
+  glFinish();
+  return 1;
+}
+
 typedef struct {
   char magic[4];
   uint32_t n_tex, n_chunk, n_batch;
@@ -649,6 +678,9 @@ int render_init(void) {
     if (k == WPK_LIT_CAR && i % 2) lit_progs[2 * WPK_LIT_PROGS + i] = lit_progs[2 * WPK_LIT_PROGS + i - 1];
     else if (lit_init(&lit_progs[2 * WPK_LIT_PROGS + i], k, i % 2, 1)) return -1;
   }
+#ifdef GPU_FENCES
+  fences_find();
+#endif
 #ifdef WMMT_EGL
   wmmt_glGenVertexArraysOES = (PFNGLGENVERTEXARRAYSOESPROC)eglGetProcAddress("glGenVertexArraysOES");
   wmmt_glBindVertexArrayOES = (PFNGLBINDVERTEXARRAYOESPROC)eglGetProcAddress("glBindVertexArrayOES");

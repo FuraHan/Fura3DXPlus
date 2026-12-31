@@ -447,6 +447,8 @@ typedef struct {
 void render_sprites(const mat4 *proj, const render_vertex *v, int n_quads, uint32_t tex, render_params *p);
 /* a 1 x 1 white texture (for sprites drawn by their vertex colour alone: the tail lamp trails) */
 uint32_t render_white_tex(void);
+/* waits till the GPU is through with all it was given, ms at most (without fences, before OpenGL ES 3: however long it takes); 0: it is still busy */
+int render_gpu_wait(double ms);
 /* the same added by their own colour (glBlendFunc(GL_SRC_COLOR, GL_ONE): clCarSpotLight's) */
 void render_sprites_by_colour(const mat4 *proj, const render_vertex *v, int n_quads, uint32_t tex, render_params *p);
 /* the same blended over what is there by their alpha (the tyre marks) */

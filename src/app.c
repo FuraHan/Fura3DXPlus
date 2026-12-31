@@ -5168,8 +5168,8 @@ static int want_next(const load_wants *w, int from, int to) {
 }
 
 /* A menu frame's parts (menu_frame), logged when it is slow (issue 153): its loading steps', the slowest's kind. MT3DX_MENUPROF=1: each frame past 12 ms,
- * 2: and every step. */
-static struct { int on; double load_ms, unit_max; int units; const char *kind, *slow_kind; int pack; } MPROF = { -1, 0, 0, 0, "", "", -1 };
+ * 2: and every step, 3: every frame. */
+static struct { int on; double load_ms, wait_ms, unit_max; int units; const char *kind, *slow_kind; int pack; } MPROF = { -1, 0, 0, 0, 0, "", "", -1 };
 static int mprof_on(void) {
   if (MPROF.on < 0) MPROF.on = getenv("MT3DX_MENUPROF") ? atoi(getenv("MT3DX_MENUPROF")) : 0;
   return MPROF.on;
@@ -5335,15 +5335,34 @@ void app_memory_warning(void) {
  * the menus keep their 60 fps. */
 static float load_hz(void);
 static void load_step(double frame_start) {
-  /* (issue 153: LOAD_MS is a 60 Hz frame's share; a faster screen's frames are shorter, and at 120 Hz 12 ms of loading dropped every frame it ran in) */
+  /* (issue 153: LOAD_MS is a 60 Hz frame's share; menus drawn at a faster screen's rate have shorter frames, and at 120 Hz 12 ms of loading dropped every frame it ran in) */
   double budget = G.load_hurry ? LOAD_PRE_MS : LOAD_MS * 60.0 / load_hz();
   const double l0 = now_ms();
   MPROF.units = 0, MPROF.unit_max = 0, MPROF.slow_kind = "";
   GLint screen_fb = 0;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &screen_fb);
   glBindFramebuffer(GL_FRAMEBUFFER, load_fb(0));
+  static double forced_at, step_ms;
+#ifndef __SWITCH__
+  /* While nothing waits for the loading the menu's own frame is not held for it: no wait once all is in, and none past the loading's time (it took 4 to 17 ms of
+   * every frame of the main menu, for good). A GPU that is never through in time still gets a step each quarter second. */
+  static int idle;
+  if (!G.load_hurry) {
+    int late = 0;
+    if (idle) idle = !load_unit(&G.wants, 0);
+    else late = !render_gpu_wait(fmax(0.0, budget - (l0 - frame_start)));
+    MPROF.wait_ms = now_ms() - l0;
+    if (late && l0 - forced_at >= 250.0) forced_at = l0, idle = !load_unit(&G.wants, 0), MPROF.units = 1;
+    if (idle || late) {
+      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)screen_fb);
+      MPROF.load_ms = now_ms() - l0;
+      return;
+    }
+  }
+#endif
   glFinish(); /* the menu's own frame */
   double t0 = now_ms(), sent = t0;
+  MPROF.wait_ms = t0 - l0;
   int always = 0;
 #ifdef __SWITCH__
   if (G.load_hurry) frame_start = t0, budget = LOAD_PAGE_MS;
@@ -5352,7 +5371,6 @@ static void load_step(double frame_start) {
   /* LOAD_MIN_MS, so loading always moves on: in a frame with time left, or one already late (a slow GPU's menu frame, which glFinish waited for) once a
    * quarter second, not in every one, while nothing waits for it. And a step is not begun when the slowest of the last few would not fit in what is left:
    * on a laptop's Intel graphics over Direct3D 11 one took 30 to 50 ms, and two or three in a frame made the 100 ms ones (issue 153). */
-  static double forced_at, step_ms;
   double least = LOAD_MIN_MS;
   if (!G.load_hurry && !always && t0 - frame_start >= budget) {
     if (t0 - forced_at < 250.0) least = 0;
@@ -5360,14 +5378,19 @@ static void load_step(double frame_start) {
   }
   for (double t = t0; t - frame_start + (t > t0 ? step_ms : 0) < budget || t - t0 < least; t = now_ms()) {
     if (t > t0 && t - frame_start + step_ms >= budget) break; /* (LOAD_MIN_MS's: one step, not one more after a slow one) */
-    if (!load_unit(&G.wants, 0)) break;
+    if (!load_unit(&G.wants, 0)) {
+#ifndef __SWITCH__
+      idle = 1;
+#endif
+      break;
+    }
 #ifdef __SWITCH__
     if (!G.load_hurry || now_ms() - sent >= LOAD_BATCH_MS) glFinish(), sent = now_ms();
 #else
     glFinish();
 #endif
     const double u = now_ms() - t;
-    step_ms = u > step_ms * 0.9 ? u : step_ms * 0.9;
+    step_ms = u > step_ms * 0.98 ? u : step_ms * 0.98; /* (0.9 forgot a texture of 5 ms after a dozen small steps, and the next one ran past the time) */
     MPROF.units++;
     if (u > MPROF.unit_max) MPROF.unit_max = u, MPROF.slow_kind = MPROF.kind;
     if (mprof_on() > 1) fprintf(stderr, "menuprof step: %.2f ms %s (car model %d)\n", u, MPROF.kind, MPROF.pack);
@@ -9113,12 +9136,12 @@ static void menu_frame(float dt, double frame_start) {
   menu_draw(&G.menu, G.hud.screen_w, G.hud.screen_h, has3d ? menu_draw3d : NULL, &scene, mini_draw);
   if (G.edge > 0 && !menu_photo_bg() && !anm_wide_drawn()) wide_sides();
   const double mp5 = now_ms();
-  MPROF.load_ms = 0, MPROF.units = 0, MPROF.unit_max = 0, MPROF.slow_kind = "";
+  MPROF.load_ms = MPROF.wait_ms = 0, MPROF.units = 0, MPROF.unit_max = 0, MPROF.slow_kind = "";
   if (!G.loader) load_step(frame_start);
   const double took = now_ms() - frame_start;
-  if (took > (mprof_on() ? 12.0 : G.load_hurry ? 40.0 : 25.0)) /* (a hurried frame, the boot logos' or the race title's, loads for LOAD_PRE_MS on purpose) */
-    fprintf(stderr, "slow menu frame: screen %d %.1f ms: before %.1f update %.1f between %.1f scene %.1f load_sync %.1f draw %.1f loading %.1f (%d steps, slowest %.1f%s%s)\n",
-            G.menu.screen, took, mp0 - frame_start, mp1 - mp0, mp2 - mp1, mp3 - mp2, mp4 - mp3, mp5 - mp4, MPROF.load_ms, MPROF.units, MPROF.unit_max,
+  if (took > (mprof_on() > 2 ? 0.0 : mprof_on() ? 12.0 : G.load_hurry ? 40.0 : 25.0)) /* (a hurried frame, the boot logos' or the race title's, loads for LOAD_PRE_MS on purpose) */
+    fprintf(stderr, "slow menu frame: screen %d %.1f ms: before %.1f update %.1f between %.1f scene %.1f load_sync %.1f draw %.1f loading %.1f (%.1f waiting for the GPU, %d steps, slowest %.1f%s%s)\n",
+            G.menu.screen, took, mp0 - frame_start, mp1 - mp0, mp2 - mp1, mp3 - mp2, mp4 - mp3, mp5 - mp4, MPROF.load_ms, MPROF.wait_ms, MPROF.units, MPROF.unit_max,
             *MPROF.slow_kind ? " " : "", MPROF.slow_kind);
 }
 
@@ -9533,9 +9556,9 @@ static car_pose pose_prev, pose_real; /* the state before the last step; the rea
 static int pose_prev_ok, pose_swapped;
 
 static float display_hz; /* the screen's refresh as the platform knows it (0: not told, the frames' own rate is taken) */
-/* the frames' rate the menus' loading has its share of (load_step): the screen's with vsync, else 60 */
-static float load_hz(void) { return !G.menu.no_vsync && display_hz > 61.0f && display_hz <= 360.0f ? display_hz : 60.0f; }
 static int force_smooth;
+/* the frames' rate the menus' loading has its share of (load_step): 60, as the menus run at, on a faster screen too; the screen's own only where they are drawn at it (ANGLE with vsync) */
+static float load_hz(void) { return force_smooth && !G.menu.no_vsync && display_hz > 61.0f && display_hz <= 360.0f ? display_hz : 60.0f; }
 void app_display_hz(float hz) { display_hz = hz; }
 void app_force_smooth(int on) { force_smooth = on; }
 

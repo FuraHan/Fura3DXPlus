@@ -1741,7 +1741,7 @@ int main(int argc, char **argv) {
 #ifdef WMMT_MACOS
   int use_loader_thread = getenv("MT3DX_LOADER_THREAD") ? atoi(getenv("MT3DX_LOADER_THREAD")) != 0 : 1; /* (on by default here: the menu frames' spare time hitched the races on an M2; MT3DX_LOADER_THREAD=0 turns it off) */
 #else
-  int use_loader_thread = getenv("MT3DX_LOADER_THREAD") != NULL;
+  int use_loader_thread = getenv("MT3DX_LOADER_THREAD") && atoi(getenv("MT3DX_LOADER_THREAD")) != 0;
 #endif
   const char *data = NULL, *save = NULL;
   for (int i = 1; i < argc; ++i) {
