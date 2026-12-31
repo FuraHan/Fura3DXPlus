@@ -13,7 +13,8 @@ What was done to make builds and the game faster, what is planned, and what was 
 | R2 | One barrier for many texture uploads | Switch loading | Done, always on | About 6k full barriers to 1 on a large DLC map |
 | R5 | The course of a local race stays in; a loading page loads after the wait for the screen | Switch loading | Built, to be timed on a console | See R5 below |
 | R3 | Loading on a second thread | Switch loading | Planned | Fewer hitches on the way into a race or map |
-| R4 | Decode the next screen's pictures early | Menus | Planned | No decoding in a screen's first frame |
+| R6 | No waiting for the graphics card in the menus | Menus | Done (`v1.8.0`) | From the title on: no frame over 16.7 ms, loading done in 2 s |
+| R4 | Decode the next screen's pictures early | Menus | Not needed for the main menu | It would save 3 to 5 ms, once |
 | A1 | OpenGL ES 2 as a fallback, 32-bit and Android TV APK | Android | Builds, not tested on a device | Runs on 32-bit phones, TV boxes and ES 2 GPUs with vertex array objects |
 | A2 | Drawing without vertex array objects | Android ES 2 | Planned | The last ES 2 drivers, without `OES_vertex_array_object` |
 | N1 | Remember `getenv()` results | CPU | Not worth it | About 2 µs a frame |
@@ -84,9 +85,21 @@ What was done to make builds and the game faster, what is planned, and what was 
 - **Seen:** on PC and with the Switch build in an emulator the second race in a city has nothing left to load: 3.2 s for the cars coming in.
 - **To compare:** `local mp: loaded, N frames, S s after the tuning` in `log.txt`.
 
-### R4. The next screen's pictures early (planned)
+### R6. The stutter from the title to the main menu (done, `v1.8.0`)
+Found by kaiffu on Windows and Linux. While you are in the menus, `load_step()` loads the cars and maps in the spare time of each frame.
+
+- **What was found** (Intel UHD, a 60 Hz and a 144 Hz screen):
+  - Every menu frame waited with `glFinish()` until the graphics card was done, 4.5 ms on average and up to 17 ms. It did so for good, also when nothing was left to load. A card that is slow with the picture alone missed the screen's refresh.
+  - On a 144 Hz screen the loading had the time of a 144 Hz frame, although the menus run at 60. So it did 201 steps in the first second, against 4,072 on a 60 Hz screen, and was still busy after 7 s.
+- **The change:** `render_gpu_wait()` waits with a limit, the time that the frame has left (`glClientWaitSync`; without it `glFinish()` as before). A late card gets no loading in that frame, but one step every 250 ms at least. With nothing left to load there is no wait. The budget goes by the rate the menus are drawn at. Switch is unchanged: there the wait is also the one for the screen.
+- **After it:** at 60 Hz the loading ends in the 2nd second of the main menu, at 144 Hz in the 5th, and the longest frame is 14.6 and 15.4 ms. With a 4K picture, which makes the card as weak as a slower PC's, the late frames went from 2 to 0.
+- **Not tried:** Windows on a real PC, and a hard disk. If it still stutters there, `slow menu frame` lines in `log.txt` say what the time went to.
+- **The loading thread stays off** on Windows and Linux: under WSLg it stopped the whole game. `MT3DX_LOADER_THREAD=1` tries it.
+
+### R4. The next screen's pictures early (not needed for the main menu)
 - **What was found:** `texture()` in [`src/anm.c`](../../src/anm.c) reads and zlib-decodes a sprite on its first draw. The first frame of a newly entered screen can therefore decode many sprites.
-- **Proposal:** when `go()` changes screen, decode that screen's sprites ahead of time, within a per-frame time budget.
+- **Measured (2026-12-31):** the main menu's take 3 to 5 ms, once.
+- **Proposal, if a screen ever needs it:** when `go()` changes screen, decode that screen's sprites ahead of time, within a per-frame time budget.
 
 ## Notes for each platform
 

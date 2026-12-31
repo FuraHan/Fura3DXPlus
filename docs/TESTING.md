@@ -47,6 +47,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_TA_START=<area>,<mm>` | the time attack starts at that area and distance, its goal 2 km on: where a road runs, how long an area is (the log names it) |
 | `MT3DX_RANK_TEST_SLOT=<n>` | with `MT3DX_RANK_TEST`, the test run goes to that ranking slot (15: Hakone Outbound, the port's own) |
 | `MT3DX_CARD_TEST=<ms>` `MT3DX_CARD_TEST_COURSE=<n>` | the open save's course 0 best (or course n's: 12..15 issue 73's four, kept in `best` lines after the car lines) is read (and logged), then set to this time and kept in `records/card<n>.dat`: a second start reads it back |
+| `MT3DX_MENUPROF=1\|2\|3` | logs what a menu frame's time went to (loading, the wait for the graphics card, drawing): 1 the frames over 12 ms, 2 every loading step too, 3 every frame |
 | `MT3DX_LOADER_THREAD=0\|1` | (the macOS player has it on by default; the others off) the loading thread: loads the cars and tracks in the background while you browse (fewer hitches in races, a slower first load). The macOS DEBUG OPTIONS has a BACKGROUND LOADING row; this and `--loader-thread` win over it |
 | `MT3DX_WARPTEST=<n>` | the car is put back at its first point at the race's frame n, at its speed, as a cutscene's restart does: the gear must stay (issue 41) |
 | `MT3DX_SKLOG=1` | the first-person lock's state every 6th step (`sk:` lines): where the arcade's camera is against the car (off), the lock's rest place, how far off and how rolled the view is (smooth motion's roof view only). A 10-in-a-row run `MT3DX_SCRIPT='10:@RIGHT;10:@OK;0:@OK+'` with `MT3DX_GOTO=10 MT3DX_ROOF=1 MT3DX_INTERP=1` shows the rival introductions' restarts |
@@ -89,6 +90,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_LOCAL_TEST=12:<mode>` | the first number is the cars in the race, 2 to 12 (Lite: 4), for every mode here |
 | `MT3DX_LOCAL_TEAMS=<n>[:first][:apart]` | with `MT3DX_LOCAL_TEST`'s races: that many teams, won by the first car, the people apart ([`TEAM_BATTLE.md`](features/TEAM_BATTLE.md)) |
 | `MT3DX_LOCAL_GRID=1`, `MT3DX_LOCAL_PARTS=1` | with `MT3DX_LOCAL_TEST`'s races: a random start order, random parts (else the fixed order and stock parts) |
+| `MT3DX_LOCAL_MODS=1` | with `MT3DX_LOCAL_TEST`'s races: every seat in a car from a pack (DLC), one after the other. `owngears 1` at the end of the save's `option` file: with their own gears |
 | `MT3DX_LOCAL_LOAD=1` | with `MT3DX_LOCAL_TEST`'s races: the course's page and the cars coming in first, as in a real game. The log says how long the loading took and the longest frame (`local mp: loaded`, `local mp: race set up`) |
 | `MT3DX_PAUSE_TEST=<1..4>[:<k>]` | a local race paused by that player after a second; k decides 0 CONTINUE, 1 RESTART, 2 EXIT. `0:<k>` decides after the race (0 NEW RACE) |
 | `MT3DX_LOCAL_HUMANS=n` | with `MT3DX_LOCAL_TEST=4:setup`: HUMAN PLAYERS on that page (0 to 4); with `12:cpu_split`: the humans in that race |

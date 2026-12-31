@@ -4,7 +4,7 @@
 
 ## 1. Where packs live
 
-The loader (`src/dlc.h`, `src/dlc.c`) reads map and course packs. Players can switch a pack off or remove it in the game. Music, liveries and name plates are [mods](MODS.md). Car and story packs are on the [roadmap](../fura/ROADMAP.md).
+The loader (`src/dlc.h`, `src/dlc.c`) reads map, course and [car](CUSTOM_CARS.md) packs. Players can switch a pack off or remove it in the game. Music, liveries and name plates are [mods](MODS.md). Story packs are on the [roadmap](../fura/ROADMAP.md).
 
 | Platform | DLC folder (`<data_dir>/../dlc/`) |
 |---|---|
@@ -15,18 +15,18 @@ The loader (`src/dlc.h`, `src/dlc.c`) reads map and course packs. Players can sw
 
 A pack comes in one of two forms:
 
-1. **A folder:** `<dlc_root>/<pack_id>/manifest.json`. The game finds it when it starts and on `RESCAN`.
+1. **A folder:** `<dlc_root>/<pack_id>/manifest.json`. The game finds it when it starts and on `RELOAD`.
 2. **A `.F3DLC` file (a ZIP):** drop it in the DLC folder. The next scan unpacks it into `<dlc_root>/<pack_id>/` with `zlib` (`install_zip()`). Upper and lower case both work (`.F3DLC`, `.f3dlc`). Every file is checked first. If one is damaged, nothing is installed, the installed version stays, and the archive is kept (`log.txt` says why).
 
 ## 2. The DLC Manager (`EXTRAS > DLC MANAGER`, `MENU_DLC`)
 
 On an old data folder that has no `EXTRAS` in the main menu, it is in `OPTIONS`.
 
-- **Tabs** (`ALL`, `MAPS`, `COURSES`): `LEFT` / `RIGHT`, or a tap.
+- **Tabs** (`ALL`, `MAPS`, `COURSES`, `CARS`): `LEFT` / `RIGHT`, or a tap.
 - **On and off:** `OK` switches a pack `ON` or `OFF` and leaves its files alone. The choice is kept in `<save_dir>/dlc_state.cfg`.
-- **`RESCAN`:** unpacks new `.F3DLC` files and reads the packs again, without a restart.
+- **`RELOAD`:** unpacks new `.F3DLC` files and reads the packs again, without a restart.
 - **Uninstall:** press `VIEW` twice. This deletes the pack's folder.
-- **`IMPORT .F3DLC FILE`** (PC only): opens the system's file dialog, filtered to `*.F3DLC;*.f3dlc;*.zip`. That is `zenity` or `kdialog` on Linux, `GetOpenFileNameA` on Windows and `osascript` on macOS. A frontend asks for this row with `app_dlc_pick_row(1)`, as [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) does; Switch does not, so the row is not there.
+- **`IMPORT .F3DLC FILES`** (PC and Android): opens the system's file dialog, where you can choose many packs. They come in one after the other (`IMPORTING 2 OF 5`), and the line says how many came in and why one failed. On PC the dialog is `zenity` or `kdialog` on Linux, `GetOpenFileNameA` on Windows and `osascript` on macOS. At most 64 packs are read. A frontend asks for this row with `app_dlc_pick_row(1)`, as [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) does; Switch does not, so the row is not there.
 
 ## 3. `manifest.json`
 
@@ -49,6 +49,7 @@ The guide of each type has its other fields.
 |---|---|---|
 | `"map"` | An open-world map | [`OPEN_FREEROAM_AND_CUSTOM_MAPS.md`](OPEN_FREEROAM_AND_CUSTOM_MAPS.md) |
 | `"course"` | A route on a stock city (Tier A) or a track of its own (Tier B) | [`CUSTOM_COURSES.md`](CUSTOM_COURSES.md) |
+| `"car"` | A modded car, or a character who runs | [`CUSTOM_CARS.md`](CUSTOM_CARS.md) |
 | `"bgm"` | Music, up to `v1.5.2`. It no longer plays. The manager still lists such a pack (`NOT USED`), so that you can uninstall it | Add its songs in [`EXTRAS > MODS > MUSIC`](MODS.md#music) |
 
 ## 4. Files
@@ -59,3 +60,4 @@ The guide of each type has its other fields.
 | [`src/menu.h`](../../src/menu.h), [`src/menu.c`](../../src/menu.c) | The `MENU_DLC` screen, and the file picker's hook (`dlc_pick_row`, `dlc_pick_req`) |
 | [`src/app.c`](../../src/app.c) | Scans at the start, reports how an import went, passes the platform's flags on |
 | [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) | The file dialog on PC |
+| [`MainActivity.java`](../../platform/android/java/com/wmmt/port/MainActivity.java) | The file dialog on Android (`importDlc()`) |

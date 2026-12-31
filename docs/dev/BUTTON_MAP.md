@@ -22,11 +22,11 @@ already has one):
 
 | Screen | VIEW (Tab / C / Y / `-`) | Other own keys |
 |---|---|---|
-| `MENU_COURSE` (time attack course select) | highlights `TRAFFIC` | pills: `RANKING` (DOWN lights it), `TRAFFIC`, `DLC COURSES` (Full, UP). Holding the chosen card opens the ranking |
-| `MENU_RANKVIEW` (time attack ranking) | the next course | LEFT / RIGHT: the course; BACK: the course select |
+| `MENU_COURSE` (time attack course select) | highlights `TRAFFIC` | pills: `RANKING` (DOWN lights it), `TRAFFIC`, `DLC COURSES` (Full, UP), `GEARS` (Full, only with a modded car that has gears of its own). Holding the chosen card opens the ranking |
+| `MENU_RANKVIEW` (time attack ranking) | the next course | LEFT / RIGHT: the course; UP / DOWN or a tap on the button: `ARCADE GEARS` / `OWN GEARS` (Full); BACK: the course select |
 | `MENU_GAME` | highlights `FREE DRIVE` | pills: `FREE DRIVE`, `OPEN ROAM` (Full) |
-| `MENU_VS_AREA` in FREE DRIVE / OPEN ROAM | Open Roam: highlights `TRAFFIC` | pills: `TRAFFIC` (Open Roam), `DLC MAPS` (Full) |
-| `MENU_FREEROAM` (DLC maps / courses) | highlights `TIME` | pills: `SPAWN` (maps) or `TRAFFIC` (Tier A), `TIME`, `STOCK MAPS` |
+| `MENU_VS_AREA` in FREE DRIVE / OPEN ROAM | Open Roam: highlights `TRAFFIC` | pills: `TRAFFIC` (Open Roam), `DLC MAPS` (Full), `GEARS` (Full, modded cars) |
+| `MENU_FREEROAM` (DLC maps / courses) | highlights `TIME` | pills: `SPAWN` (maps) or `TRAFFIC` (Tier A), `TIME`, `STOCK MAPS`, `GEARS` (modded cars) |
 | The course's page and the cars coming in before a local race | | OK, `START` or a tap: skip. BACK does nothing |
 | `MENU_LOCAL_SETUP`, `MENU_NPC_VS`, `MENU_LAB` | | the last stop after the rows is the `START` / `LAUNCH` pill |
 | `MENU_DLC` (DLC manager) | uninstall (twice) | LEFT / RIGHT: the filter tabs; OK: ON / OFF |

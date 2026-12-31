@@ -80,6 +80,8 @@ Changing the camera starts from the picture as it is where that makes sense. `RE
 
 **Solid walls:** `FREE`, `DRONE` and `FPV` slide along the road, walls, buildings and cars instead of going through them. `ORBIT`, `FOLLOW`, `CHASE CAR` and `SHOWCASE` come closer to the car when something is in between, and go back out. `TRIPOD` cannot be put inside a wall. A `PATH` goes where you put it.
 
+**Tail light trails:** the red streaks behind the rivals' lamps are on the cars from every side (`v1.8.0`; before, they stayed on the screen where the car would be in the race's own view). They are made for the race's camera, so only cars whose lamps it sees have them. A replay has none, and neither has SHOWCASE while you stand still (§3).
+
 **`COLLISION`** in SETTINGS switches this off or on for the camera you are using; each camera remembers its own. It is `ON` for all but `HELICOPTER`. With it `ON`, the helicopter jumps down behind the car when a roof, deck or bridge hides the car, and rises again when the sky is free: in a city with roads over roads that happens often. With it `OFF` it never jumps, but does not see the car in a tunnel. In `DIRECTOR` the helicopter's shots always come down, since `DIRECTOR` has to show the car.
 
 ### The screen

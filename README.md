@@ -35,6 +35,7 @@ An unofficial port of *Wangan Midnight Maximum Tune 3DX+* for Linux, Windows, ma
 - **Open Roam:** drive the stock cities with no route, no goal and no time limit, in either direction.
 - **Custom maps:** load open-world maps from `.F3DLC` packs and drive them with the arcade's car physics, by day or night. Make your own from `.obj`, `.glb` or Blender. [Open Roam and maps](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)
 - **Custom courses:** new routes through the stock cities, or tracks built from scratch with gates, laps and splits. [Courses](docs/features/CUSTOM_COURSES.md)
+- **Modded cars:** turn Assetto Corsa mods into car packs with the [Car Converter](https://github.com/FuraHan/Fura3DXPlus-CarConverter), then race them with their own paint, engine sound, dials and up to 10 gears. [Modded cars](docs/features/CUSTOM_CARS.md)
 - **DLC Manager:** switch `.F3DLC` packs on and off, or remove them, from `EXTRAS > DLC MANAGER`. [Pack format](docs/features/DLC_SYSTEM.md), [make a map](docs/features/OPEN_FREEROAM_AND_CUSTOM_MAPS.md)
 - **Mods:** make liveries, name plates and music packs in the game (`EXTRAS > MODS`), and share them as `.f3mod` files. Super3DX+'s `.s3mod` files work too. [Mods](docs/features/MODS.md)
 
