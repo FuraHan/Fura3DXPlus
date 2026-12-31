@@ -1,18 +1,18 @@
 # Fura3DXPlus roadmap
 
-**Current release:** `v1.7.3`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
+**Current release:** `v1.8.0`, in step with Super3DX+ `v1.3.3`. Every change of every version is in [`CHANGELOG_FURA.md`](../../CHANGELOG_FURA.md); how a feature works is in its guide ([index](../README.md)).
 
 ## What comes next
 
 | Version | What | Can it be done? | The hard part |
 |---|---|---|---|
-| Later `v1.7.x` | Big Lobby: LAN and online versus for up to 12 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
-| `v1.8.x` | Custom Car Framework: your own cars | Medium to high | A new 3D model has to sit on the physics of an existing car (`ECarType`), with hitboxes and wheels that fit |
+| Later `v1.8.x` | Big Lobby: LAN and online versus for up to 12 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
+| Later `v1.8.x` | More for modded cars: their own handling | Medium to high | The arcade's physics (`phys_rc.c`) know a car by its type (`ECarType`): hitbox, wheels and tyres come with it |
 | `v1.9.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
 | `v1.10.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
 | `v2.0.0` and later | Long-term research | Open | |
 
-### `v1.7.x`: Big Lobby (up to 12 cars)
+### Big Lobby (up to 12 cars)
 
 - [x] `v1.7.0`: NPC Versus and Local Multi with up to 12 cars ([`BIG_LOBBY.md`](../features/BIG_LOBBY.md)).
 - [x] `v1.7.1`: the cars drive in on the list before a race, each with a lane in its paint behind it, and NPC Versus is a disc in `Versus battle`.
@@ -25,15 +25,12 @@
 
 ### `v1.8.x`: Custom Car Framework
 
-New cars as mods, added to the game beside its own. It uses the `.glb` / `.obj` to `.wpk` tools of the custom maps, and grows from version to version.
+New cars as mods, added to the game beside its own ([`CUSTOM_CARS.md`](../features/CUSTOM_CARS.md)).
 
-- [ ] **First: Assetto Corsa mods.** Look at a converter for them, and write down what it can do: cars, tracks or both, and what is lost on the way. The rest of this list follows from that.
-- [ ] **A packer (`tools/pack_custom_car.py`).** It turns a model (`.glb` / `.obj` with textures) into a `.wpk` car: wheel positions, places for headlights, tail lights, exhaust and neon, paint colours, logos of the car and its maker (PNG).
-- [ ] **Physics without changes to `phys_rc.c`.** Each car names a stock car (`ECarType`) for its handling and engine sound. It can scale the `CHitDriver` hitbox and the wheels (`STireDimension`), and shift power, torque, grip and turning.
-- [ ] **Car select (`src/menu.c`, `src/cardb.h`).**
-  - DLC cars by maker, beside the stock makers.
-  - The full card, paint and saving (a new field with `dlc_car_id`).
-  - In versus, somebody without the car sees the stock car it is based on, so everybody can still race together.
+- [x] `v1.8.0`: cars from Assetto Corsa mods, with a [converter](https://github.com/FuraHan/Fura3DXPlus-CarConverter) that has a window. They stand in the car select by maker and drive as a stock car (`ECarType`), with their own engine sound, dials and number of gears. In a versus, somebody without the car sees the stock car.
+- [ ] **Own gears in a LAN and online versus.**
+- [ ] **A handling of its own:** the `CHitDriver` hitbox and the wheels (`STireDimension`) scaled, power, torque, grip and turning shifted, without changes to `phys_rc.c`.
+- [ ] **Cars from `.glb` / `.obj` models,** for makers without an Assetto Corsa mod.
 
 ### `v1.9.0`: stories and a cutscene editor
 
@@ -67,6 +64,7 @@ New cars as mods, added to the game beside its own. It uses the `.glb` / `.obj` 
 - [ ] `v1.7.0` on Android phones that report a controller they do not have.
 - [ ] `v1.7.1` on Switch and Android: the list before a race, and the four discs by touch.
 - [ ] `v1.7.2`: the setup window on real Windows and macOS computers, the Termux script on a phone, touch in NPC Versus and split screen on a phone.
+- [ ] `v1.8.0`: modded cars on Switch, the start on a real Windows PC.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
 
 ## Released
@@ -107,6 +105,8 @@ New cars as mods, added to the game beside its own. It uses the `.glb` / `.obj` 
 | | New screens for local races: cars coming in, a short list, a result page | [`RACE_SCREENS.md`](../features/RACE_SCREENS.md) |
 | | A benchmark in `EXTRAS`, and a race HUD for watched races | [`BENCHMARK.md`](../features/BENCHMARK.md) |
 | | On Switch: the start video, shorter loading before a local race, Joy-Con names in the Free Cam | [`SWITCH.md`](../platforms/SWITCH.md) |
+| `v1.8.0` | Modded cars from Assetto Corsa mods, with their own engine sound, dials and up to 10 gears, and characters who run | [`CUSTOM_CARS.md`](../features/CUSTOM_CARS.md) |
+| | No stutter from the title to the main menu; the Free Cam's tail light trails and the MPH display fixed | [`OPTIMIZATION.md`](../dev/OPTIMIZATION.md) R6 |
 
 ## Decisions
 

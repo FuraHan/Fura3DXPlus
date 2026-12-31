@@ -5,6 +5,29 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.8.0 (2026-12-31)
+
+### Modded cars
+- **Cars from Assetto Corsa mods,** with their own model, paints, name, badge, engine sound and dials. A new program, the [Fura3DXPlus Car Converter](https://github.com/FuraHan/Fura3DXPlus-CarConverter), makes a car pack from a mod on Windows, Linux or Android ([Modded cars](docs/features/CUSTOM_CARS.md)).
+- **Each manufacturer has a button** in the car select, beside the arcade's. Its cars stand there, and all cars slide in when you move from one to the next.
+- **A modded car drives as one of the arcade's,** and its gears are numbered as in the newer Wangan games: 8 gears are 3 to 8.
+- **Or with its real gears, 1 to 10** (`GEARS`), in NPC Versus, Local Multi, time attack and free driving. It is as fast as with the arcade's gears. Time attack keeps these runs in a ranking of their own.
+- **In a versus,** friends who have the same mod see each other's car, whatever they called it. Everyone else sees the arcade car it is based on.
+- **Characters who run:** a pack can hold one in place of a car, with footsteps for an engine.
+
+### DLC Manager
+- **Import many packs at once,** on PC and Android. It says which one failed and why.
+- New packs, and packs you switch on, off or delete, take effect at once.
+
+### Fixed
+- **Stutter from the title to the main menu** on Windows and Linux, found by kaiffu. The game waited for the graphics card in every frame, also when nothing was left to load. On fast screens the menus now finish loading in seconds.
+- **Free Cam: red tail light trails in the air,** where the rival would be in the race's own view. They are on the cars now, from every side.
+- **`SPEED UNIT: MPH` turned parts of the race HUD white.**
+
+Tested by script on Linux. Windows, Switch and Android builds compile, Full and Lite. The car select, the engine sound and the sliding cars were tried on an Android phone. Not tried yet: this version on a Switch, and the stutter fix and the converter on a real Windows PC. macOS and 32-bit Android were not built.
+
+---
+
 ## v1.7.3 (2026-12-30)
 
 ### Team battles
