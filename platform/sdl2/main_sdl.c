@@ -1371,9 +1371,13 @@ static void pad_open(int index) {
     }
 }
 
+static void pad_input_slot(int slot, int code, int down);
+static void push_axis_p(int player, int axis, int v);
 static void pad_close(SDL_JoystickID id) {
   for (int i = 0; i < 8; ++i)
     if (PAD[i] && PAD_ID[i] == id) {
+      for (int c = 0; c < BP_COUNT; ++c) pad_input_slot(i, c, 0); /* (what it held is let go of) */
+      for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX && pad_slot_to_player(i) >= 0; ++a) push_axis_p(pad_slot_to_player(i), a, 0);
       SDL_GameControllerClose(PAD[i]);
       PAD[i] = NULL;
       PAD_ID[i] = -1;
@@ -1384,9 +1388,9 @@ static void pad_close(SDL_JoystickID id) {
 /* MT3DX_VPAD="<s>:<button>;...": a virtual game controller (SDL's) that presses these buttons at those seconds of running,
  * for 0.15 s each: A B X Y START BACK LB RB UP DOWN LEFT RIGHT, RT and LT for the triggers. It goes through pad_button and
  * pad_axis as a real pad does: the test of the pad's path without one. "<s>:AX<n>=<v>" sets axis n (SDL's order: 0 left X, 1 left Y,
- * 2 right X, 3 right Y, 4 left trigger, 5 right trigger) to v (-1..1) and holds it. */
+ * 2 right X, 3 right Y, 4 left trigger, 5 right trigger) to v (-1..1) and holds it. "<s>:GONE" takes the pad away. */
 static SDL_Joystick *VPAD;
-static struct { double at; int button, axis, down, done, set, value; } VP[64];
+static struct { double at; int button, axis, down, done, set, value, gone; } VP[64];
 static int n_vp;
 
 /* a virtual joystick for the tests (MT3DX_VPAD, MT3DX_VWHEEL), opened: SDL 2.24's described one (its name shows), 2.0.14's plain one before it,
@@ -1448,6 +1452,7 @@ static void vpad_init(void) {
       continue;
     }
     if (sscanf(s, "%lf:%15[A-Z]", &at, name) != 2) continue;
+    if (!strcmp(name, "GONE")) VP[n_vp].at = at, VP[n_vp++].gone = 1;
     for (size_t k = 0; k < sizeof NAMES / sizeof *NAMES; ++k)
       if (!strcmp(name, NAMES[k].name)) {
         VP[n_vp].at = at, VP[n_vp].button = NAMES[k].button, VP[n_vp].axis = NAMES[k].axis, VP[n_vp++].down = 1;
@@ -1495,6 +1500,14 @@ static void vpad_run(double t) {
   for (int i = 0; VPAD && i < n_vp; ++i) {
     if (VP[i].done || t < VP[i].at) continue;
     VP[i].done = 1;
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+    if (VP[i].gone) {
+      for (int k = SDL_NumJoysticks(); k-- > 0;)
+        if (SDL_JoystickGetDeviceInstanceID(k) == SDL_JoystickInstanceID(VPAD)) SDL_JoystickDetachVirtual(k);
+      VPAD = NULL;
+      return;
+    }
+#endif
     if (VP[i].set) virtual_axis(VPAD, VP[i].axis, VP[i].value);
     else if (VP[i].button >= 0) virtual_button(VPAD, VP[i].button, VP[i].down);
     else virtual_axis(VPAD, VP[i].axis, VP[i].down ? 32767 : 0);

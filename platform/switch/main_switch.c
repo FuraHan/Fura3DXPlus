@@ -613,14 +613,16 @@ static void pad_open(int index) {
   }
 }
 
+static void pad_input_slot(int slot, int code, int down);
 static void pad_close(SDL_JoystickID id) {
   for (int i = 0; i < 8; ++i)
     if (PAD[i] && PAD_ID[i] == id) {
+      for (int c = 0; c < BP_COUNT; ++c) pad_input_slot(i, c, 0); /* (what it held is let go of) */
+      for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX && pad_slot_to_player(i) >= 0; ++a) push_axis_p(pad_slot_to_player(i), a, 0);
       SDL_GameControllerClose(PAD[i]);
       PAD[i] = NULL;
       PAD_ID[i] = -1;
       PAD_SWAP[i] = 0;
-      memset(PAD_HELD[i], 0, sizeof PAD_HELD[i]);
       pad_publish_names();
     }
 }

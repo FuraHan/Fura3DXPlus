@@ -89,7 +89,7 @@ control glyphs on the bottom bar come once the flow is settled.
 - `MT3DX_SCRIPT` presses actions by name, by screen (above), or taps `x,y` (the touch screen's 1024 x 768): the whole front end from
   the save screen to a race was driven by actions on both builds, and by taps through the save, car, setting and card screens.
 - `MT3DX_VPAD="<s>:<button>;..."` attaches an SDL virtual game controller and presses A B X Y START BACK LB RB UP DOWN LEFT RIGHT
-  and the triggers RT, LT at those seconds, through the same code a real pad uses. The d-pad, A and Y drove the save, name and
+  and the triggers RT, LT at those seconds (`<s>:GONE` takes the pad away), through the same code a real pad uses. The d-pad, A and Y drove the save, name and
   car screens that way. A real pad has not been tried yet (SDL's game controller layer maps most of them).
 
 ## The window's shape

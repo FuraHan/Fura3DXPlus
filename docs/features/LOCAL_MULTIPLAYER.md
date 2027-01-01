@@ -104,6 +104,7 @@ Sizes are for a 1280×720 screen.
    - It calls `app_pad_only(1)` after `app_init()`. `P1` then uses pad 1, the `1P CONTROLLER` row only names the pad, and controller slots `0..3` (`Handheld` / `No1` to `No4`) are `1P..4P`.
    - It calls `app_pad_pair_row(1)` and asks `app_pad_pair_req(&min, &max)` on the main thread, then opens `hidLaShowControllerSupport()`. Sound and rumble stop meanwhile. Afterwards it opens the SDL pads and the rumble again and sets the frame clock (`last = now_s()`).
    - It passes the controllers' names on (`HANDHELD`, `PRO CONTROLLER`, `DUAL JOY-CON`, `JOY-CON (L/R)`) with `app_set_pad_info(slot, name)`.
+3. **A controller that goes** (switched off, its battery, its cable) is let go of by the frontend (every button, every axis), then named `""`. `app_set_pad_info()` pauses the race for that: a local race that somebody plays, or a race of your own if a controller was used last. LAN and online races go on.
 
 ## 5. Five fixes a handheld needs
 

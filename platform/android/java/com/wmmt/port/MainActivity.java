@@ -321,6 +321,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     nativeStart(this, dataDir, dataDir);
     started = true;
     scanPads();
+    ((android.hardware.input.InputManager) getSystemService(INPUT_SERVICE)).registerInputDeviceListener(padListener, null);
     loadTouchMode();
     /* a TV (no touchscreen): played with a pad or the remote from the start, so "auto" shows no touch controls */
     touchScreen = getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
@@ -376,13 +377,29 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   private final float[] padHatX = new float[4], padHatY = new float[4];
   private final float[][] padAxes = new float[4][6];
 
+  /* a pad that went (switched off, its battery): what it held is let go of, then its name goes, which pauses the race (app_set_pad_info) */
+  private void padLost(int s) {
+    for (int c = BP_A; c <= BP_LT; ++c) nativePadButtonP(s, c, false);
+    for (int a = 0; a < 6; ++a) {
+      padAxes[s][a] = 0;
+      nativePadAxisP(s, a, 0);
+    }
+    padHatX[s] = padHatY[s] = 0;
+    if (s == 0) startDown = selectDown = false;
+    padIds[s] = -1;
+    nativePadInfo(s, "");
+  }
+
+  private final android.hardware.input.InputManager.InputDeviceListener padListener = new android.hardware.input.InputManager.InputDeviceListener() {
+    @Override public void onInputDeviceAdded(int id) { scanPads(); }
+    @Override public void onInputDeviceRemoved(int id) { scanPads(); }
+    @Override public void onInputDeviceChanged(int id) {}
+  };
+
   private void scanPads() {
     if (!started) return;
     for (int s = 0; s < 4; ++s) {
-      if (padIds[s] != -1 && InputDevice.getDevice(padIds[s]) == null) {
-        padIds[s] = -1;
-        nativePadInfo(s, "");
-      }
+      if (padIds[s] != -1 && InputDevice.getDevice(padIds[s]) == null) padLost(s);
     }
     for (int id : InputDevice.getDeviceIds()) {
       InputDevice d = InputDevice.getDevice(id);
@@ -412,7 +429,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     int have = padFind(id);
     if (have >= 0) return have;
     for (int s = 0; s < 4; ++s) {
-      if (padIds[s] == -1 || InputDevice.getDevice(padIds[s]) == null) {
+      if (padIds[s] != -1 && InputDevice.getDevice(padIds[s]) == null) padLost(s);
+      if (padIds[s] == -1) {
         padIds[s] = id;
         padHatX[s] = 0;
         padHatY[s] = 0;

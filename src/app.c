@@ -3367,12 +3367,14 @@ static void local_pause_open(int by) {
   menu_pause_open_local(&G.menu, 0, by);
   snd_quiet();
 }
+static int pad_played, pad_gone; /* the last thing used was a pad; a pad went (its slot + 1): pad_gone_pause */
 /* a pad is used in a split view: that view's touch keys go, till a finger is on it (app_touch) */
 static void local_pad_used(int p) {
   if (app_local_split() && G.local_phase == 4 && p >= 0 && p < local_views()) G.local_hud[p].hide_touch_keys = 1;
 }
 void app_touch(void *id, int phase, float x, float y) {
   if (tr_touch(id, phase, x, y)) return;
+  if (phase == TOUCH_BEGAN) pad_played = 0;
   if (phase == TOUCH_BEGAN && G.local_phase == 4 && bench_stop()) return; /* (nobody plays: no pause key to tap) */
   if (!G.in_menu && G.menu.ending == 2) { /* the ending: a tap skips to its logo */
     if (phase == TOUCH_BEGAN) G.menu.ending_skip |= G.menu.ending_t < MENU_ENDING_SKIP;
@@ -4254,8 +4256,20 @@ void app_vs_set_addr(const char *addr) {
 
 void app_pad_kind(int kind) { freecam_pad(kind); }
 
+/* A pad that goes (its battery, its cable) pauses the race it was driving: a race of one's own if a pad was the last thing used, a local race that
+ * somebody plays. Not a versus, which has no pause. Looked at in app_frame, after the platform has let go of what the pad held. */
+static void pad_gone_pause(void) {
+  if (!pad_gone) return;
+  const int by = pad_gone;
+  pad_gone = 0;
+  if (G.local_phase == 4) {
+    if (!G.local_paused && !local_watch()) local_pause_open(by);
+  } else if (pad_played && !G.vs_race && app_racing())
+    G.hud.pause_pressed++;
+}
 void app_set_pad_info(int slot, const char *name) {
   if (slot < 0 || slot >= 4) return;
+  if (!(name && *name) && G.menu.local_pad_names[slot][0]) pad_gone = slot + 1;
   if (name && *name) snprintf(G.menu.local_pad_names[slot], sizeof G.menu.local_pad_names[slot], "%s", name);
   else G.menu.local_pad_names[slot][0] = 0;
 }
@@ -4284,6 +4298,7 @@ void app_axis(int axis, float v) {
     return;
   }
   bind_axis_live(axis, 1);
+  if (fabsf(v) > 0.5f) pad_played = axis < AXIS_W0; /* (a wheel is no pad) */
   G.hud.ax_raw[axis] = G.menu.axis_raw[axis] = v;
   menu_axis_capture(&G.menu, axis, v);
 }
@@ -4422,6 +4437,7 @@ void app_input_p(int player, int kind, int code, int down, int repeat) {
 
 void app_input(int kind, int code, int down, int repeat) {
   if (tr_input(kind, code, down)) return;
+  if (down) pad_played = kind == BIND_PAD;
   if (down && menu_bind_wants(&G.menu, kind, code)) { /* the binding screen waits for an input (or Delete): it takes this one */
     menu_bind_capture(&G.menu, kind, code);
     return;
@@ -14493,6 +14509,7 @@ static void wheel_menu(float dt) {
 }
 
 void app_frame(float dt) {
+  pad_gone_pause();
   wheel_menu(dt);
 #ifdef FURA_LITE
   app_frame_body(dt);
