@@ -14347,6 +14347,7 @@ static void savedata_frame(void) {
 /* the game closing: the versus off, and the server address typed or saved for the next time forgotten (a room code or an address that stays in the field) */
 void app_vs_leave(void) {
   vs_off();
+  nat_quit();
   char path[1200];
   snprintf(path, sizeof path, "%s/vs_server", G.save_dir);
   remove(path);

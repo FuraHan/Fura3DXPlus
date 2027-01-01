@@ -1,6 +1,8 @@
 /* UPnP port forwarding and the public address, see nat.h. The router is found by SSDP (a multicast search), its description fetched over
  * HTTP, and AddPortMapping / GetExternalIPAddress / DeletePortMapping sent as SOAP. With no UPnP router the public address comes from a STUN
- * server instead (the port is then the player's to forward). Blocking calls with short timeouts, on one worker thread. */
+ * server instead (the port is then the player's to forward). Blocking calls with short timeouts, on a worker thread for each game hosted: it opens
+ * the port, renews it and, once the game is closed, closes it again, so nobody waits for a slow router. The next game's worker waits for the one
+ * before it: its port must not be closed by the old one's last request. */
 #include "nat.h"
 
 #include <ctype.h>
@@ -17,37 +19,43 @@
 #ifdef _WIN32
 typedef HANDLE nat_thread;
 #define NAT_THREAD_FN DWORD WINAPI
-static int nat_thread_start(nat_thread *t, DWORD(WINAPI *fn)(void *)) {
-  *t = CreateThread(NULL, 0, fn, NULL, 0, NULL);
+static int nat_thread_start(nat_thread *t, DWORD(WINAPI *fn)(void *), void *arg) {
+  *t = CreateThread(NULL, 0, fn, arg, 0, NULL);
   return *t ? 0 : -1;
 }
-static void nat_thread_join(nat_thread t) {
-  WaitForSingleObject(t, 15000);
+static int nat_thread_join(nat_thread t) { /* 1: it has ended */
+  const int ended = WaitForSingleObject(t, 15000) == WAIT_OBJECT_0;
   CloseHandle(t);
+  return ended;
 }
 #else
 #include <pthread.h>
 #include <sys/time.h>
 typedef pthread_t nat_thread;
 #define NAT_THREAD_FN void *
-static int nat_thread_start(nat_thread *t, void *(*fn)(void *)) { return pthread_create(t, NULL, fn, NULL); }
-static void nat_thread_join(nat_thread t) { pthread_join(t, NULL); }
+static int nat_thread_start(nat_thread *t, void *(*fn)(void *), void *arg) { return pthread_create(t, NULL, fn, arg); }
+static int nat_thread_join(nat_thread t) { return pthread_join(t, NULL) == 0; }
 #endif
 
 #define IO_MS 2500
 #define BIG 65536
 
-static struct {
+typedef struct nat_run { /* one game hosted */
   nat_info info;
   nat_thread th;
   int running;
   volatile int cancel;
+  struct nat_run *before; /* the one closed before it, waited for and freed by this one's worker */
   /* the router's service, kept to take the forwarding away */
   char host[64];
   int port;
   char control[256], service[96], args[700];
-  int have_map;
-} T;
+} nat_run;
+static nat_run *T, *OLD; /* the game hosted now; the one closed last, whose worker may still be at it */
+
+static void run_end(nat_run *r) { /* wait for a closed one's worker, then free it */
+  if (r && (!r->running || nat_thread_join(r->th))) free(r);
+}
 
 static void nat_sleep_ms(int ms) {
 #ifdef _WIN32
@@ -59,9 +67,9 @@ static void nat_sleep_ms(int ms) {
 #endif
 }
 
-static void say(int state, const char *note) {
-  snprintf(T.info.note, sizeof T.info.note, "%s", note);
-  T.info.state = state; /* (last: the screen reads the state first) */
+static void say(nat_run *r, int state, const char *note) {
+  snprintf(r->info.note, sizeof r->info.note, "%s", note);
+  r->info.state = state; /* (last: the screen reads the state first) */
 }
 
 /* a TCP connection with timeouts; -1 on none */
@@ -174,7 +182,7 @@ static int local_ip(char out[16]) {
 int nat_local_ip(char out[16]) { return net_sock_init() == 0 ? local_ip(out) : -1; }
 
 /* SSDP: the first Internet Gateway Device to answer; its description's URL */
-static int ssdp(char *location, int max, const char *mine) {
+static int ssdp(nat_run *r, char *location, int max, const char *mine) {
   net_fd fd = socket(AF_INET, SOCK_DGRAM, 0);
   if (!net_fd_ok(fd)) return -1;
   net_fd_nonblock(fd);
@@ -213,14 +221,14 @@ static int ssdp(char *location, int max, const char *mine) {
   to.sin_port = htons(1900);
   inet_pton(AF_INET, "239.255.255.250", &to.sin_addr);
   int found = 0;
-  for (int round = 0; round < 2 && !found && !T.cancel; ++round) {
+  for (int round = 0; round < 2 && !found && !r->cancel; ++round) {
     for (int s = 0; s < 3; ++s) {
       char q[300];
       int n = snprintf(q, sizeof q, "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: %s\r\n\r\n", ST[s]);
       sendto(fd, q, n, 0, (struct sockaddr *)&to, sizeof to);
       for (int g = 0; g < ngw_cand; ++g) sendto(fd, q, n, 0, (struct sockaddr *)&gw[g], sizeof gw[g]);
     }
-    for (int t = 0; t < 12 && !found && !T.cancel; ++t) { /* about 1.2 s a round */
+    for (int t = 0; t < 12 && !found && !r->cancel; ++t) { /* about 1.2 s a round */
       char b[1500];
       int n = (int)recv(fd, b, sizeof b - 1, 0);
       if (n <= 0) {
@@ -261,18 +269,17 @@ static int split_url(const char *url, char *host, int hmax, int *port, char *pat
   return 0;
 }
 
-static int soap(const char *action, const char *args, char *out, int max) {
-
+static int soap(nat_run *r, const char *action, const char *args, char *out, int max) {
   char body[1400], req[2200];
   int bl = snprintf(body, sizeof body,
                     "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
                     "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:%s xmlns:u=\"%s\">%s</u:%s></s:Body></s:Envelope>",
-                    action, T.service, args, action);
+                    action, r->service, args, action);
   int rl = snprintf(req, sizeof req,
                     "POST %s HTTP/1.1\r\nHost: %s:%d\r\nContent-Type: text/xml; charset=\"utf-8\"\r\nContent-Length: %d\r\n"
                     "SOAPAction: \"%s#%s\"\r\nConnection: close\r\n\r\n%s",
-                    T.control, T.host, T.port, bl, T.service, action, body);
-  int n = http(T.host, T.port, req, rl, out, max);
+                    r->control, r->host, r->port, bl, r->service, action, body);
+  int n = http(r->host, r->port, req, rl, out, max);
   { char first[200], *c; snprintf(first, sizeof first, "%s", n > 0 ? out : "(no answer)"); for (c = first; *c; ++c) if (*c == 13 || *c == 10) { *c = 0; break; }
     fprintf(stderr, "nat: %s -> %s\n", action, first);
     if (n > 0 && strstr(out, " 500 ")) { const char *e = strstr(out, "<errorDescription>"); fprintf(stderr, "nat:   %.120s\n", e ? e : "error"); } }
@@ -280,9 +287,9 @@ static int soap(const char *action, const char *args, char *out, int max) {
 }
 
 /* a STUN binding request (RFC 5389) for the public address; 0 and out filled in on an answer */
-static int stun(char out[16]) {
+static int stun(nat_run *r, char out[16]) {
   static const char *const SERVERS[] = { "stun.l.google.com", "stun1.l.google.com", "stun.cloudflare.com" };
-  for (int s = 0; s < 3 && !T.cancel; ++s) {
+  for (int s = 0; s < 3 && !r->cancel; ++s) {
     struct addrinfo hint, *res = NULL;
     memset(&hint, 0, sizeof hint);
     hint.ai_family = AF_INET;
@@ -297,12 +304,12 @@ static int stun(char out[16]) {
     for (int i = 8; i < 20; ++i) q[i] = (unsigned char)(rand() >> 4);
     sendto(fd, (const char *)q, 20, 0, res->ai_addr, (int)res->ai_addrlen);
     freeaddrinfo(res);
-    fd_set r;
-    FD_ZERO(&r);
-    FD_SET(fd, &r);
+    fd_set rd;
+    FD_ZERO(&rd);
+    FD_SET(fd, &rd);
     struct timeval tv = { 2, 0 };
     int ok = 0;
-    if (select((int)fd + 1, &r, NULL, NULL, &tv) > 0) {
+    if (select((int)fd + 1, &rd, NULL, NULL, &tv) > 0) {
       unsigned char b[512];
       int n = (int)recv(fd, (char *)b, sizeof b, 0);
       for (int at = 20; n >= 20 && at + 4 <= n && !ok;) {
@@ -336,24 +343,37 @@ static int lan_ip(const char *ip) {
   return a == 10 || (a == 172 && b >= 16 && b < 32) || (a == 192 && b == 168);
 }
 
+/* the port opened for `lease` seconds (0: till it is closed); the router's answer in buf */
+static int map_port(nat_run *r, const char *mine, int lease, char *buf) {
+  snprintf(r->args, sizeof r->args,
+           "<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol><NewInternalPort>%d</NewInternalPort>"
+           "<NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>Fura3DXPlus versus</NewPortMappingDescription>"
+           "<NewLeaseDuration>%d</NewLeaseDuration>",
+           r->info.port, r->info.port, mine, lease);
+  buf[0] = 0;
+  return soap(r, "AddPortMapping", r->args, buf, BIG) == 0;
+}
+
 static NAT_THREAD_FN worker(void *arg) {
-  (void)arg;
+  nat_run *r = arg;
+  run_end(r->before), r->before = NULL;
+  if (r->cancel) return 0;
   char *buf = malloc(BIG);
   char loc[300], path[256], mine[16];
   int ok = 0;
   if (!buf || net_sock_init() != 0) {
-    say(NAT_FAILED, "NOT CONNECTED TO A NETWORK");
+    say(r, NAT_FAILED, "NOT CONNECTED TO A NETWORK");
     free(buf);
     return 0;
   }
   if (local_ip(mine) != 0) snprintf(mine, sizeof mine, "0.0.0.0");
-  say(NAT_WORKING, "SETTING UP YOUR GAME...");
-  int sr = ssdp(loc, sizeof loc, mine);
+  say(r, NAT_WORKING, "SETTING UP YOUR GAME...");
+  int sr = ssdp(r, loc, sizeof loc, mine);
   fprintf(stderr, "nat: ssdp %s %s (local %s)\n", sr == 0 ? "found" : "found nothing", sr == 0 ? loc : "", mine);
-  if (sr == 0 && split_url(loc, T.host, sizeof T.host, &T.port, path, sizeof path) == 0 && lan_ip(T.host)) {
+  if (sr == 0 && split_url(loc, r->host, sizeof r->host, &r->port, path, sizeof path) == 0 && lan_ip(r->host)) {
     char req[400];
-    int rl = snprintf(req, sizeof req, "GET %s HTTP/1.1\r\nHost: %s:%d\r\nConnection: close\r\n\r\n", path, T.host, T.port);
-    int gl = http(T.host, T.port, req, rl, buf, BIG);
+    int rl = snprintf(req, sizeof req, "GET %s HTTP/1.1\r\nHost: %s:%d\r\nConnection: close\r\n\r\n", path, r->host, r->port);
+    int gl = http(r->host, r->port, req, rl, buf, BIG);
     fprintf(stderr, "nat: description %d bytes\n", gl);
     if (gl > 0 && gl < 400) fprintf(stderr, "nat: %.300s\n", buf);
     if (gl > 0) {
@@ -364,94 +384,88 @@ static NAT_THREAD_FN worker(void *arg) {
         const char *s = strstr(buf, TYPES[t]);
         char ctl[256];
         if (s && between(s, "controlURL", ctl, sizeof ctl)) {
-          snprintf(T.service, sizeof T.service, "%s", TYPES[t]);
-          if (ctl[0] == '/') snprintf(T.control, sizeof T.control, "%s", ctl);
-          else snprintf(T.control, sizeof T.control, "/%s", ctl);
+          snprintf(r->service, sizeof r->service, "%s", TYPES[t]);
+          if (ctl[0] == '/') snprintf(r->control, sizeof r->control, "%s", ctl);
+          else snprintf(r->control, sizeof r->control, "/%s", ctl);
           ok = 1;
-          fprintf(stderr, "nat: service %s control %s\n", T.service, T.control);
+          fprintf(stderr, "nat: service %s control %s\n", r->service, r->control);
         }
       }
     }
   }
-  if (ok && !T.cancel) {
-    char args[700];
-    /* a lease, not for ever: a mapping a crashed game leaves is gone by itself after 2 hours, and the worker renews it every 50 minutes while the game is hosted */
-    snprintf(args, sizeof args,
-               "<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol><NewInternalPort>%d</NewInternalPort>"
-               "<NewInternalClient>%s</NewInternalClient><NewEnabled>1</NewEnabled><NewPortMappingDescription>Fura3DXPlus versus</NewPortMappingDescription>"
-               "<NewLeaseDuration>%d</NewLeaseDuration>",
-               T.info.port, T.info.port, mine, 7200);
-    ok = soap("AddPortMapping", args, buf, BIG) == 0;
-    snprintf(T.args, sizeof T.args, "%s", args);
-    T.have_map = ok;
-    T.info.mapped = ok;
+  if (ok && !r->cancel) {
+    /* a lease, not for ever: a mapping a crashed game leaves is gone by itself after 2 hours, and the worker renews it every 50 minutes while the
+     * game is hosted. A router that only takes lasting ones says so (725) and gets one */
+    ok = map_port(r, mine, 7200, buf) || (strstr(buf, "<errorCode>725<") && map_port(r, mine, 0, buf));
+    r->info.mapped = ok;
     if (ok) {
       char ext[64];
-      if (soap("GetExternalIPAddress", "", buf, BIG) == 0 && between(buf, "NewExternalIPAddress", ext, sizeof ext)) snprintf(T.info.ip, sizeof T.info.ip, "%s", ext);
+      if (soap(r, "GetExternalIPAddress", "", buf, BIG) == 0 && between(buf, "NewExternalIPAddress", ext, sizeof ext)) snprintf(r->info.ip, sizeof r->info.ip, "%s", ext);
     }
   }
-  if (!T.info.ip[0] && !T.cancel) { /* (no UPnP router, or it would not say) */
+  if (!r->info.ip[0] && !r->cancel) { /* (no UPnP router, or it would not say) */
     char ip[16];
-    if (stun(ip) == 0) snprintf(T.info.ip, sizeof T.info.ip, "%s", ip);
+    if (stun(r, ip) == 0) snprintf(r->info.ip, sizeof r->info.ip, "%s", ip);
   }
-  T.info.cgnat = T.info.ip[0] && private_ip(T.info.ip);
-  if (!T.info.ip[0]) say(NAT_FAILED, "NO INTERNET: ONLY PLAYERS ON YOUR WI-FI CAN JOIN");
-  else if (T.info.cgnat) say(NAT_FAILED, "YOUR PROVIDER BLOCKS HOSTING: ONLY YOUR WI-FI CAN JOIN");
-  else if (T.info.mapped) say(NAT_READY, "GAME HOSTED. SHARE THE ROOM CODE WITH YOUR FRIENDS");
+  r->info.cgnat = r->info.ip[0] && private_ip(r->info.ip);
+  if (!r->info.ip[0]) say(r, NAT_FAILED, "NO INTERNET: ONLY PLAYERS ON YOUR WI-FI CAN JOIN");
+  else if (r->info.cgnat) say(r, NAT_FAILED, "YOUR PROVIDER BLOCKS HOSTING: ONLY YOUR WI-FI CAN JOIN");
+  else if (r->info.mapped) say(r, NAT_READY, "GAME HOSTED. SHARE THE ROOM CODE WITH YOUR FRIENDS");
   else {
     char s[64];
-    snprintf(s, sizeof s, "ONE STEP LEFT: FORWARD UDP PORT %d IN YOUR ROUTER", T.info.port);
-    say(NAT_READY, s);
+    snprintf(s, sizeof s, "ONE STEP LEFT: FORWARD UDP PORT %d IN YOUR ROUTER", r->info.port);
+    say(r, NAT_READY, s);
   }
   /* (renewing the lease while the game is hosted) */
-  for (int sec = 0; T.have_map && !T.cancel; ++sec) {
+  for (int sec = 0; r->info.mapped && !r->cancel; ++sec) {
     nat_sleep_ms(1000);
     if (sec >= 3000) {
       sec = 0;
-      soap("AddPortMapping", T.args, buf, BIG);
+      soap(r, "AddPortMapping", r->args, buf, BIG);
     }
+  }
+  if (r->info.mapped) { /* (closed: the forwarding away) */
+    char args[200];
+    snprintf(args, sizeof args, "<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol>", r->info.port);
+    soap(r, "DeletePortMapping", args, buf, BIG);
   }
   free(buf);
   return 0;
 }
 
 void nat_open(int port) {
-  if (T.running) return;
+  if (T) return;
   static int hooked;
-  if (!hooked) hooked = 1, atexit(nat_close); /* (a game closed while hosting takes its forwarding away) */
-  memset(&T.info, 0, sizeof T.info);
-  T.info.port = port;
-  T.cancel = 0;
-  T.have_map = 0;
+  if (!hooked) hooked = 1, atexit(nat_quit); /* (a game closed while hosting takes its forwarding away) */
+  if (!(T = calloc(1, sizeof *T))) return;
+  T->info.port = port;
   if (getenv("MT3DX_NAT_FAKE")) { /* test: MT3DX_NAT_FAKE=<ip>: the router left alone, hosted as if on this address */
-    snprintf(T.info.ip, sizeof T.info.ip, "%s", getenv("MT3DX_NAT_FAKE"));
-    T.info.mapped = 1;
-    say(NAT_READY, "GAME HOSTED. SHARE THE ROOM CODE WITH YOUR FRIENDS");
+    snprintf(T->info.ip, sizeof T->info.ip, "%s", getenv("MT3DX_NAT_FAKE"));
+    T->info.mapped = 1;
+    say(T, NAT_READY, "GAME HOSTED. SHARE THE ROOM CODE WITH YOUR FRIENDS");
     return;
   }
-  say(NAT_WORKING, "SETTING UP YOUR GAME...");
-  if (nat_thread_start(&T.th, worker) == 0) T.running = 1;
-  else say(NAT_FAILED, "COULD NOT START HOSTING");
+  say(T, NAT_WORKING, "SETTING UP YOUR GAME...");
+  T->before = OLD;
+  T->running = 1;
+  if (nat_thread_start(&T->th, worker, T) == 0) OLD = NULL;
+  else T->running = 0, T->before = NULL, say(T, NAT_FAILED, "COULD NOT START HOSTING");
 }
 
 void nat_close(void) {
-  if (!T.running) {
-    memset(&T.info, 0, sizeof T.info);
-    return;
-  }
-  T.cancel = 1;
-  nat_thread_join(T.th);
-  T.running = 0;
-  if (T.have_map) {
-    char *buf = malloc(4096), args[200];
-    if (buf) {
-      snprintf(args, sizeof args, "<NewRemoteHost></NewRemoteHost><NewExternalPort>%d</NewExternalPort><NewProtocol>UDP</NewProtocol>", T.info.port);
-      soap("DeletePortMapping", args, buf, 4096);
-      free(buf);
-    }
-  }
-  T.have_map = 0;
-  memset(&T.info, 0, sizeof T.info);
+  if (!T) return;
+  T->cancel = 1;
+  if (T->running) OLD = T; /* (none is there: the last one went to this one's worker) */
+  else free(T);
+  T = NULL;
 }
 
-const nat_info *nat_status(void) { return &T.info; }
+void nat_quit(void) {
+  nat_close();
+  run_end(OLD), OLD = NULL;
+}
+
+const nat_info *nat_status(void) {
+  static const nat_info none;
+  return T ? &T->info : &none;
+}

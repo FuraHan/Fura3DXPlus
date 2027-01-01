@@ -17,7 +17,7 @@ Super3DX+ forks already share the network code: `src/net.c`, `src/vs_host.c` and
 **Three ways to connect:**
 
 1. **LAN** (the same Wi-Fi or phone hotspot): the game hosts (`vs_host.c`), and the others find it with `DISCOVER` / `OFFER` broadcasts to the subnet.
-2. **Online (`HOST ONLINE`):** the game hosts, UPnP opens the port (`nat.c`), and the others type a 15-digit room code (`ip * 65536 + port`).
+2. **Online (`HOST ONLINE`):** the game hosts, UPnP opens the port (`nat.c`), and the others type a 15-digit room code (`ip * 65536 + port`). The port is asked for 2 hours at a time; a router that only takes lasting openings gets one, and it is closed again when the game is left. Leaving does not wait for the router: a thread of its own closes the port, and the next game's port is only opened after that.
 3. **A relay (`tools/vs_server.py`):** works behind an ISP's CGNAT and on mobile hotspots, with no port to open for the players. `PING` / `PONG` times keep the frame clocks in step.
 
 Since `v1.3.4` hosting online also works without an open port (§7).
