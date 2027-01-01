@@ -14317,45 +14317,13 @@ static void quit_draw(void) {
 }
 
 #ifndef FURA_LITE
-/* OPTION > BACK UP SAVE: the save folder's own files (and records/) copied to backups/YYYYMMDD-HHMMSS, the 5 newest kept. Not captures, replays or logs. */
+/* OPTION > BACK UP SAVE: what SAVE DATA exports (savedata.c) copied to backups/YYYYMMDD-HHMMSS, the 5 newest kept. */
 static void backup_mkdir(const char *d) {
 #ifdef _WIN32
   _mkdir(d);
 #else
   mkdir(d, 0755);
 #endif
-}
-
-static int backup_copy(const char *from, const char *to) {
-  FILE *a = fopen(from, "rb"), *b = a ? fopen(to, "wb") : NULL;
-  if (!b) return a ? fclose(a), 0 : 0;
-  char buf[16384];
-  size_t n;
-  int ok = 1;
-  while ((n = fread(buf, 1, sizeof buf, a)) > 0)
-    if (fwrite(buf, 1, n, b) != n) ok = 0;
-  fclose(a);
-  return fclose(b) == 0 && ok;
-}
-
-/* the plain files of src into dst; 0 if one failed */
-static int backup_files(const char *src, const char *dst, int *count) {
-  DIR *d = opendir(src);
-  if (!d) return 1; /* (no records folder yet: nothing to copy) */
-  int ok = 1;
-  struct dirent *e;
-  while ((e = readdir(d))) {
-    char a[1300], b[1300];
-    struct stat st;
-    if (e->d_name[0] == '.' || !strncmp(e->d_name, "log", 3) || !strncmp(e->d_name, "perf", 4)) continue;
-    snprintf(a, sizeof a, "%s/%s", src, e->d_name);
-    snprintf(b, sizeof b, "%s/%s", dst, e->d_name);
-    if (stat(a, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > (8 << 20)) continue;
-    if (backup_copy(a, b)) ++*count;
-    else ok = 0;
-  }
-  closedir(d);
-  return ok;
 }
 
 static int backup_name_ok(const char *s) { /* YYYYMMDD-HHMMSS: the folders this made, the only ones it ever deletes */
@@ -14367,8 +14335,8 @@ static int backup_name_ok(const char *s) { /* YYYYMMDD-HHMMSS: the folders this 
 
 static void backup_rm(const char *root, const char *name) {
   char d[1300], f[1400];
-  const char *sub[2] = { "", "/records" };
-  for (int k = 1; k >= 0; --k) {
+  const char *sub[3] = { "", "/records", "/ghosts" };
+  for (int k = 2; k >= 0; --k) {
     snprintf(d, sizeof d, "%s/%s%s", root, name, sub[k]);
     DIR *dd = opendir(d);
     if (dd) {
@@ -14385,17 +14353,13 @@ static void backup_rm(const char *root, const char *name) {
 }
 
 static void backup_save(void) {
-  char root[1200], dir[1300], rec_a[1300], rec_b[1400], ts[24], msg[64];
+  char root[1200], dir[1300], ts[24], msg[64];
   time_t t = time(NULL);
   strftime(ts, sizeof ts, "%Y%m%d-%H%M%S", localtime(&t));
   snprintf(root, sizeof root, "%s/backups", G.save_dir);
   snprintf(dir, sizeof dir, "%s/%s", root, ts);
-  snprintf(rec_a, sizeof rec_a, "%s/records", G.save_dir);
-  snprintf(rec_b, sizeof rec_b, "%s/records", dir);
-  backup_mkdir(root), backup_mkdir(dir), backup_mkdir(rec_b);
-  int n = 0, ok = backup_files(G.save_dir, dir, &n);
-  ok = backup_files(rec_a, rec_b, &n) && ok;
-  rmdir(rec_b); /* (empty: no records yet) */
+  backup_mkdir(root), backup_mkdir(dir);
+  int n = 0, ok = savedata_copy(G.save_dir, dir, &n) == 0;
   char names[64][16];
   int cnt = 0;
   DIR *d = opendir(root);

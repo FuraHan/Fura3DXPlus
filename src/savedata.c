@@ -33,9 +33,16 @@ static void say(char *why, size_t n, const char *s) {
 /* the save's own files, by the name at the top of the folder: only these go out and come in. Android's save folder is its game data's too
  * (menu.bin and the rest beside garage1), so what is not listed here is left alone: not exported, not removed by an import, never written by
  * one. Out of the list: the exports, an import on its way, logs, this machine's own state (vk_pipelines.bin, gpu_lost, test.env ...) */
+static const char *const LATER[] = { "dlc_times.txt", "dlc_splits.txt", "dlc_state.cfg", "mods_state.cfg", NULL }; /* (an export from before v1.8.1 has none of these) */
+static int is_later(const char *top, size_t n) {
+  for (int i = 0; LATER[i]; ++i)
+    if (strlen(LATER[i]) == n && !strncmp(top, LATER[i], n)) return 1;
+  return 0;
+}
 static int save_top(const char *top, size_t n) {
   static const char *const SAME[] = { "bindings", "ffb", "option", "ranking", "online", "slot", "timezone", "vs_server", "look.txt", "graphics",
                                       "controls.txt", "records", "ghosts", "nameplate", NULL };
+  if (is_later(top, n)) return 1;
   static const char *const STARTS[] = { "garage", "bindlayout", "records", NULL }; /* (garage1, garage1.bak, garage1.<time>.fewer; records1) */
   for (int i = 0; SAME[i]; ++i)
     if (strlen(SAME[i]) == n && !strncmp(top, SAME[i], n)) return 1;
@@ -68,7 +75,7 @@ static int name_ok(const char *s) {
     }
     if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_' || *c == '-')) return 0;
   }
-  return !left_out(s);
+  return 1;
 }
 
 static void put32(FILE *f, unsigned long v) {
@@ -110,15 +117,18 @@ static void mkdirs(const char *path) { /* every folder of path (a file's: up to 
 /* ---- the save folder's files, walked ---- */
 typedef struct {
   char (*rel)[204];
-  int n;
+  int n, more; /* more: there are files past FILES_MAX, or a folder that cannot be read */
 } walk;
 static void walk_dir(const char *root, const char *sub, int depth, walk *w) {
   char dir[1400];
   snprintf(dir, sizeof dir, "%s%s%s", root, sub[0] ? "/" : "", sub);
   DIR *d = opendir(dir);
-  if (!d) return;
+  if (!d) {
+    w->more = 1;
+    return;
+  }
   struct dirent *e;
-  while ((e = readdir(d)) && w->n < FILES_MAX) {
+  while ((e = readdir(d))) {
     if (e->d_name[0] == '.') continue;
     char rel[204], path[1400];
     if (snprintf(rel, sizeof rel, "%s%s%s", sub, sub[0] ? "/" : "", e->d_name) >= (int)sizeof rel) continue;
@@ -128,16 +138,51 @@ static void walk_dir(const char *root, const char *sub, int depth, walk *w) {
     if (stat(path, &st) != 0) continue;
     if (S_ISDIR(st.st_mode)) {
       if (depth + 1 < DEPTH_MAX) walk_dir(root, rel, depth + 1, w);
-    } else if (S_ISREG(st.st_mode) && name_ok(rel))
+    } else if (S_ISREG(st.st_mode) && name_ok(rel)) {
+      if (w->n == FILES_MAX) {
+        w->more = 1;
+        break;
+      }
       snprintf(w->rel[w->n++], sizeof w->rel[0], "%s", rel);
+    }
   }
   closedir(d);
 }
 
+#ifndef FURA_LITE
+int savedata_copy(const char *save_dir, const char *dst, int *count) {
+  walk w = { calloc(FILES_MAX, sizeof *w.rel), 0, 0 };
+  *count = 0;
+  if (!w.rel) return -1;
+  walk_dir(save_dir, "", 0, &w);
+  int ok = !w.more;
+  for (int i = 0; i < w.n; ++i) {
+    char from[1400], to[1400];
+    long len = 0;
+    snprintf(from, sizeof from, "%s/%s", save_dir, w.rel[i]);
+    snprintf(to, sizeof to, "%s/%s", dst, w.rel[i]);
+    unsigned char *b = read_all(from, &len);
+    mkdirs(to);
+    FILE *o = b ? fopen(to, "wb") : NULL;
+    int good = o && fwrite(b, 1, (size_t)len, o) == (size_t)len;
+    if (o) good = fclose(o) == 0 && good;
+    free(b);
+    if (good) ++*count;
+    else ok = 0, fprintf(stderr, "save data: %s was not copied\n", w.rel[i]);
+  }
+  free(w.rel);
+  return ok ? 0 : -1;
+}
+#endif
+
 int savedata_export(const char *save_dir, const char *prefix, char *name, size_t name_n, char *why, size_t why_n) {
-  walk w = { calloc(FILES_MAX, sizeof *w.rel), 0 };
+  walk w = { calloc(FILES_MAX, sizeof *w.rel), 0, 0 };
   if (!w.rel) return say(why, why_n, "OUT OF MEMORY"), -1;
   walk_dir(save_dir, "", 0, &w);
+  if (w.more) {
+    free(w.rel);
+    return say(why, why_n, "TOO MANY FILES, OR A FOLDER CANNOT BE READ"), -1;
+  }
   char dir[1100], path[1400], tmp[1400], nm[96];
   snprintf(dir, sizeof dir, "%s/exports", save_dir);
   mkdir_one(dir);
@@ -153,16 +198,16 @@ int savedata_export(const char *save_dir, const char *prefix, char *name, size_t
   }
   fwrite(MAGIC, 1, 8, f);
   put32(f, (unsigned long)w.n);
-  int ok = 1, files = 0;
+  int ok = 1, files = 0, unread = -1;
   long total = 0;
   for (int i = 0; ok && i < w.n; ++i) {
     char src[1400];
     snprintf(src, sizeof src, "%s/%s", save_dir, w.rel[i]);
     long len = 0;
     unsigned char *b = read_all(src, &len);
-    if (!b) { /* (gone since the walk, or too big: an empty file in its place keeps the count right) */
-      b = malloc(1), len = 0;
-      if (!b) { ok = 0; break; }
+    if (!b) { /* (an export without it would look whole) */
+      ok = 0, unread = i;
+      break;
     }
     total += len;
     uLongf zl = compressBound((uLong)len);
@@ -184,6 +229,14 @@ int savedata_export(const char *save_dir, const char *prefix, char *name, size_t
   fwrite("END!", 1, 4, f);
   ok = ok && !ferror(f);
   ok = fclose(f) == 0 && ok;
+  if (unread >= 0) {
+    if (why && why_n) snprintf(why, why_n, "%.28s CANNOT BE READ OR IS TOO BIG", w.rel[unread]);
+    for (char *c = why; why_n && c && *c; ++c)
+      if (*c >= 'a' && *c <= 'z') *c -= 32; /* (the menus' letters) */
+    fprintf(stderr, "save data: no export, %s cannot be read or is over %ld MB\n", w.rel[unread], FILE_MAX >> 20);
+    free(w.rel), remove(tmp);
+    return -1;
+  }
   free(w.rel);
   remove(path);
   if (!ok || rename(tmp, path) != 0) {
@@ -226,7 +279,7 @@ static int read_export(const char *path, const char *to, char *why, size_t why_n
     unsigned char *z = ok ? malloc(zl + 1) : NULL, *b = ok ? malloc(len + 1) : NULL;
     uLongf got = len;
     ok = ok && z && b && fread(z, 1, zl, f) == zl && uncompress(b, &got, z, zl) == Z_OK && got == len && crc32(0, b, (uInt)len) == crc;
-    if (ok && to) {
+    if (ok && to && !left_out(nm)) { /* (a file this version does not know, from a newer one: read past) */
       char out[1400];
       snprintf(out, sizeof out, "%s/%s", to, nm);
       mkdirs(out);
@@ -337,7 +390,7 @@ int savedata_apply_pending(const char *save_dir) {
     return -1;
   }
   /* the save's own files out (the exports, the logs and this machine's state stay), the export's in */
-  walk w = { calloc(FILES_MAX, sizeof *w.rel), 0 }, in = { calloc(FILES_MAX, sizeof *in.rel), 0 };
+  walk w = { calloc(FILES_MAX, sizeof *w.rel), 0, 0 }, in = { calloc(FILES_MAX, sizeof *in.rel), 0, 0 };
   if (!w.rel || !in.rel) {
     free(w.rel), free(in.rel), remove_tree(tmp, 0);
     return -1;
@@ -345,6 +398,7 @@ int savedata_apply_pending(const char *save_dir) {
   walk_dir(save_dir, "", 0, &w);
   walk_dir(tmp, "", 0, &in);
   for (int i = 0; i < w.n; ++i) {
+    if (is_later(w.rel[i], strlen(w.rel[i]))) continue; /* (an older export does not hold them: kept, unless it does) */
     snprintf(path, sizeof path, "%s/%s", save_dir, w.rel[i]);
     remove(path);
   }
@@ -354,6 +408,7 @@ int savedata_apply_pending(const char *save_dir) {
     snprintf(from, sizeof from, "%s/%s", tmp, in.rel[i]);
     snprintf(path, sizeof path, "%s/%s", save_dir, in.rel[i]);
     mkdirs(path);
+    remove(path);
     if (rename(from, path) != 0) ++bad;
   }
   free(w.rel), free(in.rel);

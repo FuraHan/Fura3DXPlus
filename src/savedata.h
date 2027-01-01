@@ -14,6 +14,11 @@
 /* the current save to save_dir/exports/<prefix>-YYYYMMDD-HHMMSS.s3dxsave: 0 and its file name (no folder), or -1 and why */
 int savedata_export(const char *save_dir, const char *prefix, char *name, size_t name_n, char *why, size_t why_n);
 
+#ifndef FURA_LITE
+/* the same files, as they are, to the folder dst (OPTION > BACK UP SAVE): 0, or -1 if one failed; *count: how many were copied */
+int savedata_copy(const char *save_dir, const char *dst, int *count);
+#endif
+
 /* the exports there, newest first: their file names, and each one's files and size; the count */
 typedef struct {
   char name[96];
