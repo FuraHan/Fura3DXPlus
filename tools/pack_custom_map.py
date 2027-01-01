@@ -17,7 +17,9 @@ import json
 import math
 import os
 import struct
+import sys
 import zipfile
+import zlib
 from collections import defaultdict
 
 import numpy as np
@@ -67,7 +69,7 @@ def make_procedural_tex(kind: str, size: int = 128) -> Image.Image:
     """Create crisp procedural textures for the built-in sample sandbox or untextured meshes."""
     img = Image.new("RGBA", (size, size), (120, 120, 120, 255))
     dr = ImageDraw.Draw(img)
-    rng = np.random.default_rng(abs(hash(kind)) & 0xFFFFFFFF)
+    rng = np.random.default_rng(zlib.crc32(kind.encode()))  # (not hash(): that one differs on every run)
     if kind == "asphalt":
         arr = np.zeros((size, size, 4), dtype=np.uint8)
         noise = rng.integers(-10, 11, size=(size, size))
@@ -392,11 +394,31 @@ def render_minimap(out_path: str, ground_m: list, bounds_m: list, size: int = 51
     img.save(out_path)
 
 
+MTL_OPTS = {"-blendu": 1, "-blendv": 1, "-boost": 1, "-mm": 2, "-o": 3, "-s": 3, "-t": 3, "-texres": 1, "-clamp": 1, "-bm": 1, "-imfchan": 1, "-type": 1}
+
+
+def mtl_file(s: str) -> str:
+    """The file of a map_Kd line: its options (-s 2 2 2 ...) left out; a file name may have spaces."""
+    p = s.split()
+    i = 0
+    while i < len(p) and p[i] in MTL_OPTS:
+        opt, i, left = p[i], i + 1, 0
+        while left < MTL_OPTS[opt] and i < len(p) - 1:
+            if opt in ("-mm", "-o", "-s", "-t"):  # (-o, -s and -t may have fewer numbers)
+                try:
+                    float(p[i])
+                except ValueError:
+                    break
+            i, left = i + 1, left + 1
+    return " ".join(p[i:]).replace("\\", "/")
+
+
 # ---- Simple .OBJ loader (supports mtllib, usemtl, multi-object groups) ----
 def load_obj(obj_path: str):
     base_dir = os.path.dirname(os.path.abspath(obj_path))
     verts, uvs, norms = [], [], []
     mtl_tex = {}
+    known = set()
     cur_obj = "default"
     cur_mtl = "default"
     groups = defaultdict(list)
@@ -410,19 +432,22 @@ def load_obj(obj_path: str):
             cmd = parts[0]
             if cmd == "mtllib" and len(parts) >= 2:
                 mpath = os.path.join(base_dir, " ".join(parts[1:]))
-                if os.path.isfile(mpath):
+                if not os.path.isfile(mpath):
+                    print(f"warning: material file not found: {mpath}", file=sys.stderr)
+                else:
                     mname = None
                     with open(mpath, "r", encoding="utf-8", errors="replace") as mf:
                         for ml in mf:
                             ml = ml.strip()
                             if ml.startswith("newmtl "):
                                 mname = ml[7:].strip()
+                                known.add(mname)
                             elif ml.startswith("map_Kd ") and mname:
-                                mtl_tex[mname] = ml[7:].strip()
+                                mtl_tex[mname] = mtl_file(ml[7:])
             elif cmd in ("o", "g") and len(parts) >= 2:
-                cur_obj = parts[1]
+                cur_obj = " ".join(parts[1:])
             elif cmd == "usemtl" and len(parts) >= 2:
-                cur_mtl = parts[1]
+                cur_mtl = line[7:].strip()
             elif cmd == "v" and len(parts) >= 4:
                 verts.append((float(parts[1]), float(parts[2]), float(parts[3])))
             elif cmd == "vt" and len(parts) >= 3:
@@ -444,6 +469,7 @@ def load_obj(obj_path: str):
 
     textures = {"default": make_procedural_tex("default", 64)}
     meshes = []
+    missing = set()
     for (oname, mname), tris in groups.items():
         tkey = "default"
         if mname in mtl_tex:
@@ -452,6 +478,10 @@ def load_obj(obj_path: str):
                 tkey = mname
                 if tkey not in textures:
                     textures[tkey] = Image.open(tfile).convert("RGBA")
+            else:
+                missing.add(f"texture not found for material '{mname}': {tfile}")
+        elif mname != "default" and mname not in known:
+            missing.add(f"material '{mname}' is not in the .mtl file")
         pos_l, uv_l, col_l, idx_l = [], [], [], []
         for tri in tris:
             p0 = np.array(verts[tri[0][0]], dtype=np.float32)
@@ -477,6 +507,8 @@ def load_obj(obj_path: str):
             "rgba": col_l,
             "idx": idx_l,
         })
+    for m in sorted(missing):
+        print(f"warning: {m} (the default texture is used)", file=sys.stderr)
     return meshes, textures
 
 
