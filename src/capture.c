@@ -34,7 +34,7 @@
 int platform_gallery_photo(const char *png_path, const unsigned char *rgba, int w, int h) __attribute__((weak));
 
 static struct {
-  int rec, frames, seq;
+  int rec, frames, seq, w, h; /* (w, h: the recording's size) */
   FILE *pipe;
   char dir[1200]; /* a frame folder (no ffmpeg) */
   double acc;
@@ -73,6 +73,7 @@ static int png_write(const char *path, const unsigned char *rgba, int w, int h, 
     return -1;
   }
   FILE *f = fopen(path, "wb");
+  int ok = f != NULL;
   if (f) {
     static const unsigned char sig[8] = { 0x89, 'P', 'N', 'G', 13, 10, 26, 10 };
     unsigned char ihdr[13];
@@ -82,10 +83,12 @@ static int png_write(const char *path, const unsigned char *rgba, int w, int h, 
     chunk(f, "IHDR", ihdr, 13);
     chunk(f, "IDAT", z, (uint32_t)zn);
     chunk(f, "IEND", NULL, 0);
-    fclose(f);
+    ok = !ferror(f);
+    ok = fclose(f) == 0 && ok;
+    if (!ok) remove(path); /* (a full disk: no half picture) */
   }
   free(raw), free(z);
-  return f ? 0 : -1;
+  return ok ? 0 : -1;
 }
 
 static int make_dirs(const char *save, char *photos, size_t np, char *videos, size_t nv) {
@@ -147,6 +150,7 @@ static const char *rec_start(const char *save, int w, int h) {
   char photos[1200], videos[1200], ts[32], path[1300];
   if (!make_dirs(save, photos, sizeof photos, videos, sizeof videos)) return "CANNOT MAKE THE CAPTURES FOLDER";
   stamp(ts, sizeof ts);
+  C.w = w, C.h = h;
   C.frames = 0, C.acc = 0.0, C.seq = 0, C.pipe = NULL, C.dir[0] = 0;
   if (have_ffmpeg()) {
     char cmd[2600];
@@ -196,6 +200,7 @@ const char *capture_service(const char *save, int w, int h, float dt, int photo,
     if (C.rec) capture_stop(), msg = "RECORDING SAVED";
     else msg = rec_start(save, w, h);
   }
+  if (C.rec && (w != C.w || h != C.h)) capture_stop(), msg = "RECORDING SAVED: THE WINDOW'S SIZE CHANGED"; /* (a video has one size) */
   if (C.rec) { /* a frame every 60th of a second of real time: copies when the game runs slower, none when faster */
     C.acc += dt > 0.1f ? 0.1f : dt;
     int n = 0;
@@ -211,7 +216,11 @@ const char *capture_service(const char *save, int w, int h, float dt, int photo,
         } else {
           char path[1300];
           snprintf(path, sizeof path, "%s/frame_%05d.png", C.dir, ++C.seq);
-          png_write(path, C.buf, w, h, 1);
+          if (png_write(path, C.buf, w, h, 1) != 0) {
+            capture_stop();
+            msg = "RECORDING STOPPED: A FRAME COULD NOT BE WRITTEN";
+            break;
+          }
         }
         ++C.frames;
       }
