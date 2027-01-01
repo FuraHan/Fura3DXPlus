@@ -5073,6 +5073,43 @@ void menu_dlc_page_draw(int page, float screen_w, float screen_h) {
   }
   hud_ui_end();
 }
+
+/* ---- a custom map loads (MENU_DLC_MAP) ---- */
+static const float MAPL_BACK[4] = { 20.0f, 407.0f, 110.0f, 36.0f }; /* (640 x 480) */
+void menu_map_page(menu_state *m, const char *name, float done) {
+  m->dlc_page = name ? MENU_DLC_MAP : MENU_DLC_NONE;
+  m->map_name = name, m->map_done = done;
+  if (!name) menu_map_back(m);
+}
+int menu_map_back(menu_state *m) {
+  const int back = m->back || (m->map_done < 0 && m->tap);
+  m->tap = m->key = m->key_held = m->back = m->option = m->act_ok = 0;
+  return back;
+}
+static void map_page_draw(const menu_state *m, float screen_w, float screen_h) {
+  const float k = 1.6f, edge = anm_edge() / k, *b = MAPL_BACK;
+  char t[16];
+  draw_back(ID.bg, 0, 1);
+  anm_draw(ID.line, 0, 1);
+  hud_ui_begin(screen_w, screen_h);
+  hud_ui_rect(-edge * k, 24.0f * k, (640.0f + 2.0f * edge) * k, 54.0f * k, 0.08f, 0.08f, 0.09f, 1);
+  hud_ui_rect(-edge * k, 78.0f * k, (640.0f + 2.0f * edge) * k, 2.0f, 1.0f, 0.42f, 0.05f, 1);
+  hud_ui_text(m->map_done < 0 ? "THIS MAP CANNOT BE LOADED" : "NOW LOADING", 20.0f * k, 41.0f * k, 4.2f, 1, 1, 1, 1);
+  const float px = fit_px(m->map_name, 6.0f, 600.0f * k);
+  hud_ui_text(m->map_name, 320.0f * k - 0.5f * hud_ui_text_width(m->map_name, px), 230.0f * k - 3.5f * px, px, 1, 1, 1, 1);
+  hud_ui_rrect((8.0f - edge) * k, 400.0f * k, (624.0f + 2.0f * edge) * k, 50.0f * k, 16.0f, 0.13f, 0.13f, 0.14f, 1);
+  hud_ui_button(b[0] * k, b[1] * k, b[2] * k, b[3] * k, 0);
+  hud_ui_text("BACK", (b[0] + 0.5f * b[2]) * k - 0.5f * hud_ui_text_width("BACK", 3.0f), (b[1] + 0.5f * b[3]) * k - 10.5f, 3.0f, 1, 1, 1, 1);
+  if (m->map_done < 0) {
+    hud_ui_end();
+    return;
+  }
+  hud_ui_rrect(145.0f * k, 419.0f * k, 405.0f * k, 12.0f * k, 9.0f, 0, 0, 0, 0.75f);
+  if (m->map_done > 0.02f) hud_ui_rrect(145.0f * k, 419.0f * k, 405.0f * m->map_done * k, 12.0f * k, 9.0f, 1.0f, 0.42f, 0.05f, 1);
+  snprintf(t, sizeof t, "%d%%", (int)(100.0f * m->map_done));
+  hud_ui_text(t, 620.0f * k - hud_ui_text_width(t, 3.4f), 418.0f * k, 3.4f, 1, 1, 1, 1);
+  hud_ui_end();
+}
 #endif
 
 /* ---- the port's information screen (MENU_PORTINFO, the game options' INFORMATION): the credits and notice ---- */
@@ -11156,6 +11193,7 @@ void menu_action(menu_state *m, int act) {
   m->ctl_touch = 0;
   if (m->dlc_page) {
     if (act == MENU_ACT_OK || act == MENU_ACT_BACK) m->tap = 1;
+    if (act == MENU_ACT_BACK && m->dlc_page == MENU_DLC_MAP) m->back = 1;
     return;
   }
   if (m->finish) { /* a result: a press leaves it */
@@ -11278,6 +11316,10 @@ void menu_touch(menu_state *m, void *id, int phase, float x, float y) {
   if (phase == TOUCH_BEGAN) m->ctl_touch = 1;
   if (m->dlc_page) {
     if (phase == TOUCH_BEGAN) m->tap = 1;
+#ifndef FURA_LITE
+    const float px = x * 640.0f / 1024.0f - MAPL_BACK[0], py = y * 480.0f / 768.0f - MAPL_BACK[1];
+    if (phase == TOUCH_BEGAN && m->dlc_page == MENU_DLC_MAP && px >= 0 && px < MAPL_BACK[2] && py >= 0 && py < MAPL_BACK[3]) m->back = 1;
+#endif
     return;
   }
   if (m->finish) {
@@ -18686,7 +18728,8 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
   hint_w = screen_w, hint_h = screen_h;
 #ifndef FURA_LITE
   if (m->dlc_page) {
-    menu_dlc_page_draw(m->dlc_page, screen_w, screen_h);
+    if (m->dlc_page == MENU_DLC_MAP) map_page_draw(m, screen_w, screen_h);
+    else menu_dlc_page_draw(m->dlc_page, screen_w, screen_h);
     return;
   }
 #endif

@@ -342,7 +342,7 @@ static struct {
   col_world fr_col;
   int fr_active;
   int fr_custom_map;
-  int fr_streamed; /* the custom map is all in GL (it is uploaded a little each frame: fr_stream_step) */
+  int fr_load; /* a custom map on its way in, under its loading page (FR_LOAD_*) */
   int fr_spawn_idx;
   char fr_pack_id[64];
   /* DLC course (v1.3.3): a Tier A route on a stock city (dlc_tier_a) or a Tier B track (track_on, the gates run by track.c) */
@@ -3986,15 +3986,6 @@ int app_freecam_active(void) { return freecam_input(); }
 void app_freecam_key(int k, int down) { freecam_key(k, down); }
 void app_freecam_mouse(float dx, float dy, float wheel) { freecam_mouse(dx, dy, wheel); }
 
-/* a custom map's next few MB into GL each frame: a big map (one test map's whole state is ~400 MB) in one go froze the
- * game for its whole load; a frame at a time it fills in around the car while the car can already drive */
-#define FR_STEP_BYTES (4u << 20)
-static void fr_stream_step(void) {
-  if (!G.fr_custom_map || G.fr_streamed) return;
-  G.fr_streamed = wpk_upload(&G.fr_track, FR_STEP_BYTES);
-  if (G.fr_streamed) fprintf(stderr, "freeroam: the map is all uploaded (frame %d)\n", G.race_frames);
-}
-
 #ifndef FURA_LITE
 /* ---- DLC course times (v1.3.3): <save>/dlc_times.txt, a line "id total_ms best_lap_ms" per pack ---- */
 #define DT_MAX 64
@@ -4198,11 +4189,13 @@ static void freeroam_cleanup(void) {
   G.track_on = G.dlc_tier_a = G.track_finish_shown = 0;
   G.dlc_course_id[0] = 0;
   car_custom_map_detach();
-  if (G.fr_custom_map) {
-    wpk_free(&G.fr_track);
-    memset(&G.fr_track, 0, sizeof G.fr_track);
-    col_free(&G.fr_col);
-  }
+  wpk_free(&G.fr_track); /* (one half loaded too; nothing in it: nothing to free) */
+  memset(&G.fr_track, 0, sizeof G.fr_track);
+  col_free(&G.fr_col);
+#ifndef FURA_LITE
+  if (G.fr_load) menu_map_page(&G.menu, NULL, 0);
+#endif
+  G.fr_load = 0;
   G.fr_active = 0;
   G.fr_custom_map = 0;
   G.fr_pack_id[0] = 0;
@@ -8743,6 +8736,178 @@ static void ghost_submit_step(void) {
   m->garage_changed = 0;
 }
 
+#ifndef FURA_LITE
+/* ---- a custom map's loading: a page with a bar, a share of the work each frame, then the race starts with the whole map in ----
+ * (until v1.8.0 it went up 4 MB a frame under the race, and the first seconds were an empty world) */
+enum { FR_LOAD_OPEN = 1, FR_LOAD_UPLOAD, FR_LOAD_WARM, FR_LOAD_START, FR_LOAD_BAD };
+static const dlc_pack *fr_pack(void) { return G.menu.fr_kind ? dlc_course_get(G.menu.fr_map - 5) : dlc_freeroam_map_get(G.menu.fr_map - 5); }
+
+static int map_open(const dlc_pack *pk) {
+  char wpk_p[1200], wcl_p[1200];
+  const char *wpk_rel = (G.menu.fr_tod && pk->wpk_night[0]) ? pk->wpk_night : pk->wpk_day;
+  snprintf(wpk_p, sizeof wpk_p, "%s/%s", pk->dir, wpk_rel);
+  snprintf(wcl_p, sizeof wcl_p, "%s/%s", pk->dir, pk->wcl);
+  fprintf(stderr, "freeroam: loading custom map %s (%s)\n", pk->id, wpk_rel);
+  if (wpk_open(&G.fr_track, wpk_p) == 0 && col_load(&G.fr_col, wcl_p) == 0) return 1;
+  fprintf(stderr, "freeroam: failed to load custom map %s / %s\n", wpk_p, wcl_p);
+  return 0;
+}
+
+/* the map is in: the car and the rest, and off it goes */
+static void map_launch(const dlc_pack *pk) {
+  G.fr_track.two_sided = 1; /* Custom maps & imported worlds may contain double-sided foliage/fences/roads */
+  const cardb_color *col = chosen_color();
+  int power = 0, handling = 0;
+  menu_tune(&G.menu, &power, &handling);
+  car_spec spec = { (unsigned)col->type, col->gears, { 0 }, (int)CARDB_TYRES[cardb_base_pack(col->pack)][6], power, handling };
+  spec.own_gears = (G.menu.fr_kind ? G.menu.ta_own_gears : G.menu.own_gears) ? cardlc_gears(col->pack) : 0;
+  for (int i = 0; i < 6; ++i) spec.tyres[i] = CARDB_TYRES[cardb_base_pack(col->pack)][i]; /* (a rival's own car has no row of its own) */
+  load_pause();
+  pack_load_now(col->pack, col->paint != 0);
+  load_sync(NULL); /* (car_pack sees it loaded: a rival's own car is not until asked for) */
+  int sp_i = (G.menu.fr_spawn >= 0 && G.menu.fr_spawn < pk->n_spawns) ? G.menu.fr_spawn : 0;
+  const float def_pos[3] = { 0.0f, 2.0f, 0.0f };
+  const float *sp_pos = pk->n_spawns > 0 ? pk->spawns[sp_i].pos : def_pos;
+  float sp_yaw = pk->n_spawns > 0 ? pk->spawns[sp_i].yaw : 0.0f;
+  float at_pos[4];
+  if (getenv("MT3DX_CMAP_AT") && sscanf(getenv("MT3DX_CMAP_AT"), "%f,%f,%f,%f", &at_pos[0], &at_pos[1], &at_pos[2], &at_pos[3]) == 4)
+    sp_pos = at_pos, sp_yaw = at_pos[3]; /* (test: start anywhere, in the manifest's units: metres, degrees) */
+  int is_track = G.menu.fr_kind && pk->n_gates >= 2;
+  if (is_track) { /* the start: 15 m before gate 0, so the car rolls over the line and the timer starts there */
+    const dlc_gate *g0 = &pk->gates[0];
+    float yr = g0->yaw * 0.01745329252f;
+    G.track_start[0] = g0->pos[0] - 15.0f * sinf(yr);
+    G.track_start[1] = g0->pos[1];
+    G.track_start[2] = g0->pos[2] - 15.0f * cosf(yr);
+    G.track_start[3] = g0->yaw;
+    sp_pos = G.track_start, sp_yaw = g0->yaw;
+  }
+  car_set_timer_off(is_track); /* (no time limit on a track: it ends at its own finish, not at TIME UP) */
+  car_set_ta_traffic(0);
+  car_set_freeroam_unchained(1);
+  car_set_roam_traffic(1); /* (a DLC map: its traffic is not done yet; the course's under it is not shown) */
+  car_set_rivals(NULL, 0);
+  car_set_ten(0, 0, NULL, 0);
+  if (car_start(&G.car, 4, G.menu.manual, &spec) != 0) {
+    fprintf(stderr, "freeroam: phys_rc car_start failed for custom map\n");
+    freeroam_cleanup();
+    return;
+  }
+  car_set_cmap_native(G.menu.cmap_phys); /* (GAMEPLAY > CUSTOM MAP PHYSICS) */
+  car_custom_map_attach(&G.fr_col, sp_pos, sp_yaw, pk->kill_y);
+  car_skip_countdown(&G.car);
+
+  G.fr_active = 1;
+  G.fr_custom_map = 1;
+  G.fr_spawn_idx = sp_i;
+  if (is_track) track_run_begin(pk);
+  snprintf(G.fr_pack_id, sizeof G.fr_pack_id, "%s", pk->id);
+  G.track_zone = G.menu.fr_tod ? 1 : 0;
+  G.in_menu = 0;
+  G.race_frames = 0;
+  G.vs_race = 0;
+  G.n_rival = 0;
+  G.n_ten = 0;
+  G.rival = -1;
+  load_pause();
+
+  int z = G.track_zone;
+  G.rp.fog_far = FOG[0][z].far * 2.0f;
+  G.rp.fog_near = FOG[0][z].near * 2.0f;
+  memcpy(G.rp.fog_color, FOG[0][z].color, sizeof G.rp.fog_color);
+  if (pk->has_fog) { /* the pack's own, in metres; the FOG option moves it as it does a city's */
+    const float k = G.menu.fog_lv == MENU_FOG_LIGHT ? 20.0f : 10.0f;
+    G.rp.fog_far = pk->fog_far * k, G.rp.fog_near = pk->fog_near * k;
+    if (G.menu.fog_lv == MENU_FOG_OFF) G.rp.fog_far = 2e9f, G.rp.fog_near = 1e9f;
+    memcpy(G.rp.fog_color, pk->fog_color, sizeof G.rp.fog_color);
+  }
+  const char *sky_rel = (G.menu.fr_tod && pk->sky_night[0]) ? pk->sky_night : pk->sky_day;
+  char sky_p[1200];
+  if (sky_rel[0] && dlc_resolve_path(pk->id, sky_rel, sky_p, sizeof sky_p)) { /* the pack's own sky over the city's */
+    wpk_free(&G.sky[z]);
+    memset(&G.sky[z], 0, sizeof G.sky[z]);
+    if (wpk_load(&G.sky[z], sky_p) == 0) G.sky[z].two_sided = G.sky[z].solid = 1;
+    else fprintf(stderr, "freeroam: cannot load the sky %s\n", sky_p);
+    pack_sky_city = G.extras_city; /* (freeroam_cleanup loads that city's skies again) */
+  }
+  memcpy(G.rp.grade, MAP_GRADE[0][z], sizeof G.rp.grade);
+  G.rp.wet = 0.0f;
+  G.race_pack = col->pack;
+  G.race_model = car_pack(col->pack);
+  sync_hood_bounds(G.race_model);
+  wpk_paint(G.race_model, col->paint);
+  int set = G.menu.aero[G.menu.maker][menu_slot(&G.menu)];
+  if (pack_no_bodyparts(col->pack)) set = 0;
+  aero_model(col->pack, set);
+  wheel_model(G.menu.wheel[G.menu.maker][menu_slot(&G.menu)]);
+  effects_reset(); /* (after G.race_pack: the backfire's exhausts are this car's, not the last race's) */
+  snd_set_car((unsigned)col->type, power); snd_set_own(0, cardlc_sound(col->pack));
+  snd_set_rev_tone(G.menu.rev_tone_on);
+  hud_set_tune(car_tune_hp(CARDB_CARS[G.menu.maker][G.menu.car].hp, power), car_tune_grade(power, handling));
+  hud_set_class(G.menu.class_car[G.menu.maker][menu_slot(&G.menu)]);
+  hud_set_card(menu_title(&G.menu), G.menu.name);
+  hud_set_meter(menu_meter(&G.menu));
+  hud_set_car(col->pack, z == 1);
+  hud_set_story(0);
+  hud_set_ten(-1);
+  hud_set_free_drive(1);
+  char mm[1200];
+  int has_map = pk->minimap[0] && dlc_resolve_path(pk->id, pk->minimap, mm, sizeof mm) &&
+                hud_set_custom_map(mm, pk->minimap_bounds, is_track ? pk->gates : NULL, pk->n_gates);
+  hud_set_hide_minimap(!has_map); /* (a pack without a minimap.png has none) */
+  fprintf(stderr, "freeroam: launched custom map '%s' (%s) at spawn '%s'\n",
+          pk->name, G.fr_track.path, pk->n_spawns > 0 ? pk->spawns[sp_i].name : "default");
+}
+
+static void map_load_frame(double frame_start) {
+  const dlc_pack *pk = fr_pack();
+  const int was = G.fr_load;
+  load_pause(); /* (the graphics card is this one's alone) */
+  if (!pk || menu_map_back(&G.menu)) {
+    freeroam_cleanup(); /* (back on the map select, which is still under the page) */
+    return;
+  }
+  if (G.fr_load == FR_LOAD_OPEN && G.menu.map_done > 0) { /* (the page is on the screen by now: this is one long step) */
+    if (!map_open(pk)) {
+      freeroam_cleanup();
+      G.fr_load = FR_LOAD_BAD;
+    } else G.fr_load = FR_LOAD_UPLOAD;
+  }
+  if (G.fr_load == FR_LOAD_BAD) { /* (it says so till a press) */
+    menu_map_page(&G.menu, pk->name, -1);
+    menu_draw(&G.menu, G.hud.screen_w, G.hud.screen_h, NULL, NULL, NULL);
+    return;
+  }
+#ifdef __SWITCH__
+  /* one step a frame, as it was under the race: the whole world at once hung the graphics card (docs/dev/OPTIMIZATION.md R2), and no first draws */
+  if (was == FR_LOAD_UPLOAD && wpk_upload(&G.fr_track, 4u << 20)) G.fr_load = FR_LOAD_START;
+#else
+  GLint screen_fb = 0;
+  glGetIntegerv(GL_FRAMEBUFFER_BINDING, &screen_fb);
+  glBindFramebuffer(GL_FRAMEBUFFER, load_fb(0));
+  do {
+    if (G.fr_load == FR_LOAD_UPLOAD) {
+      if (wpk_upload(&G.fr_track, 512u << 10)) G.fr_load = FR_LOAD_WARM;
+    } else if (G.fr_load == FR_LOAD_WARM) {
+      render_warm_begin();
+      if (!wpk_warm(&G.fr_track, 8)) G.fr_load = FR_LOAD_START;
+    } else break;
+    glFinish();
+  } while (now_ms() - frame_start < LOAD_PRE_MS);
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)screen_fb);
+  glViewport(0, 0, G.fb_w, G.fb_h);
+#endif
+  if (was == FR_LOAD_START) {
+    menu_map_page(&G.menu, NULL, 0);
+    G.fr_load = 0;
+    map_launch(pk);
+    return;
+  }
+  menu_map_page(&G.menu, pk->name, G.fr_load == FR_LOAD_OPEN ? 0.001f : 0.99f * wpk_progress(&G.fr_track) + (G.fr_load == FR_LOAD_START ? 0.01f : 0.0f));
+  menu_draw(&G.menu, G.hud.screen_w, G.hud.screen_h, NULL, NULL, NULL);
+}
+#endif
+
 static void savedata_frame(void);
 static float menu_dt(float dt);
 static void menu_frame(float dt, double frame_start) {
@@ -8755,6 +8920,12 @@ static void menu_frame(float dt, double frame_start) {
   vs_menu();
   online_frame();
   savedata_frame();
+#ifndef FURA_LITE
+  if (G.fr_load) {
+    map_load_frame(frame_start);
+    return;
+  }
+#endif
   /* a versus on its way: the race's course loads under the versus screen's NOW LOADING */
   int vs_load = (G.menu.screen == MENU_VS || G.menu.screen == MENU_VS_MATCH) && G.menu.vs.state == MENU_VS_LOADING;
   /* the time zone select's card, once it stays at rest a moment (or is chosen), picks the map
@@ -8932,124 +9103,13 @@ static void menu_frame(float dt, double frame_start) {
       G.menu.ready = 1;
       return;
     }
-    /* Custom .F3DLC Open-World Map, or a DLC course (Tier B track here; Tier A is above) */
-    const dlc_pack *pk = G.menu.fr_kind ? dlc_course_get(G.menu.fr_map - 5) : dlc_freeroam_map_get(G.menu.fr_map - 5);
-    if (pk) {
-      char wpk_p[1200], wcl_p[1200];
-      const char *wpk_rel = (G.menu.fr_tod && pk->wpk_night[0]) ? pk->wpk_night : pk->wpk_day;
-      snprintf(wpk_p, sizeof wpk_p, "%s/%s", pk->dir, wpk_rel);
-      snprintf(wcl_p, sizeof wcl_p, "%s/%s", pk->dir, pk->wcl);
-      fprintf(stderr, "freeroam: loading custom map %s (%s)\n", pk->id, wpk_rel);
-      if (wpk_open(&G.fr_track, wpk_p) == 0 && col_load(&G.fr_col, wcl_p) == 0) {
-        G.fr_track.two_sided = 1; /* Custom maps & imported worlds may contain double-sided foliage/fences/roads */
-        const cardb_color *col = chosen_color();
-        int power = 0, handling = 0;
-        menu_tune(&G.menu, &power, &handling);
-        car_spec spec = { (unsigned)col->type, col->gears, { 0 }, (int)CARDB_TYRES[cardb_base_pack(col->pack)][6], power, handling };
-        spec.own_gears = (G.menu.fr_kind ? G.menu.ta_own_gears : G.menu.own_gears) ? cardlc_gears(col->pack) : 0;
-        for (int i = 0; i < 6; ++i) spec.tyres[i] = CARDB_TYRES[cardb_base_pack(col->pack)][i]; /* (a rival's own car has no row of its own) */
-        load_pause();
-        G.fr_streamed = 0; /* (the map goes up a few MB a frame from the first one: fr_stream_step) */
-        pack_load_now(col->pack, col->paint != 0);
-        load_sync(NULL); /* (car_pack sees it loaded: a rival's own car is not until asked for) */
-        int sp_i = (G.menu.fr_spawn >= 0 && G.menu.fr_spawn < pk->n_spawns) ? G.menu.fr_spawn : 0;
-        const float def_pos[3] = { 0.0f, 2.0f, 0.0f };
-        const float *sp_pos = pk->n_spawns > 0 ? pk->spawns[sp_i].pos : def_pos;
-        float sp_yaw = pk->n_spawns > 0 ? pk->spawns[sp_i].yaw : 0.0f;
-        float at_pos[4];
-        if (getenv("MT3DX_CMAP_AT") && sscanf(getenv("MT3DX_CMAP_AT"), "%f,%f,%f,%f", &at_pos[0], &at_pos[1], &at_pos[2], &at_pos[3]) == 4)
-          sp_pos = at_pos, sp_yaw = at_pos[3]; /* (test: start anywhere, in the manifest's units: metres, degrees) */
-        int is_track = G.menu.fr_kind && pk->n_gates >= 2;
-        if (is_track) { /* the start: 15 m before gate 0, so the car rolls over the line and the timer starts there */
-          const dlc_gate *g0 = &pk->gates[0];
-          float yr = g0->yaw * 0.01745329252f;
-          G.track_start[0] = g0->pos[0] - 15.0f * sinf(yr);
-          G.track_start[1] = g0->pos[1];
-          G.track_start[2] = g0->pos[2] - 15.0f * cosf(yr);
-          G.track_start[3] = g0->yaw;
-          sp_pos = G.track_start, sp_yaw = g0->yaw;
-        }
-        car_set_timer_off(is_track); /* (no time limit on a track: it ends at its own finish, not at TIME UP) */
-        car_set_ta_traffic(0);
-        car_set_freeroam_unchained(1);
-        car_set_roam_traffic(1); /* (a DLC map: its traffic is not done yet; the course's under it is not shown) */
-        car_set_rivals(NULL, 0);
-        car_set_ten(0, 0, NULL, 0);
-        if (car_start(&G.car, 4, G.menu.manual, &spec) != 0) {
-          fprintf(stderr, "freeroam: phys_rc car_start failed for custom map\n");
-          freeroam_cleanup();
-          return;
-        }
-        car_set_cmap_native(G.menu.cmap_phys); /* (GAMEPLAY > CUSTOM MAP PHYSICS) */
-        car_custom_map_attach(&G.fr_col, sp_pos, sp_yaw, pk->kill_y);
-        car_skip_countdown(&G.car);
-
-        G.fr_active = 1;
-        G.fr_custom_map = 1;
-        G.fr_spawn_idx = sp_i;
-        if (is_track) track_run_begin(pk);
-        snprintf(G.fr_pack_id, sizeof G.fr_pack_id, "%s", pk->id);
-        G.track_zone = G.menu.fr_tod ? 1 : 0;
-        G.in_menu = 0;
-        G.race_frames = 0;
-        G.vs_race = 0;
-        G.n_rival = 0;
-        G.n_ten = 0;
-        G.rival = -1;
-        load_pause();
-
-        int z = G.track_zone;
-        G.rp.fog_far = FOG[0][z].far * 2.0f;
-        G.rp.fog_near = FOG[0][z].near * 2.0f;
-        memcpy(G.rp.fog_color, FOG[0][z].color, sizeof G.rp.fog_color);
-        if (pk->has_fog) { /* the pack's own, in metres; the FOG option moves it as it does a city's */
-          const float k = G.menu.fog_lv == MENU_FOG_LIGHT ? 20.0f : 10.0f;
-          G.rp.fog_far = pk->fog_far * k, G.rp.fog_near = pk->fog_near * k;
-          if (G.menu.fog_lv == MENU_FOG_OFF) G.rp.fog_far = 2e9f, G.rp.fog_near = 1e9f;
-          memcpy(G.rp.fog_color, pk->fog_color, sizeof G.rp.fog_color);
-        }
-        const char *sky_rel = (G.menu.fr_tod && pk->sky_night[0]) ? pk->sky_night : pk->sky_day;
-        char sky_p[1200];
-        if (sky_rel[0] && dlc_resolve_path(pk->id, sky_rel, sky_p, sizeof sky_p)) { /* the pack's own sky over the city's */
-          wpk_free(&G.sky[z]);
-          memset(&G.sky[z], 0, sizeof G.sky[z]);
-          if (wpk_load(&G.sky[z], sky_p) == 0) G.sky[z].two_sided = G.sky[z].solid = 1;
-          else fprintf(stderr, "freeroam: cannot load the sky %s\n", sky_p);
-          pack_sky_city = G.extras_city; /* (freeroam_cleanup loads that city's skies again) */
-        }
-        memcpy(G.rp.grade, MAP_GRADE[0][z], sizeof G.rp.grade);
-        G.rp.wet = 0.0f;
-        G.race_pack = col->pack;
-        G.race_model = car_pack(col->pack);
-        sync_hood_bounds(G.race_model);
-        wpk_paint(G.race_model, col->paint);
-        int set = G.menu.aero[G.menu.maker][menu_slot(&G.menu)];
-        if (pack_no_bodyparts(col->pack)) set = 0;
-        aero_model(col->pack, set);
-        wheel_model(G.menu.wheel[G.menu.maker][menu_slot(&G.menu)]);
-        effects_reset(); /* (after G.race_pack: the backfire's exhausts are this car's, not the last race's) */
-        snd_set_car((unsigned)col->type, power); snd_set_own(0, cardlc_sound(col->pack));
-        snd_set_rev_tone(G.menu.rev_tone_on);
-        hud_set_tune(car_tune_hp(CARDB_CARS[G.menu.maker][G.menu.car].hp, power), car_tune_grade(power, handling));
-        hud_set_class(G.menu.class_car[G.menu.maker][menu_slot(&G.menu)]);
-        hud_set_card(menu_title(&G.menu), G.menu.name);
-        hud_set_meter(menu_meter(&G.menu));
-        hud_set_car(col->pack, z == 1);
-        hud_set_story(0);
-        hud_set_ten(-1);
-        hud_set_free_drive(1);
-        char mm[1200];
-        int has_map = pk->minimap[0] && dlc_resolve_path(pk->id, pk->minimap, mm, sizeof mm) &&
-                      hud_set_custom_map(mm, pk->minimap_bounds, is_track ? pk->gates : NULL, pk->n_gates);
-        hud_set_hide_minimap(!has_map); /* (a pack without a minimap.png has none) */
-        fprintf(stderr, "freeroam: launched custom map '%s' (%s) at spawn '%s'\n",
-                pk->name, wpk_p, pk->n_spawns > 0 ? pk->spawns[sp_i].name : "default");
-        return;
-      } else {
-        fprintf(stderr, "freeroam: failed to load custom map %s / %s\n", wpk_p, wcl_p);
-        freeroam_cleanup();
-      }
+#ifndef FURA_LITE
+    if (fr_pack()) { /* a custom .F3DLC map, or a DLC course with its own (Tier B; Tier A is above) */
+      G.fr_load = FR_LOAD_OPEN;
+      menu_map_page(&G.menu, fr_pack()->name, 0);
+      map_load_frame(frame_start);
     }
+#endif
     return;
   }
   int vs = G.menu.screen == MENU_VS && G.menu.vs.state == MENU_VS_LOADING;
@@ -12502,7 +12562,7 @@ static void tr_leave(void) { /* out of whatever runs, the menus back as they wer
   if (TR.hand) {
     if (!G.local_phase) {
       if (freecam_active()) freecam_leave(0);
-      if (!G.in_menu) freeroam_cleanup();
+      if (!G.in_menu || G.fr_load) freeroam_cleanup();
     }
     vs_off();
     G.menu.pause.open = 0;
@@ -13959,7 +14019,6 @@ static void app_frame_body(float dt) {
     glClear(GL_DEPTH_BUFFER_BIT);
   }
   SEG_END(SEG_SKY);
-  fr_stream_step();
   set_car_light(&G.rp, &CAR_LIGHT[G.track_city][G.track_zone], &view);
   G.rp.race_wheels = !G.menu.hd_wheels; /* (GRAPHICS > RACE WHEELS) */
   render_begin(&G.rp);
@@ -14073,13 +14132,13 @@ static void app_frame_body(float dt) {
   /* the first race frame draws all it can see; after it, whatever the menus left cold that
    * comes into reach, for WARM_MS a frame */
   int warmed = 0;
-  if (!G.race_frames) {
+  if (!G.race_frames && !G.fr_custom_map) {
     warmed = wpk_prewarm(&G.track, &vp, c->cam_pos, 3000.0f, 1 << 30, &G.rp);
     /* and the traffic's models, before the first car comes into view */
     const float origin[3] = { 0, 0, 0 };
     for (int k = 0; k < CAR_TRAFFIC_MODELS; ++k) warmed += wpk_prewarm(&G.traffic[k], &vp, origin, 1e9f, 1 << 30, &G.rp);
   }
-  for (double w0 = now_ms(); G.race_frames && now_ms() - w0 < WARM_MS;) {
+  for (double w0 = now_ms(); G.race_frames && !G.fr_custom_map && now_ms() - w0 < WARM_MS;) {
     int k = wpk_prewarm(&G.track, &vp, c->cam_pos, WARM_MARGIN, 1, &G.rp);
     if (!k) k = wpk_prewarm(&G.arrows[G.track_zone], &vp, c->cam_pos, WARM_MARGIN, 1, &G.rp);
     if (!k) break;

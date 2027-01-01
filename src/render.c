@@ -1702,6 +1702,23 @@ int wpk_upload(wpk_scene *s, size_t budget) {
   return 1;
 }
 
+float wpk_progress(const wpk_scene *s) {
+  if (!s->batch_tbl) return 1.0f; /* (let go once all is in) */
+  double all = 1.0, in = 0.0;
+  for (uint32_t i = 0; i < s->n_tex; ++i) {
+    const double n = ((const wpk_tex *)s->tex_tbl)[i].size;
+    all += n;
+    if (i < s->next_tex) in += n;
+  }
+  for (uint32_t i = 0; i < s->n_batch; ++i) {
+    const wpk_batch_rec *r = (const wpk_batch_rec *)((const char *)s->batch_tbl + (size_t)i * s->rec_size);
+    const double n = (double)r->vtx_count * s->stride + 2.0 * r->idx_count;
+    all += n;
+    if (i < s->next_batch) in += n;
+  }
+  return (float)(in / all);
+}
+
 int wpk_has_paint(const wpk_scene *s, int k) {
   for (uint32_t i = 0; i < s->n_paints; ++i)
     if (s->paints[i].k == k && !s->loaded[s->paints[i].src]) return 0;

@@ -873,6 +873,8 @@ typedef struct {
   char dlc_status[200];  /* transient status banner in DLC Manager (import/rescan feedback) */
   int dlc_page;          /* the page of packs being installed, over any screen: MENU_DLC_* (menu_dlc_page) */
   int dlc_page_t;        /* and its steps since the last pack was in */
+  const char *map_name;  /* MENU_DLC_MAP: the map's name, how much of it is in (0 .. 1; -1: it cannot be loaded) */
+  float map_done;
   int vs_kbd_row;        /* 1: platform provides a native OS software keyboard (e.g. Switch swkbd) */
   int vs_kbd_req;        /* 1 when ONLINE VERSUS keyboard is requested; consumed once by app_vs_kbd_req() */
   int local_mp;          /* 1: this menu_state is running inside a split-viewport local MP seat */
@@ -1061,9 +1063,11 @@ int menu_slot(const menu_state *m);
 void menu_bench_rules(menu_state *m, int story);
 void menu_test_rules(menu_state *m);
 void menu_test_open(menu_state *m, const char *page);
-enum { MENU_DLC_NONE, MENU_DLC_WORK, MENU_DLC_FAILED, MENU_DLC_DONE }; /* (at work; waits for OK or a tap; goes by itself) */
+enum { MENU_DLC_NONE, MENU_DLC_WORK, MENU_DLC_FAILED, MENU_DLC_DONE, MENU_DLC_MAP }; /* (at work; waits for OK or a tap; goes by itself; a custom map loads: menu_map_page) */
 void menu_dlc_page(menu_state *m);                             /* after a scan or an import: the page's end, if it was seen or a pack failed */
 void menu_dlc_page_draw(int page, float screen_w, float screen_h);
+void menu_map_page(menu_state *m, const char *name, float done); /* a custom map's loading page, over any screen; NULL: closed */
+int menu_map_back(menu_state *m);                                /* BACK pressed on it? All other presses are dropped */
 void menu_settings_text(menu_state *m, char *out, size_t size);
 /* the special colour the current car wears (0 its own, n the nth), and how many its card has (plays / 60 up to the car's ten) */
 int menu_ccolor(const menu_state *m);

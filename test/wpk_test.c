@@ -18,6 +18,12 @@ int main(int argc, char **argv) {
       printf("does not open: %s\n", argv[a]), bad++;
       continue;
     }
+    assert(wpk_progress(&s) == 0.0f); /* (a loading page's bar starts empty ... */
+    s.next_tex = s.n_tex, s.next_batch = s.n_batch / 2;
+    const float half = wpk_progress(&s);
+    s.next_batch = s.n_batch;
+    assert(half >= 0.0f && half <= wpk_progress(&s) && wpk_progress(&s) > 0.99f && wpk_progress(&s) <= 1.0f); /* ... and ends full) */
+    s.next_tex = s.next_batch = 0;
     wpk_free(&s);
     FILE *f = fopen(argv[a], "rb");
     static unsigned char b[2 << 20], c[2 << 20];

@@ -355,6 +355,8 @@ int wpk_prewarm(wpk_scene *s, const mat4 *view_proj, const float *eye_local, flo
  * the cold chunks nearest `eye` first, and with p only those in reach (as wpk_prewarm);
  * wpk_cold_near counts those still cold. */
 void render_warm_begin(void);
+/* how much of the scene wpk_upload has sent, 0 .. 1 */
+float wpk_progress(const wpk_scene *s);
 int wpk_warm(wpk_scene *s, int budget);
 /* The first draw with a texture of its own (the street lights' sprites), after render_warm_begin */
 void render_warm_texture(uint32_t tex);

@@ -123,6 +123,8 @@ The arcade's physics expects a road made of splines (`CCourse`). In CLASSIC mode
 ### 3. The map's model, `WPK2` (`src/app.c`, `src/render.c`)
 
 - It is drawn as the game's own models are (`wpk_open`, `wpk_upload`, `wpk_draw`). `G.fr_track.two_sided = 1` draws both sides of every face, so none goes missing.
+- **Loading:** a page with the map's name, a bar and `BACK` (`map_load_frame()` in `src/app.c`, `map_page_draw()` in `src/menu.c`). The race starts once the whole map is in the graphics memory (#30). Until `v1.8.0` it filled in while you were already driving, and the first seconds were an empty world. `BACK` leads to the map select. A map that cannot be opened says `THIS MAP CANNOT BE LOADED`.
+  - PC and Android upload 512 KB at a time for as long as the frame has room, then draw everything once out of sight, so nothing stutters when it first comes into view. The Switch uploads 4 MB a frame and skips that first drawing.
 - Limits: 65,534 textures, and 60,000 vertices in a batch (`uint16` indices).
 - Drawn up to 1000 m (`WPK_LONG`), 700 m (`WPK_SHORT`) or 500 m (`WPK_GROUND`) away.
 - A `minimap.png` is optional, with `minimap_bounds: [min_x, min_z, max_x, max_z]`. Without it there is no minimap.
