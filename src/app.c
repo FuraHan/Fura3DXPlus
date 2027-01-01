@@ -4002,6 +4002,19 @@ static int dlc_times_load(dlc_time *t) {
   if (f) fclose(f);
   return n;
 }
+/* a file written whole to tmp takes the old one's place; a failed write (a full disk) leaves the old one */
+static void dlc_file_done(FILE *f, const char *tmp, const char *path) {
+  int bad = ferror(f);
+  bad |= fclose(f) != 0;
+  if (bad) {
+    remove(tmp);
+    return;
+  }
+#ifdef _WIN32
+  remove(path); /* (rename does not replace a file there) */
+#endif
+  rename(tmp, path);
+}
 /* the line's name: a time with a modded car's own gears is another one */
 static const char *dlc_time_id(const char *id, int own) {
   static char s[64];
@@ -4038,8 +4051,7 @@ static int dlc_time_put(const char *id, int own, int total_ms, int lap_ms) {
   FILE *f = fopen(tmp, "w");
   if (!f) return rec;
   for (int i = 0; i < n; ++i) fprintf(f, "%s %d %d\n", t[i].id, t[i].total, t[i].lap);
-  fclose(f);
-  rename(tmp, path);
+  dlc_file_done(f, tmp, path);
   return rec;
 }
 

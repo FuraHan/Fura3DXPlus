@@ -183,7 +183,15 @@ static void state_save(void) {
     fprintf(f, "%s=%d", PACKS[i].id, PACKS[i].enabled ? 1 : 0);
     fprintf(f, PACKS[i].car_pose ? " %d\n" : "\n", PACKS[i].car_pose);
   }
-  fclose(f);
+  int bad = ferror(f);
+  bad |= fclose(f) != 0;
+  if (bad) { /* (a full disk: the file as it was stays) */
+    remove(tmp);
+    return;
+  }
+#ifdef _WIN32
+  remove(DLC_STATE_PATH); /* (rename does not replace a file there) */
+#endif
   rename(tmp, DLC_STATE_PATH);
 }
 
