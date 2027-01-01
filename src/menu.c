@@ -4546,9 +4546,10 @@ static void fr_card(const menu_state *m, int i, float d) {
 #ifndef FURA_LITE
   int lap_ms = 0, best = app_dlc_best_ms(pk->id, m->ta_own_gears && cardlc_gears(CARDB_CARS[m->maker][m->car].colors[0].pack), &lap_ms);
 #else
-  int best = 0;
+  int best = 0, lap_ms = 0;
 #endif
   if (best > 0) snprintf(l2, sizeof l2, "BEST %d'%02d\"%03d", best / 60000, best / 1000 % 60, best % 1000);
+  else if (lap_ms > 0) snprintf(l2, sizeof l2, "BEST LAP %d'%02d\"%03d", lap_ms / 60000, lap_ms / 1000 % 60, lap_ms % 1000);
   else snprintf(l2, sizeof l2, "NO TIME YET");
   hud_ui_text(l1, mid * k - 0.5f * hud_ui_text_width(l1, 1.5f), (y + 112.0f * h / 148.0f) * k, 1.5f, 0.85f, 0.95f, 1.0f, big);
   hud_ui_text(l2, mid * k - 0.5f * hud_ui_text_width(l2, 1.5f), (y + 128.0f * h / 148.0f) * k, 1.5f, 1.0f, 0.72f, 0.25f, big);

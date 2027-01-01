@@ -106,4 +106,10 @@ int track_step(const float prev[3], const float pos[3], float t) {
   return ev;
 }
 
+void track_set_best_splits(const float *s) {
+  memcpy(best_split, s, sizeof best_split[0] * (size_t)T.n_gates);
+  have_best_split = 1;
+}
+const float *track_best_splits(void) { return have_best_split ? best_split : NULL; }
+
 float track_run_best_total(void) { return T.finished ? T.total_s : 0.0f; }

@@ -54,6 +54,18 @@ int main(void) {
   assert(laps_done == 2 && fin == 1 && neg_delta);
   assert(track_get()->finished && track_get()->new_record && track_get()->best_lap_s < track_get()->last_lap_s + 1e-3f);
 
+  /* the best lap's gate times, kept and given to the next run: its first lap shows a difference */
+  float kept[4];
+  assert(track_best_splits());
+  for (int i = 0; i < 4; ++i) kept[i] = track_best_splits()[i];
+  const float best = track_get()->best_lap_s;
+  assert(kept[0] == best && kept[1] > 0.0f && kept[1] < kept[2] && kept[2] < kept[3] && kept[3] < best);
+  track_begin(G, 4, 2, 0.0f, best);
+  assert(!track_best_splits());
+  track_set_best_splits(kept);
+  for (int i = 1; i < 4; ++i) track_step(lap[i - 1], lap[i], (float)i);
+  assert(track_get()->has_delta && track_get()->lap == 1 && track_get()->split_delta_s > 0.0f);
+
   /* point to point: the last gate is the goal */
   track_begin(G, 4, 0, 0.0f, 0.0f);
   all = run(lap, 8, 1.0f, ev);

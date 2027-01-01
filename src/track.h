@@ -41,8 +41,11 @@ void track_end(void);
 int track_step(const float prev[3], const float pos[3], float t);
 /* NULL when no track is running */
 const track_info *track_get(void);
-/* the best lap seen this run (s) and its splits (the stored bests' file format) */
 float track_run_best_total(void);
+/* a circuit's best lap at each gate, seconds from the start line ([0]: the whole lap): the stored ones, given after track_begin(), or
+ * this run's. NULL when there are none */
+void track_set_best_splits(const float *s);
+const float *track_best_splits(void);
 #endif
 
 #endif

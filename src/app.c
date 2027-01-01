@@ -4030,7 +4030,7 @@ int app_dlc_best_ms(const char *id, int own, int *lap_ms) {
   if (lap_ms) *lap_ms = 0;
   return 0;
 }
-/* a finished run: keeps the better total and lap; returns 1 if the total is a new record */
+/* a finished run (or a lap of one that is not: total_ms 0): keeps the better total and lap; returns 1 if the total is a new record */
 static int dlc_time_put(const char *id, int own, int total_ms, int lap_ms) {
   id = dlc_time_id(id, own);
   dlc_time t[DT_MAX];
@@ -4042,7 +4042,7 @@ static int dlc_time_put(const char *id, int own, int total_ms, int lap_ms) {
     t[n].total = t[n].lap = 0;
     n++;
   }
-  if (t[k].total > 0 && total_ms >= t[k].total) rec = 0;
+  if (total_ms <= 0 || (t[k].total > 0 && total_ms >= t[k].total)) rec = 0;
   if (rec) t[k].total = total_ms;
   if (lap_ms > 0 && (t[k].lap <= 0 || lap_ms < t[k].lap)) t[k].lap = lap_ms;
   char path[1200], tmp[1210];
@@ -4053,6 +4053,44 @@ static int dlc_time_put(const char *id, int own, int total_ms, int lap_ms) {
   for (int i = 0; i < n; ++i) fprintf(f, "%s %d %d\n", t[i].id, t[i].total, t[i].lap);
   dlc_file_done(f, tmp, path);
   return rec;
+}
+
+/* ---- the best lap at each gate: <save>/dlc_splits.txt, a line "id best_lap_ms gates ms ms ..." per pack (a file of its own: a version
+ * from before it reads a longer line in dlc_times.txt as two). Only used with the lap and the number of gates it was made with ---- */
+static int dlc_splits_load(const char *id, int lap_ms, int gates, float *s) {
+  char path[1200], line[512], key[80];
+  int ok = 0;
+  snprintf(path, sizeof path, "%s/dlc_splits.txt", G.save_dir);
+  const int kl = snprintf(key, sizeof key, "%s %d %d ", id, lap_ms, gates);
+  FILE *f = fopen(path, "r");
+  while (f && !ok && fgets(line, sizeof line, f)) {
+    if (strncmp(line, key, (size_t)kl)) continue;
+    char *c = line + kl, *e;
+    int i = 0;
+    for (; i < gates; ++i, c = e) {
+      const long ms = strtol(c, &e, 10);
+      if (e == c || ms < 0) break;
+      s[i] = (float)ms * 0.001f;
+    }
+    ok = i == gates;
+  }
+  if (f) fclose(f);
+  return ok;
+}
+static void dlc_splits_put(const char *id, int lap_ms, int gates, const float *s) {
+  char path[1200], tmp[1210], line[512];
+  snprintf(path, sizeof path, "%s/dlc_splits.txt", G.save_dir);
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  FILE *o = fopen(tmp, "w"), *f = o ? fopen(path, "r") : NULL;
+  if (!o) return;
+  const size_t il = strlen(id);
+  while (f && fgets(line, sizeof line, f))
+    if (strncmp(line, id, il) || line[il] != ' ') fputs(line, o);
+  if (f) fclose(f);
+  fprintf(o, "%s %d %d", id, lap_ms, gates);
+  for (int i = 0; i < gates; ++i) fprintf(o, " %d", (int)(s[i] * 1000.0f + 0.5f));
+  fputc('\n', o);
+  dlc_file_done(o, tmp, path);
 }
 
 /* ---- Tier B track: the gates' timer, its HUD, the finish ---- */
@@ -4067,6 +4105,8 @@ static void track_run_begin(const dlc_pack *pk) { /* the timer from the start li
   snprintf(G.dlc_course_name, sizeof G.dlc_course_name, "%s", pk->name);
   hud_set_records((float)best_ms * 0.001f, (float)best_ms * 0.001f);
   track_begin(pk->gates, pk->n_gates, pk->track_laps, (float)best_ms * 0.001f, (float)lap_ms * 0.001f);
+  float s[DLC_MAX_GATES];
+  if (pk->track_laps > 0 && lap_ms > 0 && dlc_splits_load(dlc_time_id(pk->id, G.car.own_gears != 0), lap_ms, pk->n_gates, s)) track_set_best_splits(s);
   G.top_kmh = 0;
   G.track_on = 1, G.track_t = 0.0f, G.track_prev_ok = 0, G.track_finish_shown = 0;
 }
@@ -4091,8 +4131,14 @@ static void track_frame(void) {
   memcpy(G.track_prev, pos, sizeof pos);
   if (!ev) return;
   char a[24], msg[64];
+  const int own = G.car.own_gears != 0;
+  if (ev & TRACK_EV_LAP && ti->last_lap_s == ti->best_lap_s) { /* (kept now: the run may be left before its end) */
+    const int lap_ms = (int)(ti->best_lap_s * 1000.0f + 0.5f);
+    dlc_time_put(G.dlc_course_id, own, 0, lap_ms);
+    if (track_best_splits()) dlc_splits_put(dlc_time_id(G.dlc_course_id, own), lap_ms, ti->n_gates, track_best_splits());
+  }
   if (ev & TRACK_EV_FINISH) {
-    int rec = dlc_time_put(G.dlc_course_id, G.car.own_gears != 0, (int)(ti->total_s * 1000.0f + 0.5f), (int)(ti->best_lap_s * 1000.0f + 0.5f));
+    int rec = dlc_time_put(G.dlc_course_id, own, (int)(ti->total_s * 1000.0f + 0.5f), (int)(ti->best_lap_s * 1000.0f + 0.5f));
     G.track_finish_shown = 1 + rec;
     fprintf(stderr, "track: finish %s total %.3f best lap %.3f%s\n", G.dlc_course_id, (double)ti->total_s, (double)ti->best_lap_s, rec ? " (record)" : "");
     G.car.race.state = CAR_RACE_GOAL, G.car.race.over = 1, G.car.race.total = ti->total_s;
