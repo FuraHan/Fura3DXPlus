@@ -33,7 +33,7 @@ pub struct Choice {
 #[derive(Clone, PartialEq)]
 pub enum Icon {
     AsItIs,
-    Fdx,
+    F3,
     Picture(String),
 }
 
@@ -172,7 +172,7 @@ impl Choice {
             if targets.iter().any(|t| t == "switch") {
                 match &self.icon {
                     Icon::AsItIs => {}
-                    Icon::Fdx => add(&["--icon", "default"]),
+                    Icon::F3 => add(&["--icon", "default"]),
                     Icon::Picture(p) => add(&["--icon", p]),
                 }
             }
@@ -260,7 +260,7 @@ mod tests {
         let mut c = choice(&["switch", "linux"]);
         assert_eq!(c.args("build", &st).join(" "), "--mode build --edition full -y --platforms linux,switch");
         c.japan = "/j".into();
-        c.icon = Icon::Fdx;
+        c.icon = Icon::F3;
         assert_eq!(c.args("both", &st).join(" "), "--mode both --edition full -y --gemballa /j --platforms linux,switch --icon default -- /g");
         assert_eq!(c.args("data", &st).join(" "), "--mode data --edition full -y --gemballa /j -- /g");
         c.edition = "micro";

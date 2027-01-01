@@ -467,13 +467,13 @@ impl App {
         if targets.iter().any(|t| t == "switch") {
             let name = match &c.icon {
                 Icon::Picture(p) => format!("Your picture: {}", p.rsplit(['/', '\\']).next().unwrap_or("")),
-                Icon::Fdx => "The black FDX sign.".into(),
-                Icon::AsItIs => "The icon of your last build, or the black FDX sign.".into(),
+                Icon::F3 => "The white F3 sign.".into(),
+                Icon::AsItIs => "The icon of your last build, or the white F3 sign.".into(),
             };
-            let items = [("AS IT IS", c.icon == Icon::AsItIs), ("FDX", c.icon == Icon::Fdx), ("MY PICTURE", matches!(c.icon, Icon::Picture(_)))];
+            let items = [("AS IT IS", c.icon == Icon::AsItIs), ("F3", c.icon == Icon::F3), ("MY PICTURE", matches!(c.icon, Icon::Picture(_)))];
             match options(ui, "SWITCH ICON", &name, &items, "icon") {
                 Some(0) => c.icon = Icon::AsItIs,
-                Some(1) => c.icon = Icon::Fdx,
+                Some(1) => c.icon = Icon::F3,
                 Some(_) => {
                     if let Some(f) = rfd::FileDialog::new().set_title("A picture for the icon").add_filter("Pictures", &["png", "jpg", "jpeg", "webp"]).pick_file() {
                         c.icon = Icon::Picture(f.to_string_lossy().into_owned());

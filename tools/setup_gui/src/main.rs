@@ -328,7 +328,8 @@ fn main() {
     let size = |k: &str, d: [f32; 2]| std::env::var(k).ok().and_then(|v| v.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?]))).unwrap_or(d);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title("Fura3DXPlus Setup").with_app_id("fura3dxplus-setup").with_inner_size(size("FURA_SETUP_SIZE", [980.0, 680.0]))
-            .with_min_inner_size([740.0, 500.0]).with_drag_and_drop(true),
+            .with_min_inner_size([740.0, 500.0]).with_drag_and_drop(true)
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("icon.png")).unwrap_or_default()), // (platform/switch/icon.jpg, smaller)
         ..Default::default()
     };
     // (without OpenGL, as in some virtual machines, eframe panics or returns an error: say so, a double-clicked program has no console)

@@ -10,7 +10,7 @@ src's GLES calls translated by platform/android/vkgl.c, AAudio sound. No Gradle:
   --pkg / --label   another application id and name, so two builds (Japan, Export) install side by side
   --novk   OpenGL ES (3, or 2 on older GPUs) instead of Vulkan
   --abi    arm64 (default: arm64-v8a) or armv7 (armeabi-v7a, 32-bit phones and Android TV boxes; always OpenGL ES)
-  --icon   a picture for the app's icon (PNG, JPG or WebP, square is best: cropped to a square from its middle); without it a plain placeholder
+  --icon   a picture for the app's icon (PNG, JPG or WebP, square is best: cropped to a square from its middle); without it the F3 icon
   --keystore  the signing key (made if it does not exist). An update only installs over an app signed with the SAME key, so keep it.
 
 Needs the generated sources (build.py gensrc <game folder>) and tools/vkprogs. It installs nothing."""
@@ -666,7 +666,7 @@ def main():
     ap.add_argument("--data-zip", metavar="DATA_DIR", help="only write DATA_DIR as the zip --out, for an app built without the data")
     ap.add_argument("--novk", action="store_true")
     ap.add_argument("--keystore")
-    ap.add_argument("--icon", help="a picture for the app's icon (PNG, JPG or WebP; cropped to a square from its middle). Without it: a plain placeholder")
+    ap.add_argument("--icon", help="a picture for the app's icon (PNG, JPG or WebP; cropped to a square from its middle). Without it: the F3 icon")
     ap.add_argument("--android-jar", help="Termux only: the Android platform's android.jar (downloaded to .super3dx/android/ when not given)")
     ap.add_argument("--lite", action="store_true", help="build Fura3DXPlus Lite (100%% vanilla Super3DX+ + platform/net fixes)")
     ap.add_argument("--abi", choices=sorted(ABIS), default="arm64", help="arm64 (default) or armv7 (32-bit phones, Android TV boxes; OpenGL ES)")
