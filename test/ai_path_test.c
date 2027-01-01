@@ -14,15 +14,18 @@ const cardb_car *cardlc_cars[CARDB_CUSTOM + 1]; /* (no car packs) */
 int cardlc_n[CARDB_CUSTOM + 1];
 
 #define M 1000.0f
-typedef struct { float odo, sx, v, len, half; int rival, chase, mate; } other; /* chase: as fast as the driver and this many m/s more; mate: of its team */
+typedef struct { float odo, sx, v, len, half; int rival, chase, mate; float weave; } other; /* chase: as fast as the driver and this many m/s more; mate: of its team; weave: this far to and fro (m), once a second */
 typedef struct {
   float lo, hi;                                   /* the road, m */
   float wide_from, wide_to, wide_hi;              /* its right side is further out here */
   float isl_from, isl_to, isl_half;               /* a pillar in its middle */
+  float toll;                                     /* five gate posts here, 2 m wide, 25 m long, 6.5 m apart, each a little further on than the last */
   float s_from, s_len, s_k;                       /* an S-bend: s_len m to the left at s_k (1/m), the same to the right */
   other car[4];
   int n, jct;
   int team;                                       /* a team battle: the driver's own is 1, a rival's 2 */
+  float behind;                                   /* the player is this far behind (m) */
+  unsigned seed;                                  /* > 0: another driver of its level */
   float wild;                                     /* > 0: the driver's place on the chart, else its level's */
 } world;
 
@@ -40,28 +43,40 @@ static void look(const world *w, float odo, float sx, car_road_info *r) {
     r->lo[i] = w->lo * M, r->hi[i] = hi_at(w, d) * M, r->k[i] = 0.5f * (k_at(w, d + 2.5f) + k_at(w, d + 7.5f));
     for (int n = 0; n < CAR_ROAD_ISLANDS; ++n) r->isl_lo[n][i] = 1e9f, r->isl_hi[n][i] = -1e9f;
     if (d + 5.0f > w->isl_from && d - 5.0f < w->isl_to) r->isl_lo[0][i] = -w->isl_half * M, r->isl_hi[0][i] = w->isl_half * M;
+    for (int n = 0; w->toll > 0.0f && n < 5; ++n)
+      if (d + 5.0f > w->toll + 1.5f * (float)n && d - 5.0f < w->toll + 25.0f + 1.5f * (float)n) r->isl_lo[n][i] = (8.5f * (float)n - 18.0f) * M, r->isl_hi[n][i] = (8.5f * (float)n - 16.0f) * M;
   }
 }
+static int in_post(const world *w, float odo, float sx) {
+  for (int n = 0; w->toll > 0.0f && n < 5; ++n)
+    if (odo > w->toll - 2.3f + 1.5f * (float)n && odo < w->toll + 25.0f + 1.5f * (float)n && fabsf(sx - 8.5f * (float)n + 17.0f) < 1.9f) return 1;
+  return 0;
+}
 
-typedef struct { float odo, sx, v, min_v; int wall, hit, brake; float gap; ai_slot a; } result; /* wall, hit, brake: frames; gap: to the nearest car ahead at the end */
+typedef struct { float odo, sx, v, min_v; int wall, hit, brake, turns; float gap; ai_slot a; } result; /* wall, hit, brake: frames; turns: changes of side at a split; gap: to the nearest car ahead at the end */
 
 static result drive(world w, int diff, float sx, float v, float secs) {
   static ai_ghost g;
   result r = { 0 };
   ai_ghost_put(&g, diff, 0.0f, sx, v, 0.0f);
+  if (w.seed) ai_reset(&g.ai, 0, diff, w.seed), g.ai.last_sx = 1000.0f * sx;
   if (w.wild > 0.0f) g.ai.wild = w.wild;
-  g.jct = w.jct, g.ai.team = w.team;
+  g.jct = w.jct, g.ai.team = w.team, g.ai.behind_m = -w.behind;
+  float mid[4];
+  for (int i = 0; i < w.n; ++i) mid[i] = w.car[i].sx;
   r.min_v = v;
   for (int f = 0; f < (int)(secs * 60.0f); ++f) {
     car_road_info road;
     car_ai_obs obs[4];
     car_input in;
+    const int side = g.ai.jct_side;
     look(&w, g.odo, g.sx, &road);
+    for (int i = 0; i < w.n; ++i) w.car[i].sx = mid[i] + w.car[i].weave * sinf((float)f * 6.2832f / 60.0f);
     for (int i = 0; i < w.n; ++i) obs[i] = (car_ai_obs){ w.car[i].odo * M, w.car[i].sx * M, w.car[i].v, w.car[i].half * M, w.car[i].len * M, w.car[i].rival, w.car[i].rival ? 1 : -1, w.car[i].mate ? 1 : 2 };
     ai_ghost_step(&g, &road, k_at(&w, g.odo), obs, w.n, 0.07f, 1e9f, &in);
-    r.brake += in.brake > 0.0f;
+    r.brake += in.brake > 0.0f, r.turns += side && g.ai.jct_side != side;
     r.min_v = fminf(r.min_v, g.v), r.gap = 1e9f;
-    r.wall += g.sx < w.lo + 0.9f || g.sx > hi_at(&w, g.odo) - 0.9f || (g.odo > w.isl_from - 2.3f && g.odo < w.isl_to && fabsf(g.sx) < w.isl_half + 0.9f);
+    r.wall += g.sx < w.lo + 0.9f || g.sx > hi_at(&w, g.odo) - 0.9f || (g.odo > w.isl_from - 2.3f && g.odo < w.isl_to && fabsf(g.sx) < w.isl_half + 0.9f) || in_post(&w, g.odo, g.sx);
     for (int i = 0; i < w.n; ++i) {
       if (w.car[i].chase) w.car[i].v = g.v + (float)w.car[i].chase;
       w.car[i].odo += w.car[i].v / 60.0f;
@@ -185,6 +200,32 @@ int main(void) {
     /* the vote at a split: the leader is on the left, 60 m ahead */
     r = drive((world){ .lo = -8, .hi = 8, .isl_from = 1e9f, .jct = 1, .n = 1, .car = { { 60, -5, 75, 5, 0.94f, 1 } } }, d, 4, 70, 4);
     check(!r.wall && r.sx < -1.5f, "the leader's side", d, r);
+    r = drive((world){ .lo = -8, .hi = 8, .isl_from = 1e9f, .jct = 1, .n = 1, .car = { { 60, 0, 75, 5, 0.94f, 1, .weave = 1.2f } } }, d, 4, 70, 8);
+    check(!r.wall && !r.turns, "the leader weaves over the middle", d, r);
+    /* a toll, and a split after it */
+    for (int jct = 0; jct < 2; ++jct) {
+      r = drive((world){ .lo = -20, .hi = 21, .isl_from = 1e9f, .toll = 320, .jct = jct ? 3 : 0 }, d, -3, 80, 6);
+      check(!r.wall && r.min_v > 79, "a toll", d, r);
+      float lost = 0.0f;
+      int in = 0;
+      for (int i = 0; i < 96; ++i) {
+        world t = { .lo = -20, .hi = 21, .isl_from = 1e9f, .toll = 320, .jct = jct ? 3 : 0, .seed = 100u + (unsigned)i, .n = 4 };
+        for (int c = 0; c < 4; ++c) t.car[c] = (other){ 130.0f + 37.0f * (float)((i * 5 + c * 3 + i / 7) % 7), -12.0f + 8.5f * (float)((i + 3 * c) % 4) + 0.4f * (float)(i % 3), 25, 5, 1.02f };
+        q = drive(t, d, -5.0f + 0.15f * (float)i, 80, 7);
+        lost += 80.0f - fminf(q.min_v, 80.0f), in += q.wall > 0;
+      }
+      r.min_v = 80.0f - lost / 96.0f, r.wall = in;
+      check(in <= 10 && lost / 96.0f < (d == AI_EASY ? 9.0f : 5.0f), jct ? "a toll, a split and traffic" : "a toll and traffic", d, r);
+    }
+    /* far ahead of the player: more mistakes, but a traffic car's place wrong by a lane at the most */
+    float off = 0.0f;
+    for (unsigned k = 0; k < 20; ++k) off = fmaxf(off, fabsf(drive((world){ .lo = -7, .hi = 7, .isl_from = 1e9f, .behind = 150, .seed = 100u + k }, d, 0, 75, 2).a.misjudge)); /* (r is the last case's) */
+    check(d == AI_ACE ? off == 0.0f : off > 1500.0f && off <= 3600.0f, "far ahead: a lane off at the most", d, r);
+    /* stopped right ahead: no waiting behind it (a hit stops a car dead here, so how it gets round is not seen) */
+    for (int own = 0; own < 2; ++own) {
+      r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f, .wild = 0.05f, .team = 1, .n = 1, .car = { { 7.2f, 0, 0, 4.6f, 0.94f, 1, 0, own } } }, d, 0, 0, 8);
+      check(!r.wall && r.a.gas_ticks > r.a.ticks * 9 / 10, own ? "on the gas behind a stopped car of its own" : "on the gas behind a stopped car", d, r);
+    }
     /* the other racers: none of them is braked for */
     r = drive((world){ .lo = -6, .hi = 6, .isl_from = 1e9f, .n = 1, .car = { { 40, 0, 55, 4.6f, 0.94f, 1 } } }, d, 0, 62, 10);
     check(!r.wall && !r.brake && r.gap > 1e8f, "past a slower racer", d, r);

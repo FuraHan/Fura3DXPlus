@@ -53,6 +53,7 @@ static unsigned xorshift(unsigned *s) {
 
 #define MY_HALF_W 940.0f /* mm */
 #define MY_LEN 4600.0f
+#define LANE 3600.0f   /* mm */
 #define TOP_V 120.0f /* m/s: more than any car does, the pedal stays down */
 
 static float clampf(float v, float lo, float hi) {
@@ -669,7 +670,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   if (gates(road)) a->see_s = fmaxf(a->see_s, 3.0f); /* (on an open road a late look leaves room to swerve, between two gate posts it does not) */
   if (--a->misjudge_t <= 0) { /* (a wrong guess lasts a while: it is an error, not a tremble) */
     a->misjudge_t = 70 + (int)(60.0f * rand01(&a->rng));
-    a->misjudge = (rand01(&a->rng) * 2.0f - 1.0f) * pr->misjudge_mm * a->slack;
+    a->misjudge = clampf((rand01(&a->rng) * 2.0f - 1.0f) * pr->misjudge_mm * a->slack, -LANE, LANE); /* (by a lane at the most: three lanes off looks blind) */
     a->over = 1.0f + pr->blunder * a->slack * a->rough * a->rough * rand01(&a->rng) * rand01(&a->rng); /* (into a bend faster than it can steer: it runs wide) */
   }
   float along = (odo - a->path_odo) * 0.001f + ahead;
