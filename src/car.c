@@ -4653,7 +4653,28 @@ int car_road_place(float odo, float sx, float *x, float *z, float *yaw) {
   *yaw = atan2f(at.rx, -at.rz);
   return isfinite(*x) && isfinite(*z) && isfinite(*yaw);
 }
+int car_road_find(float x, float z, float *odo, float *sx) {
+  const float px = z * 100.0f, pz = x * 100.0f;
+  float o = *odo;
+  if (!P.ready || !P.m) return 0;
+  for (int i = 0; i < 16; ++i) { /* (along the road's direction there, till nothing is left) */
+    road_place at;
+    float lo, hi;
+    road_sect(o, &at, &lo, &hi);
+    const float dx = px - at.x, dz = pz - at.z, on = dz * at.rx - dx * at.rz;
+    if (!isfinite(on)) return 0;
+    if (fabsf(on) < 50.0f) {
+      const float across = dx * at.rx + dz * at.rz;
+      if (across < lo - 5000.0f || across > hi + 5000.0f) return 0;
+      *odo = o, *sx = across;
+      return 1;
+    }
+    o += on;
+  }
+  return 0;
+}
 #else
+int car_road_find(float x, float z, float *odo, float *sx) { (void)x, (void)z, (void)odo, (void)sx; return 0; }
 int car_road_place(float odo, float sx, float *x, float *z, float *yaw) { (void)odo, (void)sx, (void)x, (void)z, (void)yaw; return 0; }
 #endif
 #endif

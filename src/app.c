@@ -3857,9 +3857,14 @@ static int road_obs(const car_road_info *road, car_ai_obs *obs) { /* the traffic
       float rx = (rb[12] - b[12]) * 0.1f, ry = (rb[13] - b[13]) * 0.1f, rz = (rb[14] - b[14]) * 0.1f;
       float dz = rx * b[8] + ry * b[9] + rz * b[10];
       float dx = -(rx * b[0] + ry * b[1] + rz * b[2]);
-      if (fabsf(dz) < 150.0f) {
-        obs[n_obs].odo = road->odo + dz * 1000.0f;
-        obs[n_obs].sx = road->sx + dx * 1000.0f;
+      float odo = road->odo + dz * 1000.0f, sx = road->sx + dx * 1000.0f; /* (along this car's nose: right on a straight only) */
+      int on_road = 0;
+#ifndef FURA_LITE
+      on_road = car_road_find(rb[12], rb[14], &odo, &sx);
+#endif
+      if (on_road || fabsf(dz) < 150.0f) {
+        obs[n_obs].odo = odo;
+        obs[n_obs].sx = sx;
         obs[n_obs].speed_mps = sqrtf(G.car.rival_effect[k].vel[0] * G.car.rival_effect[k].vel[0] +
                                      G.car.rival_effect[k].vel[2] * G.car.rival_effect[k].vel[2]);
         obs[n_obs].half_w_mm = 940.0f;

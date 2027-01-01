@@ -561,6 +561,8 @@ int car_road_from(float odo, float sx, car_road_info *out);
 /* A place on the course (mm) in the world: x and z in display units, and the way the road goes there (yaw 0 along +z, toward +x). The odometer stops at the area's end till a
  * split is decided. 0: no road */
 int car_road_place(float odo, float sx, float *x, float *z, float *yaw);
+/* ... and back: the place on the course of something in the world (x, z in display units); *odo comes in as a guess. 0: not found (past a split not decided yet, off the road) */
+int car_road_find(float x, float z, float *odo, float *sx);
 #endif
 /* Read all active COtherCar highway traffic cars from the active slot's COtherGen in native road (odo, sx) coordinates. */
 int car_read_traffic_road(car_ai_obs *out, int max_out);
