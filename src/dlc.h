@@ -9,6 +9,7 @@
 #define WMMT_DLC_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #define DLC_MAX_PACKS 64
 #define DLC_MAX_SPAWNS 16
@@ -104,7 +105,24 @@ typedef struct {
   int enabled;
 } dlc_pack;
 
+/* The packs being installed, for the page that shows it (menu_dlc_page_draw) */
+enum { DLC_JOB_WAIT, DLC_JOB_NOW, DLC_JOB_OK, DLC_JOB_BAD };
+typedef struct {
+  char file[256], name[64]; /* the archive's file name; the pack's own name out of its manifest, else the file's */
+  const char *type, *why;   /* dlc_type_name ("" not known); why it failed */
+  uint32_t size;
+  int state;
+} dlc_job;
+typedef struct {
+  dlc_job job[DLC_MAX_PACKS * 2];
+  int n, known;  /* all of them, and those whose file is here (a phone copies them one by one) */
+  int at, bad;   /* the one at work, and how many failed */
+  uint64_t got;  /* its bytes read so far */
+  int ticks, shown; /* how often the work was told of, and whether a picture of it was drawn */
+} dlc_jobs;
+
 #ifdef FURA_LITE
+static inline void dlc_work_begin(void) {}
 static inline void dlc_init(const char *r, const char *s) { (void)r; (void)s; }
 static inline int dlc_scan(void) { return 0; }
 static inline unsigned dlc_changes(void) { return 0; }
@@ -136,6 +154,11 @@ int dlc_is_enabled(const char *id);
 int dlc_set_enabled(int idx, int on);
 int dlc_uninstall(int idx);
 const char *dlc_import_file(const char *path); /* installed (NULL), or why not; dlc_scan() after the last one */
+void dlc_work_begin(void);                     /* a new list of packs to install: the scans and imports after it add to it */
+void dlc_work_add(const char *path, int more); /* an archive that dlc_import_file gets next, and how many come after it */
+const dlc_jobs *dlc_work(void);
+float dlc_work_done(int all);                  /* 0..1: of the pack at work, or of all */
+void dlc_on_work(int (*tick)(void));           /* called again and again while an archive is unpacked; 1 if it drew */
 int dlc_left_out(void);                       /* the packs the last scan had no place for (DLC_MAX_PACKS) */
 int dlc_resolve_path(const char *pack_id, const char *rel, char *out, size_t out_sz);
 

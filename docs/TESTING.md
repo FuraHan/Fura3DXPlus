@@ -12,6 +12,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_GOTO=n` | after START go straight to menu screen n (the `MENU_` enum in `src/menu.h`; 36 is the versus' lobby, 17 the story's tuning screen), with `MT3DX_OWNSEL=<n>` the card in hand |
 | `MT3DX_SCRIPT="screen:step;..."` | steps by screen: `@OK`, `@DOWN`, `@LEFT`..., or a tap `x,y`; a `+` repeats until the screen changes (`platform/sdl2/main_sdl.c`) |
 | `MT3DX_SHOT=s,s` `MT3DX_SHOT_DIR=dir` | the frame as `shot_<s>.ppm` at those seconds |
+| `MT3DX_BUSY_SHOT=1` | each picture of the page shown while DLC packs are unpacked, as `busy_<n>.ppm` in `MT3DX_SHOT_DIR` (with `MT3DX_DLC_DIR` on a folder with copies of archives) |
 | `MT3DX_AUTOQUIT=s` | leave after s seconds |
 | `MT3DX_BLACK=n` | the PC player's BLACK LEVEL (0..10) for this run, whatever the option says |
 | `MT3DX_SHAKE=n` | the CAMERA SHAKE (0..10) for this run, whatever the option says |

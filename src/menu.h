@@ -200,7 +200,7 @@ typedef struct {
   } vw;
   int disp_row; /* the display options screen's row (MENU_DISPLAY, PC) */
   int gfx_row;  /* the graphics screen's row (MENU_GRAPHICS) */
-  int dlc_row;  /* the DLC Manager screen's row (MENU_DLC) */
+  int dlc_row;  /* the DLC Manager screen's row (MENU_DLC): IMPORT, RELOAD, then the packs */
   int dlc_confirm; /* 1-based pack index armed for uninstall confirmation (0 none) */
   int rev_tone_on; /* REV LIMIT BUZZER (options screen, saved, on by default): the rotary cars' rev limit tone (snd_set_rev_tone) */
   int timer_on;  /* TIME LIMIT (options screen, saved, on by default): off holds a race's time at 999 (car_set_timer_off); a versus has its own (vs.timer_on) */
@@ -870,6 +870,8 @@ typedef struct {
   int dlc_pick_req;      /* 1 when IMPORT .F3DLC FILE is activated; consumed once by app_dlc_pick_req() */
   int backup_req;        /* 1 once OPTION > BACK UP SAVE is chosen: the app copies the save folder's files (app.c backup_save) */
   char dlc_status[200];  /* transient status banner in DLC Manager (import/rescan feedback) */
+  int dlc_page;          /* the page of packs being installed, over any screen: MENU_DLC_* (menu_dlc_page) */
+  int dlc_page_t;        /* and its steps since the last pack was in */
   int vs_kbd_row;        /* 1: platform provides a native OS software keyboard (e.g. Switch swkbd) */
   int vs_kbd_req;        /* 1 when ONLINE VERSUS keyboard is requested; consumed once by app_vs_kbd_req() */
   int local_mp;          /* 1: this menu_state is running inside a split-viewport local MP seat */
@@ -1057,6 +1059,9 @@ int menu_slot(const menu_state *m);
  * GRAPHICS pages as text, a row a line */
 void menu_bench_rules(menu_state *m, int story);
 void menu_test_rules(menu_state *m);
+enum { MENU_DLC_NONE, MENU_DLC_WORK, MENU_DLC_FAILED, MENU_DLC_DONE }; /* (at work; waits for OK or a tap; goes by itself) */
+void menu_dlc_page(menu_state *m);                             /* after a scan or an import: the page's end, if it was seen or a pack failed */
+void menu_dlc_page_draw(int page, float screen_w, float screen_h);
 void menu_settings_text(menu_state *m, char *out, size_t size);
 /* the special colour the current car wears (0 its own, n the nth), and how many its card has (plays / 60 up to the car's ten) */
 int menu_ccolor(const menu_state *m);

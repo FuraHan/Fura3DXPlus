@@ -1020,6 +1020,22 @@ static void nx_poll_touch(void) {
 }
 #endif
 
+/* app_busy_hook: a picture while packs are unpacked */
+static int busy_begin(int r[4]) {
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  r[0] = r[1] = 0;
+  fit_window(P.win_w, P.win_h, &r[2], &r[3]);
+  return 1;
+}
+static void busy_end(void) {
+#ifdef WMMT_DK
+  dkgl_present();
+#else
+  SDL_GL_SwapWindow(P.win);
+#endif
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 static void poll_events(int *left_down, int *finger_down) {
 #if defined(__SWITCH__) && defined(WMMT_DK)
   nx_poll_touch();
@@ -1477,6 +1493,7 @@ int main(int argc, char **argv) {
   int fb_w, fb_h;
   fit_window(P.win_w, P.win_h, &fb_w, &fb_h);
   hud_set_style(P.hud_touch ? HUD_STYLE_TOUCH : HUD_STYLE_ARCADE);
+  app_busy_hook(busy_begin, busy_end);
   if (app_init(P.data_dir, LAYOUT_W, LAYOUT_H, LAYOUT_W, LAYOUT_H) != 0) {
     fprintf(stderr, "app_init failed: %s\n", app_error());
     P.fail = 1;

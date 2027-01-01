@@ -659,6 +659,30 @@ static void picture_begin(void) {}
 static void picture_end(void) {}
 #endif
 
+/* app_busy_hook: a picture while packs are unpacked; none while the app is away or its window goes */
+static int busy_begin(int r[4]) {
+  pthread_mutex_lock(&A.mx);
+  const int away = A.paused || A.window_changed || !A.window;
+  pthread_mutex_unlock(&A.mx);
+  if (away || !SURFACE_UP) return 0;
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  r[0] = A.view_x, r[1] = A.view_y, r[2] = A.view_w, r[3] = A.view_h;
+  return 1;
+}
+static void busy_end(void) {
+#ifdef WMMT_VK
+  if (vkgl_present() != 0) {
+    pthread_mutex_lock(&A.mx);
+    if (A.window) A.window_changed = 1; /* (the swapchain made again, as after a frame) */
+    pthread_mutex_unlock(&A.mx);
+  }
+#else
+  eglSwapBuffers(A.dpy, A.surface);
+#endif
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  picture_begin();
+}
+
 static int start_game(void) {
   fprintf(stderr, "start_game\n");
   app_save_dir(A.save_dir);
@@ -679,6 +703,7 @@ static int start_game(void) {
 #endif
   /* the keys a little smaller than the iPhone's 1.3, under the meters' plate and the shift gate */
   app_wide(A.touch_edge, A.touch_edge > 0 ? 1.2f : 1.0f);
+  app_busy_hook(busy_begin, busy_end);
   if (app_init(A.data_dir, A.fb_w, A.fb_h, 1024, 768) != 0) {
     fprintf(stderr, "%s\n", app_error());
     call_str(A.fail, app_error());

@@ -3635,9 +3635,17 @@ static void portinfo_enter(menu_state *m) {
   go(m, MENU_PORTINFO);
 }
 
-static void dlc_enter(menu_state *m) {
+/* the packs read again, new archives unpacked */
+static void dlc_rescan(menu_state *m) {
   app_car_packs_free();
+  dlc_work_begin();
   dlc_scan();
+#ifndef FURA_LITE
+  menu_dlc_page(m);
+#endif
+}
+static void dlc_enter(menu_state *m) {
+  dlc_rescan(m);
   go(m, MENU_DLC);
   m->dlc_row = 0;
   m->dlc_confirm = 0;
@@ -4754,6 +4762,9 @@ static int dlc_matches_filter(const dlc_pack *pk, int filt) {
   return 1;
 }
 
+/* the rows over the packs: IMPORT (where there is a file window) and RELOAD */
+static int dlc_top(const menu_state *m) { return m->dlc_pick_row ? 2 : 1; }
+
 static int dlc_filtered_indices(int filt, int out[DLC_MAX_PACKS]) {
   int n = 0, total = dlc_count();
   for (int i = 0; i < total && n < DLC_MAX_PACKS; ++i)
@@ -4784,9 +4795,7 @@ static int optl_list_of(menu_state *m, optl_list *l) {
   case MENU_NPC_VS: l->n = npc_vs_rows(m, l->r), l->sel = &m->npc_row, l->dy = NPC_DY, l->start = 1, l->foot = 46.0f; break;
   case MENU_DLC: { /* (its rows are its own: draw_dlc) */
     int fidx[DLC_MAX_PACKS];
-    const int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
-    l->n = cnt + (m->dlc_pick_row ? 1 : 0) + 1, l->sel = &m->dlc_row, l->dy = 33.0f, l->room = 240.0f;
-    if (!cnt) l->top = 204.0f;
+    l->n = dlc_top(m) + dlc_filtered_indices(m->dlc_filter, fidx), l->sel = &m->dlc_row, l->dy = 33.0f, l->room = 240.0f;
     break;
   }
   default: return 0;
@@ -4805,9 +4814,7 @@ static void dlc_step(menu_state *m, const menu_in *in) {
   }
   int fidx[DLC_MAX_PACKS];
   int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
-  int import_row = m->dlc_pick_row ? cnt : -1;
-  int rescan_row = cnt + (m->dlc_pick_row ? 1 : 0);
-  int rows = rescan_row + 1;
+  const int top = dlc_top(m), rows = top + cnt;
   if (in->select >= 0 && in->select < rows) {
     if (m->dlc_row != in->select) m->dlc_confirm = 0;
     m->dlc_row = in->select;
@@ -4830,26 +4837,27 @@ static void dlc_step(menu_state *m, const menu_in *in) {
     snd_menu(SND_CURSOR);
     return;
   }
-  if (m->dlc_row < cnt) {
-    int real_idx = fidx[m->dlc_row];
+  if (m->dlc_row >= top) {
+    const int nth = m->dlc_row - top + 1; /* (dlc_confirm's) */
+    int real_idx = fidx[nth - 1];
     if (in->view) {
-      if (m->dlc_confirm == m->dlc_row + 1) {
+      if (m->dlc_confirm == nth) {
         app_car_packs_free();
         dlc_uninstall(real_idx);
         m->dlc_confirm = 0;
-        if (m->dlc_row > 0) m->dlc_row--;
+        if (m->dlc_row > top) m->dlc_row--;
         snd_menu(SND_SELECT);
       } else {
-        m->dlc_confirm = m->dlc_row + 1;
+        m->dlc_confirm = nth;
         snd_menu(SND_CURSOR);
       }
       return;
     }
-    if (in->ok && m->dlc_confirm == m->dlc_row + 1) {
+    if (in->ok && m->dlc_confirm == nth) {
       app_car_packs_free();
       dlc_uninstall(real_idx);
       m->dlc_confirm = 0;
-      if (m->dlc_row > 0) m->dlc_row--;
+      if (m->dlc_row > top) m->dlc_row--;
       snd_menu(SND_SELECT);
       return;
     }
@@ -4864,15 +4872,14 @@ static void dlc_step(menu_state *m, const menu_in *in) {
       }
       return;
     }
-  } else if (m->dlc_row == import_row && in->ok) {
+  } else if (m->dlc_row < top - 1 && in->ok) {
     m->dlc_confirm = 0;
     m->dlc_pick_req = 1;
     snd_menu(SND_SELECT);
-  } else if (m->dlc_row == rescan_row && in->ok) {
-    app_car_packs_free();
-    dlc_scan();
+  } else if (in->ok) {
+    dlc_rescan(m);
     m->dlc_confirm = 0;
-    m->dlc_row = 0;
+    m->dlc_row = top - 1;
     snprintf(m->dlc_status, sizeof m->dlc_status, "LIVE RELOADED (%d PACK%s, %d MAP%s)",
              dlc_count(), dlc_count() == 1 ? "" : "S",
              dlc_freeroam_map_count(), dlc_freeroam_map_count() == 1 ? "" : "S");
@@ -4905,18 +4912,17 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
 
   int fidx[DLC_MAX_PACKS];
   int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
-  int import_row = m->dlc_pick_row ? cnt : -1;
-  int rescan_row = cnt + (m->dlc_pick_row ? 1 : 0);
-  int rows = rescan_row + 1;
+  const int top = dlc_top(m), rows = top + cnt;
   int sel = m->dlc_row < 0 ? 0 : (m->dlc_row >= rows ? rows - 1 : m->dlc_row);
   optl_list l;
   optl_list_of((menu_state *)m, &l);
   draw_optl_bar(m, &l);
 
   if (cnt == 0) {
-    hud_ui_text(m->dlc_filter == 0 ? "NO DLC PACKS INSTALLED" : "NO PACKS IN THIS CATEGORY", 24.0f * k, 114.0f * k, 2.6f, 1.0f, 0.7f, 0.25f, 1);
-    hud_ui_text("DROP UNPACKED PACK FOLDERS OR .F3DLC ARCHIVES INTO:", 24.0f * k, 146.0f * k, 1.85f, 0.85f, 0.85f, 0.85f, 1);
-    hud_ui_text(dlc_root_dir(), 24.0f * k, 168.0f * k, 1.75f, 0.55f, 0.9f, 1.0f, 1);
+    const float y = l.top + l.h + 14.0f;
+    hud_ui_text(m->dlc_filter == 0 ? "NO DLC PACKS INSTALLED" : "NO PACKS IN THIS CATEGORY", 24.0f * k, y * k, 2.6f, 1.0f, 0.7f, 0.25f, 1);
+    hud_ui_text("DROP UNPACKED PACK FOLDERS OR .F3DLC ARCHIVES INTO:", 24.0f * k, (y + 32.0f) * k, 1.85f, 0.85f, 0.85f, 0.85f, 1);
+    hud_ui_text(dlc_root_dir(), 24.0f * k, (y + 54.0f) * k, 1.75f, 0.55f, 0.9f, 1.0f, 1);
   }
 
   /* (on a phone the rows are taller, and all in them) */
@@ -4932,8 +4938,8 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
 
     if (idx == held) hud_ui_rect(20.0f * k, (y - half) * k, rw * k, 2.0f * half * k, 1.0f, 0.42f, 0.05f, 0.35f);
 
-    if (idx < cnt) {
-      const dlc_pack *pk = dlc_get(fidx[idx]);
+    if (idx >= top) {
+      const dlc_pack *pk = dlc_get(fidx[idx - top]);
       char lbl[120];
       snprintf(lbl, sizeof lbl, "[%s] %s", dlc_type_name(pk->type), pk->name);
       const float lpx = fit_px(lbl, 2.1f * z, 420.0f * k);
@@ -4944,13 +4950,13 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
       if (on) hud_ui_rect(460.0f * k, (y + bh) * k - 2.0f, 74.0f * k, 2.0f, 1.0f, 0.42f, 0.05f, 1.0f);
       const float spx = fit_px(st, 2.0f * z, 70.0f * k), tw = hud_ui_text_width(st, spx);
       hud_ui_text(st, 497.0f * k - 0.5f * tw, y * k - 3.5f * spx, spx, 1, 1, 1, 1);
-      int armed = (m->dlc_confirm == idx + 1);
+      int armed = (m->dlc_confirm == idx - top + 1);
       const char *dl = armed ? "DEL?" : "DEL";
       hud_ui_rrect(542.0f * k, (y - bh) * k, 68.0f * k, 2.0f * bh * k, 12.0f, armed ? 0.9f : 0.55f, 0.05f, 0.08f, 0.9f);
       hud_ui_button(542.0f * k, (y - bh) * k, 68.0f * k, 2.0f * bh * k, 0);
       float dw = hud_ui_text_width(dl, 1.9f * z);
       hud_ui_text(dl, 576.0f * k - 0.5f * dw, y * k - 3.5f * 1.9f * z, 1.9f * z, 1, armed ? 0.95f : 0.85f, armed ? 0.85f : 0.85f, 1);
-    } else if (idx == import_row) {
+    } else if (idx < top - 1) {
       hud_ui_text("IMPORT .F3DLC FILES", 32.0f * k, y * k - 3.5f * 2.2f * z, 2.2f * z, 1, 1, 1, 1);
       hud_ui_button(510.0f * k, (y - bh) * k, 96.0f * k, 2.0f * bh * k, is_sel || idx == held);
       float tw = hud_ui_text_width("BROWSE", 2.0f * z);
@@ -4974,8 +4980,8 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
     hud_ui_rect(20.0f * k, 354.0f * k, 600.0f * k, 34.0f * k, 0.10f, 0.24f, 0.14f, 0.90f);
     const float px = fit_px(m->dlc_status, 1.8f, 584.0f * k);
     hud_ui_text(m->dlc_status, 28.0f * k, 371.0f * k - 3.5f * px, px, 0.82f, 1.0f, 0.86f, 1);
-  } else if (sel < cnt) {
-    const dlc_pack *pk = dlc_get(fidx[sel]);
+  } else if (sel >= top) {
+    const dlc_pack *pk = dlc_get(fidx[sel - top]);
     char meta[180];
     if (pk->type == DLC_TYPE_BGM) snprintf(meta, sizeof meta, "MUSIC PACKS ARE IN EXTRAS -> MODS -> MUSIC NOW: THIS ONE NO LONGER PLAYS  |  VIEW: UNINSTALL");
     char id[24] = "";
@@ -4988,7 +4994,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
              pk->cap_course ? "COURSE  |  " : pk->type == DLC_TYPE_CARS ? "CAR  |  " : "");
     hud_ui_text(meta, 24.0f * k, 356.0f * k, 1.7f, 1.0f, 0.72f, 0.28f, 1);
     if (pk->desc[0]) hud_ui_text(pk->desc, 24.0f * k, 374.0f * k, 1.7f, 0.85f, 0.85f, 0.85f, 1);
-  } else if (sel == import_row) {
+  } else if (sel < top - 1) {
     hud_ui_text("OPEN SYSTEM FILE PICKER TO INSTALL .F3DLC OR .ZIP PACKS, ONE OR MANY", 24.0f * k, 364.0f * k, 1.7f, 0.75f, 0.96f, 0.82f, 1);
   } else {
     char hint[180];
@@ -4997,6 +5003,74 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   }
   hud_ui_end();
 }
+
+#ifndef FURA_LITE
+/* ---- the packs being installed (dlc_work), over any screen: a row for each with its bar, and one bar for all in the bottom bar. MENU_DLC_WORK is drawn
+ * by app.c too, from inside the work and before menu_init ---- */
+#define DLP_ROWS 9
+#define DLP_DONE 45 /* (steps the finished page stays) */
+void menu_dlc_page(menu_state *m) {
+  m->dlc_page = dlc_work()->bad ? MENU_DLC_FAILED : dlc_work()->shown ? MENU_DLC_DONE : MENU_DLC_NONE;
+  m->dlc_page_t = 0;
+}
+void menu_dlc_page_draw(int page, float screen_w, float screen_h) {
+  static const char *const STATE[4] = { "WAITING", "", "DONE", "FAILED" };
+  const dlc_jobs *w = dlc_work();
+  const float k = 1.6f, edge = anm_edge() / k;
+  const int work = page == MENU_DLC_WORK;
+  int look = w->at; /* the row that has to show: the one at work, or the first that failed */
+  char t[400];
+  if (!work)
+    for (look = 0; look < w->n && w->job[look].state != DLC_JOB_BAD;) ++look;
+  if (ID.bg == ID.line) ID.bg = anm_find("menu_g_bg_image"), ID.line = anm_find("menu_g_bg_line"); /* (before menu_init) */
+  draw_back(ID.bg, 0, 1);
+  anm_draw(ID.line, 0, 1);
+  hud_ui_begin(screen_w, screen_h);
+  hud_ui_rect(-edge * k, 24.0f * k, (640.0f + 2.0f * edge) * k, 54.0f * k, 0.08f, 0.08f, 0.09f, 1);
+  hud_ui_rect(-edge * k, 78.0f * k, (640.0f + 2.0f * edge) * k, 2.0f, 1.0f, 0.42f, 0.05f, 1);
+  hud_ui_text(work ? "INSTALLING DLC" : "DLC INSTALLED", 20.0f * k, 41.0f * k, 4.2f, 1, 1, 1, 1);
+  snprintf(t, sizeof t, "%d OF %d", work ? (w->at < w->n ? w->at + 1 : w->n) : w->n - w->bad, w->n);
+  hud_ui_text(t, 620.0f * k - hud_ui_text_width(t, 4.2f), 41.0f * k, 4.2f, 1.0f, 0.55f, 0.15f, 1);
+  int from = look - DLP_ROWS / 2;
+  if (from > w->n - DLP_ROWS) from = w->n - DLP_ROWS;
+  if (from < 0) from = 0;
+  for (int i = from; i < w->n && i < from + DLP_ROWS; ++i) {
+    const dlc_job *j = &w->job[i];
+    const float y = 92.0f + 33.0f * (float)(i - from);
+    const int now = j->state == DLC_JOB_NOW, ok = j->state == DLC_JOB_OK, bad = j->state == DLC_JOB_BAD;
+    const float a = now || ok || bad ? 1.0f : 0.5f;
+    hud_ui_rect(20.0f * k, y * k, 600.0f * k, 28.0f * k, 0.05f, 0.06f, 0.09f, 0.65f);
+    if (now) {
+      hud_ui_rect(20.0f * k, y * k, 600.0f * dlc_work_done(0) * k, 28.0f * k, 0.62f, 0.27f, 0.04f, 0.85f);
+      hud_ui_rect(20.0f * k, y * k, 4.0f * k, 28.0f * k, 1.0f, 0.50f, 0.08f, 1);
+    }
+    if (!j->name[0]) snprintf(t, sizeof t, "FILE %d", i + 1);
+    else snprintf(t, sizeof t, j->type[0] ? "[%s] %s" : "%s%s", j->type, j->name);
+    const float px = fit_px(t, 2.6f, 470.0f * k);
+    hud_ui_text(t, 32.0f * k, (y + 14.0f) * k - 3.5f * px, px, 1, 1, 1, a);
+    if (now) snprintf(t, sizeof t, "%d%%", (int)(100.0f * dlc_work_done(0)));
+    else snprintf(t, sizeof t, "%s", STATE[j->state]);
+    hud_ui_rect(510.0f * k, (y + 3.0f) * k, 100.0f * k, 22.0f * k, bad ? 0.55f : ok ? 0.35f : 0.0f, bad ? 0.05f : ok ? 0.15f : 0.0f, bad ? 0.08f : 0.0f, ok || bad ? 0.9f : 0.4f);
+    if (ok) hud_ui_rect(510.0f * k, (y + 25.0f) * k - 2.0f, 100.0f * k, 2.0f, 1.0f, 0.42f, 0.05f, 1);
+    hud_ui_text(t, 560.0f * k - 0.5f * hud_ui_text_width(t, 2.3f), (y + 14.0f) * k - 3.5f * 2.3f, 2.3f, 1, 1, 1, a);
+  }
+  hud_ui_rrect((8.0f - edge) * k, 400.0f * k, (624.0f + 2.0f * edge) * k, 50.0f * k, 16.0f, 0.13f, 0.13f, 0.14f, 1);
+  if (page == MENU_DLC_FAILED && look < w->n) { /* what went wrong with the first, and how to go on */
+    const int n = snprintf(t, sizeof t, "%.64s: %s", w->job[look].name[0] ? w->job[look].name : "A FILE", w->job[look].why);
+    if (w->bad > 1) snprintf(t + n, sizeof t - (size_t)n, ", AND %d MORE", w->bad - 1);
+    const float px = fit_px(t, 2.6f, 600.0f * k);
+    hud_ui_text(t, 20.0f * k, 408.0f * k, px, 1.0f, 0.55f, 0.15f, 1);
+    hud_ui_text(hud_style() == HUD_STYLE_TOUCH ? "TAP TO GO ON" : "PRESS OK TO GO ON", 20.0f * k, 429.0f * k, 2.6f, 1, 1, 1, 1);
+  } else {
+    const float all = work ? dlc_work_done(1) : 1.0f;
+    hud_ui_rrect(20.0f * k, 418.0f * k, 530.0f * k, 12.0f * k, 9.0f, 0, 0, 0, 0.75f);
+    if (all > 0.02f) hud_ui_rrect(20.0f * k, 418.0f * k, 530.0f * all * k, 12.0f * k, 9.0f, 1.0f, 0.42f, 0.05f, 1);
+    snprintf(t, sizeof t, "%d%%", (int)(100.0f * all));
+    hud_ui_text(t, 620.0f * k - hud_ui_text_width(t, 3.4f), 417.0f * k, 3.4f, 1, 1, 1, 1);
+  }
+  hud_ui_end();
+}
+#endif
 
 /* ---- the port's information screen (MENU_PORTINFO, the game options' INFORMATION): the credits and notice ---- */
 static void portinfo_step(menu_state *m, const menu_in *in) {
@@ -11045,6 +11119,10 @@ static int in_attract(const menu_state *m) { return m->screen <= MENU_PROLOGUE; 
 int menu_booting(const menu_state *m) { return m->demo < 0; }
 
 void menu_start(menu_state *m) {
+  if (m->dlc_page) {
+    m->tap = 1;
+    return;
+  }
   if (!in_attract(m) || menu_booting(m)) return;
   snd_menu(SND_START);
   go(m, MENU_START);
@@ -11073,6 +11151,10 @@ static void pause_action(menu_pause *p, int act) {
  * (m->up, down), the gas OK (m->act_ok, with m->tap for the screens that wait for any press), BACK the back key, the view button. */
 void menu_action(menu_state *m, int act) {
   m->ctl_touch = 0;
+  if (m->dlc_page) {
+    if (act == MENU_ACT_OK || act == MENU_ACT_BACK) m->tap = 1;
+    return;
+  }
   if (m->finish) { /* a result: a press leaves it */
     m->tap = 1;
     return;
@@ -11191,6 +11273,10 @@ static int finger_touch(menu_state *m, void *id, int phase, float x, float y) {
 static int tap_dir(const menu_state *m);
 void menu_touch(menu_state *m, void *id, int phase, float x, float y) {
   if (phase == TOUCH_BEGAN) m->ctl_touch = 1;
+  if (m->dlc_page) {
+    if (phase == TOUCH_BEGAN) m->tap = 1;
+    return;
+  }
   if (m->finish) {
     if (phase == TOUCH_BEGAN) m->tap = 1; /* anywhere: leaves the result */
     return;
@@ -16349,7 +16435,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     int fidx[DLC_MAX_PACKS];
     int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
     if (m->dlc_confirm > 0 && m->dlc_confirm <= cnt && x >= 20.0f && x < 620.0f && y >= 352.0f && y < 392.0f) {
-      in->select = m->dlc_confirm - 1;
+      in->select = dlc_top(m) + m->dlc_confirm - 1;
       in->view = 1;
       return 1;
     }
@@ -16358,7 +16444,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
     const int idx = optl_at(&l, y);
     if (idx < 0 || x < 20.0f || x >= 620.0f) return 1;
     in->select = idx;
-    if (idx < cnt && x >= 540.0f) in->view = 1;
+    if (idx >= dlc_top(m) && x >= 540.0f) in->view = 1;
     else in->ok = 1;
     return 1;
   }
@@ -17377,6 +17463,13 @@ static void step(menu_state *m) {
     in.dx = right - left;
     if (key) in.tab = (m->name_page + key + 4) % 4, in.ok = 1;
   }
+#ifndef FURA_LITE
+  if (m->dlc_page) { /* (the screen under it stands still) */
+    m->t--, m->clock--;
+    if (m->dlc_page == MENU_DLC_FAILED ? tap || ok || back : m->dlc_page == MENU_DLC_DONE && ++m->dlc_page_t >= DLP_DONE) m->dlc_page = MENU_DLC_NONE;
+    return;
+  }
+#endif
   if (m->srv.gate_open) { /* the server's notice over the screen: its buttons only */
     gate_step(m, &in, in.dx ? in.dx : right - left, tap);
     return;
@@ -18588,6 +18681,12 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
                              int (*mini3d)(void *, float)) {
   photo_bg = 0;
   hint_w = screen_w, hint_h = screen_h;
+#ifndef FURA_LITE
+  if (m->dlc_page) {
+    menu_dlc_page_draw(m->dlc_page, screen_w, screen_h);
+    return;
+  }
+#endif
   switch (m->screen) { /* (the key glyphs of the bottom bar: the arcade's, where its screens have them) */
   case MENU_HAVE: case MENU_MAKER: case MENU_SETTING: case MENU_GAME: case MENU_MODE: case MENU_ST_LEVEL: case MENU_ST_RIVAL:
     bottom_kind = BK_HS_GD;

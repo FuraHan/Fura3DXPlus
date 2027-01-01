@@ -117,6 +117,38 @@ static void test_zip(void) {
   }
 }
 
+/* the list the install page shows: names out of the manifests before anything is unpacked, progress that only goes up, the one that failed */
+static float seen;
+static int told;
+static int on_work(void) {
+  const float all = dlc_work_done(1), one = dlc_work_done(0);
+  assert(one >= 0 && one <= 1 && all >= seen - 1e-4f && all <= 1);
+  if (!told) assert(dlc_work()->n == 3 && !strcmp(dlc_work()->job[2].name, "Third Pack") && dlc_work()->job[2].state == DLC_JOB_WAIT);
+  seen = all, told++;
+  return 1;
+}
+static void test_work(void) {
+  static char big[150001];
+  for (int i = 0; i < 150000; ++i) big[i] = (char)('a' + rand() % 26);
+  const char *const one[2][2] = { { "x/manifest.json", "{\"id\":\"one\",\"name\":\"First Pack\",\"type\":\"car\"}" }, { "x/big", big } };
+  const char *const three[2][2] = { { "manifest.json", "{\"id\":\"three\",\"name\":\"Third Pack\",\"type\":\"map\"}" }, { "big", big } };
+  dlc_work_begin();
+  zip("dlc/c.F3DLC", three, 2, 8, 0), zip("dlc/a.F3DLC", one, 2, 0, 0), put("dlc/b.F3DLC", "no archive at all, only some words in a file");
+  dlc_on_work(on_work);
+  dlc_scan();
+  dlc_on_work(NULL);
+  const dlc_jobs *w = dlc_work();
+  assert(told > 5 && w->shown && w->n == 3 && w->at == 3 && w->bad == 1 && dlc_work_done(1) == 1);
+  assert(!strcmp(w->job[0].name, "First Pack") && !strcmp(w->job[0].type, "CARS") && w->job[0].state == DLC_JOB_OK);
+  assert(!strcmp(w->job[1].name, "b") && !w->job[1].type[0] && w->job[1].state == DLC_JOB_BAD && w->job[1].why);
+  assert(!strcmp(w->job[2].type, "MAP") && w->job[2].state == DLC_JOB_OK && there("dlc/three/big") && there("dlc/one/big"));
+  unlink(at("dlc/b.F3DLC"));
+  dlc_work_begin();
+  dlc_work_add("", 2);
+  assert(dlc_work()->n == 3 && dlc_work()->known == 1 && dlc_import_file("") != NULL && dlc_work()->bad == 1 && dlc_work()->at == 1);
+  assert(dlc_work_done(1) > 0.3f && dlc_work_done(1) < 0.4f);
+}
+
 /* copies of a real collision file with bytes changed: refused, or safe to drive on */
 static void test_wcl(const char *path, int copies) {
   FILE *f = fopen(path, "rb");
@@ -154,6 +186,7 @@ int main(int argc, char **argv) {
   if (!freopen(at("log.txt"), "w", stderr)) return 1; /* (a failed assert is its last line) */
   dlc_init(at("dlc"), at("save"));
   test_zip();
+  test_work();
   /* a pack with a link in it: the link goes, not what it points to */
   put("own/mine.txt", "mine"), put("dlc/linked/manifest.json", "{\"id\":\"linked\"}");
   assert(symlink(at("own"), at("dlc/linked/there")) == 0);

@@ -490,6 +490,24 @@ static const char *key_name(int code) { return SDL_GetKeyName((SDL_Keycode)code)
 
 /* ---- test hooks: scripted screenshots and taps (the frame is the game's own buffer, nothing of the desktop) ---- */
 
+/* the frame into a .ppm file */
+static int shot_write(const char *path) {
+  const int w = P.win_w, h = P.win_h;
+  unsigned char *px = malloc((size_t)w * h * 4), *rgb = malloc((size_t)w * h * 3);
+  FILE *f = px && rgb ? fopen(path, "wb") : NULL;
+  if (f) {
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    for (int y = 0; y < h; ++y)
+      for (int x = 0; x < w; ++x) memcpy(rgb + ((size_t)(h - 1 - y) * w + x) * 3, px + ((size_t)y * w + x) * 4, 3);
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    fwrite(rgb, 1, (size_t)w * h * 3, f);
+    fclose(f);
+  }
+  free(px);
+  free(rgb);
+  return f != NULL;
+}
+
 /* MT3DX_SHOT=<s>[,<s>...] [MT3DX_SHOT_DIR=dir]: the frame as shot_<s>.ppm at those seconds of running */
 static void shot_check(double t) {
   static int init, n;
@@ -510,17 +528,7 @@ static void shot_check(double t) {
       const char *dir = getenv("MT3DX_SHOT_DIR");
       char path[1200];
       snprintf(path, sizeof path, "%s/burst_%03d.ppm", dir ? dir : ".", bk++);
-      int w = P.win_w, h = P.win_h;
-      unsigned char *px = malloc((size_t)w * h * 4), *rgb = malloc((size_t)w * h * 3);
-      if (px && rgb) {
-        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
-        for (int y = 0; y < h; ++y)
-          for (int x = 0; x < w; ++x) memcpy(rgb + ((size_t)(h - 1 - y) * w + x) * 3, px + ((size_t)y * w + x) * 4, 3);
-        FILE *f = fopen(path, "wb");
-        if (f) fprintf(f, "P6\n%d %d\n255\n", w, h), fwrite(rgb, 1, (size_t)w * h * 3, f), fclose(f);
-      }
-      free(px);
-      free(rgb);
+      shot_write(path);
     }
   }
   for (int i = 0; i < n; ++i) {
@@ -529,21 +537,7 @@ static void shot_check(double t) {
     const char *dir = getenv("MT3DX_SHOT_DIR");
     char path[1200];
     snprintf(path, sizeof path, "%s/shot_%03d.ppm", dir ? dir : ".", (int)at[i]);
-    int w = P.win_w, h = P.win_h;
-    unsigned char *px = malloc((size_t)w * h * 4), *rgb = malloc((size_t)w * h * 3);
-    if (!px || !rgb) { free(px); free(rgb); continue; }
-    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
-    for (int y = 0; y < h; ++y)
-      for (int x = 0; x < w; ++x) memcpy(rgb + ((size_t)(h - 1 - y) * w + x) * 3, px + ((size_t)y * w + x) * 4, 3);
-    FILE *f = fopen(path, "wb");
-    if (f) {
-      fprintf(f, "P6\n%d %d\n255\n", w, h);
-      fwrite(rgb, 1, (size_t)w * h * 3, f);
-      fclose(f);
-      fprintf(stderr, "shot %s (screen %d)\n", path, app_screen());
-    }
-    free(px);
-    free(rgb);
+    if (shot_write(path)) fprintf(stderr, "shot %s (screen %d)\n", path, app_screen());
   }
 }
 
@@ -889,6 +883,28 @@ static void lv_present(int level, int w, int h, int win_w, int win_h, int ox, in
   if (dither) glEnable(GL_DITHER);
 }
 
+/* app_busy_hook: a picture while packs are unpacked, straight to the window (the CRT's through its pass). MT3DX_BUSY_SHOT=1: each as busy_<n>.ppm */
+static GLuint frame_fbo; /* what the frame is drawn into */
+static int busy_begin(int r[4]) {
+  glBindFramebuffer(GL_FRAMEBUFFER, CRT.on ? CRT.fbo : 0);
+  r[0] = r[1] = 0, r[2] = CRT.w, r[3] = CRT.h;
+  if (CRT.on) return 1;
+  fit_window(P.win_w, P.win_h, &r[2], &r[3]);
+  fit_offset(P.win_w, P.win_h, r[2], r[3], &r[0], &r[1]);
+  return 1;
+}
+static void busy_end(void) {
+  static int n;
+  if (getenv("MT3DX_BUSY_SHOT")) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/busy_%03d.ppm", getenv("MT3DX_SHOT_DIR") ? getenv("MT3DX_SHOT_DIR") : ".", n++);
+    shot_write(path);
+  }
+  if (CRT.on) crt_present(P.win_w, P.win_h);
+  SDL_GL_SwapWindow(P.win);
+  glBindFramebuffer(GL_FRAMEBUFFER, frame_fbo);
+}
+
 #ifdef _WIN32
 /* Windows asks "allow this program through the firewall?" once, when it first listens, and remembers a No (a block rule, no second prompt): friends then cannot join a
  * hosted game. This removes the program's rules and adds allow rules for it (UDP and TCP, every profile) in an elevated command window: Windows shows its own
@@ -978,6 +994,7 @@ static int game(void *arg) {
   hud_set_style(P.hud_touch ? HUD_STYLE_TOUCH : HUD_STYLE_ARCADE);
   app_resize(fb_w, fb_h); /* the window's shape (a wide one: app_wide) before the app starts */
   fprintf(stderr, "window %dx%d, drawing %dx%d\n", P.win_w, P.win_h, fb_w, fb_h);
+  app_busy_hook(busy_begin, busy_end);
   if (app_init(P.data_dir, fb_w, fb_h, LAYOUT_W, LAYOUT_H) != 0) {
     fprintf(stderr, "%s\n", app_error());
     P.fail = 1;
@@ -1085,7 +1102,7 @@ static int game(void *arg) {
     if (getenv("MT3DX_BLACK")) level = atoi(getenv("MT3DX_BLACK")); /* test: this black level */
     const int off = level > 0 || (boxed() && !CRT.on); /* (the frame drawn off the window first: the black level's pass, or a picture that does not fill the window, put in its middle) */
     if (off) lv_ensure(fb_w, fb_h);
-    glBindFramebuffer(GL_FRAMEBUFFER, CRT.on ? CRT.fbo : off ? LV.fbo : 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, frame_fbo = CRT.on ? CRT.fbo : off ? LV.fbo : 0);
     if (getenv("MT3DX_TAP")) tap_check(now - run0);
     if (getenv("MT3DX_SCRIPT")) script_check(now - run0);
     if (getenv("MT3DX_AUTODRIVE") && app_racing()) { /* tests: the accelerator held in a race, the brake from MT3DX_BRAKE_AT s of the run on */

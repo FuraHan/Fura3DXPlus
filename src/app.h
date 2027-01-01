@@ -224,6 +224,7 @@ void app_dlc_pick_row(int on);
 int app_dlc_pick_req(void);
 void app_dlc_import_path(const char *path, int more); /* a pack to import, and how many come after it ("": one that could not be read) */
 int app_dlc_importing(void);                          /* 1 while one given is not in yet: its file must stay */
+void app_busy_hook(int (*begin)(int r[4]), void (*end)(void)); /* pictures while the game is at work for long (packs unpacked): begin makes the screen ready and gives the game's part of it (x, y, w, h; 0: no picture now), end shows it */
 void app_dlc_limits(char *s, unsigned long n);               /* the packs and cars there is no place for, behind the DLC Manager's line */
 
 /* Cycle global camera distance (NEAR (ARCADE) / MEDIUM / FAR / HIGH) in-race (default keyboard V). */

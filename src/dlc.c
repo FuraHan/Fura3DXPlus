@@ -458,6 +458,28 @@ static int zip_fail(const char *zip_path, const char *why, const char *what) {
   return -1;
 }
 
+/* ---------- The packs being installed ---------- */
+static dlc_jobs W;
+static int (*ON_WORK)(void);
+void dlc_on_work(int (*tick)(void)) { ON_WORK = tick; }
+const dlc_jobs *dlc_work(void) { return &W; }
+void dlc_work_begin(void) { memset(&W, 0, sizeof W); }
+static void work_tick(uint32_t bytes) {
+  W.got += bytes;
+  if (ON_WORK && ON_WORK()) W.shown = 1;
+  W.ticks++;
+}
+float dlc_work_done(int all) {
+  const float part = W.at < W.known && W.job[W.at].size ? (float)((double)W.got / W.job[W.at].size) : 0.0f, now = part > 1.0f ? 1.0f : part;
+  if (!all) return now;
+  double sum = 0, in = 0;
+  for (int i = 0; i < W.n; ++i) {
+    if (!W.job[i].size) return W.n ? ((float)W.at + now) / (float)W.n : 1.0f; /* (a size not known: each counts the same) */
+    sum += W.job[i].size, in += i < W.at ? W.job[i].size : i == W.at ? now * W.job[i].size : 0;
+  }
+  return sum > 0 ? (float)(in / sum) : 1.0f;
+}
+
 /* one entry's packed bytes from where f stands to `full`; 1 if its size and CRC are what the archive says */
 static int unpack_entry(FILE *f, const char *full, int method, uint32_t csize, uint32_t usize, uint32_t crc) {
   enum { IO_CHUNK = 65536 };
@@ -474,6 +496,7 @@ static int unpack_entry(FILE *f, const char *full, int method, uint32_t csize, u
     const size_t want = rem > IO_CHUNK ? IO_CHUNK : rem;
     if (fread(in, 1, want, f) != want) { ok = 0; break; }
     rem -= (uint32_t)want;
+    work_tick((uint32_t)want);
     if (method == 0) {
       total += want;
       sum = crc32(sum, in, (uInt)want);
@@ -499,27 +522,74 @@ static int unpack_entry(FILE *f, const char *full, int method, uint32_t csize, u
   return ok && rc == Z_STREAM_END && total == usize && (uint32_t)sum == crc;
 }
 
+/* the list of files at the archive's end, into *cd (the caller frees it); NULL, or what is wrong with it */
+static const char *read_directory(FILE *f, long *flen, uint8_t **cd, uint32_t *cd_size, uint32_t *n_entries) {
+  const char *why = "DAMAGED, OR NOT A .F3DLC FILE";
+  *flen = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+  if (*flen < 22) return why;
+  const long tail_len = *flen > 65557 ? 65557 : *flen; /* the end of the central directory is in the last 64 KB */
+  uint8_t *tail = malloc((size_t)tail_len);
+  long e = tail_len - 22;
+  if (!tail || fseek(f, *flen - tail_len, SEEK_SET) != 0 || fread(tail, 1, (size_t)tail_len, f) != (size_t)tail_len) e = -1;
+  while (e >= 0 && rd32(tail + e) != 0x06054b50u) e--;
+  if (e >= 0) {
+    const uint32_t off = rd32(tail + e + 16);
+    *n_entries = rd16(tail + e + 10), *cd_size = rd32(tail + e + 12);
+    why = "DAMAGED";
+    if (*n_entries && *cd_size && (uint64_t)off + *cd_size <= (uint64_t)*flen && (*cd = malloc(*cd_size)) != NULL
+        && fseek(f, (long)off, SEEK_SET) == 0 && fread(*cd, 1, *cd_size, f) == *cd_size) why = NULL;
+  }
+  free(tail);
+  return why;
+}
+
+/* the start of the archive's (first) manifest.json as a string, before anything is unpacked; 0 if there is none to read */
+static int peek_manifest(FILE *f, char *out, size_t n) {
+  static uint8_t in[8192]; /* (a manifest is read up to that size anywhere) */
+  uint8_t *cd = NULL, lh[30];
+  uint32_t cd_size = 0, entries = 0;
+  long flen = 0;
+  int ok = 0;
+  if (!read_directory(f, &flen, &cd, &cd_size, &entries)) {
+    for (uint64_t p = 0; p + 46 <= cd_size && rd32(cd + p) == 0x02014b50u;) {
+      const uint8_t *c = cd + p;
+      const uint32_t method = rd16(c + 10), csize = rd32(c + 20), nlen = rd16(c + 28);
+      p += 46u + nlen + rd16(c + 30) + rd16(c + 32);
+      if (p > cd_size) break;
+      if (nlen < 13 || memcmp(c + 46 + nlen - 13, "manifest.json", 13) != 0) continue;
+      if ((method != 0 && method != 8) || fseek(f, (long)rd32(c + 42), SEEK_SET) != 0 || fread(lh, 1, 30, f) != 30
+          || fseek(f, (long)(rd16(lh + 26) + rd16(lh + 28)), SEEK_CUR) != 0) break;
+      const size_t got = fread(in, 1, csize < sizeof in ? csize : sizeof in, f);
+      if (method == 0) memcpy(out, in, ok = (int)(got < n - 1 ? got : n - 1));
+      else {
+        z_stream zs;
+        memset(&zs, 0, sizeof zs);
+        if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) break;
+        zs.next_in = in, zs.avail_in = (uInt)got, zs.next_out = (Bytef *)out, zs.avail_out = (uInt)(n - 1);
+        inflate(&zs, Z_SYNC_FLUSH);
+        ok = (int)(n - 1 - zs.avail_out);
+        inflateEnd(&zs);
+      }
+      break;
+    }
+  }
+  free(cd);
+  out[ok] = 0;
+  return ok > 0;
+}
+
 /* every file of the archive into tmp/, a folder in it for each pack (one with the manifest at its root: `folder`). 0, or -1 */
 static int unpack_zip(const char *zip_path, const char *tmp, const char *folder) {
   FILE *f = fopen(zip_path, "rb");
-  uint8_t *tail = NULL, *cd = NULL;
-  const char *why = "DAMAGED, OR NOT A .F3DLC FILE", *what = "";
+  uint8_t *cd = NULL;
+  uint32_t n_entries = 0, cd_size = 0;
+  long flen = 0;
+  const char *why = "CANNOT BE OPENED", *what = "";
   char name[256] = { 0 };
   int res = -1;
-  if (!f) return zip_fail(zip_path, "CANNOT BE OPENED", "");
-  const long flen = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
-  if (flen < 22) goto out;
-  const long tail_len = flen > 65557 ? 65557 : flen; /* the end of the central directory is in the last 64 KB */
-  tail = malloc((size_t)tail_len);
-  if (!tail || fseek(f, flen - tail_len, SEEK_SET) != 0 || fread(tail, 1, (size_t)tail_len, f) != (size_t)tail_len) goto out;
-  long e = tail_len - 22;
-  while (e >= 0 && rd32(tail + e) != 0x06054b50u) e--;
-  if (e < 0) goto out;
-  const uint32_t n_entries = rd16(tail + e + 10), cd_size = rd32(tail + e + 12), cd_off = rd32(tail + e + 16);
+  if (!f) return zip_fail(zip_path, why, "");
+  if ((why = read_directory(f, &flen, &cd, &cd_size, &n_entries)) != NULL) goto out;
   why = "DAMAGED";
-  if (!n_entries || !cd_size || (uint64_t)cd_off + cd_size > (uint64_t)flen) goto out;
-  cd = malloc(cd_size);
-  if (!cd || fseek(f, (long)cd_off, SEEK_SET) != 0 || fread(cd, 1, cd_size, f) != cd_size) goto out;
 
   int at_root = 0;
   for (int pass = 0; pass < 2; ++pass) { /* first: is there a manifest.json at the root? */
@@ -561,7 +631,6 @@ static int unpack_zip(const char *zip_path, const char *tmp, const char *folder)
   }
   res = 0;
 out:
-  free(tail);
   free(cd);
   fclose(f);
   return res == 0 ? 0 : zip_fail(zip_path, why, what);
@@ -650,6 +719,46 @@ static int ends_with_ci(const char *s, const char *suf) {
   return 1;
 }
 
+void dlc_work_add(const char *path, int more) {
+  if (W.known >= (int)(sizeof W.job / sizeof W.job[0])) return;
+  dlc_job *j = &W.job[W.known++];
+  memset(j, 0, sizeof *j);
+  snprintf(j->file, sizeof j->file, "%s", base_name(path));
+  snprintf(j->name, sizeof j->name, "%s", j->file);
+  char *dot = strrchr(j->name, '.');
+  if (dot) *dot = 0;
+  j->type = "";
+  FILE *f = *path && !is_dir(path) ? fopen(path, "rb") : NULL;
+  if (f) {
+    char m[8192], t[64];
+    if (peek_manifest(f, m, sizeof m)) {
+      if (json_get_str(m, "name", t, sizeof t) && t[0]) snprintf(j->name, sizeof j->name, "%s", t);
+      if (json_get_str(m, "type", t, sizeof t)) j->type = dlc_type_name(parse_type(t));
+    }
+    if (fseek(f, 0, SEEK_END) == 0 && ftell(f) > 0) j->size = (uint32_t)ftell(f);
+    fclose(f);
+  }
+  W.n = W.known + (more > 0 ? more : 0);
+  if (W.n > (int)(sizeof W.job / sizeof W.job[0])) W.n = (int)(sizeof W.job / sizeof W.job[0]);
+}
+
+/* the next one on the list */
+static int work_install(const char *path) {
+  if (W.at >= W.known) dlc_work_add(path, 0);
+  if (W.at >= W.known) return install_zip(path, DLC_ROOT); /* (a list that is full) */
+  dlc_job *j = &W.job[W.at];
+  j->state = DLC_JOB_NOW;
+  W.got = 0;
+  work_tick(0);
+  const int r = install_zip(path, DLC_ROOT);
+  j->state = r == 0 ? DLC_JOB_OK : DLC_JOB_BAD;
+  if (r != 0) j->why = ZIP_WHY, W.bad++;
+  W.at++;
+  return r;
+}
+
+static int cmp_job(const void *a, const void *b) { return strcmp(((const dlc_job *)a)->file, ((const dlc_job *)b)->file); }
+
 static int cmp_pack(const void *a, const void *b) {
   const dlc_pack *x = (const dlc_pack *)a, *y = (const dlc_pack *)b;
   if (x->type != y->type) return x->type - y->type;
@@ -722,29 +831,31 @@ int dlc_scan(void) {
   state_load();
   if (!DLC_ROOT[0] || !is_dir(DLC_ROOT)) return 0;
 
-  /* Pass 1: Auto-extract any dropped-in .F3DLC archives, then remove extracted archive so uninstall stays clean */
+  /* Pass 1: the .F3DLC archives dropped in: all of them on the list first, then each unpacked and removed, so an uninstall stays clean */
+  char full[1400];
+  if (W.known == (int)(sizeof W.job / sizeof W.job[0])) dlc_work_begin(); /* (full of what is done) */
+  const int first = W.known;
   DIR *d = opendir(DLC_ROOT);
-  if (d) {
-    struct dirent *de;
-    char full[1200];
-    while ((de = readdir(d)) != NULL) {
-      if (de->d_name[0] == '.') continue;
-      if (ends_with_ci(de->d_name, ".f3dlc")) {
-        snprintf(full, sizeof full, "%s/%s", DLC_ROOT, de->d_name);
-        if (!is_dir(full) && install_zip(full, DLC_ROOT) == 0) {
-          fprintf(stderr, "dlc: auto-extracted %s\n", de->d_name);
-          unlink(full);
-        }
-      }
-    }
-    closedir(d);
+  struct dirent *de;
+  while (d && (de = readdir(d)) != NULL) {
+    if (de->d_name[0] == '.' || !ends_with_ci(de->d_name, ".f3dlc")) continue;
+    snprintf(full, sizeof full, "%s/%s", DLC_ROOT, de->d_name);
+    if (!is_dir(full)) dlc_work_add(full, 0);
+  }
+  if (d) closedir(d);
+  qsort(W.job + first, (size_t)(W.known - first), sizeof W.job[0], cmp_job);
+  W.at = first;
+  while (W.at < W.known) {
+    const char *file = W.job[W.at].file;
+    snprintf(full, sizeof full, "%s/%s", DLC_ROOT, file);
+    if (work_install(full) != 0) continue;
+    fprintf(stderr, "dlc: auto-extracted %s\n", file);
+    unlink(full);
   }
 
   /* Pass 2: Auto-detect all unpacked subdirectories containing manifest.json */
   d = opendir(DLC_ROOT);
   if (!d) return 0;
-  struct dirent *de;
-  char full[1200];
   while ((de = readdir(d)) != NULL) {
     if (de->d_name[0] == '.') continue;
     snprintf(full, sizeof full, "%s/%s", DLC_ROOT, de->d_name);
@@ -804,9 +915,9 @@ int dlc_uninstall(int idx) {
 
 const char *dlc_import_file(const char *path) {
   if (!DLC_ROOT[0]) return "NO DLC FOLDER";
-  if (!path || !*path || !path_exists(path) || is_dir(path)) return "CANNOT BE OPENED";
+  if (!path) path = "";
   mkdir_p(DLC_ROOT);
-  if (install_zip(path, DLC_ROOT) != 0) {
+  if (work_install(path) != 0) {
     fprintf(stderr, "dlc: failed to import %s\n", path);
     return ZIP_WHY;
   }

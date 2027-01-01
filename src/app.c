@@ -3039,6 +3039,34 @@ static void graphics_load(const char *data_dir) {
   fprintf(stderr, "graphics: aniso %d, lod bias %.2f\n", G.aniso, bias);
 }
 
+static struct { int (*begin)(int r[4]); void (*end)(void); } BUSY;
+void app_busy_hook(int (*begin)(int r[4]), void (*end)(void)) { BUSY.begin = begin, BUSY.end = end; }
+
+#ifndef FURA_LITE
+/* dlc_on_work: the page of packs being installed, 15 times a second, once it takes longer than a moment */
+static int dlc_busy(void) {
+  static double from, last;
+  const double t = now_ms();
+  int r[4];
+  if (!dlc_work()->ticks) from = t;
+  if (!BUSY.begin || t - last < 66.0 || (G.menu.dlc_page != MENU_DLC_WORK && t - from < 300.0) || !BUSY.begin(r)) return 0;
+  const float e = fmaxf(0.0f, ((float)r[2] * 768.0f / (float)r[3] - 1024.0f) * 0.5f);
+  const int other = fabsf(e - G.edge) > 1.0f; /* (the Switch tells the screen's shape only after app_init) */
+  if (other) anm_view(e), hud_wide(e, 1.2f), menu_wide(e);
+  glDisable(GL_SCISSOR_TEST);
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glViewport(r[0], r[1], r[2], r[3]);
+  menu_dlc_page_draw(MENU_DLC_WORK, G.hud.screen_w, G.hud.screen_h);
+  BUSY.end();
+  if (other) anm_view(G.edge), hud_wide(G.edge, G.edge > 0 ? 1.2f : 1.0f), menu_wide(G.edge);
+  glViewport(0, 0, G.fb_w, G.fb_h); /* (the menus' frame this may be in the middle of goes on) */
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  last = now_ms();
+  return 1;
+}
+#endif
+
 int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, float screen_h) {
   char path[1100];
   G.fb_w = fb_width;
@@ -3053,23 +3081,6 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
   if (G.console) render_aniso(getenv("WMMT_ANISO") ? (float)atoi(getenv("WMMT_ANISO")) : G.aniso); /* (WMMT_ANISO=1: off) */
   snprintf(G.data_dir, sizeof G.data_dir, "%s", data_dir);
   if (!G.save_dir[0]) snprintf(G.save_dir, sizeof G.save_dir, "%s", data_dir);
-  {
-    const char *env_dlc = getenv("MT3DX_DLC_DIR");
-    char dlc_dir[1100];
-    if (env_dlc && *env_dlc) snprintf(dlc_dir, sizeof dlc_dir, "%s", env_dlc);
-    else {
-      /* Strip last component of G.data_dir so Android Scoped Storage FUSE never sees "/../" */
-      snprintf(dlc_dir, sizeof dlc_dir, "%s", G.data_dir);
-      size_t dl = strlen(dlc_dir);
-      while (dl > 1 && (dlc_dir[dl - 1] == '/' || dlc_dir[dl - 1] == '\\')) dlc_dir[--dl] = 0;
-      char *sl = strrchr(dlc_dir, '/');
-      char *bsl = strrchr(dlc_dir, '\\');
-      if (bsl && (!sl || bsl > sl)) sl = bsl;
-      if (sl) snprintf(sl + 1, sizeof(dlc_dir) - (size_t)(sl + 1 - dlc_dir), "dlc");
-      else snprintf(dlc_dir, sizeof dlc_dir, "%s/../dlc", G.data_dir);
-    }
-    dlc_init(dlc_dir, G.save_dir);
-  }
   if (getenv("MT3DX_FILE_LIST")) app_file_list(1);
   net_set_save_dir(G.save_dir);
   if (!G.save_dir[0]) snprintf(G.save_dir, sizeof G.save_dir, "%s", data_dir);
@@ -3203,6 +3214,24 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
     return -1;
   }
 #ifndef FURA_LITE
+  {
+    const char *env_dlc = getenv("MT3DX_DLC_DIR");
+    char dlc_dir[1100];
+    if (env_dlc && *env_dlc) snprintf(dlc_dir, sizeof dlc_dir, "%s", env_dlc);
+    else {
+      /* Strip last component of G.data_dir so Android Scoped Storage FUSE never sees "/../" */
+      snprintf(dlc_dir, sizeof dlc_dir, "%s", G.data_dir);
+      size_t dl = strlen(dlc_dir);
+      while (dl > 1 && (dlc_dir[dl - 1] == '/' || dlc_dir[dl - 1] == '\\')) dlc_dir[--dl] = 0;
+      char *sl = strrchr(dlc_dir, '/');
+      char *bsl = strrchr(dlc_dir, '\\');
+      if (bsl && (!sl || bsl > sl)) sl = bsl;
+      if (sl) snprintf(sl + 1, sizeof(dlc_dir) - (size_t)(sl + 1 - dlc_dir), "dlc");
+      else snprintf(dlc_dir, sizeof dlc_dir, "%s/../dlc", G.data_dir);
+    }
+    dlc_on_work(dlc_busy);
+    dlc_init(dlc_dir, G.save_dir); /* (new archives are unpacked: here, where the menus' pictures are loaded for the page that shows it) */
+  }
   cardlc_load(CARDLC_PACK0); /* (before the menus and the garage) */
 #endif
   if (getenv("MT3DX_ANM_LIST")) { /* test: the arcade ids of the pictures the named animations use (comma-separated) */
@@ -3216,6 +3245,9 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
     }
   }
   menu_init(&G.menu);
+#ifndef FURA_LITE
+  menu_dlc_page(&G.menu);
+#endif
   { /* Maxi 3's and 3DX's menu music, for MENU MUSIC: all four tracks, or no row (a data folder from before 1.2.4) */
     static const char *const F[4] = { "wm3DX_sys_01_ent", "wm3DX_sys_02_sel", "sys_01", "sys_02" };
     int have = 0;
@@ -3576,10 +3608,13 @@ static struct {
   int n, at;   /* those given so far, and the next one's place */
   int more;    /* those still to come (a phone copies them one by one) */
   int ok, bad;
-  int told;    /* the next one's line has been on the screen */
+  int told;    /* frames since the next one could start, or another was given: the page is on the screen, and the list whole (a PC gives a file a frame) */
   char why[96]; /* the first that failed, and its reason */
 } IMP;
 void app_dlc_import_path(const char *path, int more) {
+  if (!IMP.n) dlc_work_begin();
+  IMP.told = 0;
+  dlc_work_add(path ? path : "", more);
   if (IMP.n < (int)(sizeof IMP.path / sizeof IMP.path[0])) IMP.path[IMP.n++] = strdup(path ? path : "");
   else IMP.bad++;
   IMP.more = more;
@@ -3601,11 +3636,11 @@ static void dlc_import_step(void) {
   char *s = m->dlc_status;
   m->dlc_confirm = 0;
   if (IMP.at < IMP.n || IMP.more) {
-    const char *path = IMP.at < IMP.n ? IMP.path[IMP.at] : "", *name = path;
+    m->dlc_page = MENU_DLC_WORK;
+    if (IMP.at == IMP.n || IMP.told++ < (IMP.more ? 5 : 1)) return;
+    const char *path = IMP.path[IMP.at], *name = path;
     for (const char *c = path; *c; ++c)
       if (*c == '/' || *c == '\\') name = c + 1;
-    snprintf(s, sizeof m->dlc_status, "IMPORTING %d OF %d%s%.60s", IMP.at + 1, IMP.n + IMP.more, *name ? ": " : "", name);
-    if (IMP.at == IMP.n || !IMP.told++) return; /* (the line first, the work in the next frame) */
     app_car_packs_free();
     const char *why = dlc_import_file(path);
     if (!why) IMP.ok++;
@@ -3617,6 +3652,7 @@ static void dlc_import_step(void) {
   }
   app_car_packs_free();
   dlc_scan();
+  menu_dlc_page(m);
   m->dlc_row = 0;
   if (!IMP.bad) snprintf(s, sizeof m->dlc_status, "%d PACK%s IMPORTED (%d INSTALLED)", IMP.ok, IMP.ok == 1 ? "" : "S", dlc_count());
   else {
