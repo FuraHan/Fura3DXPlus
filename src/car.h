@@ -554,13 +554,13 @@ typedef struct {
 } car_ai_obs;
 
 int car_read_road(car_road_info *out);
+int car_road_own(float *odo, float *sx); /* where the active slot's car is on the road (mm) */
 #ifndef FURA_LITE
 /* The same for a car that is not there (the Free Cam's pace car): at this place on the active slot's road, near its own car (nose and nose_rate are the caller's) */
 int car_road_from(float odo, float sx, car_road_info *out);
 /* A place on the course (mm) in the world: x and z in display units, and the way the road goes there (yaw 0 along +z, toward +x). The odometer stops at the area's end till a
  * split is decided. 0: no road */
 int car_road_place(float odo, float sx, float *x, float *z, float *yaw);
-int car_road_own(float *odo, float *sx); /* where the active slot's car is on it */
 #endif
 /* Read all active COtherCar highway traffic cars from the active slot's COtherGen in native road (odo, sx) coordinates. */
 int car_read_traffic_road(car_ai_obs *out, int max_out);

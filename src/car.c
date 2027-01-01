@@ -4628,6 +4628,11 @@ int car_read_road(car_road_info *out) {
   return 1;
 }
 
+int car_road_own(float *odo, float *sx) {
+  if (!P.ready || !P.m) return 0;
+  *odo = MF(P.m + 0x970u), *sx = MF(P.m + 0x96cu);
+  return isfinite(*odo) && isfinite(*sx);
+}
 #ifndef FURA_LITE
 int car_road_from(float odo, float sx, car_road_info *out) {
   memset(out, 0, sizeof *out);
@@ -4636,11 +4641,6 @@ int car_road_from(float odo, float sx, car_road_info *out) {
   read_road_ahead(out, odo - MF(P.m + 0x970u));
   out->sx_min = out->lo[0], out->sx_max = out->hi[0], out->valid = 1;
   return 1;
-}
-int car_road_own(float *odo, float *sx) {
-  if (!P.ready || !P.m) return 0;
-  *odo = MF(P.m + 0x970u), *sx = MF(P.m + 0x96cu);
-  return isfinite(*odo) && isfinite(*sx);
 }
 #if defined(RCF_ALL) && RCF_ALL
 int car_road_place(float odo, float sx, float *x, float *z, float *yaw) {

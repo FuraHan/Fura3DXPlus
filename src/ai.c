@@ -678,7 +678,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   if (--a->react_timer <= 0 || !a->path_ok) {
     float lane[ROWS + 1];
     for (int r = 0; r <= ROWS; ++r) lane[r] = lane_x;
-    a->react_timer = pr->react_frames;
+    a->react_timer = a->path_ok ? pr->react_frames : pr->react_frames - a->seat % pr->react_frames; /* (not all of them in the same step) */
     plan_path(a, pr, road, obs, n_obs, v, odo, wall, pr->side_g, pr->brake_g, TOP_V, lane, lane_w);
     along = 0.0f;
     if (a->foe && a->plan_side && a->plan_side != a->foe_side) { /* (the side it goes for; the other one now: the first was covered) */

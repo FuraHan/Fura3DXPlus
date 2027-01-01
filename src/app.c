@@ -11573,7 +11573,8 @@ static void local_race_frame(float dt) {
     if (any_cpu) {
       for (int q = 0; q < G.local_n; ++q) {
         car_sim_select(q);
-        car_read_road(&roads[q]);
+        if (G.local_cpu[q] || tr_on() || (q == 0 && freecam_auto() == FC_AUTO_CPU)) car_read_road(&roads[q]);
+        else roads[q].valid = car_road_own(&roads[q].odo, &roads[q].sx); /* (nobody looks ahead for a person) */
         if (roads[q].valid && n_obs < CAR_AI_MAX_OBS) {
           obs[n_obs].odo = roads[q].odo;
           obs[n_obs].sx = roads[q].sx;
