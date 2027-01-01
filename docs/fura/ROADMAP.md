@@ -64,7 +64,7 @@ New cars as mods, added to the game beside its own ([`CUSTOM_CARS.md`](../featur
 - [ ] `v1.7.0` on Android phones that report a controller they do not have.
 - [ ] `v1.7.1` on Switch and Android: the list before a race, and the four discs by touch.
 - [ ] `v1.7.2`: the setup window on real Windows and macOS computers, the Termux script on a phone, touch in NPC Versus and split screen on a phone.
-- [ ] `v1.8.0`: modded cars on Switch, the start on a real Windows PC.
+- [ ] `v1.8.0`: the start and the car converter on a real Windows PC; on a phone, importing many packs, the key layout in split screen and the sound of 12 cars.
 - [ ] DLC courses, and Free Cam photos in the Switch Album and Android's gallery, on real devices.
 
 ## Released

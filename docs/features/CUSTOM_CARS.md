@@ -1,6 +1,6 @@
 # Modded cars (car packs)
 
-**Status:** works (`v1.8.0`), Full edition only. The car select, the engine sound and the sliding cars were tried on an Android phone, everything else by script on Linux. Not yet tried by hand: own gears, characters and the import of many packs on a phone or a Switch.
+**Status:** works (`v1.8.0`), Full edition only. Tried by hand on a Switch, own gears and characters too. On an Android phone only the car select, the engine sound and the sliding cars were tried, everything else by script on Linux.
 
 A car pack is a `.F3DLC` file with one car: its model, paints, name, badge, engine sound and dials. It stands in the car select beside the arcade's cars.
 

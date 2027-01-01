@@ -5,7 +5,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
-## v1.8.0 (2026-12-31)
+## v1.8.0 (2027-01-01)
 
 ### Modded cars
 - **Cars from Assetto Corsa mods,** with their own model, paints, name, badge, engine sound and dials. A new program, the [Fura3DXPlus Car Converter](https://github.com/FuraHan/Fura3DXPlus-CarConverter), makes a car pack from a mod on Windows, Linux or Android ([Modded cars](docs/features/CUSTOM_CARS.md)).
@@ -17,14 +17,26 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ### DLC Manager
 - **Import many packs at once,** on PC and Android. It says which one failed and why.
+- **A page with progress bars while packs are unpacked,** at the start, on `RELOAD` and on `IMPORT`. The screen stayed black before, for long on a Switch. A pack that fails is named with the reason, and the page waits for a press.
+- **`IMPORT` and `RELOAD` are at the top** of the list, so you no longer scroll past all packs.
 - New packs, and packs you switch on, off or delete, take effect at once.
 
+### Sound in local races
+- **You hear the other cars** in NPC Versus: the three nearest, louder when they are close, from the side they are on (#3). `VOLUME > OTHER CARS` sets how loud, 0% is off.
+- **Free Cam and watched races:** the car you follow is heard from where it is, with its own tyres, brakes and hits. It gets quieter far away, never silent.
+
+### Icon and test version
+- **A new default icon** on Switch and Android: a white F3 with a red glow. A picture of your own stays.
+- **The [test version](docs/dev/TEST_VERSION.md)** now has tests you play by hand too, and shows only those still open on your device.
+
 ### Fixed
+- **Story dialogue stayed on screen in a local race** after you left a story race in the middle of a line (#2).
+- **Split screen used your `KEY LAYOUT` for a full screen,** so consoles and keys lay over the cars (#2). It has the default layout now. NPC Versus keeps yours.
 - **Stutter from the title to the main menu** on Windows and Linux, found by kaiffu. The game waited for the graphics card in every frame, also when nothing was left to load. On fast screens the menus now finish loading in seconds.
 - **Free Cam: red tail light trails in the air,** where the rival would be in the race's own view. They are on the cars now, from every side.
 - **`SPEED UNIT: MPH` turned parts of the race HUD white.**
 
-Tested by script on Linux. Windows, Switch and Android builds compile, Full and Lite. The car select, the engine sound and the sliding cars were tried on an Android phone. Not tried yet: this version on a Switch, and the stutter fix and the converter on a real Windows PC. macOS and 32-bit Android were not built.
+Tested by hand on a Switch: modded cars with their own gears, the page while packs are unpacked, the sound of other cars, the start, and the fixes for story dialogue, the Free Cam's trails and MPH. On an Android phone only the car select, the engine sound and the sliding cars were tried; the rest ran by script on Linux. Windows and Android build, Full and Lite. Not tried yet: the stutter fix and the converter on a real Windows PC. macOS was not built.
 
 ---
 
