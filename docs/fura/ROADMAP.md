@@ -7,6 +7,7 @@
 | Version | What | Can it be done? | The hard part |
 |---|---|---|---|
 | Later `v1.8.x` | Big Lobby: LAN and online versus for up to 12 cars | Medium | The arcade's link (`phys_rc.c`) knows 4 cabinets (`NET_PLAYERS = 4`). The other cars need their own smoothing and collisions beside it |
+| Later `v1.8.x` | Tracks from Assetto Corsa mods: free driving, time attack and races against CPU drivers (NPC Versus, Local Multi), with a converter for Windows and Linux | Medium | The CPU drivers and the places in a race only know the arcade's roads. They need a list of the track's road beside them, and the wheels' state must be kept for each car |
 | Later `v1.8.x` | More for modded cars: their own handling | Medium to high | The arcade's physics (`phys_rc.c`) know a car by its type (`ECarType`): hitbox, wheels and tyres come with it |
 | `v1.9.0` | Your own stories and cutscenes | High | The arcade's stories and cutscenes are data already (`storyinfo.h`, `storycut.h`, `storydemo.h`, `storypre.h`, `rivaldb.h`). It needs a format and tools for them |
 | `v1.10.0` | SP battle and power-ups | High for SP battle, medium to high for power-ups | New rules, HUD and pickups in plain C, and a new packet in `net.c` for versus |
