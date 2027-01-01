@@ -873,7 +873,8 @@ class Server:
         maker = num_int(q_int(q, "maker"), 0, 63, "maker")
         car = num_int(q_int(q, "car"), 0, 63, "car")
         z = self.get(self.ta_key(cid, course, maker, car))
-        if z is None:
+        c = self.one("SELECT banned FROM cards WHERE id = ?1", cid)
+        if z is None or not c or c["banned"]:
             fail(404, "no run")
         raise Answer(200, z, "application/octet-stream")
 

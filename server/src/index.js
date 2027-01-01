@@ -687,7 +687,8 @@ async function taRun(url, env) {
   const course = int(Number(q.get("course")), 0, COURSES - 1, "course"),
     maker = int(Number(q.get("maker")), 0, 63, "maker"),
     car = int(Number(q.get("car")), 0, 63, "car");
-  const o = await env.RUNS.get(taKey(card, course, maker, car));
+  const c = await env.DB.prepare("SELECT banned FROM cards WHERE id = ?1").bind(card).first();
+  const o = c && !c.banned ? await env.RUNS.get(taKey(card, course, maker, car)) : null;
   if (!o) fail(404, "no run");
   return new Response(o.body, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
 }
