@@ -75,6 +75,8 @@ resumes).
 | Quit (twice within 2 s) | F10 | none |
 | Headlight flash | L | X |
 
+One Joy-Con held sideways (Switch): its `+` or `-` is the pause and its stick press the camera (`nx_code()` in `platform/switch/main_switch.c`).
+
 The right stick's four directions (`BP_RSTICK_LEFT` .. `_DOWN`) can be bound in both lists and are bound to nothing by default. The Free Cam
 and the CAR VIEWER read the stick itself.
 

@@ -230,8 +230,8 @@ const char *__wrap_bind_name(const bind_slot *s) {
     case BP_B: return l ? "LEFT ARROW" : "A";
     case BP_X: return l ? "RIGHT ARROW" : "Y";
     case BP_Y: return l ? "UP ARROW" : "B";
-    case BP_BACK: return l ? "- (MINUS)" : "+ (PLUS)";
-    case BP_START: return "STICK PRESS";
+    case BP_BACK: return "STICK PRESS"; /* (these two swapped: nx_code) */
+    case BP_START: return l ? "- (MINUS)" : "+ (PLUS)";
     case BP_LT: return "SL";
     case BP_RT: return "SR";
     case BP_DUP: return "STICK UP";
@@ -467,14 +467,30 @@ static const char *nx_slot_name(int slot) {
 }
 #endif
 
+/* what a slot holds: one Joy-Con held sideways, or a controller with everything on it */
+static int pad_slot_kind(int slot) {
+#ifdef __SWITCH__
+  static const HidNpadIdType IDS[8] = { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3, HidNpadIdType_No4, HidNpadIdType_No5, HidNpadIdType_No6, HidNpadIdType_No7, HidNpadIdType_No8 };
+  const u32 st = hidGetNpadStyleSet(IDS[slot]);
+  return st & HidNpadStyleTag_NpadJoyLeft ? APP_PAD_JOYCON_L : st & HidNpadStyleTag_NpadJoyRight ? APP_PAD_JOYCON_R : APP_PAD_SWITCH;
+#else
+  return pad_kind;
+#endif
+}
+/* one Joy-Con's + or - comes as BACK and its stick press as START (SDL's Switch driver): swapped, so that + or - pauses there too. A button let go
+ * of is the one it was pressed as, whatever the slot holds by then */
+static int nx_code(int slot, int code, int down) {
+  static unsigned char turned[8][2];
+  if ((code != BP_BACK && code != BP_START) || slot < 0 || slot >= 8) return code;
+  unsigned char *t = &turned[slot][code == BP_START];
+  if (down) *t = pad_slot_kind(slot) >= APP_PAD_JOYCON_L;
+  return *t ? BP_BACK + BP_START - code : code;
+}
+
 /* each frame: the buttons' names follow the controller 1P holds */
 static int pad_last;
 static void pad_kind_now(void) {
-#ifdef __SWITCH__
-  static const HidNpadIdType IDS[8] = { HidNpadIdType_No1, HidNpadIdType_No2, HidNpadIdType_No3, HidNpadIdType_No4, HidNpadIdType_No5, HidNpadIdType_No6, HidNpadIdType_No7, HidNpadIdType_No8 };
-  const u32 st = hidGetNpadStyleSet(IDS[pad_last]);
-  pad_kind = st & HidNpadStyleTag_NpadJoyLeft ? APP_PAD_JOYCON_L : st & HidNpadStyleTag_NpadJoyRight ? APP_PAD_JOYCON_R : APP_PAD_SWITCH;
-#endif
+  pad_kind = pad_slot_kind(pad_last);
   app_pad_kind(pad_kind);
 }
 
@@ -659,7 +675,7 @@ static void pad_button_id(SDL_JoystickID id, int button, int down) {
   };
   if (button < 0 || button >= SDL_CONTROLLER_BUTTON_MAX || button == SDL_CONTROLLER_BUTTON_GUIDE) return;
   if (CODE[button] == 0 && button != SDL_CONTROLLER_BUTTON_A) return;
-  pad_input_slot(slot, CODE[button], down);
+  pad_input_slot(slot, nx_code(slot, CODE[button], down), down);
 }
 
 static void pad_axis_input(int slot, int code, int v, int on, int off) {

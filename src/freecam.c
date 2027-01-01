@@ -741,8 +741,8 @@ static const char *const PAD_KEY[FC_PAD_COUNT][PK_COUNT] = {
                     [BP_LB] = "LB", [BP_RB] = "RB", [BP_LT] = "LT", [BP_RT] = "RT", [PK_LBRB] = "LB+RB", [PK_LTRT] = "LT+RT" },
   [FC_PAD_SWITCH] = { [BP_A] = "A", [BP_B] = "B", [BP_X] = "X", [BP_Y] = "Y", [BP_BACK] = "-", [BP_START] = "+", [BP_LSTICK] = "PRESS L STICK", [BP_RSTICK] = "R STICK",
                       [BP_LB] = "L", [BP_RB] = "R", [BP_LT] = "ZL", [BP_RT] = "ZR", [PK_LBRB] = "L+R", [PK_LTRT] = "ZL+ZR" },
-  [FC_PAD_JOYCON_L] = { [BP_A] = "\1", [BP_B] = "\2", [BP_X] = "\3", [BP_Y] = "\4", [BP_BACK] = "-", [BP_START] = "STICK", [BP_LT] = "SL", [BP_RT] = "SR", [PK_LTRT] = "SL+SR" },
-  [FC_PAD_JOYCON_R] = { [BP_A] = "\1", [BP_B] = "\2", [BP_X] = "\3", [BP_Y] = "\4", [BP_BACK] = "+", [BP_START] = "STICK", [BP_LT] = "SL", [BP_RT] = "SR", [PK_LTRT] = "SL+SR" },
+  [FC_PAD_JOYCON_L] = { [BP_A] = "\1", [BP_B] = "\2", [BP_X] = "\3", [BP_Y] = "\4", [BP_BACK] = "STICK", [BP_START] = "-", [BP_LT] = "SL", [BP_RT] = "SR", [PK_LTRT] = "SL+SR" },
+  [FC_PAD_JOYCON_R] = { [BP_A] = "\1", [BP_B] = "\2", [BP_X] = "\3", [BP_Y] = "\4", [BP_BACK] = "STICK", [BP_START] = "+", [BP_LT] = "SL", [BP_RT] = "SR", [PK_LTRT] = "SL+SR" },
 };
 static int pad_kind;
 void freecam_pad(int kind) { pad_kind = kind; }
