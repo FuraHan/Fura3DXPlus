@@ -47,7 +47,7 @@ def main():
             r.add_header("Authorization", "Admin " + key)
             urllib.request.urlopen(r, timeout=10).read()
 
-        steps = [("api", ["apitest.py"]), ("lobby", ["lobbytest.py"]), ("crown", ["crowntest.py"]), ("race", ["racetest.py"]),
+        steps = [("slow client", ["slowtest.py"]), ("api", ["apitest.py"]), ("lobby", ["lobbytest.py"]), ("crown", ["crowntest.py"]), ("race", ["racetest.py"]),
                  ("relay on", None), ("punch", ["punchtest.py"]), ("time attack", ["tatest.py", os.path.join(tmp, "key.txt")]),
                  ("crown again", ["crowntest.py"]), ("admin", ["admintest.py", os.path.join(tmp, "key.txt")])]
         failed = []

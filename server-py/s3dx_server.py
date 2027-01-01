@@ -46,6 +46,8 @@ SAMPLE = 48
 RATE_PER_MIN = 120
 RUN_MAX = 4 << 20
 ZRUN_MAX = 2 << 20
+BODY_MAX = ZRUN_MAX + 8192  # the longest body any call takes
+BODY_SECS = 30  # ... and how long it may take to arrive
 CHALLENGE_DAYS = 30
 CHALLENGE_KEEP = 10
 TA_FLAG = 0.03
@@ -1591,7 +1593,7 @@ class Handler(BaseHTTPRequestHandler):
             # (the last one is the proxy's own; the ones before it can be made up by the client)
             f = ",".join(self.headers.get_all("x-forwarded-for") or []).split(",")[-1].strip()
             if f:
-                return f.split(",")[0].strip()
+                return f
         return self.client_address[0]
 
     def body(self, limit):
@@ -1603,8 +1605,31 @@ class Handler(BaseHTTPRequestHandler):
             fail(413, "too big")
         if self.headers.get("transfer-encoding"):
             fail(411, "a length, please")
+        return self.raw
+
+    def read_body(self):
+        """The body, read before the lock is taken: a slow client keeps only itself waiting. A length body() refuses is left unread."""
+        self.raw = b""
+        self.body_read = False
+        try:
+            n = int(self.headers.get("content-length") or 0)
+        except ValueError:
+            return
+        if not 0 <= n <= BODY_MAX or self.headers.get("transfer-encoding"):
+            return
+        end = time.monotonic() + BODY_SECS
+        got = []
+        while n:
+            try:
+                b = self.rfile.read1(min(n, 65536))
+            except OSError:  # (nothing for `timeout` seconds)
+                b = b""
+            if not b or time.monotonic() > end:
+                fail(408, "too slow")
+            got.append(b)
+            n -= len(b)
+        self.raw = b"".join(got)
         self.body_read = True
-        return self.rfile.read(n) if n else b""
 
     def json_body(self, limit):
         b = self.body(limit)
@@ -1620,9 +1645,9 @@ class Handler(BaseHTTPRequestHandler):
         u = urlsplit(self.path)
         path = re.sub(r"/+$", "", u.path) or "/"
         q = parse_qs(u.query, keep_blank_values=True)
-        self.body_read = False
         a = None
         try:
+            self.read_body()
             with self.app.lock:
                 self.app.route(self, method, path, q)
             a = Answer(500, b'{"error":"server error"}')
