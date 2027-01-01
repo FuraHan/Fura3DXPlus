@@ -701,6 +701,20 @@ static void pad_axis_id(SDL_JoystickID id, int axis, int v) {
 }
 
 #ifdef __SWITCH__
+/* after a system page over the game: held buttons and stale events away, but the controllers that came and went meanwhile are taken */
+static void nx_events_drop(void) {
+  memset(PAD_HELD, 0, sizeof PAD_HELD);
+  SDL_LockMutex(P.mx);
+  P.n_ev = 0;
+  SDL_UnlockMutex(P.mx);
+  SDL_PumpEvents();
+  SDL_Event drop;
+  while (SDL_PollEvent(&drop)) {
+    if (drop.type == SDL_CONTROLLERDEVICEADDED) pad_open(drop.cdevice.which);
+    else if (drop.type == SDL_CONTROLLERDEVICEREMOVED) pad_close(drop.cdevice.which);
+  }
+}
+
 /* Launch the official Horizon OS Controller Support applet ("Change Grip/Order") for 1P-4P pairing */
 static void nx_show_controller_support(int min_p, int max_p) {
   if (min_p < 1) min_p = 1;
@@ -741,17 +755,7 @@ static void nx_show_controller_support(int min_p, int max_p) {
   fprintf(stderr, "controller support applet: rc=0x%08x players=%d selected=0x%x\n",
           (unsigned)rc, (int)res.player_count, (unsigned)res.selected_id);
 
-  /* Clear held buttons and stale events, then refresh SDL gamepads & HD rumble handles */
-  memset(PAD_HELD, 0, sizeof PAD_HELD);
-  SDL_LockMutex(P.mx);
-  P.n_ev = 0;
-  SDL_UnlockMutex(P.mx);
-  SDL_PumpEvents();
-  SDL_Event drop;
-  while (SDL_PollEvent(&drop)) {
-    if (drop.type == SDL_CONTROLLERDEVICEADDED) pad_open(drop.cdevice.which);
-    else if (drop.type == SDL_CONTROLLERDEVICEREMOVED) pad_close(drop.cdevice.which);
-  }
+  nx_events_drop(); /* then refresh SDL gamepads & HD rumble handles */
   for (int i = 0; i < SDL_NumJoysticks(); ++i) pad_open(i);
   nx_rumble_init();
   pad_publish_names();
@@ -782,13 +786,7 @@ static int nx_keyboard(const char *title, const char *sub, const char *guide, ch
     swkbdClose(&kbd);
   }
 
-  memset(PAD_HELD, 0, sizeof PAD_HELD);
-  SDL_LockMutex(P.mx);
-  P.n_ev = 0;
-  SDL_UnlockMutex(P.mx);
-  SDL_PumpEvents();
-  SDL_Event drop;
-  while (SDL_PollEvent(&drop)) {}
+  nx_events_drop();
   if (P.audio) SDL_PauseAudioDevice(P.audio, 0);
   return typed;
 }
