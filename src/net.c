@@ -408,6 +408,7 @@ int net_relay_state(char ip[16], int *port) {
   }
   return N.turn.state == TURN_ALLOCATING ? 1 : N.turn.state == TURN_FAILED ? -1 : 0;
 }
+const char *net_relay_why(void) { return N.turn.why[0] ? N.turn.why : "THE RELAY COULD NOT CONNECT"; }
 int net_relayed(void) { return N.relayed; }
 
 const net_lobby *net_lobby_now(void) { return &N.lobby; }

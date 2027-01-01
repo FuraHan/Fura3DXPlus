@@ -78,6 +78,7 @@ void net_host_lan(const char *ip, int port);  /* the host's LAN address (the ser
 int net_heard(void);                          /* the host answered */
 void net_relay(const char *ip, int port, const char *user, const char *pass);
 int net_relay_state(char ip[16], int *port); /* 0 none, 1 asking, 2 up (the relay's address the host is told to send to), -1 failed */
+const char *net_relay_why(void);             /* failed: the reason */
 int net_relayed(void);                       /* the host is heard through the relay */
 /* read everything that has arrived; in the lobby say hello twice a second (status 0 lobby,
  * 1 racing) as `name` with `profile` */

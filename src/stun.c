@@ -15,6 +15,7 @@ enum { A_MAPPED = 0x0001, A_USERNAME = 0x0006, A_INTEGRITY = 0x0008, A_ERROR = 0
 #define BIND_REFRESH 240 /* a channel lasts 600 s, its permission 300: both kept up from here */
 #define RETRY 0.5
 #define TRIES 8
+#define REFUSED_MAX 3
 
 /* ---- SHA-1, MD5 and HMAC-SHA1 (the long-term credential's key and MESSAGE-INTEGRITY) ---- */
 static uint32_t rol(uint32_t x, int n) { return x << n | x >> (32 - n); }
@@ -213,7 +214,7 @@ void turn_set_peer(turn_client *t, const struct sockaddr_in *peer) {
   if (t->peer.sin_addr.s_addr == peer->sin_addr.s_addr && t->peer.sin_port == peer->sin_port) return;
   t->peer = *peer;
   t->channel = (uint16_t)(t->channel < 0x4ffe ? t->channel + 1 : 0x4000); /* (a channel is bound to one address for its life: a new one) */
-  if (t->state == TURN_READY || t->state == TURN_BINDING) t->state = TURN_BINDING, t->bind_at = 0, t->pending = 0;
+  if (t->state == TURN_READY || t->state == TURN_BINDING) t->state = TURN_BINDING, t->bind_at = 0, t->pending = 0, t->refused = 0, t->again_at = 0;
 }
 
 static void request(turn_client *t, unsigned kind, double now, stun_send_fn send, int fresh) {
@@ -252,6 +253,7 @@ void turn_tick(turn_client *t, double now, stun_send_fn send) {
     request(t, (unsigned)t->kind, now, send, 0); /* (the same transaction again) */
     return;
   }
+  if (now < t->again_at) return; /* (turned down a moment ago) */
   if (t->state == TURN_ALLOCATING) request(t, ALLOCATE, now, send, 1);
   else if (t->state == TURN_BINDING || now - t->bind_at > BIND_REFRESH) request(t, CHANNEL_BIND, now, send, 1);
   else if (now - t->alloc_at > LIFETIME / 2) request(t, REFRESH, now, send, 1);
@@ -296,11 +298,12 @@ int turn_got(turn_client *t, const unsigned char *b, int len, double now, unsign
     }
     char why[48];
     snprintf(why, sizeof why, code == 401 ? "THE RELAY TURNED THE KEY DOWN" : code == 486 ? "THE RELAY IS BUSY" : "THE RELAY SAID NO (%d)", code);
-    if (method == ALLOCATE || code == 401 || code == 437) fail(t, why);
-    else fprintf(stderr, "relay: request %u refused (%d)\n", method, code);
+    fprintf(stderr, "relay: request %u refused (%d)\n", method, code);
+    if (method == ALLOCATE || code == 401 || code == 437 || ++t->refused >= REFUSED_MAX) fail(t, why);
+    else t->again_at = now + (t->state == TURN_BINDING ? 2.0 : 15.0); /* (a channel that is up still has a minute, its allocation five) */
     return 0;
   }
-  t->auth_tries = 0;
+  t->auth_tries = t->refused = 0;
   if (method == ALLOCATE) {
     int rl = 0;
     const unsigned char *rv = attr(b, len, A_RELAYED, &rl);

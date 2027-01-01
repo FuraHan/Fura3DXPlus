@@ -33,6 +33,8 @@ typedef struct {
   double sent, alloc_at, bind_at;
   uint16_t channel; /* bound to the peer (0x4000..) */
   int auth_tries;
+  int refused; /* the channel or a refresh turned down this often in a row; the next try at again_at */
+  double again_at;
   char why[48]; /* the failure, for the log */
 } turn_client;
 

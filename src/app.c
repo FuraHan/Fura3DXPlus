@@ -7360,7 +7360,7 @@ static void vs_traverse_frame(void) {
     snprintf(G.vs_trav_note, sizeof G.vs_trav_note, "CONNECTING THROUGH THE RELAY...");
   } else if (rs < 0 && !J.failed) {
     J.failed = 1;
-    snprintf(G.vs_trav_note, sizeof G.vs_trav_note, "THE RELAY COULD NOT CONNECT");
+    snprintf(G.vs_trav_note, sizeof G.vs_trav_note, "%s", net_relay_why());
   }
 }
 
