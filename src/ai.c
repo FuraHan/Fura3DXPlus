@@ -645,7 +645,8 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
         float l, h, d = (obs[i].odo - odo) * 0.001f;
         best = obs[i].odo;
         corridor(road, d, d, 0.0f, &l, &h);
-        side = obs[i].sx > 0.5f * (l + h) ? 1 : -1;
+        h = obs[i].sx - 0.5f * (l + h);
+        side = a->jct_side && fabsf(h) < 1500.0f ? a->jct_side : h > 0.0f ? 1 : -1; /* (one that weaves over the middle has not changed its mind) */
       }
       if (!side) side = a->jct_side ? a->jct_side : (xorshift(&a->rng) & 1u) ? 1 : -1;
     }
