@@ -19,7 +19,8 @@ typedef struct {
 
 /* the server to use (url NULL or "": off: the machine's ranking comes back); a change fetches the ranking again */
 void tarank_set(const char *url);
-/* a run sent with the card's token (after a hello for the card); the ranking is fetched again once it is in */
+/* a run sent with the card's token (after a hello for the card); the ranking is fetched again once it is in. A server that cannot be reached gets it
+ * later (the last 4 runs are kept while the game is open, each for the server it was driven for) */
 void tarank_submit(const tarank_run *r, const char *token);
 /* a row of the server's ranking */
 typedef struct {
