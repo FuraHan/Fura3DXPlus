@@ -727,7 +727,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   else if (dv < -1.4f && (a->force * a->slide >= 0.0f || fabsf(a->slide) < 0.1f)) /* (on the brakes its nose does not come round from one slide to the other) */
     in->brake = clampf((-dv - 1.0f) * (0.35f + 0.5f * a->rough), 0.0f, over ? 0.45f : 1.0f);
   /* right behind another racer with no way past: they push, but the coolest, and nobody one of its own team: off the gas at its bumper */
-  for (int i = 0; i < n_obs; ++i) {
+  for (int i = 0; i < n_obs && v > 5.0f && a->escape_frames <= 0; ++i) { /* (at a walk it needs the gas to get round one that stands) */
     if (obs[i].kind != 1 || obs[i].seat == a->seat) continue;
     const float g = bumper_gap(&obs[i], odo, sx, -150.0f), closing = v - obs[i].speed_mps;
     if (g < 15.0f && in->brake > 0.0f && a->block_gap > 1e8f && a->tight_m > 1e8f && a->back_off <= 0 && !over && path_v(a, along) >= v) a->rival_brake++;
