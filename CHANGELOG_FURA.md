@@ -5,6 +5,43 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
+## v1.8.1 (not released yet)
+
+### Custom maps
+- **A loading page with a bar** for DLC maps and tracks. The race starts when the whole map is in; before, you drove through an empty world for the first seconds (#30). `BACK` leads to the map select, and a map that cannot be loaded says so.
+- **A pack with a file over 2 GB** is refused as `TOO BIG`, no longer as `DAMAGED`.
+- **A track's best lap and its times at the gates** are kept as soon as the lap ends, also when you leave before the finish (#20).
+- **The map tool** keeps textures of `.obj` materials with spaces in their name or options on the texture line, and names a missing texture (#24). Its guide has the right commands (#23).
+
+### CPU drivers
+- **Toll gates:** they go through at full speed. Before, every level lost 63 to 78 km/h at each one. They also braked before every split in the road, for a bend that was not there (#4).
+- **At a split** they change sides only when the leader clearly has (#7). They no longer wait off the gas behind a car that stands still (#6).
+- **Traffic:** they misjudge where a car is by one lane at the most (#8).
+- **In a LAN versus,** a car that the AI drives finds the others in bends and far ahead too (#5).
+- **Less work at once with 12 cars:** the drivers look at the road one after the other (#9).
+
+### Saves
+- **Export and backup hold the same files,** with the DLC times, ghosts and mod settings (#11). A file that cannot be read stops the export and is named. Older versions refuse an export with the new files as damaged, so update both devices first.
+- **DLC times and which packs are on** were not always saved on Windows (#10).
+- **Android: `GAMEPLAY > SAVE DATA > IMPORT GAME DATA`** takes new game data in the app without data. You no longer have to clear the app's storage, and your save stays (#19).
+
+### Controllers and PC
+- **A controller that is switched off or runs empty** lets go of all its buttons and pauses the race. LAN and online races go on (#17, #22).
+- **One Joy-Con held sideways:** `+` and `-` pause, the stick press changes the camera (#29). If you gave these two buttons functions of your own, set them again: they have changed places.
+- **Switch:** a controller that comes or goes while the system keyboard is open is noticed (#27).
+- **Dragging with the right mouse button** works in the car viewer (#15).
+- **Recording:** a new window size ends the recording with a message. A photo that could not be written says so (#16).
+
+### Online and servers
+- **Leaving a game you host** no longer waits for the router. Routers that only take lasting openings work too (#25, #26).
+- **When the relay refuses,** the game asks three times and then shows the reason (#28).
+- **Time attack runs that could not be sent** are sent again later, for as long as the game is open (#18).
+- **Your own server:** one slow client no longer holds up the others (#12), a banned card's run cannot be downloaded (#13), and behind a proxy the address is the one the proxy saw (#14).
+
+Checked by script on Linux, and the servers and the network parts with their own tests. Not tried yet: a Switch, a phone, a real Windows PC, and a real router.
+
+---
+
 ## v1.8.0 (2027-01-01)
 
 ### Modded cars
