@@ -183,7 +183,7 @@ On `ONLINE VERSUS`, press `X` or tap the address box for the console's keyboard 
 - **Title ID (NACP):** `0100F4A03D000000` (also `PresenceGroupId`, `SaveDataOwnerId` and `LocalCommunicationId0`; `AddOnContentBaseId` is `0100F4A03D001000`). Lite has `0100F4A03D000001`.
 - **Icon:**
   - Horizon OS and Sphaira's forwarders need a 256×256 baseline JPEG (JFIF, 8-bit RGB, not progressive) under 128 KB.
-  - The default is [`platform/switch/icon.jpg`](../../platform/switch/icon.jpg), a black `FDX` on white, free of trademarks.
+  - The default is [`platform/switch/icon.jpg`](../../platform/switch/icon.jpg), a white `F3` with a red glow on black, free of trademarks.
   - For your own, run `python3 setup.py --icon <image.png|jpg|webp>` (or `build.py switch --icon <image>`). It crops the picture to the middle and saves it as `output/switch/custom_icon.jpg`, which git ignores. `--icon default` goes back.
 
 ## 7. What Horizon OS needs (`platform/switch/`)

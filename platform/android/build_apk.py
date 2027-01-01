@@ -166,8 +166,7 @@ def make_prebuilt(sdk, jdk):
     class_files = sorted(os.path.join(dp, f) for dp, _, fn in os.walk(classes) for f in fn if f.endswith(".class"))
     run([tool(bt, "d8"), "--release", "--min-api", str(API), "--lib", android_jar, "--output", work] + class_files, env=env)
     shutil.copyfile(os.path.join(work, "classes.dex"), os.path.join(PREBUILT, "classes.dex"))
-    icon = os.path.join(work, "icon.png")
-    run([sys.executable, os.path.join(ROOT, "tools", "dev", "placeholder_icon.py"), icon], env=env)
+    icon = os.path.join(ROOT, "platform", "switch", "icon.jpg")
     res_zip = os.path.join(work, "res.zip")
     for pkg, label in PREBUILT_APPS.items():
         res = os.path.join(work, "res")
@@ -422,7 +421,7 @@ def build_prebuilt(sdk, out_apk, pkg, embed, keystore, work, icon, lite=False, j
     say("packing...")
     if not icon:
         icon = os.path.join(ROOT, "output", "data", "icon", "Icon-76@2x.png")
-        icon = icon if os.path.isfile(icon) else None  # (the prebuilt resources already hold the plain placeholder)
+        icon = icon if os.path.isfile(icon) else None  # (the prebuilt resources already hold the default F3 icon)
     mips = {}
     if icon:
         from PIL import Image
@@ -592,7 +591,7 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
     class_files = [os.path.join(dp, f) for dp, _, fn in os.walk(classes) for f in fn if f.endswith(".class")]
     run([tool(bt, "d8"), "--min-api", str(API), "--lib", android_jar, "--output", os.path.join(work, "apk")] + class_files, env=env)
 
-    # the app's icon: --icon's picture, else custom Switch icon, else tracked trademark-free FDX icon, else placeholder
+    # the app's icon: --icon's picture, else custom Switch icon, else tracked trademark-free F3 icon, else placeholder
     if not icon:
         for cand in (os.path.join(ROOT, "output", "switch", "custom_icon.jpg"),
                      os.path.join(ROOT, "platform", "switch", "icon.jpg"),

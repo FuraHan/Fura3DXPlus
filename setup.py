@@ -634,7 +634,7 @@ def menu_builds(args):
         return None
     icon = args.icon
     if "switch" in plats and not icon:
-        say("\nCustom Switch icon (enter image path, 'default' to reset to black FDX, or press Enter to keep current):")
+        say("\nCustom Switch icon (enter image path, 'default' to reset to the F3 sign, or press Enter to keep current):")
         icon = ask("> ").strip() or None
     return dict(targets=plats, opt=args.opt, jobs=args.jobs, auto_yes=args.auto_yes, icon_arg=icon, embed=not args.no_embed, novk=args.novk, lite=lite, abi=args.abi, mini_args=mini)
 
@@ -655,14 +655,14 @@ def interactive_main(args):
     built_list = [k for k, v in pstat.items() if v]
     say("  Built plats : %s" % (", ".join(built_list) if built_list else "(none yet)"))
     custom_icon = os.path.join(OUTPUT_DIR, "switch", "custom_icon.jpg")
-    say("  Switch icon : %s" % ("CUSTOM (output/switch/custom_icon.jpg)" if os.path.isfile(custom_icon) else "DEFAULT (black FDX on white)"))
+    say("  Switch icon : %s" % ("CUSTOM (output/switch/custom_icon.jpg)" if os.path.isfile(custom_icon) else "DEFAULT (white F3 on black)"))
     say("")
     say("  What would you like to do?")
     say("    1) Convert / update game data ONLY   (output/data/ + generated C sources)")
     say("    2) Build platform output(s) ONLY     (reuses output/data/, fast!)")
     say("    3) Do BOTH                           (data + selected platform output(s))")
     say("    4) Check / install required tools    (Python venv, Zig, SDL2, ffmpeg, devkitPro, Android SDK)")
-    say("    5) Set / reset custom Switch icon    (optional PNG/JPG, or 'default' for FDX)")
+    say("    5) Set / reset custom Switch icon    (optional PNG/JPG, or 'default' for F3)")
     say("    6) Take over an earlier build        (its converted data, saves and mods: nothing is converted twice)")
     say("    q) Quit")
 
@@ -696,7 +696,7 @@ def interactive_main(args):
         return 0
     if choice == "5":
         say("\nEnter path to a custom Switch icon (PNG/JPG/WEBP, auto-converted to 256x256 baseline RGB JPEG),")
-        say("or type 'default' to revert to the black FDX on white default (q to cancel):")
+        say("or type 'default' to revert to the F3 default (q to cancel):")
         ans_ic = ask("> ").strip()
         if ans_ic and ans_ic.lower() != "q":
             B.install_switch_icon(ans_ic)

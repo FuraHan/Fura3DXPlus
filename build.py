@@ -1460,7 +1460,7 @@ def msys2_path(path):
 
 
 def switch_icon_path():
-    """Return active Switch icon path: custom icon in output/switch/custom_icon.jpg if present, else default FDX icon."""
+    """Return active Switch icon path: custom icon in output/switch/custom_icon.jpg if present, else the default F3 icon."""
     custom = os.path.join(OUTPUT_DIR, "switch", "custom_icon.jpg")
     if os.path.isfile(custom):
         return custom
@@ -1470,7 +1470,7 @@ def switch_icon_path():
 def install_switch_icon(src_path):
     """Install a custom Switch icon (any PNG/JPG/WEBP) into output/switch/custom_icon.jpg
     converted to Horizon OS / Sphaira-safe 256x256 8-bit RGB non-progressive baseline JFIF JPEG.
-    Pass 'default' or 'reset' to revert to the tracked black FDX on white default."""
+    Pass 'default' or 'reset' to revert to the tracked F3 default."""
     dst = os.path.join(OUTPUT_DIR, "switch", "custom_icon.jpg")
     if not src_path:
         return switch_icon_path()
@@ -1478,7 +1478,7 @@ def install_switch_icon(src_path):
     if norm.lower() in ("default", "reset", "none"):
         if os.path.isfile(dst):
             os.remove(dst)
-        say("Switch icon reset to default (black FDX on white).")
+        say("Switch icon reset to default (white F3 on black).")
         return os.path.join(ROOT, "platform", "switch", "icon.jpg")
     norm = os.path.abspath(os.path.expanduser(norm))
     if not os.path.isfile(norm):
