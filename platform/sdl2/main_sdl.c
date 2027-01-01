@@ -2216,7 +2216,6 @@ int main(int argc, char **argv) {
         left_down = 1;
         push_ev(0, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y));
       }
-      if (e.button.button == SDL_BUTTON_RIGHT) right_down = 1;
       if (e.button.button == SDL_BUTTON_RIGHT && !left_down) push_ev(8, 0, to_layout_x(e.button.x), to_layout_y(e.button.y)); /* a right click: the menus' BACK (issue 105) */
       if (e.button.button == SDL_BUTTON_RIGHT && !right_down) right_down = 1, push_ev(9, TOUCH_BEGAN, to_layout_x(e.button.x), to_layout_y(e.button.y)); /* (the car viewer's right drag) */
       break;
