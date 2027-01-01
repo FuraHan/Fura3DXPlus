@@ -100,7 +100,11 @@ An APK with the data inside keeps it twice (the APK and the unpacked copy). The 
 python3 build.py android --mini --no-embed   # Fura3DXPlus-Mini-noembed.apk (11 MB) + Fura3DXPlus-Mini-data.zip (517 MB)
 ```
 
-Without `--mini` (or with `--lite`) the zip is made from `output/data`. On the device: install the APK, copy the zip over, open the app, press **IMPORT GAME DATA**, pick the zip, then delete the zip. Uninstalling removes the data; updating the app keeps it, and it is not asked for again (to replace the data, clear the app's storage, which also deletes its save: export the save first). `adb push` of the data folder works as before.
+Without `--mini` (or with `--lite`) the zip is made from `output/data`. On the device: install the APK, copy the zip over, open the app, press **IMPORT GAME DATA**, pick the zip, then delete the zip. Uninstalling removes the data; updating the app keeps it, and it is not asked for again.
+
+**New data later:** `GAMEPLAY > SAVE DATA > IMPORT GAME DATA` starts the game again and asks for the zip. The zip is read through first, so a wrong or broken one changes nothing. Your save stays as it is, and `KEEP THE DATA I HAVE` goes back to the game. If the copying itself stops half way (no space left), the app asks for the zip again at the next start. Files the new data no longer has stay on the device.
+
+`adb push` of the data folder works as before.
 
 Code: `MainActivity.askForData` / `importData`; `build_apk.py --data-zip`.
 

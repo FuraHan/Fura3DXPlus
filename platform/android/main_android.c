@@ -1024,6 +1024,7 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   A.ask_text = (*env)->GetMethodID(env, cls, "askText", "(Ljava/lang/String;[BI)V");
   A.draw_text = (*env)->GetMethodID(env, cls, "drawText", "([BI)[B");
   anytext_android = draw_text;
+  if (!(*env)->CallBooleanMethod(env, activity, (*env)->GetMethodID(env, cls, "embedded", "()Z"))) app_data_import_offer();
   app_savedata_hooks(save_copy_out, save_pick); /* (SAVE DATA: Downloads and the system's file picker) */
   app_share_hook(share_text);
   app_text_hook(ask_text);
@@ -1061,6 +1062,15 @@ JNIEXPORT void JNICALL JFN(nativeStart)(JNIEnv *env, jclass cls, jobject activit
   pthread_attr_setstacksize(&at, 8 << 20); /* the recompiled physics has deep frames */
   pthread_create(&t, &at, game, NULL);
   pthread_detach(t);
+}
+
+/* the data import's files: one of the save is not written over (before nativeStart) */
+JNIEXPORT jboolean JNICALL JFN(nativeIsSave)(JNIEnv *env, jclass cls, jstring rel) {
+  (void)cls;
+  const char *s = (*env)->GetStringUTFChars(env, rel, NULL);
+  const int is = s && savedata_is_save(s);
+  if (s) (*env)->ReleaseStringUTFChars(env, rel, s);
+  return (jboolean)is;
 }
 
 JNIEXPORT void JNICALL JFN(nativeSurface)(JNIEnv *env, jclass cls, jobject surface, jint w, jint h) {

@@ -143,6 +143,8 @@ const char *app_exports_folder(void);
  * more than one file), which copies the file into the folder; then app_savedata_picked with its name ("" none picked): 0 not now, again next frame */
 void app_savedata_hooks(void (*copy_out)(const char *path), void (*pick)(const char *dir, int many));
 int app_savedata_picked(const char *name);
+/* Android without the data in the apk: SAVE DATA offers IMPORT GAME DATA (the game starts again and asks for the zip) */
+void app_data_import_offer(void);
 /* Android's own keyboard for a text of MODS: it is shown with a title and the text to start with, takes at most max letters, and calls app_text_typed
  * with what was typed (any thread; NULL cancelled). A PC's: what is typed or pasted meanwhile, UTF-8 (NULL: nothing); 1 while a text is being typed */
 void app_text_hook(void (*ask)(const char *title, const char *text, int max));

@@ -44,6 +44,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   static { System.loadLibrary("wmmt"); }
 
   static native void nativeStart(MainActivity a, String dataDir, String saveDir);
+  static native boolean nativeIsSave(String rel);
   static native void nativeSurface(Surface s, int w, int h);
   static native void nativeTouch(int id, int phase, float x, float y);
   static native void nativePause(boolean p);
@@ -95,7 +96,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     sensors = (SensorManager) getSystemService(SENSOR_SERVICE);
     gravity = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
     if (needsInstall(data)) installData(data);
-    else if (!embedded() && !new File(data, "menu.bin").isFile()) askForData(data);
+    else if (!embedded() && (!new File(data, "menu.bin").isFile() || new File(data, ASK_MARK).isFile())) askForData(data);
     else startGame();
   }
 
@@ -175,8 +176,10 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   }
 
   /* ---- an apk without the data: the data zip the build wrote beside it (build.py android --no-embed), picked and unpacked
-   * into the data folder, so the data is on the device once. menu.bin takes its name last: till then the import is asked for again */
+   * into the data folder, so the data is on the device once. menu.bin takes its name last: till then the import is asked for again.
+   * GAMEPLAY > SAVE DATA > IMPORT GAME DATA leaves ASK_MARK (src/savedata.h) and starts the app again: new data over the old, the save left alone */
 
+  private static final String ASK_MARK = "data-import-pending";
   private static final int PICK_DATA = 4712;
   private View importView;
 
@@ -189,7 +192,8 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     status.setTextColor(0xFFFFFFFF);
     status.setTextSize(18);
     status.setGravity(android.view.Gravity.CENTER);
-    status.setText("No game data yet.\nCopy the data .zip to this device, then pick it.\nYou can delete the zip afterwards.");
+    final boolean have = new File(data, "menu.bin").isFile();
+    status.setText((have ? "New game data: your save stays as it is." : "No game data yet.") + "\nCopy the data .zip to this device, then pick it.\nYou can delete the zip afterwards.");
     final Button pick = new Button(this);
     pick.setText("IMPORT GAME DATA");
     pick.setOnClickListener(v -> {
@@ -204,28 +208,72 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     });
     box.addView(status);
     box.addView(pick, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    if (have) {
+      final Button keep = new Button(this);
+      keep.setText("KEEP THE DATA I HAVE");
+      keep.setOnClickListener(v -> {
+        new File(data, ASK_MARK).delete();
+        root.removeView(box);
+        startGame();
+      });
+      box.addView(keep, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
     importView = box;
     root.addView(box, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     pick.requestFocus(); /* (a TV's remote) */
   }
 
+  /* a zip that is to replace data that works: read through first (its checksums, its menu.bin), so a wrong or broken one costs nothing */
+  private void checkZip(android.net.Uri uri) throws IOException {
+    try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(uri))) {
+      byte[] buf = new byte[1 << 20];
+      long last = 0, done = 0;
+      boolean found = false;
+      for (java.util.zip.ZipEntry e; (e = zip.getNextEntry()) != null; ) {
+        found |= e.getName().equals("menu.bin");
+        for (int n; (n = zip.read(buf)) > 0; ) {
+          done += n;
+          long now = System.currentTimeMillis();
+          if (now - last > 400) {
+            last = now;
+            final String s = "Checking the zip...\n" + (done >> 20) + " MB";
+            runOnUiThread(() -> status.setText(s));
+          }
+        }
+      }
+      if (!found) throw new IOException("this is not a game data zip (no menu.bin in it)");
+    }
+  }
+
   private void importData(final android.net.Uri uri) {
     final File data = new File(dataDir);
     final LinearLayout box = (LinearLayout) importView;
-    final View pick = box.getChildAt(1);
+    final View pick = box.getChildAt(1), keep = box.getChildAt(2); /* (keep: null without data) */
     pick.setVisibility(View.GONE);
+    if (keep != null) keep.setVisibility(View.GONE);
     getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     status.setText("Reading the zip...");
     new Thread(() -> {
+      final File menu = new File(data, "menu.bin"), menuPart = new File(data, "menu.bin.part");
+      try {
+        if (menu.isFile()) checkZip(uri);
+      } catch (final Exception e) {
+        runOnUiThread(() -> {
+          status.setText("This zip cannot be used, your data is as it was:\n" + e.getMessage());
+          pick.setVisibility(View.VISIBLE);
+          if (keep != null) keep.setVisibility(View.VISIBLE);
+        });
+        return;
+      }
       try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(uri))) {
         final String base = data.getCanonicalPath() + File.separator;
-        final File menu = new File(data, "menu.bin"), menuPart = new File(data, "menu.bin.part");
+        menu.delete(); /* (old and new files mixed from here on: without menu.bin no start takes them for whole) */
         byte[] buf = new byte[1 << 20];
         long last = 0, done = 0;
         boolean found = false;
         for (java.util.zip.ZipEntry e; (e = zip.getNextEntry()) != null; ) {
           String name = e.getName();
-          if (e.isDirectory() || name.startsWith("save/")) continue;
+          if (e.isDirectory() || name.startsWith("save/") || nativeIsSave(name)) continue;
           File dest = new File(data, name);
           if (!dest.getCanonicalPath().startsWith(base)) throw new IOException("bad file name in the zip: " + name);
           dest.getParentFile().mkdirs();
@@ -250,6 +298,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
         }
         if (!found) throw new IOException("this is not a game data zip (no menu.bin in it)");
         if (!menuPart.renameTo(menu)) throw new IOException("could not write menu.bin");
+        new File(data, ASK_MARK).delete();
         runOnUiThread(() -> {
           getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
           root.removeView(box);

@@ -215,8 +215,9 @@ typedef struct {
   int net_row, net_ping, net_log, net_act; /* the network options screen (MENU_NETWORK): its row, PING ON THE HUD, DETAILED NET LOG (both saved), and the action it asks of the platform */
   char net_lines[6][72]; /* its connection lines, filled by the app */
   /* the save data screen (MENU_SAVEDATA, GAMEPLAY's SAVE DATA): its row and mode (MENU_SD_*), the action asked of the app (MENU_SD_ACT_*), the
-   * exports found (names, a line about each) and the one chosen, the lines of what happened; sd_phone: Android's (a file picker, Downloads) */
-  int sd_row, sd_mode, sd_act, sd_n, sd_pick, sd_phone, sd_folder;
+   * exports found (names, a line about each) and the one chosen, the lines of what happened; sd_phone: Android's (a file picker, Downloads);
+   * sd_data: IMPORT GAME DATA offered */
+  int sd_row, sd_mode, sd_act, sd_n, sd_pick, sd_phone, sd_folder, sd_data;
   char sd_name[12][96], sd_file[12][96], sd_info[12][96], sd_msg[2][96]; /* (sd_name: sd_file as shown, in capitals) */
 #define MENU_BENCH_CELL 16
   /* the benchmark (MENU_BENCHMARK): its row, the action asked of the app (MENU_BENCH_*), whether the platform shares a text (Android), the last run's
@@ -929,7 +930,7 @@ enum { MENU_MOVIE, MENU_TITLE, MENU_RANKING, MENU_LOGO, MENU_PROLOGUE, MENU_STAR
        MENU_BENCHMARK /* EXTRAS' BENCHMARK (docs/features/BENCHMARK.md) */ };
 enum { MENU_BENCH_START = 1, MENU_BENCH_SEND, MENU_BENCH_FOLDER }; /* (menu_state bench_act) */
 enum { MENU_SD_MAIN, MENU_SD_PICK, MENU_SD_SURE, MENU_SD_DONE };
-enum { MENU_SD_ACT_NONE, MENU_SD_ACT_EXPORT, MENU_SD_ACT_LIST, MENU_SD_ACT_IMPORT, MENU_SD_ACT_FOLDER, MENU_SD_ACT_PHONE_PICK, MENU_SD_ACT_RESTART };
+enum { MENU_SD_ACT_NONE, MENU_SD_ACT_EXPORT, MENU_SD_ACT_LIST, MENU_SD_ACT_IMPORT, MENU_SD_ACT_FOLDER, MENU_SD_ACT_PHONE_PICK, MENU_SD_ACT_RESTART, MENU_SD_ACT_DATA };
 enum { MENU_GAME_STORY, MENU_GAME_TEN, MENU_GAME_TA, MENU_GAME_VS, MENU_GAME_GHOST };
 /* ANISOTROPIC FILTERING's steps as the degree asked for (render_aniso: 1 off) */
 static const int MENU_ANISO[5] = { 1, 2, 4, 8, 16 };

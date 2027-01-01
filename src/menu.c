@@ -3723,6 +3723,7 @@ static int savedata_rows(menu_state *m, orow r[OPTL_MAX]) {
     r[n++] = (orow){ "IMPORT SAVE DATA", m->sd_phone ? "Pick an exported file to replace this save with. Your current save is exported first."
                                                    : "Choose an exported file to replace this save with. Your current save is exported first.\nPut a file from another device in the exports folder to see it here.", OK_ACT, &SD_ACT_ID[2], 0, SD_PICK_BTN };
     if (m->sd_folder) r[n++] = (orow){ "OPEN EXPORTS FOLDER", "Open the folder the exports are kept in.", OK_ACT, &SD_ACT_ID[4] };
+    if (m->sd_data) r[n++] = (orow){ "IMPORT GAME DATA", "Replace the game's data with a newer data .zip. Your save stays as it is.\nThe game starts again and asks for the file.", OK_ACT, &SD_ACT_ID[7] };
   } else if (m->sd_mode == MENU_SD_PICK) {
     for (int i = 0; i < m->sd_n && n < 10; ++i) r[n++] = (orow){ m->sd_name[i], m->sd_info[i], OK_ACT, &SD_ACT_ID[3], 0, SD_PICK_BTN };
     if (m->sd_phone) r[n++] = (orow){ "PICK ANOTHER FILE", "Choose an exported file from this device's storage.", OK_ACT, &SD_ACT_ID[5], 0, SD_PICK_BTN };
@@ -3767,6 +3768,7 @@ static void savedata_step(menu_state *m, const menu_in *in) {
     if (id == 1) m->sd_act = MENU_SD_ACT_EXPORT;
     else if (id == 2) m->sd_act = MENU_SD_ACT_LIST, m->sd_mode = MENU_SD_PICK, m->sd_row = 0, m->sd_n = 0, m->sd_msg[0][0] = m->sd_msg[1][0] = 0;
     else if (id == 4) m->sd_act = MENU_SD_ACT_FOLDER;
+    else if (id == 7) m->sd_act = MENU_SD_ACT_DATA;
   } else if (m->sd_mode == MENU_SD_PICK) {
     if (id == 3) m->sd_pick = m->sd_row, m->sd_mode = MENU_SD_SURE, m->sd_row = 1; /* (the cursor on RETURN: the import is a choice to make twice) */
     else if (id == 5) m->sd_act = MENU_SD_ACT_PHONE_PICK;

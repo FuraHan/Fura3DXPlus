@@ -52,9 +52,12 @@ static int save_top(const char *top, size_t n) {
   }
   return 0;
 }
-static int left_out(const char *rel) {
+int savedata_is_save(const char *rel) {
   const char *slash = strchr(rel, '/');
-  if (!save_top(rel, slash ? (size_t)(slash - rel) : strlen(rel))) return 1;
+  return save_top(rel, slash ? (size_t)(slash - rel) : strlen(rel));
+}
+static int left_out(const char *rel) {
+  if (!savedata_is_save(rel)) return 1;
   const size_t n = strlen(rel);
   return n > 4 && !strcmp(rel + n - 4, ".tmp");
 }

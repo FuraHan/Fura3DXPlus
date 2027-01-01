@@ -19,6 +19,11 @@ int savedata_export(const char *save_dir, const char *prefix, char *name, size_t
 int savedata_copy(const char *save_dir, const char *dst, int *count);
 #endif
 
+/* a file of the save (by its name relative to the save folder): Android's data import leaves these alone */
+int savedata_is_save(const char *rel);
+/* Android: this file in the save folder asks for new game data at the next start (GAMEPLAY > SAVE DATA; MainActivity.askForData) */
+#define SAVEDATA_ASK_DATA "data-import-pending"
+
 /* the exports there, newest first: their file names, and each one's files and size; the count */
 typedef struct {
   char name[96];

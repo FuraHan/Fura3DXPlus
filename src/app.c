@@ -14187,6 +14187,7 @@ void app_savedata_hooks(void (*copy_out)(const char *path), void (*pick)(const c
   sd_copy_out = copy_out, sd_pick = pick;
   G.menu.sd_phone = pick != NULL;
 }
+void app_data_import_offer(void) { G.menu.sd_data = 1; }
 int app_savedata_picked(const char *name) {
   if (sd_picked) return 0;
   snprintf(sd_picked_name, sizeof sd_picked_name, "%s", name ? name : "");
@@ -14318,6 +14319,12 @@ static void savedata_frame(void) {
       m->sd_mode = MENU_SD_PICK, m->sd_row = m->sd_pick;
       snprintf(m->sd_msg[0], sizeof m->sd_msg[0], "%s", why);
     }
+  } else if (act == MENU_SD_ACT_DATA) {
+    char path[1200];
+    snprintf(path, sizeof path, "%s/" SAVEDATA_ASK_DATA, G.save_dir);
+    FILE *f = fopen(path, "w");
+    if (f && fclose(f) == 0) G.sd_exit = 1;
+    else snprintf(m->sd_msg[0], sizeof m->sd_msg[0], "THE SAVE FOLDER CANNOT BE WRITTEN");
   } else if (act == MENU_SD_ACT_RESTART)
     G.sd_exit = 1;
 }
