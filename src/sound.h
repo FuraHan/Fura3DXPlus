@@ -14,7 +14,7 @@ int snd_init(const char *data_dir);
 /* The engine sound set of the car to drive (its ECarType, car_spec.type) at its power tune
  * (car_spec.power): the arcade's tuned set from power 8 on, below that the stock one. */
 void snd_set_car(unsigned type, int power);
-/* Multi-player split-screen audio (slots 0..3): per-seat engine, muffler, gear shift, turbo, blow-off valve, backfire & rev tone. */
+/* Local races' audio (slots 0..CAR_VERSUS_MAX - 1, a seat each): per-seat engine, muffler, gear shift, turbo, blow-off valve, backfire & rev tone. */
 void snd_set_car_p(int slot, unsigned type, int power);
 /* The engine sound of a car pack (its file) for a seat, over the one snd_set_car gave it; NULL: none. Call it after each snd_set_car. */
 #ifdef FURA_LITE
@@ -26,8 +26,21 @@ void snd_set_own(int slot, const char *path);
 void snd_update(car_state *car, const car_input *in, float dt);
 /* Multi-player split-screen per-seat update with stereo pan (-1..+1) and mix gain (0..1). */
 void snd_update_p(int slot, car_state *car, const car_input *in, float dt, float pan, float gain);
-/* Silence extra split-screen slots (1..3) and reset slot 0 pan/gain back to single-player defaults. */
+/* Silence the other slots and reset slot 0's pan/gain, snd_around and snd_ear back to single-player defaults. */
 void snd_split_clear(void);
+/* The slot whose car is heard with its tyres, brakes, hits, the wind and the traffic round it (0 by default); before the slots' updates. */
+void snd_around(int slot);
+/* The listener: a camera's view (world -> camera, GL column-major) and place, read at each update; NULL: each car's own camera. */
+void snd_ear(const float *view, const float *pos);
+#ifndef FURA_LITE
+#define SND_NEAR_M 6.0f /* another car is at its full level up to here */
+/* A place (display units) from snd_ear's listener: the metres to it, and its side as a pan. */
+float snd_from_ear(const float at[3], float *pan);
+/* The gain of a car that far away: the followed one's (never silent), or another's (VOLUME > OTHER CARS in it). */
+float snd_level_at(float m, int followed);
+/* VOLUME > OTHER CARS: the other cars' engines in a local race, 0..2, 0 off. */
+void snd_set_others(float level);
+#endif
 /* Front-end sounds from the arcade's system_se (SND_START: gamestart.wav, SE 0x3f that
  * clPlayCheckThread plays when the player starts from the attract), and the time attack's:
  * clTimeConsole::setRemainTime ticks each second from 9 left (ti_count, SE 0xf) and from 4
@@ -65,7 +78,7 @@ void snd_set_balance(float engine, float turbo);
 void snd_set_traffic(float level);
 void snd_set_tires(float level);
 /* VOLUME: a moment of one channel's sound, heard at its level as just set (issue 68) */
-enum { SND_PREVIEW_NONE, SND_PREVIEW_CAR, SND_PREVIEW_ENGINE, SND_PREVIEW_TURBO, SND_PREVIEW_TRAFFIC, SND_PREVIEW_TIRES };
+enum { SND_PREVIEW_NONE, SND_PREVIEW_CAR, SND_PREVIEW_ENGINE, SND_PREVIEW_TURBO, SND_PREVIEW_TRAFFIC, SND_PREVIEW_TIRES, SND_PREVIEW_OTHERS };
 void snd_preview(int which);
 /* the levels of OPTION > VOLUME into the mixer now (app.c; each frame does it too) */
 void app_volume_now(void);

@@ -1,5 +1,5 @@
 /* ownsound.h: a car pack's own engine sound (sound.bin, made by the converter from an Assetto Corsa mod's bank) in place of the arcade's sets, for each
- * of the four seats. Only for sound.c, which includes it. The file: "F3S1", u16 loops, u16 shots, u32 flags (1: the base car's turbine and blow-off are
+ * of the seats. Only for sound.c, which includes it. The file: "F3S1", u16 loops, u16 shots, u32 flags (1: the base car's turbine and blow-off are
  * kept; 2: no engine, gearbox or tyres, a character who runs: the shots are its footsteps, the first half of them soft, the rest hard; 4: and yet the
  * wind, the walls and the hits), f32 idle and limiter; for each loop f32 the revs it was recorded at, f32 x OWN_REVS its level from the idle to the limiter, f32 x OWN_GAS its level
  * from no throttle to full; and, as for each shot (the backfires) after them, u32 rate, u32 n, s16 x n. The car's revs are the base car's: its idle to
@@ -21,7 +21,8 @@ static own_sound *OWN[1 + SND_SPLIT_EXTRA];
 static voice OWN_VOICE[1 + SND_SPLIT_EXTRA][OWN_LOOPS];
 static float own_limit[1 + SND_SPLIT_EXTRA];
 static volatile unsigned mixes; /* the audio thread's blocks: what it may still read is freed two of them later */
-static struct { own_sound *o; unsigned at; } OWN_OLD[8];
+enum { OWN_OLDS = 2 * (1 + SND_SPLIT_EXTRA) }; /* (every seat's changed twice within two blocks) */
+static struct { own_sound *o; unsigned at; } OWN_OLD[OWN_OLDS];
 
 static void own_free(own_sound *o) {
   if (!o) return;
@@ -80,9 +81,9 @@ void snd_set_own(int slot, const char *path) {
     for (int k = 0; k < was->shots; ++k)
       if (SHOTS[i].s == &was->shot[k]) SHOTS[i].s = NULL;
   int at = 0; /* (all of them in use: no block was mixed since, so nobody reads the oldest) */
-  for (int i = 0; i < 8; ++i)
+  for (int i = 0; i < OWN_OLDS; ++i)
     if (OWN_OLD[i].o && mixes - OWN_OLD[i].at >= 2) own_free(OWN_OLD[i].o), OWN_OLD[i].o = NULL;
-  for (int i = 1; i < 8; ++i)
+  for (int i = 1; i < OWN_OLDS; ++i)
     if (OWN_OLD[at].o && (!OWN_OLD[i].o || OWN_OLD[i].at - mixes < OWN_OLD[at].at - mixes)) at = i;
   if (was) own_free(OWN_OLD[at].o), OWN_OLD[at].o = was, OWN_OLD[at].at = mixes;
 }

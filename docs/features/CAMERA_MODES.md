@@ -127,7 +127,7 @@ The buttons on the screen have the names of the controller in use: on Switch `L`
   - **Switch and Android also put a photo in the system gallery** (`platform_gallery_photo`, a weak hook `capture.c` calls once the PNG is written): the Switch Album (`capssu`, a 1280×720 picture: the frame fitted and averaged down, black bars for another aspect; only works while the game runs as an application, else `PHOTO SAVED (NOT IN THE GALLERY)` and the file stays in the save folder) and Android's `Pictures/Fura3DXPlus` (`MainActivity.savePhoto`, MediaStore, Android 10 and later). Not tested on a device.
   - Video is PC only for now. It pipes raw frames (60 fps, real time) to `ffmpeg` (H.264) when it is on the `PATH`; otherwise it writes a `video_<stamp>/frame_00001.png` folder to join later. Switch and Android show `RECORDING IS PC ONLY FOR NOW`.
   - Leaving the Free Cam stops a recording.
-- **Sound:** while the scene is frozen only the music plays (engines, tyres, wind and the rest are silent).
+- **Sound:** while the scene is frozen only the music plays (engines, tyres, wind and the rest are silent). While it runs, the followed car is heard from where it is round the camera: at its full level up to 10 m, then quieter, a quarter of it at the least.
 - **NPC Versus:** the pause menu offers `FREE CAM` during the race. The scene freezes with every car. AUTO (`PILOT` or `CPU`) drives your car against the NPC rivals. The camera can follow any of the cars (§6). Leaving it returns to that pause menu. Plain two-to-four-player splitscreen and online versus do not offer it.
 
 ### Scene and AUTO
@@ -191,7 +191,7 @@ All other controls are those of §5; `AUTO DRIVE` and `CPU LEVEL` are gone, nobo
 - The race ends when every car is in. `CONTINUE`, `RESTART`, `NEW RACE` and `EXIT` are as in any local race.
 - **In an NPC Versus race** the Free Cam has the same `CAR` control. Leaving it gives you your own car back.
 
-**How it works:** `freecam_cars(n, watch)` after `freecam_begin()` gives the Free Cam more than one car. `freecam_car()` says which one, and `src/app.c` draws and sounds only that seat. `freecam_switch()` gives the last car its own camera back. `freecam_focus()` runs `AUTO FOCUS`; the choice itself is `big_focus()` in `src/biglobby.h`. `local_watch()` in `src/app.c` is true for a watched race. With `freecam_hud()` the race draws its HUD on the followed car, and `freecam_draw()` only the row of buttons.
+**How it works:** `freecam_cars(n, watch)` after `freecam_begin()` gives the Free Cam more than one car. `freecam_car()` says which one, and `src/app.c` draws only that seat; the sound is that car's and its neighbours' ([`LOCAL_MULTIPLAYER.md`](LOCAL_MULTIPLAYER.md) §5). `freecam_switch()` gives the last car its own camera back. `freecam_focus()` runs `AUTO FOCUS`; the choice itself is `big_focus()` in `src/biglobby.h`. `local_watch()` in `src/app.c` is true for a watched race. With `freecam_hud()` the race draws its HUD on the followed car, and `freecam_draw()` only the row of buttons.
 
 **Test hooks:** `MT3DX_LOCAL_TEST=4:watch` starts one, `MT3DX_WATCH=<car>[:<mode>]` (0 is `1P`) changes the car and the camera ([`TESTING.md`](../TESTING.md)).
 

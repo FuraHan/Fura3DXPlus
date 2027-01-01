@@ -5084,19 +5084,26 @@ static void draw_hudopt(const menu_state *m, int clock, int bars, float screen_w
 /* ---- the volume mixer (MENU_VOLUME, from the OPTION screen's VOLUME key): overall, the car's sounds (engine, turbo, tyres, wall, crashes),
  * the music and the effects (the menus'); each in tenths. Up and down the rows, left and right the level (a tap on the bar sets it), back
  * leaves. ---- */
-#define VOL_ROWS 9 /* (the levels, then MUSIC >) */
+#ifdef FURA_LITE
 #define VOL_LEVELS 8
-#define VOL_MUSIC 8 /* (opens the MUSIC page: m->music_page, the same screen) */
-static const char *const VOL_NAME[VOL_ROWS] = { "OVERALL", "CAR SOUNDS", "MUSIC VOLUME", "SOUND EFFECTS", "ENGINE", "TURBO", "TRAFFIC", "TIRES", "MUSIC" };
+#define VOL_OTHERS(x)
+#else
+#define VOL_LEVELS 9
+#define VOL_OTHERS(x) x, /* (OTHER CARS: Full only) */
+#endif
+#define VOL_ROWS (VOL_LEVELS + 1) /* (the levels, then MUSIC >) */
+#define VOL_MUSIC VOL_LEVELS /* (opens the MUSIC page: m->music_page, the same screen) */
+static const char *const VOL_NAME[VOL_ROWS] = { "OVERALL", "CAR SOUNDS", "MUSIC VOLUME", "SOUND EFFECTS", "ENGINE", "TURBO", "TRAFFIC", "TIRES", VOL_OTHERS("OTHER CARS") "MUSIC" };
 static const char *const VOL_NOTE[VOL_ROWS] = { "Volume of all game audio.", "Volume of engines, turbos, tires, crashes, etc.",
                                                 "Volume of the music in menus and races.", "Volume of the menu sounds.",
                                                 "Volume of the engine and exhaust. 100% is the arcade's level.",
                                                 "Volume of the turbo. 100% is the arcade's level.",
                                                 "Volume of the traffic cars' engines. 100% is the arcade's level.",
                                                 "Volume of tire and brake squeal. 100% is the arcade's level.",
+                                                VOL_OTHERS("Volume of the other cars' engines in NPC Versus. 0% is off.")
                                                 "Listen to the game's songs, or change the menu music." };
 #define VOL_Y0 118.0f /* (640 x 480) */
-#define VOL_DY 30.0f /* (nine rows, and the note under them clear of the bottom bar) */
+#define VOL_DY (270.0f / VOL_ROWS) /* (the rows, and the note under them clear of the bottom bar) */
 #define VOL_NOTE_Y 380.0f
 #define VOL_BAR_X 250.0f
 #define VOL_CELL 32.0f
@@ -5123,7 +5130,7 @@ static void volume_set(menu_state *m, int row, int v) {
   /* each level heard as it is set (issue 68): the car's sounds a hit, the engine's, the turbine's and the traffic's a moment of their own, the
    * effects' the cursor; the music plays on (MUSIC TEST picks a song) */
   static const int PREVIEW[VOL_LEVELS] = { SND_PREVIEW_NONE, SND_PREVIEW_CAR, SND_PREVIEW_NONE, SND_PREVIEW_NONE, SND_PREVIEW_ENGINE,
-                                           SND_PREVIEW_TURBO, SND_PREVIEW_TRAFFIC, SND_PREVIEW_TIRES };
+                                           SND_PREVIEW_TURBO, SND_PREVIEW_TRAFFIC, SND_PREVIEW_TIRES, VOL_OTHERS(SND_PREVIEW_OTHERS) };
   app_volume_now(); /* (the levels in the mixer before the sound, so it is heard at the new one) */
   if (PREVIEW[row] != SND_PREVIEW_NONE) snd_preview(PREVIEW[row]);
   else snd_menu(SND_CURSOR);
@@ -5201,11 +5208,11 @@ static void volume_step(menu_state *m, const menu_in *in) {
 
 /* one of the MUSIC page's and the levels' rows: its band, the chosen one's edge, and its name */
 static void vol_row_draw(const char *name, int r, int row_on) {
-  const float k = 1.6f, y = VOL_Y0 + VOL_DY * (float)r;
-  hud_ui_rect(0, (y - 15.0f) * k, 640.0f * k, 30.0f * k, 0, 0, 0, r & 1 ? 0.25f : 0.38f);
+  const float k = 1.6f, h = VOL_DY, y = VOL_Y0 + VOL_DY * (float)r;
+  hud_ui_rect(0, (y - h * 0.5f) * k, 640.0f * k, h * k, 0, 0, 0, r & 1 ? 0.25f : 0.38f);
   if (row_on) {
-    hud_ui_rect(2.0f * k, (y - 15.0f) * k, 4.0f * k, 30.0f * k, 1.0f, 0.42f, 0.05f, 1.0f);
-    hud_ui_rect(2.0f * k, (y + 15.0f) * k, 636.0f * k, 2.0f, 1.0f, 0.42f, 0.05f, 0.85f);
+    hud_ui_rect(2.0f * k, (y - h * 0.5f) * k, 4.0f * k, h * k, 1.0f, 0.42f, 0.05f, 1.0f);
+    hud_ui_rect(2.0f * k, (y + h * 0.5f) * k, 636.0f * k, 2.0f, 1.0f, 0.42f, 0.05f, 0.85f);
   }
   hud_ui_text(name, 20.0f * k, (y - 8.0f) * k, 3.0f, 1, 1, 1, 1);
 }
@@ -10919,6 +10926,7 @@ void menu_init(menu_state *m) {
   m->vol[4] = m->vol[5] = 5; /* (engine and turbo balance: 5 = the arcade's, 100%) */
   m->vol[6] = 3; /* (the traffic a little under the arcade's: its cars' engines, high and close, stood out) */
   m->vol[7] = 5; /* (the tyres' and brakes' squeal: the arcade's) */
+  m->vol[8] = 5;
   m->menu_vol = 10;
   m->refuse_on = 1;
   m->ten_beep = 1;

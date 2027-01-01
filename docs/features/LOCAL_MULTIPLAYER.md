@@ -115,6 +115,7 @@ The first four were checked on a real Switch. Take all five along if you port sp
 4. **Draw less far (`#ifdef __SWITCH__`).** With 3 or 4 views the Switch build shortens the draw distance a little, which `switch-mesa` needed for a steady pace. `deko3d` holds 60 FPS ([`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md)).
 5. **Sound and blinking for each seat (`v1.2.1`).**
    - **Sound (`src/sound.c`, `src/app.c`):** every player has their own engine, gear shift, turbo and effects, placed left or right. The chimes of the turn signs are off in split-screen, since several at once clash.
+   - **Other cars on one screen (Full, `local_sounds()` in `src/app.c`):** NPC Versus and watched races play the driven or followed car and the three nearest others, by their distance and side from the camera (`snd_from_ear()`, `snd_level_at()`). Every car has a sound bank of its own for the whole race, so none changes its samples on the way. `snd_around()` says whose tyres, brakes, hits, wind and traffic are heard. `VOLUME > OTHER CARS` is `snd_set_others()`. Story rivals and the cars of LAN and online versus are not heard: the game does not know their revs.
    - **HUD layout:** split views use the default places of consoles and touch keys (`hud_options(1)`), not the player's `KEY LAYOUT`, which is made for a full screen.
    - **Blinking (`src/hud.c`):** `sign_shown[4]`, `sign_t[4]` and `mark_state[4][4]` go by `meter_slot_cur & 3`. With one shared timer the signs and rival markers blinked `2×–4×` too fast.
 

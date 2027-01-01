@@ -131,6 +131,8 @@ They are built by hand against `src/` (see the head of each file) and need the g
 
 `s3mod_test.c` checks the mods' files ([guide](features/MODS.md)) and needs none of the game's data: a mod of each type goes out and comes back the same, and damaged or changed files, names that lead out of their folder and liveries with a broken seal are refused.
 
+`carsound_test.c` checks the other cars' engines and the followed car's place by the mixer's own output: side, distance, `OTHER CARS` at 0, whose tyres are heard.
+
 `song_test.c` checks the songs of music packs: the same song in every kind of file has to come out as an `.ogg` as long, as loud and at the same place, and thousands of damaged ones must not crash the player. Its head says how to make the songs with `ffmpeg`. With `-DTOOGG_WRITER` it checks the writer Android uses.
 
 `vkgl_test.c` checks Android's Vulkan layer on a PC: a texture that is painted and gets its smaller copies in the same frame, as a livery does.

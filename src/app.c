@@ -2154,6 +2154,8 @@ static int options_load(void) {
   if (n >= 3 && fscanf(f, " freecam %d %d %d %d %d %d %d", &fcp[0], &fcp[1], &fcp[2], &fcp[3], &fcp[4], &fcp[5], &fcp[6]) >= 2) freecam_prefs(fcp, 1);
   int og = 0; /* (GEARS of NPC Versus, Local Multi and free driving, after it: the arcade's unless the file says the car's own) */
   if (n >= 3 && fscanf(f, " owngears %d", &og) == 1) G.menu.own_gears = og != 0;
+  int oc = 5; /* (VOLUME > OTHER CARS, after it: 0..10) */
+  if (n >= 3 && fscanf(f, " othercars_vol %d", &oc) == 1 && oc >= 0 && oc <= 10) G.menu.vol[8] = oc;
 #endif
   hud_set_refusing(G.menu.refuse_on);
 #ifdef FURA_LITE
@@ -2186,8 +2188,8 @@ static int options_load(void) {
 
 static void options_save(void) {
   if (bench_on() || tr_on()) return; /* (its own settings, not the player's) */
-  static int last[150] = { -1 };
-  int now[150] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
+  static int last[151] = { -1 };
+  int now[151] = { G.menu.gyro, G.menu.gyro_sens, G.menu.over_on, G.menu.sharp_on, G.menu.pedal_slide, G.menu.ao_on,
                   G.menu.bm_on, G.menu.hd_tex, G.menu.bloom_on, G.menu.ssao_on, G.menu.wet_on, G.menu.paint_on,
                   G.menu.aa4, G.menu.hires };
   for (int g = 0; g < 3; ++g)
@@ -2242,6 +2244,7 @@ static void options_save(void) {
   now[139] = G.menu.touch_speed, now[140] = G.menu.touch_curve, now[141] = G.menu.auto_center;
   freecam_prefs(&now[142], 0);
   now[149] = G.menu.own_gears;
+  now[150] = G.menu.vol[8];
   hud_set_refusing(G.menu.refuse_on); /* (the HUD's copy, as it changes) */
   static int host_was[3] = { -1, -1, -1 }; /* (HOST PORT and SCREEN RESOLUTION: not in now[], full) */
   const int host_now = host_was[0] != G.menu.host_fixed || host_was[1] != G.menu.host_room || host_was[2] != G.menu.out_scale;
@@ -2330,6 +2333,7 @@ static void options_save(void) {
 #ifndef FURA_LITE
   fprintf(f, "freecam %d %d %d %d %d %d %d\n", now[142], now[143], now[144], now[145], now[146], now[147], now[148]);
   fprintf(f, "owngears %d\n", now[149]);
+  fprintf(f, "othercars_vol %d\n", now[150]);
 #endif
   fclose(f);
   memcpy(last, now, sizeof last);
@@ -3773,6 +3777,7 @@ static void camera_world(const car_state *c) {
     camhit_car(t->body, big ? 12.5f : 9.0f, big ? 30.0f : 14.0f, big ? 33.0f : 24.0f);
   }
 }
+static float fc_ear_view[16], fc_ear_pos[3]; /* the last picture's camera, for the sound: between the pictures a step puts the car's own one back */
 #endif
 static void freecam_picture(car_state *c, float alpha) { /* the camera of this picture, with the cars as they are drawn: alpha of the way to the newest step */
   if (!freecam_active()) return;
@@ -3781,6 +3786,9 @@ static void freecam_picture(car_state *c, float alpha) { /* the camera of this p
   camera_world(c);
 #endif
   freecam_apply(c, ((double)c->lamp_tick - 1.0 + (double)alpha) / 60.0);
+#ifndef FURA_LITE
+  memcpy(fc_ear_view, c->cam_view, sizeof fc_ear_view), memcpy(fc_ear_pos, c->cam_pos, sizeof fc_ear_pos);
+#endif
 }
 static void freecam_leave(int reopen) {
   capture_stop();
@@ -4450,6 +4458,9 @@ void app_volume_now(void) {
   snd_set_balance((float)G.menu.vol[4] * 0.2f, (float)G.menu.vol[5] * 0.2f); /* (its ENGINE and TURBO rows: 5 = 1.0) */
   snd_set_traffic((float)G.menu.vol[6] * 0.2f); /* (its TRAFFIC row: 5 = the arcade's level) */
   snd_set_tires((float)G.menu.vol[7] * 0.2f); /* (its TIRES row: 5 = the arcade's level) */
+#ifndef FURA_LITE
+  snd_set_others((float)G.menu.vol[8] * 0.2f); /* (its OTHER CARS row) */
+#endif
 }
 
 float app_bgm_level(void) {
@@ -5450,7 +5461,7 @@ static void car_paints_trim(const load_wants *w, int force) {
 
 void app_car_packs_free(void) {
 #ifndef FURA_LITE
-  for (int k = 0; k < 4; ++k) snd_set_own(k, NULL);
+  for (int k = 0; k < CAR_VERSUS_MAX; ++k) snd_set_own(k, NULL);
   load_pause();
   for (int k = CARDLC_PACK0; k < NPACKS; ++k) {
     if (G.pack_state[k] > 0) wpk_free(&G.packs[k]);
@@ -10078,6 +10089,7 @@ static void local_mp_exit(void) {
   hud_set_vs(NULL, 0, 0);
   haptic_reset_all();
   snd_quiet();
+  for (int p = 1; p < CAR_VERSUS_MAX; ++p) snd_set_own(p, NULL); /* (up to 3 MB each) */
   local_ptr_clear();
   memset(G.local_kb, 0, sizeof G.local_kb);
   G.local_phase = 0;
@@ -10092,7 +10104,31 @@ static void local_mp_exit(void) {
   else menu_local_setup_open(&G.menu);
 }
 
-static int snd_car3 = 3; /* the car the fourth voice is */
+/* seat p's car is over the line: no longer heard */
+static int local_silent(int p) {
+  const car_race *r = &G.local_car[p].race;
+  return G.local_menu[p].finish || (r->play_state == 2 && r->countdown <= 0.0f && r->remain <= 0.0f);
+}
+#ifndef FURA_LITE
+/* A local race on one screen: the driven or followed car, and the three nearest others, each from where it is round the camera. Every car keeps a bank
+ * of its own (local_race_start), so none has to change its sounds on the way. */
+static void local_sounds(float dt) {
+  const int me = freecam_car(), fc = freecam_active();
+  const car_state *c = &G.local_car[me];
+  float m[CAR_VERSUS_MAX], pan[CAR_VERSUS_MAX];
+  snd_ear(fc ? fc_ear_view : c->cam_view, fc ? fc_ear_pos : c->cam_pos);
+  snd_around(me);
+  snd_car_mute(!fc && local_silent(0));
+  for (int p = 0; p < G.local_n; ++p) m[p] = snd_from_ear(G.local_car[p].body + 12, &pan[p]);
+  for (int p = 0; p < G.local_n; ++p) {
+    int nearer = 0;
+    for (int q = 0; q < G.local_n; ++q) nearer += q != me && q != p && !local_silent(q) && (m[q] < m[p] || (m[q] == m[p] && q < p));
+    float gain = p == me ? (fc ? snd_level_at(m[p], 1) : 1.0f) : nearer < 3 ? snd_level_at(m[p], 0) : 0.0f;
+    if (local_silent(p)) gain = 0.0f;
+    snd_update_p(p, &G.local_car[p], &G.local_last_in[p], dt, p == me && !fc ? 0.0f : pan[p], gain);
+  }
+}
+#endif
 
 /* the race's rules as its setup page has them */
 #ifndef FURA_LITE
@@ -10438,11 +10474,11 @@ static void local_race_start(void) {
   for (int i = 0; i < 3; ++i) G.rp.range[i] = G.range_base[i] * MENU_FAR_K[s] * split_scale;
   G.view_far = 20000.0f * MENU_FAR_K[s] * (split_scale < 1.0f ? 0.75f : 1.0f);
   snd_split_clear();
-  for (int p = 0; p < G.local_n && p < 4; ++p) {
+  for (int p = 0; p < G.local_n; ++p) {
     const menu_state *m = &G.local_menu[p];
     snd_set_car_p(p, specs[p].type, specs[p].power), snd_set_own(p, cardlc_sound(CARDB_CARS[m->maker][m->car].colors[0].pack));
   }
-  snd_car3 = 3;
+  for (int p = G.local_n; p < CAR_VERSUS_MAX; ++p) snd_set_own(p, NULL); /* (a bigger race's before) */
   snd_set_rev_tone(G.menu.rev_tone_on);
   snd_car_mute(0);
   if (G.menu.song <= 0) G.menu.song = 1 + (rand() % 18);
@@ -11410,8 +11446,6 @@ static void local_race_frame(float dt) {
 
   /* Step all N physics instances in lockstep at 60 Hz (human or Tactical Battle AI per seat!) */
   double bench_t0 = now_ms();
-  car_input in0;
-  memset(&in0, 0, sizeof in0);
   int any_cpu = 0;
   for (int p = 0; p < G.local_n; ++p) any_cpu |= G.local_cpu[p] != 0;
   any_cpu |= tr_on(); /* (a test: CPUs drive for the people too) */
@@ -11486,7 +11520,6 @@ static void local_race_frame(float dt) {
         hud_input(&G.local_hud[p], &in);
         if (p == 0 && freecam_active()) memset(&in, 0, sizeof in); /* (the pad and keys fly the camera) */
       }
-      if (p == 0) in0 = in;
       G.local_last_in[p] = in;
       steer_options();
       car_shake(G.menu.cam_shake);
@@ -11609,33 +11642,27 @@ static void local_race_frame(float dt) {
    * viewport its own engine, gear shift, turbo, blow-off valve, backfire & rev tone with stereo pan. */
   if (G.local_paused || G.local_phase == 5 || freecam_frozen()) {
     snd_quiet(); /* (a frozen Free Cam scene: nothing but the music) */
-  } else if ((G.local_full_1p && !(freecam_active() && freecam_car() > 0) && !local_watch()) || G.local_n <= 1) {
+#ifndef FURA_LITE
+  } else if (G.local_full_1p || G.local_n <= 1) {
+    local_sounds(dt);
+#else
+  } else if (G.local_full_1p || G.local_n <= 1) {
     snd_split_clear();
-    snd_car_mute(G.local_menu[0].finish || (G.local_car[0].race.play_state == 2 && G.local_car[0].race.countdown <= 0.0f && G.local_car[0].race.remain <= 0.0f));
-    snd_update(&G.local_car[0], &in0, dt);
+    snd_car_mute(local_silent(0));
+    snd_update(&G.local_car[0], &G.local_last_in[0], dt);
+#endif
   } else {
     static const float PAN2[2] = { -0.55f, 0.55f };
     static const float PAN3[3] = { -0.50f, 0.50f, 0.0f };
     static const float PAN4[4] = { -0.50f, 0.50f, -0.50f, 0.50f };
-    const int heard = local_views() == 1 ? G.local_n : local_views(); /* (a car without a view is not heard; the Free Cam goes through them all) */
+    const int heard = local_views(); /* (a car without a view is not heard) */
     const float *pans = heard == 2 ? PAN2 : heard == 3 ? PAN3 : PAN4;
     float base_gain = 1.0f / sqrtf((float)heard);
     int any_human = 0;
     for (int p = 0; p < G.local_n; ++p) if (!G.local_cpu[p]) any_human = 1;
     snd_car_mute(0);
-    if (freecam_active() && freecam_car() > 2 && snd_car3 != freecam_car()) { /* (four cars' sounds at most: the last one is for whichever the Free Cam follows) */
-      const menu_state *m = &G.local_menu[freecam_car()];
-      snd_car3 = freecam_car();
-      snd_set_car_p(3, (unsigned)CARDB_CARS[m->maker][m->car].colors[m->color].type, G.local_power[snd_car3]);
-      snd_set_own(3, cardlc_sound(CARDB_CARS[m->maker][m->car].colors[0].pack));
-    }
-    for (int s = 0; s < heard && s < 4; ++s) {
-      const int p = s == 3 ? snd_car3 : s;
-      int done_p = G.local_menu[p].finish || (G.local_car[p].race.play_state == 2 && G.local_car[p].race.countdown <= 0.0f && G.local_car[p].race.remain <= 0.0f);
-      float g = done_p ? 0.0f : (any_human && G.local_cpu[p] ? base_gain * 0.55f : base_gain);
-      if (freecam_active()) g = done_p || p != freecam_car() ? 0.0f : 1.0f; /* (the followed car's alone) */
-      snd_update_p(s, &G.local_car[p], &G.local_last_in[p], dt, freecam_active() ? 0.0f : pans[s], g);
-    }
+    for (int p = 0; p < heard; ++p)
+      snd_update_p(p, &G.local_car[p], &G.local_last_in[p], dt, pans[p], local_silent(p) ? 0.0f : any_human && G.local_cpu[p] ? base_gain * 0.55f : base_gain);
   }
 
   /* Render 2P/3P/4P split-screen viewports */
@@ -13315,7 +13342,15 @@ static void app_frame_body(float dt) {
     }
     if (G.car.race.play_state != 9) G.ten_beaten_on = 0;
   }
-  if (!G.paused && !frozen && !movie && !freecam_frozen()) snd_update(&G.car, &in, dt); /* (a frozen Free Cam scene: nothing but the music) */
+  if (!G.paused && !frozen && !movie && !freecam_frozen()) { /* (a frozen Free Cam scene: nothing but the music) */
+    float pan = 0.0f, gain = 1.0f;
+#ifndef FURA_LITE
+    const int fc = freecam_active(); /* (the car heard from where the Free Cam is) */
+    snd_ear(fc ? fc_ear_view : NULL, fc_ear_pos);
+    if (fc) gain = snd_level_at(snd_from_ear(G.car.body + 12, &pan), 1);
+#endif
+    snd_update_p(0, &G.car, &in, dt, pan, gain);
+  }
   /* the 10-in-a-row's car sound: off from the start and from each beaten rival, back on a little after the 2 of the next countdown (the 2 shows from 2.9 s left); after the
    * last rival it stays off till the menus */
   if (G.n_ten && !G.in_menu) {

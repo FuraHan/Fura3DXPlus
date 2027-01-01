@@ -329,7 +329,7 @@ typedef struct {
   int auto_center; /* STEERING AUTO-CENTER (0 off .. 10): let go of the steering and it counter-steers into a slide, as a real wheel's caster does; not with a wheel */
   int filter_on, filter_smooth, filter_counter, btn_steer; /* (the two in half steps, 0..20) */ /* the steering filter (car.h car_set_filter): off = direct, the AXES list's last row and the race's tuning panel (F5) set them */
   /* the volume mixer (MENU_VOLUME, OPTION > VOLUME): overall, the car's, the music's and the effects', each 0..10 (tenths); vol_row the row on */
-  int vol[8], vol_row; /* (rows 4..7: the engine, the turbine, the traffic and the tyres against the rest, 5 = as the arcade, 0..10 = 0..200%) */
+  int vol[9], vol_row; /* (rows 4..7: the engine, the turbine, the traffic and the tyres against the rest, 5 = as the arcade, 0..10 = 0..200%; 8: OTHER CARS, Full) */
   int music_page, music_row; /* VOLUME > MUSIC open (MUSIC TEST and MENU MUSIC), and its row */
   int music_test;      /* its MUSIC TEST: the song played on that screen (menu.c MUSIC_TEST, 0 the menus' own) */
   int refuse_on;       /* DISPLAY's REFUSING CHALLENGERS: the race's "Refusing challengers" pill shown (1) or not, saved */
