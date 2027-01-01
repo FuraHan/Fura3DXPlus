@@ -534,9 +534,9 @@ typedef struct {
   float nose_rate; /* how fast its nose turns (rad/s, + left) */
 #define CAR_ROAD_AHEAD 30
 #define CAR_ROAD_STEP 10000.0f /* mm */
-#define CAR_ROAD_ISLANDS 5     /* (the widest toll gate) */
+#define CAR_ROAD_ISLANDS 8     /* (the widest toll gate has 5) */
   float lo[CAR_ROAD_AHEAD], hi[CAR_ROAD_AHEAD]; /* the walls every 10 m from here on, in sx */
-  float isl_lo[CAR_ROAD_ISLANDS][CAR_ROAD_AHEAD], isl_hi[CAR_ROAD_ISLANDS][CAR_ROAD_AHEAD]; /* what stands between them: from lo to hi (lo >= hi: none) */
+  float isl_lo[CAR_ROAD_ISLANDS][CAR_ROAD_AHEAD], isl_hi[CAR_ROAD_ISLANDS][CAR_ROAD_AHEAD]; /* what stands between them, each under its own number: from lo to hi (lo >= hi: none) */
   float k[CAR_ROAD_AHEAD];                      /* the bend of each of those 10 m (rad/m, + = left) */
 } car_road_info;
 

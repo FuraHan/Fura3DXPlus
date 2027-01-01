@@ -19,7 +19,7 @@ Each AI driver controls a **real recompiled `CMachine` physics instance** (not a
    - The speed: the lowest of what the bends allow, what the path allows, and a traffic car in front when there is no way past. Another racer never makes it brake.
 3. **Steer** (`wheel()`, `src/ai.c`): the wheel angle the path needs (§2). `car_set_ai_pilot()` in `src/car.c` hands it to the arcade car.
 
-Used by NPC Versus, the CPU seats of Local Multi, the Free Cam's `AUTO: CPU` and the AI driver of LAN versus. Story, Ghost Battle and 10 outrun keep the arcade's own rivals. Lite has no AI.
+Used by NPC Versus, the CPU seats of Local Multi, the Free Cam's `AUTO: CPU` and the AI driver of LAN versus. Story, Ghost Battle and 10 outrun keep the arcade's own rivals. Lite has no AI. In LAN versus only the other cars' places in the world are known: `car_road_find()` turns them into places on the road (within a few centimetres, at any distance).
 
 ---
 
@@ -65,7 +65,8 @@ The walls, splits and bends come from the arcade's own course data, through `CSe
 
 - **Why it matters:** before a split the road often widens and closes again within 40 m. A driver that knows the walls only beside itself follows the wide part into the barrier. Almost every area has such places.
 - **A wall juts out at a section, not between two.** `read_road_ahead()` therefore takes the nearer section's own wall as well as the value in between. Without it a driver sees such a corner from some places only.
-- **Piers and toll gates** are not in the walls. `SAreaData + 0xb0` points to records of `0x10` bytes (polygon, first odometer, last odometer, 0), up to a null polygon. A polygon has up to 8 corners (x, z) and their number at `+0x40`. There are 26 in the whole game, in 7 areas. The Ginza bridge is the place to test.
+- **Piers and toll gates** are not in the walls. `SAreaData + 0xb0` points to records of `0x10` bytes (polygon, first odometer, last odometer, 0), up to a null polygon. A polygon has up to 8 corners (x, z) and their number at `+0x40`. There are 26 in the whole game, in 7 areas. The Ginza bridge is the place to test. Each keeps its own number (`isl_lo[n]`, 8 at a time) over the whole 300 m: a driver looks at 60 m of one number at once, and two gate posts under the same number would close the gate between them. That was why every level lost 60 to 80 km/h at a toll up to `v1.8.0`; now HARD and above go through flat out.
+- **Before a split is decided** the course can only be read to the end of the area. The direction asked for past it comes back as 0, which looks like a hairpin: `read_road_ahead()` takes the road as straight from there on.
 - **Not walls:** the tables at `SAreaData + 0x48` and `+0x50` are the painted zebra. Cars drive over it.
 - The zero of `sx` moves less than 0.6 m from an area to the next, so one coordinate holds across a junction.
 
@@ -80,7 +81,7 @@ The walls, splits and bends come from the arcade's own course data, through `CSe
 
 `line()` then draws the least bent line on that way's side of every car and wall, and `line_speeds()` gives its speed in every bend, with the real braking distance. When there is no way past a traffic car, the driver follows it about 5 m behind.
 
-**Splits:** the arcade sends everybody to the leader's side. A leading CPU chooses one, the others go to the leader's side (a human leader's too) as soon as the vote starts.
+**Splits:** the arcade sends everybody to the leader's side. A leading CPU chooses one, the others go to the leader's side (a human leader's too) as soon as the vote starts. The side only changes once the leader is 1.5 m past the middle, so a leader that weaves does not make the others swing.
 
 ### 3.3 Other Racers
 
@@ -98,7 +99,9 @@ In a team battle all this is only for cars of other teams. What drivers do for a
 ### 3.4 Pushing and Getting Off a Wall
 
 - **Pushing a traffic car:** decided by contact with its bumper, at any speed. After 0.2 to 0.6 s the driver falls back, a gap opens, and the path goes round. Alongside of a car is not behind it: the driver goes on past.
-- **Misjudging a car's place** counts only while closing in fast. Next to a car that is as slow, nobody misjudges it.
+- **Misjudging a car's place** counts only while closing in fast. Next to a car that is as slow, nobody misjudges it. Nobody is ever wrong by more than a lane (`LANE`).
+- **Toll gates:** while there are gates in the 300 m ahead, every level notices traffic 3 s before it gets there. On an open road a late look leaves room to swerve, between two gate posts it does not.
+- **Behind a stopped car** nobody waits: below 18 km/h, and while getting off a wall, the rule that keeps teammates and calm drivers off a bumper does not count.
 - **Stuck:** no progress along the road. The driver backs off the wall or goes round the pier, and keeps to the side it chose until it is past.
 
 ### 3.5 The Levels
@@ -211,7 +214,7 @@ The power steps: `14` = 680 HP, `15` 700, `16` 720, `17` 740, `18` 760, `19` 780
 
 ## 7. Tests
 
-**The driver alone**, made-up roads, no game data: flat out on a straight and in a fast bend, a wall that closes, a pier, an S-bend, traffic, every lane blocked, passing and blocking another racer, no way past, two side by side at a wall, the tunes, `RANDOM`. `SHOW=1` lists the cases.
+**The driver alone**, made-up roads, no game data: flat out on a straight and in a fast bend, a wall that closes, a pier, an S-bend, traffic, every lane blocked, passing and blocking another racer, no way past, two side by side at a wall, a toll alone, with traffic and with a split, a leader that weaves, a stopped car ahead, the tunes, `RANDOM`. `SHOW=1` lists the cases.
 
 ```bash
 gcc -O1 -Isrc test/ai_path_test.c -lm -o /tmp/ai_path_test && /tmp/ai_path_test
@@ -234,16 +237,16 @@ Send the log to a file, not a pipe: into a pipe the game writes nothing and uses
 - `MT3DX_BENCH_ME=<level>[:<tune>]` with `4:npc_race` and `MT3DX_BENCH_LEVELS`: a CPU in your seat, with that many points of tuning. It shows how far the levels finish from "you".
 - In the `ai_bench` line: `barrier` hits on a wall, `hits` on traffic, `rivals` on another racer, `push` the longest / the whole time against a traffic car's bumper, `esc` times it had to free itself, `rank`; `pass` overtakes, `block` defences, `lean` and `touch` contact with racers, `rbrake` seconds on the brake behind one (always 0), `rough` and `wild` the style drawn, `gas` the share of the race at full throttle (%), `tune` power + handling.
 
-**Results** (2026-12-25). Four CPUs with the tunes of Local Multi, all 22 starts, 120 s each, boost off, 44 to 88 drives a level:
+**Results** (2027-01-01, `v1.8.1`). Four CPUs with the tunes of Local Multi, all 22 starts, 120 s each, boost off, 22 to 44 drives a level:
 
 | | EASY | NORMAL | HARD | EXPERT | ACE |
 |---|---|---|---|---|---|
-| Pace, against the middle ghost | 95.5 % | 98 % | 100 % | 101 % | 102.5 % |
+| Pace, against the middle ghost | 96 % | 99 % | 100 % | 101 % | 102.5 % |
 | At full throttle | 95 % | 95 % | 95 % | 95 % | 95 % |
-| Wall hits per 10 km | 4.1 | 1.0 | 0.6 | 0.2 | 0.3 |
-| Traffic hits per 10 km | 3.6 | 2.0 | 1.8 | 1.1 | 0.1 |
+| Wall hits per 10 km | 2.9 | 1.4 | 0.5 | 0.4 | 0.3 |
+| Traffic hits per 10 km | 3.1 | 1.5 | 1.9 | 0.9 | 0.3 |
 
-NPC Versus, 5 km, with an ACE-level CPU in the player's seat (a very good player): metres behind it at the end, and races lost to it out of 16.
+NPC Versus (measured 2026-12-25 on `v1.5.0`), 5 km, with an ACE-level CPU in the player's seat (a very good player): metres behind it at the end, and races lost to it out of 16.
 
 | Player's tune, boost | EASY | NORMAL | HARD | EXPERT | ACE |
 |---|---|---|---|---|---|
@@ -253,12 +256,13 @@ NPC Versus, 5 km, with an ACE-level CPU in the player's seat (a very good player
 | 8, `ARCADE` | 50 (16) | 21 (15) | 17 (13) | | |
 
 - **Against a beginner** (an EASY-level CPU in the player's seat, full tune, `ARCADE`): EASY finishes level with it and wins 6 of 16. NORMAL is 100 m ahead, HARD 128 m.
-- **They stay in sight:** in 20 km races with `ARCADE` (8 of them, full tune, one rival each at EASY, NORMAL and HARD) the nearest rival was within 100 m of the player 98 % of the time, each of the three within 150 m 82 to 86 %.
+- **They stay in sight** (20 km races with `ARCADE`, full tune, `v1.8.1`): with a HARD-level CPU in the player's seat the nearest rival was within 100 m 99 % of the time, each of the three within 150 m 76 to 93 %. With an EASY-level one in it, 74 % and 67 to 68 %: NORMAL is 62 m ahead on average, HARD 101 m, EXPERT 121 m.
+- **Fewer mistakes for EXPERT far ahead were tried** (#8) and dropped: with at most three times its mistakes instead of five it was 218 m ahead of a weak player instead of 121 m.
 - One race says little: a single traffic hit costs about 100 m. Compare 16 or more.
 - With `ARCADE`, the levels finish close together. `OFF` shows the difference.
 - On Hakone everybody is at full throttle less (77 to 85 %).
 - Nobody stood still or crawled (no car under 40 km/h at any 5 s mark); the longest push of a traffic car was 1.7 s.
-- Cost on a PC: about 10 to 17 µs per CPU and step. Not measured on a Switch.
+- Cost on a PC: about 10 to 17 µs per CPU and step, and 8 µs for the road it reads. Each seat looks at the road in another step: with 12 CPUs no step takes more than 0.2 ms, before it was up to 0.6 ms. Not measured on a Switch.
 
 **Running many races at once:** each needs about 400 MB of graphics memory, up to 700 MB while it loads. On a 4 GB card start no more than nine; with more, some crash in the driver at their start.
 ---

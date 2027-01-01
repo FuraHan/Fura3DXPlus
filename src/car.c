@@ -4528,14 +4528,19 @@ static void add_island(car_road_info *out, int i, int n, float lo, float hi) {
 /* What stands in the road between the walls, not in the walls' lists: the bridge piers and the toll gates. An SAreaData's list at +0xb0 is of (polygon,
  * first and last odometer), up to a null polygon; its corners (x, z), 8 at the most, and their number at +0x40. (The tables at +0x48 and +0x50 are the
  * painted zebra: a car drives over it.) */
-static void read_islands(car_road_info *out, int i, uint32_t area, const road_place *at) {
+typedef struct { uint32_t poly; int last; } island_slot; /* whose number this is, and the last sample it is in */
+static void read_islands(car_road_info *out, int i, uint32_t area, const road_place *at, island_slot *slot) {
   const float half = 0.5f * CAR_ROAD_STEP;
   for (int n = 0; n < CAR_ROAD_ISLANDS; ++n) out->isl_lo[n][i] = 1e9f, out->isl_hi[n][i] = -1e9f;
-  int n = 0;
-  for (uint32_t r = M32(area + 0xb0u); r && M32(r) && n < CAR_ROAD_ISLANDS; r += 0x10u) {
+  for (uint32_t r = M32(area + 0xb0u); r && M32(r); r += 0x10u) {
     if (MF(r + 4u) > at->odo + half || MF(r + 8u) < at->odo - half) continue;
     const uint32_t poly = M32(r), corners = M32(poly + 0x40u);
-    int in = 0;
+    /* each keeps its number: the drivers look at 60 m of one number at a time, and two gate posts under the same one would close the gate between them */
+    int n = 0, in = 0;
+    while (n < CAR_ROAD_ISLANDS && slot[n].poly != poly) ++n;
+    if (n == CAR_ROAD_ISLANDS)
+      for (n = 0; n < CAR_ROAD_ISLANDS && slot[n].poly && slot[n].last > i - 7;) ++n;
+    if (n == CAR_ROAD_ISLANDS) continue;
     float d0 = 0.0f, x0 = 0.0f;
     for (uint32_t c = 0; corners && corners <= 8u && c <= corners; ++c) { /* (each edge, cut to this sample's 10 m) */
       const uint32_t v = poly + 8u * (c % corners);
@@ -4549,7 +4554,7 @@ static void read_islands(car_road_info *out, int i, uint32_t area, const road_pl
       }
       d0 = d1, x0 = x1;
     }
-    n += in;
+    if (in) slot[n] = (island_slot){ poly, i };
   }
 }
 
@@ -4568,16 +4573,21 @@ static uint32_t road_sect(float odo, road_place *at, float *lo, float *hi) { /* 
 }
 static void read_road_ahead(car_road_info *out, float from) { /* from: past the car (its phi is asked for from there) */
   road_place at;
+  island_slot slot[CAR_ROAD_ISLANDS] = {{ 0 }};
   uint16_t phi = road_phi_ahead(from);
+  uint32_t was = 0;
+  float was_odo = 0.0f;
   for (int i = 0; i < CAR_ROAD_AHEAD; ++i) {
     const uint32_t area = road_sect(out->odo + (float)i * CAR_ROAD_STEP, &at, &out->lo[i], &out->hi[i]);
     out->k[i] = 0.0f;
-    read_islands(out, i, area, &at);
+    read_islands(out, i, area, &at, slot);
     if (i > 0) { /* (the sections' own directions to the right are up to 4 degrees off what the car meets) */
-      const uint16_t on = road_phi_ahead(from + (float)i * CAR_ROAD_STEP);
+      uint16_t on = road_phi_ahead(from + (float)i * CAR_ROAD_STEP);
+      if (!on && area == was && at.odo - was_odo < 0.99f * CAR_ROAD_STEP) on = phi; /* (past the area's end, a split not decided yet: no direction, not a hairpin) */
       out->k[i - 1] = phi_diff_rad(phi, on) / (CAR_ROAD_STEP * 0.001f);
       phi = on;
     }
+    was = area, was_odo = at.odo;
   }
 }
 #else /* (no names in phys_rc.c: a straight road, today's walls) */

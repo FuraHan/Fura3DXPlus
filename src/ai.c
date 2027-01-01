@@ -182,6 +182,16 @@ static int island(const car_road_info *road, int n, float from_m, float to_m, fl
   return 1;
 }
 
+/* toll gates ahead: two things or more side by side in the road */
+static int gates(const car_road_info *road) {
+  for (int i = 0; i < CAR_ROAD_AHEAD; ++i) {
+    int c = 0;
+    for (int n = 0; n < CAR_ROAD_ISLANDS; ++n) c += road->isl_lo[n][i] < road->isl_hi[n][i];
+    if (c > 1) return 1;
+  }
+  return 0;
+}
+
 /* the road's bend at d metres ahead, 1/m: the mean of what is up to back before and on after it, the nearer the more */
 static float bend(const car_road_info *road, float d, float back, float on) {
   const float step = CAR_ROAD_STEP * 0.001f;
@@ -655,6 +665,7 @@ void ai_step(ai_slot *a, const car_state *c, const car_road_info *road, const ca
   const float off = fmaxf(fabsf(a->behind_m) - 20.0f, 0.0f);
   a->slack = a->diff == AI_ACE ? 1.0f : a->behind_m > 0.0f ? fmaxf(1.0f - off / 60.0f, 0.0f) : fminf(1.0f + off / 25.0f, 5.0f);
   a->see_s = fminf(pr->see_s * (1.1f - 0.3f * a->rough) / fmaxf(a->slack, 0.3f), 3.3f);
+  if (gates(road)) a->see_s = fmaxf(a->see_s, 3.0f); /* (on an open road a late look leaves room to swerve, between two gate posts it does not) */
   if (--a->misjudge_t <= 0) { /* (a wrong guess lasts a while: it is an error, not a tremble) */
     a->misjudge_t = 70 + (int)(60.0f * rand01(&a->rng));
     a->misjudge = (rand01(&a->rng) * 2.0f - 1.0f) * pr->misjudge_mm * a->slack;
