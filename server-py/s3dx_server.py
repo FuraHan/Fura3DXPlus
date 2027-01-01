@@ -1588,7 +1588,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def client_ip(self):
         if self.app.cfg.get("trust_proxy"):
-            f = self.headers.get("x-forwarded-for")
+            # (the last one is the proxy's own; the ones before it can be made up by the client)
+            f = ",".join(self.headers.get_all("x-forwarded-for") or []).split(",")[-1].strip()
             if f:
                 return f.split(",")[0].strip()
         return self.client_address[0]

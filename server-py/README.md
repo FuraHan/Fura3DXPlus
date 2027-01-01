@@ -26,7 +26,7 @@ The admin page is at `http://<your address>:8790/admin`. Sign in with `admin_key
 | `listen`, `port` | Where it listens. `0.0.0.0` means every network. |
 | `data` | The folder for the database and the runs. |
 | `admin_key` | The owner's key for /admin, 24 characters or more. Keep it private. |
-| `trust_proxy` | `true` behind a proxy (see HTTPS): the client address is read from `X-Forwarded-For`, and the cap per address is off. |
+| `trust_proxy` | `true` behind a proxy (see HTTPS): the client address is the last entry of `X-Forwarded-For` (the one the proxy itself added), and the cap per address is off. |
 | `webhook` | A Discord or Slack webhook address for warnings. |
 | `smtp` | A mail server for warnings by email: `host`, `port` (587, or 465 for SSL), `user`, `password`, `from`. The address to mail is set on the admin page. |
 | `turn` | Your TURN server for the relay (see below). |
