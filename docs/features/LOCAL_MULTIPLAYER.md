@@ -115,6 +115,7 @@ The first four were checked on a real Switch. Take all five along if you port sp
 4. **Draw less far (`#ifdef __SWITCH__`).** With 3 or 4 views the Switch build shortens the draw distance a little, which `switch-mesa` needed for a steady pace. `deko3d` holds 60 FPS ([`DEKO3D_SWITCH.md`](../platforms/DEKO3D_SWITCH.md)).
 5. **Sound and blinking for each seat (`v1.2.1`).**
    - **Sound (`src/sound.c`, `src/app.c`):** every player has their own engine, gear shift, turbo and effects, placed left or right. The chimes of the turn signs are off in split-screen, since several at once clash.
+   - **HUD layout:** split views use the default places of consoles and touch keys (`hud_options(1)`), not the player's `KEY LAYOUT`, which is made for a full screen.
    - **Blinking (`src/hud.c`):** `sign_shown[4]`, `sign_t[4]` and `mark_state[4][4]` go by `meter_slot_cur & 3`. With one shared timer the signs and rival markers blinked `2×–4×` too fast.
 
 ## 6. Checking it without a window (Linux)

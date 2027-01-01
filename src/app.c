@@ -4398,7 +4398,7 @@ int app_wants_tilt(void) { return G.menu.gyro == HUD_STEER_GYRO; }
 
 /* the OPTION screen's steering for the race's keys: the tilt for a full lock, 50 degrees at
  * sensitivity 1 down to 15 at 10 */
-static void hud_options(void) {
+static void hud_options(int split) { /* split: a view for each player, where the places chosen for a full screen do not fit: the default layout */
   /* (menu.gyro holds the steering: keys, tilt, wheel or stick) */
   if (G.hud.steer_mode != G.menu.gyro) G.hud.steer_touch = 0, G.hud.steer_v = G.hud.wheel_turn = 0;
   G.hud.steer_mode = G.menu.gyro;
@@ -4410,8 +4410,11 @@ static void hud_options(void) {
   G.hud.full = (50.0f - (float)(G.menu.gyro_sens - 1) * (35.0f / 9.0f)) * 0.0174533f;
   /* the KEY LAYOUT's (menu.c MENU_LAYOUT) */
   for (int g = 0; g < HUD_KEY_GROUPS; ++g)
-    hud_layout_set(g, (float)G.menu.key_k[g] * 0.01f, (float)G.menu.key_dx[g], (float)G.menu.key_dy[g]);
-  for (int e = 0; e < HUD_ELEMENTS; ++e) hud_el_set(e, (float)G.menu.el_k[e] * 0.01f, (float)G.menu.el_dx[e], (float)G.menu.el_dy[e]);
+    if (split) hud_layout_set(g, 1, 0, 0);
+    else hud_layout_set(g, (float)G.menu.key_k[g] * 0.01f, (float)G.menu.key_dx[g], (float)G.menu.key_dy[g]);
+  for (int e = 0; e < HUD_ELEMENTS; ++e)
+    if (split) hud_el_set(e, 1, 0, 0);
+    else hud_el_set(e, (float)G.menu.el_k[e] * 0.01f, (float)G.menu.el_dx[e], (float)G.menu.el_dy[e]);
 }
 
 int app_screen(void) { return G.in_menu ? (int)G.menu.screen : -1; }
@@ -10281,7 +10284,8 @@ static void local_race_start(void) {
   freecam_close(&G.local_car[freecam_car()]); /* (a spectator's RESTART) */
   if (!G.track_ready) track_set(wpk_upload(&G.track, (size_t)-1));
 
-  hud_options(); /* (the player's steering and key layout: without a race of one's own before, they are not set yet) */
+  car_cutin_stop(), hud_story_cut_file(NULL); /* (a story race left in the middle of a line) */
+  hud_options(!G.local_full_1p); /* (the player's steering and key layout: without a race of one's own before, they are not set yet) */
 
   /* Gather each player's car, paint, and tune (difficulty-scaled for CPUs, real garage tune for NPC Versus P1). */
   const cardb_color *cols[CAR_VERSUS_MAX];
@@ -12989,7 +12993,7 @@ static void app_frame_body(float dt) {
 
   /* input and simulation (the arcade's fixed 60 Hz frames) */
   car_input in;
-  hud_options();
+  hud_options(0);
   G.hud.readout = G.menu.readout_on, G.hud.fps_on = G.menu.fps_on, G.hud.speed_mph = G.menu.speed_mph, G.hud.phys = G.menu.phys_on || phys_env(), car_phys_debug(G.hud.phys); /* (OPTION > HUD OPTIONS) */
   if (getenv("MT3DX_TUNE")) G.hud.tune_open = 1; /* tests: the steering filter's panel open */
   if (getenv("MT3DX_READOUT")) G.hud.readout = 1; /* (tests: the input readout on) */
