@@ -172,24 +172,25 @@ my_custom_map/
 
 | Tool | What it does |
 |---|---|
-| [`tools/pack_custom_map.py`](../../tools/pack_custom_map.py) | Turns an `.obj`, `.glb` or `.gltf` scene into a `.F3DLC` pack (`map.wpk`, `map.wcl`, `manifest.json` and a `minimap.png`), ground and walls sorted. With `--sandbox` it makes the `fura_sandbox` test arena |
+| [`tools/pack_custom_map.py`](../../tools/pack_custom_map.py) | Turns an `.obj` or `.glb` scene into a `.F3DLC` pack (`map.wpk`, `map.wcl`, `manifest.json` and a `minimap.png`), ground and walls sorted. With `--make-sample` it makes the `fura_sandbox` test arena |
 | [`tools/blender_export_f3map.py`](../../tools/blender_export_f3map.py) | A Blender add-on that exports a scene, with its `SPAWN_*` empties as starting points |
 
 The test arena:
 
 ```bash
-python3 tools/pack_custom_map.py --sandbox --out output/dlc_packs/fura_sandbox.F3DLC
+python3 tools/pack_custom_map.py --make-sample output/dlc_packs/fura_sandbox.F3DLC
 ```
 
 Your own map:
 
 ```bash
-python3 tools/pack_custom_map.py my_world.glb \
+python3 tools/pack_custom_map.py my_world.glb output/dlc_packs/my_world.F3DLC \
   --id my_world \
   --name "My Custom World" \
-  --author "YourName" \
-  --out output/dlc_packs/my_world.F3DLC
+  --author "YourName"
 ```
+
+An `.obj` needs its `.mtl` file and the pictures beside it. The tool says so when a texture is missing and uses a plain one.
 
 Then choose `EXTRAS > DLC MANAGER > IMPORT .F3DLC FILE`, or put `my_world.F3DLC` into `dlc/`.
 
