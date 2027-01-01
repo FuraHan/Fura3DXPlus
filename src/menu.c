@@ -19276,6 +19276,40 @@ static void menu_draw_screen(const menu_state *m, float screen_w, float screen_h
 void menu_local_setup_open(menu_state *m) { local_setup_enter(m); }
 void menu_npc_vs_open(menu_state *m) { m->npc_disc = 1; npc_vs_enter(m); }
 void menu_local_play_type_open(menu_state *m, int sel) { selmenu_enter(m, SELMENU_PLAY_TYPE, sel); }
+#ifndef FURA_LITE
+/* a test by hand (testrun.h, GO=): this page as if come to through the menus, with a car in hand. A save without cars gets two, fully tuned, every part won */
+void menu_test_open(menu_state *m, const char *page) {
+  static const char *const CAR[] = { "GEMBALLA 3.8RS", "FD3S" };
+  for (int i = 0, none = !m->n_own; none && i < 2; ++i)
+    for (int mk = 0; mk < CARDB_MAKERS; ++mk)
+      for (int c = 0; c < CARDB_NCARS[mk]; ++c) {
+        if (!strstr(CARDB_CARS[mk][c].label, CAR[i])) continue;
+        m->maker = mk, m->car = c, m->color = 0;
+        m->new_card = m->all_parts = 1;
+        new_full = 1, new_power = CAR_TUNE_TOTAL / 2;
+        own_register(m);
+        menu_own_store(m);
+      }
+  if (m->own_sel < 0 && m->n_own) menu_own_load(m, m->n_own - 1);
+  m->lab_active = 0;
+  car_lab_reset();
+  m->opt_from = MENU_VS_SEL, m->settings_direct = 0;
+  if (!strcmp(page, "solo")) car_select_enter(m, MENU_GAME);
+  else if (!strcmp(page, "ta")) m->game = MENU_GAME_TA, car_select_enter(m, MENU_COURSE);
+  else if (!strcmp(page, "versus")) m->game = MENU_GAME_VS, m->sel_menu = SELMENU_VS, car_select_enter(m, MENU_VS_SEL);
+  else if (!strcmp(page, "npc")) menu_npc_vs_open(m);
+  else if (!strcmp(page, "local")) menu_local_setup_open(m);
+  else if (!strcmp(page, "options")) option_enter(m);
+  else if (!strcmp(page, "game")) graphics_enter(m, MENU_PAGE_GAMEPLAY);
+  else if (!strcmp(page, "keys")) bindings_enter(m), m->settings_direct = 1;
+  else if (!strcmp(page, "net")) net_enter(m);
+  else if (!strcmp(page, "extras")) extras_enter(m);
+  else if (!strcmp(page, "viewer")) m->extras_row = 0, viewer_enter(m);
+  else if (!strcmp(page, "mods")) m->extras_row = 1, md_enter(m);
+  else if (!strcmp(page, "dlc")) m->extras_row = 2, dlc_enter(m);
+  else selmenu_enter(m, SELMENU_MAIN, 0);
+}
+#endif
 
 void menu_local_init_seat(menu_state *m, int seat, int n_players) {
   (void)n_players;

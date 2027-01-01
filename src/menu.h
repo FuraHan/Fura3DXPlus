@@ -1059,6 +1059,7 @@ int menu_slot(const menu_state *m);
  * GRAPHICS pages as text, a row a line */
 void menu_bench_rules(menu_state *m, int story);
 void menu_test_rules(menu_state *m);
+void menu_test_open(menu_state *m, const char *page);
 enum { MENU_DLC_NONE, MENU_DLC_WORK, MENU_DLC_FAILED, MENU_DLC_DONE }; /* (at work; waits for OK or a tap; goes by itself) */
 void menu_dlc_page(menu_state *m);                             /* after a scan or an import: the page's end, if it was seen or a pack failed */
 void menu_dlc_page_draw(int page, float screen_w, float screen_h);

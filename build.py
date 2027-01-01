@@ -1789,12 +1789,14 @@ def test_build(platforms, jobs):
                 run([sys.executable, os.path.join(ROOT, "platform", "android", "build_apk.py"), "--out", z, "--data-zip", DATA_DIR])
         say("test version: %s" % out)
     open(os.path.join(top, "README.txt"), "w", encoding="utf-8", newline="\n").write(
-        "Fura3DXPlus Test: the game with tests that run by themselves. It stands beside the installed game and never touches it or its save.\n\n"
+        "Fura3DXPlus Test: the game with a list of tests, some run by themselves, some are played by hand. It stands beside the installed game and never touches\n"
+        "its save. On a PC and the Switch it uses the installed game's DLC packs and mods: what a test imports or deletes there is changed for both.\n\n"
         "linux    run linux/play.sh (uses output/data)\n"
         "windows  run windows\\play.bat (uses output\\data)\n"
         "switch   copy the folder switch/Fura3DXPlus-Test to sdmc:/switch/ and start it with full memory. It uses the data of the installed Fura3DXPlus\n"
         "android  install android/Fura3DXPlus-Test.apk, copy Fura3DXPlus-data.zip to the phone and choose it at the first start\n\n"
-        "Choose a test, watch it, answer PASS, FAIL, AGAIN or SKIP. You can stop and go on later. SEND THE RESULTS writes them to save/exports.\n"
+        "Choose a test, watch it or do what the card says, then answer. By hand: pause, then hold the line at the bottom (or L3 + R3) to answer. A test goes on\n"
+        "after the game was closed. You can stop and go on later. SEND THE RESULTS writes them to save/exports.\n"
         "For personal use only: never share the data.\n")
 
 

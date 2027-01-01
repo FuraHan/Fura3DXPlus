@@ -107,7 +107,8 @@ Y hide, B exit, `+` photo, `-` record, L stick fast (held), R stick reset. With 
 Touch keys are the HUD layout (`MENU_LAYOUT`, `docs/features/`): pedals, steering, shift, camera, pause. Menu pills and keys need a
 hit box (`ch_hit`) and the same action as a key. The mouse: left click is a tap; right-drag looks in the Free Cam.
 
-The test version's pages ([`TEST_VERSION.md`](TEST_VERSION.md)) take the menu keys of section 1. While a test runs, PAUSE, START, BACK or a tap ends it; nothing else is heard.
+The test version's pages ([`TEST_VERSION.md`](TEST_VERSION.md)) take the menu keys of section 1. While a test runs by itself, PAUSE, START, BACK or a tap ends it; nothing else is heard.
+A test by hand is the usual game; L3 + R3 held, or the line at the bottom held outside of driving, brings up its question.
 
 ## Free-ish keys (nothing uses them)
 

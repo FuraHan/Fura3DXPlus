@@ -96,7 +96,7 @@ Set as environment variables (they do nothing unset, and silence the sound unles
 | `MT3DX_PAUSE_TEST=<1..4>[:<k>]` | a local race paused by that player after a second; k decides 0 CONTINUE, 1 RESTART, 2 EXIT. `0:<k>` decides after the race (0 NEW RACE) |
 | `MT3DX_LOCAL_HUMANS=n` | with `MT3DX_LOCAL_TEST=4:setup`: HUMAN PLAYERS on that page (0 to 4); with `12:cpu_split`: the humans in that race |
 | `MT3DX_BENCH_RAMP=n` `MT3DX_BENCH_ZONE=1` `MT3DX_BENCH_KM=n` `MT3DX_BENCH_SEED=n` | that race: its start (0 to 21), at night, its length, the same drivers again |
-| `MT3DX_TESTS=1` or `auto` | the test version's list of tests that run by themselves; `auto`: every open one once, with nobody there ([`TEST_VERSION.md`](dev/TEST_VERSION.md)) |
+| `MT3DX_TESTS=1`, `all` or `auto` | the test version's list of tests; `all`: also those not open on this device; `auto`: every open one once, with nobody there ([`TEST_VERSION.md`](dev/TEST_VERSION.md)) |
 | `MT3DX_BENCH_FAST=n` `MT3DX_BENCH_SECS=n` | n steps a picture, so faster than the clock (60 works); it ends when every car is in, or after that many seconds of race |
 | `MT3DX_BENCH_AUTO=<seconds>` `MT3DX_BENCH_BACKEND=<name>` | the benchmark at the start, that many seconds a race (0: all of it), then the game quits; `bench_<name>.csv` and `bench_summary.txt` in the save folder ([`BENCHMARK.md`](features/BENCHMARK.md) §4) |
 | `MT3DX_BENCH_LEN=<seconds>` | a benchmark started from its page (`MT3DX_GOTO=71 MT3DX_SCRIPT="71:@OK"`) with races this short |

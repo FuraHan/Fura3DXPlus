@@ -684,10 +684,16 @@ static int bench_quit(void) { return G_BENCH.quit; }
 static int bench_stop(void) { return G_BENCH.on && (G_BENCH.stop = 1); }
 
 /* ---------- The test version (docs/dev/TEST_VERSION.md; the tests: testrun.h; its screens: tr_tick and on) ---------- */
-enum { TR_OFF, TR_LIST, TR_CARD, TR_RUN, TR_ASK };
+enum { TR_OFF, TR_LIST, TR_CARD, TR_HAND, TR_RUN, TR_ASK };
 static struct {
   int at;          /* TR_* */
-  int sel, button; /* the test, the button chosen on a card */
+  int sel, button; /* the test (TR_N: SEND), the button chosen on a card */
+  int page, n, at_page[TR_N]; /* the list's page, and the tests on it */
+  char dev;        /* the device, as tr_test.on has it; 0 shows every test */
+  int hand;        /* the test is one by hand; 2: outside of the game */
+  float hold;      /* how long both sticks are pressed, or the finger is on the line at the bottom (< 0: neither) */
+  unsigned sticks;
+  void *finger;
   int scene, held; /* the scene of it that runs, the frames since it was opened */
   int cam_on, frames; /* its Free Cam is open; the frames measured */
   double sum;  /* their length, s */
@@ -700,12 +706,12 @@ static struct {
   menu_state *keep; /* the menus as they were, */
   int keep_fc[8];   /* and the Free Cam's settings */
 } TR;
-static int tr_on(void) { return TR.at >= TR_RUN; } /* (a test runs, or waits for its answer: its settings, not the player's) */
-static const char *tr_now(const char *key) { return TR.at == TR_RUN ? tr_value(tr_scene(TR_TESTS[TR.sel].run, TR.scene), key) : NULL; }
+static int tr_on(void) { return TR.at >= TR_RUN && !TR.hand; } /* (a test runs, or waits for its answer: its settings, not the player's. One by hand is a usual game) */
+static const char *tr_now(const char *key) { return TR.at == TR_RUN || TR.at == TR_HAND ? tr_value(tr_scene(TR_TESTS[TR.sel].run, TR.scene), key) : NULL; }
 /* a hook of the local races (docs/TESTING.md), its name without MT3DX_: as the test that runs says, else the environment's */
 static const char *test_env(const char *key) {
   char name[48];
-  if (TR.at == TR_RUN) return tr_now(key);
+  if (TR.at == TR_RUN || TR.at == TR_HAND) return tr_now(key);
   snprintf(name, sizeof name, "MT3DX_%s", key);
   return getenv(name);
 }
@@ -3347,11 +3353,11 @@ static int local_menu_full(void) { return G.local_phase >= 1 && G.local_phase <=
 /* the Free Cam has the controls (a spectator's stays up under the pause menu) */
 static int freecam_input(void) { return freecam_active() && !(G.local_phase != 0 && (G.local_paused || G.local_phase == 5)); }
 #ifdef FURA_LITE
-static int tr_touch(int phase, float x, float y) { (void)phase, (void)x, (void)y; return 0; }
+static int tr_touch(void *id, int phase, float x, float y) { (void)id, (void)phase, (void)x, (void)y; return 0; }
 static int tr_act(int act) { (void)act; return 0; }
 static int tr_input(int kind, int code, int down) { (void)kind, (void)code, (void)down; return 0; }
 #else
-static int tr_touch(int phase, float x, float y);
+static int tr_touch(void *id, int phase, float x, float y);
 static int tr_act(int act);
 static int tr_input(int kind, int code, int down);
 #endif
@@ -3366,7 +3372,7 @@ static void local_pad_used(int p) {
   if (app_local_split() && G.local_phase == 4 && p >= 0 && p < local_views()) G.local_hud[p].hide_touch_keys = 1;
 }
 void app_touch(void *id, int phase, float x, float y) {
-  if (tr_touch(phase, x, y)) return;
+  if (tr_touch(id, phase, x, y)) return;
   if (phase == TOUCH_BEGAN && G.local_phase == 4 && bench_stop()) return; /* (nobody plays: no pause key to tap) */
   if (!G.in_menu && G.menu.ending == 2) { /* the ending: a tap skips to its logo */
     if (phase == TOUCH_BEGAN) G.menu.ending_skip |= G.menu.ending_t < MENU_ENDING_SKIP;
@@ -12387,14 +12393,17 @@ static void bench_tick(void) {
   bench_scene(G_BENCH.scene + 1);
 }
 
-/* ---- the test version: the list of tests, a card before each with what to look for, the test driven by CPUs, then PASS or FAIL. Everything over the menus and
+/* ---- the test version: the list of tests, a card before each with what to look for, the test driven by CPUs, then PASS or FAIL. A
+ * test by hand is the usual game from a given page or race on; the line at the bottom held (or both sticks) brings up its question. Everything over the menus and
  * the races (hud_ui), its own input ahead of theirs ---- */
 #define TR_COLS 5
 static float tr_tile(int i, float *x, float *y) { /* its place on the list; returns its height */
-  *x = 42.0f + 190.0f * (float)(i % TR_COLS), *y = 150.0f + 88.0f * (float)(i / TR_COLS);
-  return 80.0f;
+  const float row = fminf(88.0f, 528.0f / (float)((TR.n + TR_COLS - 1) / TR_COLS)); /* (i: its place on the page; more than 30 only with every test shown) */
+  *x = 42.0f + 190.0f * (float)(i % TR_COLS), *y = 150.0f + row * (float)(i / TR_COLS);
+  return row - 8.0f;
 }
-static const char *const TR_BUTTON[2][4] = { { "START", "BACK", NULL, NULL }, { "PASS", "FAIL", "AGAIN", "SKIP" } };
+static const char *const TR_BUTTON[2][4] = { { "START", "BACK", NULL, NULL }, { "PASS", "FAIL", "AGAIN", "SKIP" } }; /* (AGAIN: GO ON by hand) */
+#define TR_BUTTON_Y 640.0f
 static int tr_buttons(void) { return TR.at == TR_ASK ? 4 : 2; }
 static float tr_button_x(int k) { return 512.0f + 210.0f * ((float)k - 0.5f * (float)(tr_buttons() - 1)) - 97.0f; }
 static const char *tr_path(void) {
@@ -12406,8 +12415,18 @@ static void tr_save(void) {
   if (!tr_write(tr_path(), TR.r)) snprintf(TR.msg, sizeof TR.msg, "The results could not be written. Is the memory full?");
 }
 
+static void tr_show(int page) { TR.page = (page + TR_PAGES) % TR_PAGES, TR.n = tr_page(TR.page, TR.dev, TR.at_page); }
+
 static void tr_leave(void) { /* out of whatever runs, the menus back as they were */
   if (bench_on()) bench_end(0);
+  if (TR.hand) {
+    if (!G.local_phase) {
+      if (freecam_active()) freecam_leave(0);
+      if (!G.in_menu) freeroam_cleanup();
+    }
+    vs_off();
+    G.menu.pause.open = 0;
+  }
   if (G.local_phase || !G.in_menu) bench_leave();
   if (TR.keep) {
     freecam_prefs(TR.keep_fc, 1);
@@ -12416,6 +12435,10 @@ static void tr_leave(void) { /* out of whatever runs, the menus back as they wer
   }
   G.menu.back = G.menu.tap = 0;
   hud_init(&G.hud, G.hud.screen_w, G.hud.screen_h);
+  if (TR.hand == 1) {
+    menu_local_play_type_open(&G.menu, 1);
+    if (!G.menu.n_own) G.menu.save_pick = 1, G.menu.save_pick_new = 0; /* (answered before START had loaded the save) */
+  }
 }
 
 static void tr_open_scene(void) {
@@ -12440,6 +12463,22 @@ static void tr_open_scene(void) {
 }
 
 static void tr_start(void) {
+  const char *say = TR_TESTS[TR.sel].run;
+  TR.hand = TR_TESTS[TR.sel].todo ? *say ? 1 : 2 : 0;
+  TR.msg[0] = 0, TR.button = 0, TR.hold = -1.0f, TR.sticks = 0, TR.finger = NULL;
+  if (TR.hand == 2) {
+    TR.at = TR_ASK;
+    return;
+  }
+  if (TR.hand) {
+    TR.r[TR.sel].state = TR_BYHAND, TR.r[TR.sel].note[0] = 0;
+    tr_save();
+    TR.scene = 0, TR.at = TR_HAND;
+    fprintf(stderr, "test: %s, by hand: %s\n", TR_TESTS[TR.sel].id, say);
+    menu_test_open(&G.menu, tr_value(say, "GO") ? tr_value(say, "GO") : "npc");
+    if (tr_value(say, "LOCAL_TEST")) local_test_open(tr_value(say, "LOCAL_TEST"));
+    return;
+  }
   if (!TR.keep) {
     TR.keep = malloc(sizeof *TR.keep);
     if (!TR.keep) { snprintf(TR.msg, sizeof TR.msg, "Not enough memory"); return; }
@@ -12457,6 +12496,17 @@ static void tr_start(void) {
 }
 
 static void tr_ask(void) {
+  if (TR.hand) { /* (the game stays as it is under the question, a race paused: GO ON) */
+    if (TR.finger) { /* (the finger is off whatever is under the line: it presses nothing when it lets go) */
+      void *id = TR.finger;
+      app_touch(id, TOUCH_MOVED, -4000, -4000);
+      app_touch(id, TOUCH_ENDED, -4000, -4000);
+    }
+    if (G.local_phase == 4 && !G.local_paused && !freecam_active()) local_pause_open(0);
+    else if (app_racing()) G.hud.pause_pressed++;
+    TR.at = TR_ASK, TR.button = 0;
+    return;
+  }
   tr_leave();
   TR.at = TR_ASK, TR.button = 0;
   int at = 0;
@@ -12465,6 +12515,8 @@ static void tr_ask(void) {
 }
 
 static void tr_answer(int state) {
+  if (TR.hand == 1) tr_leave();
+  TR.hand = 0;
   const time_t now = time(NULL);
   const struct tm tm = *localtime(&now);
   tr_result *r = &TR.r[TR.sel];
@@ -12472,10 +12524,10 @@ static void tr_answer(int state) {
   snprintf(r->note, sizeof r->note, "%04d-%02d-%02d %02d:%02d%s%s", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, TR.msg[0] ? ", " : "", TR.msg);
   TR.msg[0] = 0;
   tr_save();
-  int next = TR.sel;
-  do next = (next + 1) % TR_N; while (next != TR.sel && TR.r[next].state != TR_OPEN);
-  const int more = next != TR.sel;
-  TR.sel = next, TR.button = 0, TR.at = more ? TR_CARD : TR_LIST;
+  int at = 0, next = 0; /* (the next open one of the page; none: the list) */
+  while (at < TR.n - 1 && TR.at_page[at] != TR.sel) at++;
+  do next = (next + 1) % TR.n; while (next && TR.r[TR.at_page[(at + next) % TR.n]].state != TR_OPEN);
+  TR.sel = TR.at_page[(at + next) % TR.n], TR.button = 0, TR.at = next ? TR_CARD : TR_LIST;
 }
 
 /* the results as one text, to a file and out as the benchmark's go */
@@ -12487,7 +12539,8 @@ static void tr_send(void) {
   bench_say("FURA3DXPLUS TESTS\nGAME: Fura3DXPlus %s\nDATE: %04d-%02d-%02d %02d:%02d\n", PORT_VERSION, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min);
   bench_device();
   bench_say("SCREEN: %d x %d\n\n", G.fb_w, G.fb_h);
-  for (int i = 0; i < TR_N; ++i) bench_say("%s %s %s\n", TR_TESTS[i].id, TR_WORD[TR.r[i].state], TR.r[i].note);
+  for (int i = 0; i < TR_N; ++i)
+    if (TR.r[i].state) bench_say("%s %s %s%s%s%s\n", TR_TESTS[i].id, TR_WORD[TR.r[i].state], TR.r[i].note, TR_TESTS[i].covers ? " [" : "", TR_TESTS[i].covers ? TR_TESTS[i].covers : "", TR_TESTS[i].covers ? "]" : "");
   snprintf(name, sizeof name, "tests-%04d%02d%02d-%02d%02d%02d.txt", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
   snprintf(path, sizeof path, "%s/%s", app_exports_folder(), name);
   FILE *f = fopen(path, "w");
@@ -12502,21 +12555,29 @@ static void tr_press(int k) { /* a button of the card or the question */
   if (TR.at == TR_CARD) {
     if (k) TR.at = TR_LIST;
     else tr_start();
-  } else if (k == 2) tr_start();
+  } else if (k == 2 && TR.hand == 1) TR.at = TR_HAND, TR.hold = -1.0f, TR.sticks = 0, TR.finger = NULL;
+  else if (k == 2 && TR.hand) TR.at = TR_LIST, TR.hand = 0;
+  else if (k == 2) tr_start();
   else tr_answer(k == 0 ? TR_PASS : k == 1 ? TR_FAIL : TR_SKIP);
 }
 
 static int tr_act(int act) {
-  if (!TR.at) return 0;
+  if (!TR.at || TR.at == TR_HAND) return 0;
   if (TR.at == TR_RUN) {
     if (act == MENU_ACT_BACK) TR.stop = 1;
     return 1;
   }
   const int d = act == BM_LEFT ? -1 : act == BM_RIGHT ? 1 : act == BM_UP ? -TR_COLS : act == BM_DOWN ? TR_COLS : 0;
-  if (TR.at == TR_LIST) { /* (after the tests: SEND) */
-    if (d) TR.sel = TR.sel == TR_N ? (d < 0 ? TR_N - 1 : TR_N) : TR.sel + d < 0 ? TR.sel : TR.sel + d > TR_N ? TR_N : TR.sel + d;
+  if (TR.at == TR_LIST) { /* (after the tests: SEND; left and right past an end: the next page) */
+    int at = 0;
+    while (at < TR.n && TR.at_page[at] != TR.sel) at++;
+    if (act == BM_LEFT && (at == 0 || at == TR.n)) tr_show(TR.page - 1), at = at ? TR.n : TR.n - 1;
+    else if (act == BM_RIGHT && at >= TR.n - 1) tr_show(TR.page + 1), at = at == TR.n ? TR.n : 0;
+    else if (d && at == TR.n) at = d < 0 && TR.n ? TR.n - 1 : TR.n;
+    else if (d) at = at + d < 0 ? at : at + d > TR.n ? TR.n : at + d;
     else if (act == BM_OK && TR.sel == TR_N) tr_send();
     else if (act == BM_OK) TR.at = TR_CARD, TR.button = 0, TR.msg[0] = 0;
+    TR.sel = at >= 0 && at < TR.n ? TR.at_page[at] : TR_N;
     return 1;
   }
   const int n = tr_buttons();
@@ -12528,6 +12589,11 @@ static int tr_act(int act) {
 
 static int tr_input(int kind, int code, int down) {
   if (!TR.at) return 0;
+  if (TR.at == TR_HAND) {
+    const unsigned bit = kind != BIND_PAD ? 0 : code == BP_LSTICK ? 1 : code == BP_RSTICK ? 2 : 0;
+    TR.sticks = down ? TR.sticks | bit : TR.sticks & ~bit;
+    return 0;
+  }
   const int act = bind_lookup(BIND_MENU, kind, code), race = bind_lookup(BIND_RACE, kind, code);
   if (!down) return 0; /* (a key let go: whoever saw it pressed) */
   if (TR.at == TR_RUN && ((race >= 0 && RACE_KEY[race] == APP_KEY_PAUSE) || (kind == BIND_PAD && code == BP_START))) TR.stop = 1;
@@ -12535,8 +12601,16 @@ static int tr_input(int kind, int code, int down) {
   return 1;
 }
 
-static int tr_touch(int phase, float x, float y) {
+#define TR_LINE_Y 738.0f
+static int tr_line_on(void) { return !app_racing() && !freecam_input(); } /* (the line can be held: not while the finger drives or flies) */
+static int tr_touch(void *id, int phase, float x, float y) {
   if (!TR.at) return 0;
+  if (TR.at == TR_HAND) {
+    const int on = y > TR_LINE_Y && fabsf(x - 512.0f) < 260.0f && tr_line_on();
+    if (phase == TOUCH_BEGAN && on) TR.finger = id;
+    else if (id == TR.finger && (phase == TOUCH_ENDED || !on)) TR.finger = NULL;
+    return 0;
+  }
   if (phase != TOUCH_BEGAN) return 1;
   if (TR.at == TR_RUN) {
     TR.stop = 1;
@@ -12544,10 +12618,15 @@ static int tr_touch(int phase, float x, float y) {
   }
   if (TR.at == TR_LIST) {
     float tx0, ty0;
-    for (int i = 0; i < TR_N; ++i) {
+    if (y > 90 && y < 142 && x > 42 && x < 982) {
+      tr_show((int)((x - 42.0f) * TR_PAGES / 940.0f));
+      TR.sel = TR.n ? TR.at_page[0] : TR_N;
+      return 1;
+    }
+    for (int i = 0; i < TR.n; ++i) {
       const float h = tr_tile(i, &tx0, &ty0);
       if (x < tx0 || x > tx0 + 180 || y < ty0 || y > ty0 + h) continue;
-      TR.sel = i;
+      TR.sel = TR.at_page[i];
       tr_act(BM_OK);
       return 1;
     }
@@ -12555,7 +12634,7 @@ static int tr_touch(int phase, float x, float y) {
     return 1;
   }
   for (int k = 0; k < tr_buttons(); ++k)
-    if (y > 520 && y < 600 && x > tr_button_x(k) && x < tr_button_x(k) + 194) { TR.button = k, tr_press(k); break; }
+    if (y > TR_BUTTON_Y - 4 && y < TR_BUTTON_Y + 76 && x > tr_button_x(k) && x < tr_button_x(k) + 194) { TR.button = k, tr_press(k); break; }
   return 1;
 }
 
@@ -12566,17 +12645,47 @@ static void tr_tick(float dt) {
     if (!getenv("MT3DX_TESTS")) { asked = 1; return; }
     if (!G.in_menu || menu_booting(&G.menu)) return;
     asked = 1;
+#ifdef __SWITCH__
+    TR.dev = 'S';
+#elif defined(__ANDROID__)
+    TR.dev = 'A';
+#else
+    TR.dev = 'L';
+#endif
+    if (strstr(getenv("MT3DX_TESTS"), "all")) TR.dev = 0;
     tr_read(tr_path(), TR.r);
+    for (int i = 0; i < TR_N; ++i) { /* (the game was closed in a test by hand: on with it, from the title as at any start) */
+      if (TR.r[i].state != TR_BYHAND || !TR_TESTS[i].todo) continue;
+      tr_show(TR_TESTS[i].page);
+      TR.sel = i, TR.hand = 1, TR.at = TR_HAND, TR.hold = -1.0f;
+      snprintf(TR.msg, sizeof TR.msg, "The game was started again during this test. If it had closed by itself, that is a FAIL.");
+      return;
+    }
     menu_local_play_type_open(&G.menu, 1); /* (a page that stays: no attract movies under the list) */
-    TR.at = TR_LIST;
-    while (TR.sel < TR_N && TR.r[TR.sel].state != TR_OPEN) TR.sel++;
+    if (!G.menu.n_own) G.menu.save_pick = 1, G.menu.save_pick_new = 0; /* (the save, as START loads it) */
+    TR.at = TR_LIST, TR.sel = TR_N;
+    for (int p = 0; p < TR_PAGES && TR.sel == TR_N; ++p) {
+      tr_show(p);
+      for (int i = TR.n - 1; i >= 0; --i)
+        if (TR.r[TR.at_page[i]].state == TR_OPEN) TR.sel = TR.at_page[i];
+    }
   }
   static int wait;
-  if (TR.at && TR.at != TR_RUN && !strcmp(getenv("MT3DX_TESTS"), "auto") && ++wait > 60) { /* nobody there: every open test runs once and stays without an answer */
+  if (TR.at && TR.at != TR_RUN && strstr(getenv("MT3DX_TESTS"), "auto") && ++wait > (TR.at == TR_HAND ? 200 : 60)) { /* nobody there: every open test runs once and stays without an answer */
     wait = 0;
+    static int pages;
     if (TR.at == TR_ASK) tr_answer(TR_SKIP);
+    else if (TR.at == TR_HAND) tr_ask();
     else if (TR.sel < TR_N && TR.r[TR.sel].state == TR_OPEN) tr_act(BM_OK);
-    else wait = -1 << 30, fprintf(stderr, "test: all done\n"), tr_send();
+    else if (++pages < 2 * TR_PAGES) { /* (the next page with an open one) */
+      tr_show(TR.page + 1), TR.sel = TR_N;
+      for (int i = TR.n - 1; i >= 0; --i)
+        if (TR.r[TR.at_page[i]].state == TR_OPEN) TR.sel = TR.at_page[i];
+    } else wait = -1 << 30, fprintf(stderr, "test: all done\n"), tr_send();
+  }
+  if (TR.at == TR_HAND) {
+    TR.hold = TR.sticks == 3 || (TR.finger && tr_line_on()) ? fmaxf(TR.hold, 0.0f) + dt : -1.0f;
+    if (TR.hold > 0.8f) tr_ask();
   }
   if (TR.at != TR_RUN) return;
   const char *say = tr_scene(TR_TESTS[TR.sel].run, TR.scene);
@@ -12591,14 +12700,15 @@ static void tr_tick(float dt) {
     if (G.local_phase == 6 && menu_vs_match_moves(&G.local_load) && G.local_load.vs.match_t > 1) TR.in_sum += dt, TR.in_frames++, TR.in_worst = fmaxf(TR.in_worst, dt);
     if (racing) {
       if (G.race_frames > 60) TR.sum += dt, TR.frames++, TR.worst = fmaxf(TR.worst, dt), TR.ema += (dt - TR.ema) * 0.05f;
-      if (!TR.cam_on && G.race_frames >= 120 && freecam_active() && (tr_value(say, "CAM") || tr_value(say, "NEXTCAM"))) TR.cam_on = 1, freecam_test(tr_number(say, "CAM", 0), 1, 0, 0);
+      if (tr_value(say, "CAM") && G.race_frames >= 120 && !freecam_active() && freecam_local_ok()) freecam_local_enter();
+      if (!TR.cam_on && G.race_frames >= 120 && freecam_active() && (tr_value(say, "CAM") || tr_value(say, "NEXTCAM"))) TR.cam_on = 1, freecam_test(tr_number(say, "CAM", 0), 1, 0, tr_number(say, "AUTO", 0));
       const int car = 60 * tr_number(say, "NEXTCAR", 0), cam = 60 * tr_number(say, "NEXTCAM", 0);
       const int step = (int)(TR.sum * 60.0), was = (int)((TR.sum - (double)dt) * 60.0);
       if (car && step / car != was / car) freecam_next_car();
       if (cam && step / cam != was / cam) freecam_test(step / cam % 14, 1, 0, 0);
     }
     over = tr_number(say, "INTRO", 0) ? racing && G.race_frames > 90 : tr_number(say, "FINISH", 0) ? G.local_phase == 5 : racing && G.race_frames > 60 && (float)TR.sum - TR.since + 1.0f >= (float)tr_number(say, "SECS", 20);
-    over |= G.local_phase == 0 && TR.held > 5; /* (the race could not start) */
+    over |= G.local_phase == 5 || (G.local_phase == 0 && TR.held > 5); /* (the race is over before that, or could not start) */
     G.local_paused = 0;
   }
   if (!over && !TR.stop) return;
@@ -12610,7 +12720,8 @@ static void tr_tick(float dt) {
   tr_ask();
 }
 
-/* words in lines of at most w points; returns the y after the last */
+/* words in lines of at most w points; returns the y after the last. No rgb (TR_MEASURE): only measured */
+#define TR_MEASURE 0xFFFFFFFFu
 static float tr_para(const char *s, float x, float y, float size, float w, unsigned rgb) {
   while (*s) {
     char line[160];
@@ -12623,7 +12734,7 @@ static float tr_para(const char *s, float x, float y, float size, float w, unsig
     }
     if (!cut) cut = n ? n : 1;
     snprintf(line, sizeof line, "%.*s", cut, s);
-    hud_ui_label(line, x, y, size, rgb, 1);
+    if (rgb != TR_MEASURE) hud_ui_label(line, x, y, size, rgb, 1);
     y += 1.35f * size;
     s += cut;
     while (*s == ' ') s++;
@@ -12633,18 +12744,30 @@ static float tr_para(const char *s, float x, float y, float size, float w, unsig
 
 static void tr_draw(void) {
   if (!TR.at) return;
-  static const unsigned COLOR[TR_STATES] = { 0x26282E, 0x1B6E33, 0xA81E24, 0x5E646C, 0xA85A00, 0xA85A00 };
+  static const unsigned COLOR[TR_STATES] = { 0x26282E, 0x1B6E33, 0xA81E24, 0x5E646C, 0xA85A00, 0xA85A00, 0xA85A00 };
   char t[160];
   const float edge = G.edge;
   int done = 0;
-  for (int i = 0; i < TR_N; ++i) done += TR.r[i].state != TR_OPEN && TR.r[i].state != TR_RUNNING;
+  int all = 0;
+  for (int i = 0; i < TR_N; ++i) {
+    if (TR.dev && !strchr(TR_TESTS[i].on, TR.dev)) continue;
+    all++, done += TR.r[i].state != TR_OPEN && TR.r[i].state < TR_RUNNING;
+  }
   glDisable(GL_SCISSOR_TEST);
   glViewport(0, 0, G.fb_w, G.fb_h);
   hud_ui_begin(G.hud.screen_w, G.hud.screen_h);
   const tr_test *test = &TR_TESTS[TR.sel < TR_N ? TR.sel : 0];
+  if (TR.at == TR_HAND) {
+    snprintf(t, sizeof t, "TEST %s   %s", test->id, TR.hold >= 0.0f ? "HOLD ..." : tr_line_on() ? "DONE? HOLD HERE, OR L3 + R3" : "DONE? PAUSE FIRST, OR HOLD L3 + R3");
+    const float w = hud_ui_text_width(t, 1.8f);
+    hud_ui_rrect(512.0f - 0.5f * w - 10, 744, w + 20, 21, 4, 0.04f, 0.04f, 0.05f, 0.75f);
+    hud_ui_text(t, 512.0f - 0.5f * w, 748, 1.8f, 1.0f, 0.55f, 0.15f, 1);
+    hud_ui_end();
+    return;
+  }
   if (TR.at == TR_RUN) { /* one line, out of the HUD's way */
     if (!bench_on()) {
-      snprintf(t, sizeof t, "TEST %s   %d / %d   %.0f FPS   TAP OR PAUSE: ANSWER NOW", test->id, TR.sel + 1, TR_N, TR.ema > 1e-4f ? (double)(1.0f / TR.ema) : 0.0);
+      snprintf(t, sizeof t, "TEST %s   %d / %d   %.0f FPS   TAP OR PAUSE: ANSWER NOW", test->id, done + 1, all, TR.ema > 1e-4f ? (double)(1.0f / TR.ema) : 0.0);
       const float w = hud_ui_text_width(t, 1.8f);
       hud_ui_rrect(512.0f - 0.5f * w - 10, 744, w + 20, 21, 4, 0.04f, 0.04f, 0.05f, 0.8f);
       hud_ui_text(t, 512.0f - 0.5f * w, 748, 1.8f, 1.0f, 0.55f, 0.15f, 1);
@@ -12656,14 +12779,24 @@ static void tr_draw(void) {
   hud_ui_rect(-edge, 0, 1024.0f + 2.0f * edge, 86, 0.04f, 0.04f, 0.05f, 1);
   hud_ui_rect(-edge, 84, 1024.0f + 2.0f * edge, 3, 1.0f, 0.42f, 0.05f, 1);
   hud_ui_text(TR.at == TR_LIST ? "TESTS" : TR.at == TR_CARD ? "NEXT TEST" : "HOW WAS IT?", 42, 26, 5.0f, 1, 1, 1, 1);
-  snprintf(t, sizeof t, "%d OF %d DONE", done, TR_N);
+  snprintf(t, sizeof t, "%d OF %d DONE", done, all);
   hud_ui_text(t, 982.0f - hud_ui_text_width(t, 3.0f), 34, 3.0f, 1.0f, 0.55f, 0.15f, 1);
 #define TR_RGB(c) (float)((c) >> 16) / 255.0f, (float)((c) >> 8 & 255) / 255.0f, (float)((c) & 255) / 255.0f
   if (TR.at == TR_LIST) {
-    hud_ui_label("Each test runs by itself. Watch it, then say how it was.", 42, 118, 24, 0xC8CCD4, 1);
-    for (int i = 0; i < TR_N; ++i) {
+    for (int p = 0; p < TR_PAGES; ++p) { /* the pages, each with how many are open */
+      const float w = 940.0f / TR_PAGES, x = 42.0f + w * (float)p;
+      int at[TR_N], open = 0;
+      const int n = tr_page(p, TR.dev, at);
+      for (int i = 0; i < n; ++i) open += TR.r[at[i]].state == TR_OPEN;
+      snprintf(t, sizeof t, "%s  %d", TR_PAGE[p], open);
+      hud_ui_button(x + 2, 96, w - 4, 40, p == TR.page);
+      const float size = fminf(1.9f, (w - 16.0f) / fmaxf(hud_ui_text_width(t, 1.0f), 1.0f));
+      hud_ui_text(t, x + 0.5f * (w - hud_ui_text_width(t, size)), 116.0f - 3.5f * size, size, 1, 1, 1, open ? 1.0f : 0.5f);
+    }
+    for (int at = 0; at < TR.n; ++at) {
       float x, y;
-      const float h = tr_tile(i, &x, &y);
+      const int i = TR.at_page[at];
+      const float h = tr_tile(at, &x, &y);
       const unsigned c = COLOR[TR.r[i].state];
       hud_ui_rrect(x, y, 180, h, 6, TR_RGB(c), 1);
       if (i == TR.sel) hud_ui_srrect(x - 3, y - 3, 186, h + 6, 8, 4, 1.0f, 0.55f, 0.15f, 1);
@@ -12678,15 +12811,28 @@ static void tr_draw(void) {
     hud_ui_text("SEND THE RESULTS", 512.0f - 0.5f * hud_ui_text_width("SEND THE RESULTS", 2.8f), 700, 2.8f, 1, 1, 1, 1);
     hud_ui_label(TR.msg, 512.0f - 0.5f * hud_ui_label_width(TR.msg, 18), 752, 18, 0xFFB060, 1);
   } else {
+    const float px = -fminf(edge, 60.0f) + 100.0f, w = 1024.0f - 2.0f * px;
     snprintf(t, sizeof t, "%s   %s", test->id, test->title);
-    hud_ui_label(t, 100, 160, 38, 0xFFFFFF, 1);
-    hud_ui_label(TR.at == TR_CARD ? "Look for this:" : "It should have been like this:", 100, 226, 24, 0xFF8C26, 1);
-    const float y = tr_para(test->look, 100, 272, 28, 824, 0xE8EAEE);
-    if (TR.at == TR_ASK && TR.msg[0]) tr_para(TR.msg, 100, y + 24, 22, 824, 0xB9C0CC);
+    hud_ui_label(t, px, 128, 36, 0xFFFFFF, 1);
+    float size = 28, y; /* (as large as it fits over the buttons) */
+    do {
+      size -= 1.0f, y = 172.0f;
+      if (test->todo) y = tr_para(test->todo, px, y + 34, size, w, TR_MEASURE) + 12;
+      y = tr_para(test->look, px, y + 34, size, w, TR_MEASURE) + 12;
+      if (TR.msg[0]) y = tr_para(TR.msg, px, y, 20, w, TR_MEASURE);
+    } while (y > TR_BUTTON_Y - 22 && size > 14.0f);
+    y = 172.0f;
+    if (test->todo) {
+      hud_ui_label("Do this:", px, y, 22, 0xFF8C26, 1);
+      y = tr_para(test->todo, px, y + 34, size, w, 0xE8EAEE) + 12;
+    }
+    hud_ui_label(TR.at == TR_CARD ? "Look for this:" : "It should have been like this:", px, y, 22, 0xFF8C26, 1);
+    y = tr_para(test->look, px, y + 34, size, w, 0xE8EAEE) + 12;
+    if (TR.msg[0]) tr_para(TR.msg, px, y, 20, w, 0xB9C0CC);
     for (int k = 0; k < tr_buttons(); ++k) {
-      const char *w = TR_BUTTON[TR.at == TR_ASK][k];
-      hud_ui_button(tr_button_x(k), 524, 194, 68, k == TR.button);
-      hud_ui_text(w, tr_button_x(k) + 97.0f - 0.5f * hud_ui_text_width(w, 3.6f), 545, 3.6f, 1, 1, 1, 1);
+      const char *w = TR.at == TR_ASK && TR.hand && k == 2 ? (TR.hand == 1 ? "GO ON" : "BACK") : TR.at == TR_CARD && !k && test->todo && !*test->run ? "ANSWER" : TR_BUTTON[TR.at == TR_ASK][k];
+      hud_ui_button(tr_button_x(k), TR_BUTTON_Y, 194, 68, k == TR.button);
+      hud_ui_text(w, tr_button_x(k) + 97.0f - 0.5f * hud_ui_text_width(w, 3.6f), TR_BUTTON_Y + 21, 3.6f, 1, 1, 1, 1);
     }
   }
   hud_ui_end();
