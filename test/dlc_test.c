@@ -117,6 +117,30 @@ static void test_zip(void) {
   }
 }
 
+/* a file over 2 GB as Python's zipfile writes it (the real sizes in a zip64 field): refused as too big, not as damaged, and nothing is unpacked */
+static int unpacked;
+static int on_big(void) { return unpacked |= there("dlc/.unpacking/big"), 0; }
+static void test_too_big(void) {
+  const char *const file[2][2] = { { "big/manifest.json", "{\"id\":\"big\"}" }, { "big/map.wpk", "x" } };
+  static const struct { long from_end; const char *why; } spot[4] = { /* (the last directory entry: 46 and its name, before the 22 at the end) */
+    { 22 + 46 + 11 - 20, "TOO BIG: A FILE IN IT IS OVER 2 GB" }, /* packed */
+    { 22 + 46 + 11 - 24, "TOO BIG: A FILE IN IT IS OVER 2 GB" }, /* unpacked */
+    { 22 + 46 + 11 - 42, "TOO BIG: OVER 2 GB" },                 /* its place in the archive */
+    { 22 - 16, "TOO BIG: OVER 2 GB" } };                         /* the directory's place */
+  dlc_on_work(on_big);
+  for (int i = 0; i < 4; ++i) {
+    zip("big.zip", file, 2, 0, 0);
+    FILE *f = fopen(at("big.zip"), "r+b");
+    assert(f && fseek(f, -spot[i].from_end, SEEK_END) == 0);
+    w32(f, 0xFFFFFFFFul), fclose(f);
+    const char *why = dlc_import_file(at("big.zip"));
+    assert(why && !strcmp(why, spot[i].why) && !unpacked && !there("dlc/big") && !there("dlc/.unpacking") && there("big.zip"));
+  }
+  dlc_on_work(NULL);
+  zip("big.zip", file, 2, 0, 0);
+  assert(!dlc_import_file(at("big.zip")) && there("dlc/big/map.wpk"));
+}
+
 /* the list the install page shows: names out of the manifests before anything is unpacked, progress that only goes up, the one that failed */
 static float seen;
 static int told;
@@ -186,6 +210,7 @@ int main(int argc, char **argv) {
   if (!freopen(at("log.txt"), "w", stderr)) return 1; /* (a failed assert is its last line) */
   dlc_init(at("dlc"), at("save"));
   test_zip();
+  test_too_big();
   test_work();
   /* a pack with a link in it: the link goes, not what it points to */
   put("own/mine.txt", "mine"), put("dlc/linked/manifest.json", "{\"id\":\"linked\"}");

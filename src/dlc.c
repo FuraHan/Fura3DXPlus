@@ -522,10 +522,14 @@ static int unpack_entry(FILE *f, const char *full, int method, uint32_t csize, u
   return ok && rc == Z_STREAM_END && total == usize && (uint32_t)sum == crc;
 }
 
+/* shortcut: a size or place written as this is in a zip64 field, which is not read; read it (and use 64-bit seeks) when packs need files over 2 GB */
+#define ZIP64 0xFFFFFFFFu
+
 /* the list of files at the archive's end, into *cd (the caller frees it); NULL, or what is wrong with it */
 static const char *read_directory(FILE *f, long *flen, uint8_t **cd, uint32_t *cd_size, uint32_t *n_entries) {
   const char *why = "DAMAGED, OR NOT A .F3DLC FILE";
   *flen = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+  if (*flen < 0) return "TOO BIG: OVER 2 GB"; /* (more than a long holds: Windows, 32-bit Android) */
   if (*flen < 22) return why;
   const long tail_len = *flen > 65557 ? 65557 : *flen; /* the end of the central directory is in the last 64 KB */
   uint8_t *tail = malloc((size_t)tail_len);
@@ -535,8 +539,8 @@ static const char *read_directory(FILE *f, long *flen, uint8_t **cd, uint32_t *c
   if (e >= 0) {
     const uint32_t off = rd32(tail + e + 16);
     *n_entries = rd16(tail + e + 10), *cd_size = rd32(tail + e + 12);
-    why = "DAMAGED";
-    if (*n_entries && *cd_size && (uint64_t)off + *cd_size <= (uint64_t)*flen && (*cd = malloc(*cd_size)) != NULL
+    why = off == ZIP64 ? "TOO BIG: OVER 2 GB" : "DAMAGED";
+    if (off != ZIP64 && *n_entries && *cd_size && (uint64_t)off + *cd_size <= (uint64_t)*flen && (*cd = malloc(*cd_size)) != NULL
         && fseek(f, (long)off, SEEK_SET) == 0 && fread(*cd, 1, *cd_size, f) == *cd_size) why = NULL;
   }
   free(tail);
@@ -592,7 +596,7 @@ static int unpack_zip(const char *zip_path, const char *tmp, const char *folder)
   why = "DAMAGED";
 
   int at_root = 0;
-  for (int pass = 0; pass < 2; ++pass) { /* first: is there a manifest.json at the root? */
+  for (int pass = 0; pass < 2; ++pass) { /* first: is there a manifest.json at the root, and is anything too big? */
     uint64_t p = 0;
     for (uint32_t i = 0; i < n_entries; ++i) {
       if (p + 46 > cd_size || rd32(cd + p) != 0x02014b50u) goto out;
@@ -602,6 +606,11 @@ static int unpack_zip(const char *zip_path, const char *tmp, const char *folder)
       if (p > cd_size) goto out;
       if (pass == 0) {
         at_root |= nlen == 13 && !memcmp(c + 46, "manifest.json", 13);
+        if (csize == ZIP64 || usize == ZIP64 || lhoff == ZIP64) {
+          snprintf(name, sizeof name, "%.*s", (int)nlen, (const char *)c + 46);
+          why = csize == ZIP64 || usize == ZIP64 ? "TOO BIG: A FILE IN IT IS OVER 2 GB" : "TOO BIG: OVER 2 GB", what = name;
+          goto out;
+        }
         continue;
       }
       what = name;

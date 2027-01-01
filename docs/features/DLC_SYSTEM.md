@@ -17,6 +17,7 @@ A pack comes in one of two forms:
 
 1. **A folder:** `<dlc_root>/<pack_id>/manifest.json`. The game finds it when it starts and on `RELOAD`.
 2. **A `.F3DLC` file (a ZIP):** drop it in the DLC folder. The next scan unpacks it into `<dlc_root>/<pack_id>/` with `zlib` (`install_zip()`). Upper and lower case both work (`.F3DLC`, `.f3dlc`). Every file is checked first. If one is damaged, nothing is installed, the installed version stays, and the archive is kept (`log.txt` says why).
+   **Limit:** no file in an archive may be over 2 GB. Such a pack is refused as `TOO BIG`. On Windows and 32-bit Android the whole archive has to be under 2 GB too.
 
 **While archives are unpacked** the game shows `INSTALLING DLC`: a row for each pack (`WAITING`, its percent, `DONE` or `FAILED`) and one bar for all of them. It comes at the start, on `RELOAD` and on `IMPORT`, and only if the work takes longer than 0.3 seconds. When all went well it closes by itself. If a pack failed, its name and the reason stay until you press OK or tap. A damaged archive is kept, so the page comes back at every start until you delete the file or put a good one in its place.
 
