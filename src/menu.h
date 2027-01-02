@@ -122,7 +122,11 @@ typedef struct {
   unsigned char key[32]; /* the online services' key (cardkey.h), made the first time the card goes online: has_key */
   signed char has_key;
 } menu_own;
+#ifdef FURA_LITE
 #define MENU_GARAGE_CARS 32  /* CARDB_MAX_CARS at most */
+#else
+#define MENU_GARAGE_CARS 128 /* (and CARDLC_MAX) */
+#endif
 /* The per-car arrays below are indexed by a card's slot: its model's car plus MENU_GARAGE_CARS times its dup (menu_slot, menu_own_slot) */
 #define MENU_DUPS 8
 #define MENU_GARAGE_SLOTS (MENU_GARAGE_CARS * MENU_DUPS)

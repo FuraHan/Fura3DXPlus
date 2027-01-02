@@ -23,9 +23,18 @@ int car_area_city(int area);
 
 static char DLC_ROOT[1024];
 static char DLC_STATE_PATH[1100];
-static dlc_pack PACKS[DLC_MAX_PACKS];
-static int LEFT_OUT; /* (packs with no place there) */
-static int N_PACKS = 0;
+static dlc_pack *PACKS; /* (moves when a scan finds more than ever before: dlc_get's pointers are good until the next one) */
+static int N_PACKS = 0, ROOM_PACKS = 0;
+
+/* room for one more behind the n there are (*room of them); 0: no memory */
+static int grow(void **p, int n, int *room, size_t size) {
+  if (n < *room) return 1;
+  const int most = *room ? *room * 2 : 64;
+  void *g = realloc(*p, (size_t)most * size);
+  if (!g) return 0;
+  *p = g, *room = most;
+  return 1;
+}
 
 static int path_exists(const char *p);
 static int is_dir(const char *p);
@@ -38,8 +47,8 @@ typedef struct {
   int enabled, pose;
 } dlc_state_kv;
 
-static dlc_state_kv STATE_KV[DLC_MAX_PACKS * 2];
-static int N_STATE_KV = 0;
+static dlc_state_kv *STATE_KV;
+static int N_STATE_KV = 0, ROOM_STATE_KV = 0;
 
 static int path_exists(const char *p) {
   struct stat st;
@@ -148,7 +157,7 @@ static void state_load(void) {
   FILE *f = fopen(DLC_STATE_PATH, "r");
   if (!f) return;
   char line[160];
-  while (fgets(line, sizeof line, f) && N_STATE_KV < (int)(sizeof STATE_KV / sizeof STATE_KV[0])) {
+  while (fgets(line, sizeof line, f) && grow((void **)&STATE_KV, N_STATE_KV, &ROOM_STATE_KV, sizeof *STATE_KV)) {
     char *eq = strchr(line, '=');
     if (!eq) continue;
     *eq = 0;
@@ -468,10 +477,15 @@ static int zip_fail(const char *zip_path, const char *why, const char *what) {
 
 /* ---------- The packs being installed ---------- */
 static dlc_jobs W;
+static int ROOM_JOBS;
 static int (*ON_WORK)(void);
 void dlc_on_work(int (*tick)(void)) { ON_WORK = tick; }
 const dlc_jobs *dlc_work(void) { return &W; }
-void dlc_work_begin(void) { memset(&W, 0, sizeof W); }
+void dlc_work_begin(void) {
+  free(W.job);
+  memset(&W, 0, sizeof W);
+  ROOM_JOBS = 0;
+}
 static void work_tick(uint32_t bytes) {
   W.got += bytes;
   if (ON_WORK && ON_WORK()) W.shown = 1;
@@ -737,9 +751,16 @@ static int ends_with_ci(const char *s, const char *suf) {
 }
 
 void dlc_work_add(const char *path, int more) {
-  if (W.known >= (int)(sizeof W.job / sizeof W.job[0])) return;
+  more = more > 0 ? more : 0;
+  for (int i = W.known; i <= W.known + more; ++i) { /* (the page shows those still to come too) */
+    if (!grow((void **)&W.job, i, &ROOM_JOBS, sizeof *W.job)) {
+      if (i == W.known) return;
+      more = i - W.known - 1;
+      break;
+    }
+    memset(&W.job[i], 0, sizeof *W.job);
+  }
   dlc_job *j = &W.job[W.known++];
-  memset(j, 0, sizeof *j);
   snprintf(j->file, sizeof j->file, "%s", base_name(path));
   snprintf(j->name, sizeof j->name, "%s", j->file);
   char *dot = strrchr(j->name, '.');
@@ -755,14 +776,13 @@ void dlc_work_add(const char *path, int more) {
     if (fseek(f, 0, SEEK_END) == 0 && ftell(f) > 0) j->size = (uint32_t)ftell(f);
     fclose(f);
   }
-  W.n = W.known + (more > 0 ? more : 0);
-  if (W.n > (int)(sizeof W.job / sizeof W.job[0])) W.n = (int)(sizeof W.job / sizeof W.job[0]);
+  W.n = W.known + more;
 }
 
 /* the next one on the list */
 static int work_install(const char *path) {
   if (W.at >= W.known) dlc_work_add(path, 0);
-  if (W.at >= W.known) return install_zip(path, DLC_ROOT); /* (a list that is full) */
+  if (W.at >= W.known) return install_zip(path, DLC_ROOT); /* (no memory for the list) */
   dlc_job *j = &W.job[W.at];
   j->state = DLC_JOB_NOW;
   W.got = 0;
@@ -786,10 +806,6 @@ static void load_manifest_dir(const char *folder_name, const char *dir_path) {
   char mf[1100];
   snprintf(mf, sizeof mf, "%s/manifest.json", dir_path);
   if (!path_exists(mf)) return;
-  if (N_PACKS >= DLC_MAX_PACKS) {
-    LEFT_OUT++;
-    return;
-  }
   FILE *f = fopen(mf, "rb");
   if (!f) return;
   char buf[8192];
@@ -797,6 +813,7 @@ static void load_manifest_dir(const char *folder_name, const char *dir_path) {
   fclose(f);
   buf[n] = 0;
 
+  if (!grow((void **)&PACKS, N_PACKS, &ROOM_PACKS, sizeof *PACKS)) return;
   dlc_pack *pk = &PACKS[N_PACKS];
   memset(pk, 0, sizeof *pk);
   if (!json_get_str(buf, "id", pk->id, sizeof pk->id) || !valid_id(pk->id))
@@ -844,13 +861,12 @@ unsigned dlc_changes(void) { return CHANGES; }
 
 int dlc_scan(void) {
   ++CHANGES;
-  N_PACKS = LEFT_OUT = 0;
+  N_PACKS = 0;
   state_load();
   if (!DLC_ROOT[0] || !is_dir(DLC_ROOT)) return 0;
 
   /* Pass 1: the .F3DLC archives dropped in: all of them on the list first, then each unpacked and removed, so an uninstall stays clean */
   char full[1400];
-  if (W.known == (int)(sizeof W.job / sizeof W.job[0])) dlc_work_begin(); /* (full of what is done) */
   const int first = W.known;
   DIR *d = opendir(DLC_ROOT);
   struct dirent *de;
@@ -860,7 +876,7 @@ int dlc_scan(void) {
     if (!is_dir(full)) dlc_work_add(full, 0);
   }
   if (d) closedir(d);
-  qsort(W.job + first, (size_t)(W.known - first), sizeof W.job[0], cmp_job);
+  if (W.known > first) qsort(W.job + first, (size_t)(W.known - first), sizeof W.job[0], cmp_job);
   W.at = first;
   while (W.at < W.known) {
     const char *file = W.job[W.at].file;
@@ -888,7 +904,6 @@ int dlc_scan(void) {
 
 const char *dlc_root_dir(void) { return DLC_ROOT; }
 int dlc_count(void) { return N_PACKS; }
-int dlc_left_out(void) { return LEFT_OUT; }
 const dlc_pack *dlc_get(int idx) { return (idx >= 0 && idx < N_PACKS) ? &PACKS[idx] : NULL; }
 
 const char *dlc_type_name(int type) {

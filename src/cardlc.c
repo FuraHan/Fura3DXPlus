@@ -22,7 +22,7 @@ int cardlc_n[CARDB_ALL];
 /* The ids of a car's name pictures: PIC0 + PIC_STEP * its place + one of these. The pack's file has them by these numbers, in the format of
  * menu.bin: "WMN3", u32 how many, then for each {i32 id, u16 w, u16 h, u32 size, that much zlib RGBA}. */
 enum { PIC_LOGO = 0, PIC_BGLOGO = 1, PIC_PLATE = 2, PIC_BADGE = 3 /* the manufacturer's */, PIC_CARD = 4 /* two lines */, PIC_SWATCH = 8, PIC_COLOR = 20, PIC_CARD_COLOR = 32, PIC_DIAL = 44 /* CARDLC_DIALS of them: for the race */, PIC_STEP = 64 };
-#define PIC0 2000000
+#define PIC0 ANM_ADDED_ID
 #define CARD_CAR 105100              /* (menu.c's: a card's car name is CARD_CAR + 2 * card, */
 #define CARD_COLOR (118000 - 100002) /* its colour's CARD_COLOR + the colour's name) */
 
@@ -197,10 +197,10 @@ void cardlc_load(int pack0) {
   for (int mk = 0; mk < CARDB_CUSTOM; ++mk) cardlc_cars[mk] = stock_page(mk), cardlc_n[mk] = stock_cars(mk);
   cardlc_cars[CARDB_CUSTOM] = CARS;
   CARDLC_COUNT = NMAKERS = 0;
-  int order[DLC_MAX_PACKS], n = 0;
-  for (int k = 0; k < dlc_count(); ++k)
+  int *order = malloc((size_t)(dlc_count() + 1) * sizeof *order), n = 0;
+  for (int k = 0; order && k < dlc_count(); ++k)
     if (dlc_get(k)->type == DLC_TYPE_CARS && dlc_get(k)->enabled) order[n++] = k;
-  qsort(order, (size_t)n, sizeof order[0], before);
+  if (n > 1) qsort(order, (size_t)n, sizeof order[0], before);
   for (int k = 0; k < n; ++k) {
     const dlc_pack *p = dlc_get(order[k]);
     const int i = CARDLC_COUNT, first = PIC0 + PIC_STEP * i;
@@ -241,4 +241,5 @@ void cardlc_load(int pack0) {
     fprintf(stderr, "car pack %s: %s, drives as %s\n", p->id, p->name, base->label);
     MAKER[NMAKERS] = ++CARDLC_COUNT;
   }
+  free(order);
 }

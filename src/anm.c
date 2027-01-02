@@ -388,9 +388,9 @@ static int same_sprite(int a, int b) {
 static uint32_t ADDED; /* (the table's last ones) */
 int anm_add(int id, int w, int h, const unsigned char *z, unsigned zsize) {
   const uint32_t i = A.nsprites, n = i + 1;
-  if (!A.ext || !A.emb || n > 65535) return 0; /* (no menu_extra.bin: nowhere to note that it is not in menu.bin) */
-#define GROW(p) { void *g = realloc(p, n * sizeof *(p)); if (!g) return 0; (p) = g; }
-  GROW(A.ext) GROW(A.emb) GROW(A.tex) GROW(A.offset) GROW(A.zsize) GROW(A.used) GROW(A.size) GROW(A.ids) GROW(A.cols)
+  if (!A.ext || !A.emb || n > 65535 || id < ANM_ADDED_ID) return 0; /* (no menu_extra.bin: nowhere to note that it is not in menu.bin) */
+#define GROW(p) { void *g = realloc(p, (i + 256) * sizeof *(p)); if (!g) return 0; (p) = g; }
+  if (ADDED % 256 == 0) { GROW(A.ext) GROW(A.emb) GROW(A.tex) GROW(A.offset) GROW(A.zsize) GROW(A.used) GROW(A.size) GROW(A.ids) GROW(A.cols) }
 #undef GROW
   A.tex[i] = 0, A.used[i] = 0, A.cols[i][0] = A.cols[i][1] = 0;
   A.ids[i] = id, A.offset[i] = 0, A.zsize[i] = zsize, A.ext[i] = 1, A.emb[i] = z;
@@ -405,7 +405,8 @@ void anm_drop_added(void) {
 }
 
 int anm_sprite(int arcade_id) {
-  for (uint32_t i = 0; i < A.nsprites; ++i)
+  const uint32_t own = A.nsprites - ADDED; /* (the car packs' thousands apart: no other picture is among them) */
+  for (uint32_t i = arcade_id >= ANM_ADDED_ID ? own : 0, end = arcade_id >= ANM_ADDED_ID ? A.nsprites : own; i < end; ++i)
     if (A.ids[i] == arcade_id) return (int)i;
   return -1;
 }

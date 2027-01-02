@@ -30,7 +30,7 @@ On an old data folder that has no `EXTRAS` in the main menu, it is in `OPTIONS`.
 - **On and off:** `OK` switches a pack `ON` or `OFF` and leaves its files alone. The choice is kept in `<save_dir>/dlc_state.cfg`.
 - **`RELOAD`:** unpacks new `.F3DLC` files and reads the packs again, without a restart.
 - **Uninstall:** press `VIEW` twice. This deletes the pack's folder.
-- **`IMPORT .F3DLC FILES`** (PC and Android): opens the system's file dialog, where you can choose many packs. They come in one after the other, with the page of §1, and then a line says how many came in and why one failed. On PC the dialog is `zenity` or `kdialog` on Linux, `GetOpenFileNameA` on Windows and `osascript` on macOS. At most 64 packs are read. A frontend asks for this row with `app_dlc_pick_row(1)`, as [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) does; Switch does not, so the row is not there.
+- **`IMPORT .F3DLC FILES`** (PC and Android): opens the system's file dialog, where you can choose many packs. They come in one after the other, with the page of §1, and then a line says how many came in and why one failed. On PC the dialog is `zenity` or `kdialog` on Linux, `GetOpenFileNameA` on Windows and `osascript` on macOS. There is no limit to the number of packs; of the cars, 127 can be on at once ([Modded cars](CUSTOM_CARS.md)). A frontend asks for this row with `app_dlc_pick_row(1)`, as [`platform/sdl2/main_sdl.c`](../../platform/sdl2/main_sdl.c) does; Switch does not, so the row is not there.
 
 ## 3. `manifest.json`
 

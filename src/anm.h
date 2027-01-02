@@ -16,6 +16,7 @@ int anm_wide_drawn(void);
 /* Opens data_dir/menu.bin (needs a GL context); sprites are uploaded as they are drawn. */
 int anm_load(const char *data_dir);
 /* One more sprite after them: w x h RGBA packed with zlib, which must stay where it is. 1 if it was added. */
+#define ANM_ADDED_ID 2000000 /* anm_add's ids are from here on, and no others */
 void anm_drop_added(void); /* all of anm_add's gone again */
 int anm_add(int id, int w, int h, const unsigned char *z, unsigned zsize);
 /* Once a frame: drops the textures of sprites not drawn for three seconds. */

@@ -13,8 +13,8 @@ Make one from an Assetto Corsa mod with the [Fura3DXPlus Car Converter](https://
 - **Colours:** the mod's paints. If all of its paint is on one picture, a livery of [`EXTRAS > MODS`](MODS.md) can go on it. Otherwise the page says that it cannot.
 - **Driving:** the car drives as one of the arcade's, its base car, and wears no dress-up parts. The number of its gears is shown as in the newer Wangan games: a car with 8 gears shows 3 to 8.
 - **Its card** stays in the save when the pack is removed, and works again when the pack is back.
-- **At most** 31 cars and 64 packs of all kinds. The DLC Manager says when there are more.
-- **Memory:** a car takes 26 to 29 MB in memory.
+- **How many:** as many packs as you like can be installed. 127 cars can be switched on at once; the DLC Manager says so when there are more, and you choose which by switching others off.
+- **Memory:** a car takes up to 30 MB. The game keeps those near the car you are looking at and lets go of the others, so a large collection needs no more memory than a small one. On a slow device a car you move to quickly may take a moment to appear.
 
 ### `GEARS`: as many as the mod has
 In NPC Versus, Local Multi, time attack and free driving a modded car can use its real number of gears, 1 to 10. `ARCADE` is the default. The car stays as fast as with the arcade's gears: on 4 courses, with 2 cars, 3 tunings and 1 to 10 gears, the times were within 0.9 % of each other.

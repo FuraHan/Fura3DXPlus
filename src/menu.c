@@ -2233,7 +2233,7 @@ static void draw_day_select0(const menu_state *m, int clock, float fade, int bar
  * lights each, x from the table at 0x93f0780 less 34 past 30 points, y 266 and 304; lit by
  * ten in the s1, s2 and s3 colours), the horsepower (GetHorsePower) and the balance badges
  * DG..HG (menu_g_setting_setting's, the car's lit: GetHandling). A tap on the car goes on. */
-typedef char garage_fits[CARDB_ALL <= MENU_GARAGE_MAKERS && CARDB_MAX_CARS <= MENU_GARAGE_CARS ? 1 : -1];
+typedef char garage_fits[CARDB_ALL <= MENU_GARAGE_MAKERS && CARDB_MAX_CARS <= MENU_GARAGE_CARS && CARDLC_MAX <= MENU_GARAGE_CARS ? 1 : -1];
 enum {
   T_SET_BAND = JID(3364), T_SET_POWER = JID(3363), T_SET_HANDLING = JID(5695), T_SET_LIGHT = JID(7315), /* s1..s3 */
   T_SET_EMPTY = JID(6270), T_SET_DIGIT = JID(5684), T_SET_HP = JID(4067), T_SET_COURSE_BAND = JID(6804), T_SET_TITLE = JID(6639),
@@ -4768,11 +4768,15 @@ static int dlc_matches_filter(const dlc_pack *pk, int filt) {
 /* the rows over the packs: IMPORT (where there is a file window) and RELOAD */
 static int dlc_top(const menu_state *m) { return m->dlc_pick_row ? 2 : 1; }
 
-static int dlc_filtered_indices(int filt, int out[DLC_MAX_PACKS]) {
-  int n = 0, total = dlc_count();
-  for (int i = 0; i < total && n < DLC_MAX_PACKS; ++i)
-    if (dlc_matches_filter(dlc_get(i), filt)) out[n++] = i;
+static int dlc_shown(int filt) { /* how many packs the tab has */
+  int n = 0;
+  for (int i = 0; i < dlc_count(); ++i) n += dlc_matches_filter(dlc_get(i), filt) != 0;
   return n;
+}
+static int dlc_nth(int filt, int nth) { /* its nth one's place in dlc_get, -1 none */
+  for (int i = 0; i < dlc_count(); ++i)
+    if (dlc_matches_filter(dlc_get(i), filt) && nth-- == 0) return i;
+  return -1;
 }
 
 static int optl_list_of(menu_state *m, optl_list *l) {
@@ -4796,11 +4800,9 @@ static int optl_list_of(menu_state *m, optl_list *l) {
   case MENU_LOCAL_SETUP: l->n = local_setup_rows(m, l->r), l->sel = &m->local_row, l->start = 1; break;
   case MENU_LAB: l->n = lab_rows(m, l->r), l->sel = &m->lab_row, l->start = 1; break;
   case MENU_NPC_VS: l->n = npc_vs_rows(m, l->r), l->sel = &m->npc_row, l->dy = NPC_DY, l->start = 1, l->foot = 46.0f; break;
-  case MENU_DLC: { /* (its rows are its own: draw_dlc) */
-    int fidx[DLC_MAX_PACKS];
-    l->n = dlc_top(m) + dlc_filtered_indices(m->dlc_filter, fidx), l->sel = &m->dlc_row, l->dy = 33.0f, l->room = 240.0f;
+  case MENU_DLC: /* (its rows are its own: draw_dlc) */
+    l->n = dlc_top(m) + dlc_shown(m->dlc_filter), l->sel = &m->dlc_row, l->dy = 33.0f, l->room = 240.0f;
     break;
-  }
   default: return 0;
   }
   optl_fit(l);
@@ -4815,8 +4817,7 @@ static void dlc_step(menu_state *m, const menu_in *in) {
     snd_menu(SND_CURSOR);
     return;
   }
-  int fidx[DLC_MAX_PACKS];
-  int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
+  int cnt = dlc_shown(m->dlc_filter);
   const int top = dlc_top(m), rows = top + cnt;
   if (in->select >= 0 && in->select < rows) {
     if (m->dlc_row != in->select) m->dlc_confirm = 0;
@@ -4842,7 +4843,7 @@ static void dlc_step(menu_state *m, const menu_in *in) {
   }
   if (m->dlc_row >= top) {
     const int nth = m->dlc_row - top + 1; /* (dlc_confirm's) */
-    int real_idx = fidx[nth - 1];
+    int real_idx = dlc_nth(m->dlc_filter, nth - 1);
     if (in->view) {
       if (m->dlc_confirm == nth) {
         app_car_packs_free();
@@ -4913,8 +4914,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   }
   hud_ui_text("< > FILTER", 412.0f * k, 72.0f * k, 1.65f, 0.72f, 0.82f, 0.95f, 1);
 
-  int fidx[DLC_MAX_PACKS];
-  int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
+  int cnt = dlc_shown(m->dlc_filter);
   const int top = dlc_top(m), rows = top + cnt;
   int sel = m->dlc_row < 0 ? 0 : (m->dlc_row >= rows ? rows - 1 : m->dlc_row);
   optl_list l;
@@ -4942,7 +4942,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
     if (idx == held) hud_ui_rect(20.0f * k, (y - half) * k, rw * k, 2.0f * half * k, 1.0f, 0.42f, 0.05f, 0.35f);
 
     if (idx >= top) {
-      const dlc_pack *pk = dlc_get(fidx[idx - top]);
+      const dlc_pack *pk = dlc_get(dlc_nth(m->dlc_filter, idx - top));
       char lbl[120];
       snprintf(lbl, sizeof lbl, "[%s] %s", dlc_type_name(pk->type), pk->name);
       const float lpx = fit_px(lbl, 2.1f * z, 420.0f * k);
@@ -4974,7 +4974,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
   hud_ui_clip_end();
   /* Bottom info / confirmation banner */
   if (m->dlc_confirm > 0 && m->dlc_confirm <= cnt) {
-    const dlc_pack *pk = dlc_get(fidx[m->dlc_confirm - 1]);
+    const dlc_pack *pk = dlc_get(dlc_nth(m->dlc_filter, m->dlc_confirm - 1));
     char warn[160];
     snprintf(warn, sizeof warn, "PRESS OK OR VIEW AGAIN TO UNINSTALL '%s' (BACK TO CANCEL)", pk ? pk->name : "");
     hud_ui_rect(20.0f * k, 354.0f * k, 600.0f * k, 34.0f * k, 0.45f, 0.08f, 0.08f, 0.92f);
@@ -4984,7 +4984,7 @@ static void draw_dlc(const menu_state *m, int clock, int bars, float screen_w, f
     const float px = fit_px(m->dlc_status, 1.8f, 584.0f * k);
     hud_ui_text(m->dlc_status, 28.0f * k, 371.0f * k - 3.5f * px, px, 0.82f, 1.0f, 0.86f, 1);
   } else if (sel >= top) {
-    const dlc_pack *pk = dlc_get(fidx[sel - top]);
+    const dlc_pack *pk = dlc_get(dlc_nth(m->dlc_filter, sel - top));
     char meta[180];
     if (pk->type == DLC_TYPE_BGM) snprintf(meta, sizeof meta, "MUSIC PACKS ARE IN EXTRAS -> MODS -> MUSIC NOW: THIS ONE NO LONGER PLAYS  |  VIEW: UNINSTALL");
     char id[24] = "";
@@ -16477,8 +16477,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
       in->tab = (m->dlc_filter + 1) % DLC_TABS;
       return 1;
     }
-    int fidx[DLC_MAX_PACKS];
-    int cnt = dlc_filtered_indices(m->dlc_filter, fidx);
+    int cnt = dlc_shown(m->dlc_filter);
     if (m->dlc_confirm > 0 && m->dlc_confirm <= cnt && x >= 20.0f && x < 620.0f && y >= 352.0f && y < 392.0f) {
       in->select = dlc_top(m) + m->dlc_confirm - 1;
       in->view = 1;

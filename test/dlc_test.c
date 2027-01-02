@@ -173,6 +173,33 @@ static void test_work(void) {
   assert(dlc_work_done(1) > 0.3f && dlc_work_done(1) < 0.4f);
 }
 
+/* no fixed number of packs, of their lines in dlc_state.cfg, nor of archives in one go (issue #32) */
+static void test_many(void) {
+  enum { PACKS = 300, ZIPS = 200 };
+  char p[64], mf[96];
+  const int before = dlc_count();
+  for (int i = 0; i < PACKS; ++i) {
+    snprintf(p, sizeof p, "dlc/many%03d/manifest.json", i), snprintf(mf, sizeof mf, "{\"id\":\"many%03d\",\"type\":\"map\"}", i);
+    put(p, mf);
+  }
+  for (int i = 0; i < ZIPS; ++i) {
+    snprintf(p, sizeof p, "dlc/z%03d.F3DLC", i), snprintf(mf, sizeof mf, "{\"id\":\"zip%03d\",\"type\":\"map\"}", i);
+    const char *const one[1][2] = { { "manifest.json", mf } };
+    zip(p, one, 1, 0, 0);
+  }
+  dlc_work_begin();
+  assert(dlc_scan() == before + PACKS + ZIPS && dlc_work()->n == ZIPS && dlc_work()->bad == 0 && dlc_work()->job[ZIPS - 1].state == DLC_JOB_OK);
+  for (int i = 0; i < dlc_count(); ++i)
+    if (strcmp(dlc_get(i)->id, "many299") == 0 || strcmp(dlc_get(i)->id, "zip199") == 0) assert(dlc_set_enabled(i, 0) == 0);
+  assert(dlc_scan() == before + PACKS + ZIPS && !dlc_is_enabled("many299") && !dlc_is_enabled("zip199") && dlc_is_enabled("many298"));
+  dlc_work_begin();
+  for (int i = 149; i >= 0; --i) { /* (a phone's: each one tells how many are still to come) */
+    dlc_work_add("nothing.F3DLC", i);
+    assert(dlc_work()->n == 150 && dlc_work()->known == 150 - i && (!i || !dlc_work()->job[149].name[0]));
+  }
+  dlc_work_begin();
+}
+
 /* copies of a real collision file with bytes changed: refused, or safe to drive on */
 static void test_wcl(const char *path, int copies) {
   FILE *f = fopen(path, "rb");
@@ -212,6 +239,7 @@ int main(int argc, char **argv) {
   test_zip();
   test_too_big();
   test_work();
+  test_many();
   /* a pack with a link in it: the link goes, not what it points to */
   put("own/mine.txt", "mine"), put("dlc/linked/manifest.json", "{\"id\":\"linked\"}");
   assert(symlink(at("own"), at("dlc/linked/there")) == 0);

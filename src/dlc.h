@@ -11,7 +11,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DLC_MAX_PACKS 64
 #define DLC_MAX_SPAWNS 16
 #define DLC_MAX_GATES 32
 
@@ -114,7 +113,7 @@ typedef struct {
   int state;
 } dlc_job;
 typedef struct {
-  dlc_job job[DLC_MAX_PACKS * 2];
+  dlc_job *job;
   int n, known;  /* all of them, and those whose file is here (a phone copies them one by one) */
   int at, bad;   /* the one at work, and how many failed */
   uint64_t got;  /* its bytes read so far */
@@ -134,7 +133,6 @@ static inline int dlc_is_enabled(const char *id) { (void)id; return 0; }
 static inline int dlc_set_enabled(int idx, int on) { (void)idx; (void)on; return 0; }
 static inline int dlc_uninstall(int idx) { (void)idx; return 0; }
 static inline const char *dlc_import_file(const char *path) { (void)path; return NULL; }
-static inline int dlc_left_out(void) { return 0; }
 static inline int dlc_resolve_path(const char *id, const char *rel, char *out, size_t n) {
   (void)id; (void)rel; (void)out; (void)n; return 0;
 }
@@ -159,7 +157,6 @@ void dlc_work_add(const char *path, int more); /* an archive that dlc_import_fil
 const dlc_jobs *dlc_work(void);
 float dlc_work_done(int all);                  /* 0..1: of the pack at work, or of all */
 void dlc_on_work(int (*tick)(void));           /* called again and again while an archive is unpacked; 1 if it drew */
-int dlc_left_out(void);                       /* the packs the last scan had no place for (DLC_MAX_PACKS) */
 int dlc_resolve_path(const char *pack_id, const char *rel, char *out, size_t out_sz);
 
 /* Enabled Open-World Free Roam maps (cap_freeroam && wcl[0]) and DLC Courses (cap_course) */

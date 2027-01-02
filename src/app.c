@@ -3612,7 +3612,7 @@ int app_dlc_importing(void) { return 0; }
 #else
 /* The packs chosen for IMPORT, one after the other: the game goes on drawing between them. They are read (dlc_scan) once, after the last one. */
 static struct {
-  char *path[DLC_MAX_PACKS * 2];
+  char **path;
   int n, at;   /* those given so far, and the next one's place */
   int more;    /* those still to come (a phone copies them one by one) */
   int ok, bad;
@@ -3623,7 +3623,8 @@ void app_dlc_import_path(const char *path, int more) {
   if (!IMP.n) dlc_work_begin();
   IMP.told = 0;
   dlc_work_add(path ? path : "", more);
-  if (IMP.n < (int)(sizeof IMP.path / sizeof IMP.path[0])) IMP.path[IMP.n++] = strdup(path ? path : "");
+  char **all = realloc(IMP.path, (size_t)(IMP.n + 1) * sizeof *all);
+  if (all) IMP.path = all, all[IMP.n++] = strdup(path ? path : "");
   else IMP.bad++;
   IMP.more = more;
 }
@@ -3634,8 +3635,7 @@ void app_dlc_limits(char *s, unsigned long n) {
   int cars = 0;
   for (int i = 0; i < dlc_count(); ++i) cars += dlc_get(i)->type == DLC_TYPE_CARS && dlc_get(i)->enabled;
   const size_t at = strlen(s);
-  if (dlc_left_out()) snprintf(s + at, n - at, ". ONLY %d PACKS FIT: %d LEFT OUT", DLC_MAX_PACKS, dlc_left_out());
-  else if (cars > CARDLC_MAX) snprintf(s + at, n - at, ". ONLY %d CARS FIT: %d LEFT OUT, SWITCH SOME OFF", CARDLC_MAX, cars - CARDLC_MAX);
+  if (cars > CARDLC_MAX) snprintf(s + at, n - at, ". ONLY %d CARS FIT: %d LEFT OUT, SWITCH SOME OFF", CARDLC_MAX, cars - CARDLC_MAX);
 }
 
 static void dlc_import_step(void) {
@@ -3669,6 +3669,7 @@ static void dlc_import_step(void) {
   }
   app_dlc_limits(s, sizeof m->dlc_status);
   fprintf(stderr, "dlc: %s\n", s);
+  free(IMP.path);
   memset(&IMP, 0, sizeof IMP);
 }
 #endif
@@ -5294,6 +5295,7 @@ static int rival_look(int rival, int *paint) {
  * end (the attract loop and the boot logos included) the cars on screen and the maker on
  * show come before the course (`first` of them), so that the car select finds them in; in
  * the car select the other models come before warming the course too. */
+#define CARDLC_NEAR 6 /* car packs: no further than this from the one in front (the ring shows 8), as there may be a hundred of 20 to 30 MB each */
 static void load_wants_now(const menu_scene *shown, load_wants *w) {
   unsigned char listed[NPACKS] = { 0 };
   w->n = 0;
@@ -5315,6 +5317,7 @@ static void load_wants_now(const menu_scene *shown, load_wants *w) {
   for (int i = 0; owned && i < (G.low_memory ? 1 : G.menu.n_own); ++i) {
     int k = (i + (G.menu.own_view > 0 ? G.menu.own_view : 0)) % G.menu.n_own;
     const menu_own *o = &G.menu.own[k];
+    if (cardb_is_custom(o->maker) && i > CARDLC_NEAR) continue;
     if (o->maker >= 0 && o->maker < CARDB_ALL && o->car >= 0 && o->car < CARDB_NCARS[o->maker])
       WANT(CARDB_CARS[o->maker][o->car].colors[o->color].pack);
   }
@@ -5341,12 +5344,12 @@ static void load_wants_now(const menu_scene *shown, load_wants *w) {
     const int n = own ? cardlc_maker_first(cardlc_maker_of(at) + 1) - from : CARDB_NCARS[on_show];
     /* (after a memory warning the near ones' first paints, and none once the car is chosen) */
     for (int all = 0; all < (G.low_memory ? screen <= MENU_COLOR : G.phone ? 1 : 2); ++all)
-      for (int d = 0; d <= (G.low_memory || G.phone ? 6 : n / 2); ++d) {
+      for (int d = 0; d <= (G.low_memory || G.phone || (own && n / 2 > CARDLC_NEAR) ? CARDLC_NEAR : n / 2); ++d) {
         for (int sign = 1; sign >= -1; sign -= 2) {
           const cardb_car *c = &CARDB_CARS[on_show][from + ((at - from + sign * d) % n + n) % n];
           for (int j = 0; j < (all ? c->ncolors : 1); ++j) WANT(c->colors[j].pack);
         }
-        if (!all && d <= 6) first = w->n;
+        if (!all && d <= CARDLC_NEAR) first = w->n;
       }
     reach = -1;
   }
@@ -5545,6 +5548,36 @@ static void car_packs_trim(int keep_near, const load_wants *w) {
   load_sync(NULL);
 }
 
+#ifdef FURA_LITE
+#define car_dlc_trim(w) ((void)(w))
+#else
+/* The car packs' models that w does not want go, all but the last few that were wanted (the arcade's cars stay) */
+#define CARDLC_SPARE 4
+static void car_dlc_trim(const load_wants *w) {
+  static unsigned asked[CARDLC_MAX], now;
+  ++now;
+  for (int i = 0; i < w->n; ++i)
+    if (w->order[i] >= CARDLC_PACK0) asked[w->order[i] - CARDLC_PACK0] = now;
+  int paused = 0;
+  for (;;) {
+    int spare = 0, oldest = -1;
+    for (int k = CARDLC_PACK0; k < NPACKS; ++k) {
+      int used = k == chosen_color()->pack || k == G.race_pack;
+      for (int i = 0; G.dressed && i < G.n_rival; ++i) used |= G.rival_pack[i] == k;
+      if (G.pack_state[k] <= 0 || used || asked[k - CARDLC_PACK0] == now) continue;
+      ++spare;
+      if (oldest < 0 || asked[k - CARDLC_PACK0] < asked[oldest - CARDLC_PACK0]) oldest = k;
+    }
+    if (spare <= CARDLC_SPARE) break;
+    if (!paused++) load_pause();
+    wpk_free(&G.packs[oldest]);
+    pack_set(oldest, 0);
+    paint_set(oldest, 0);
+  }
+  if (paused) load_sync(NULL);
+}
+#endif
+
 /* Free the other paints of all car models but the chosen car's and those w wants (NULL:
  * none), once more than a few cars have theirs: the car select's cursor goes past many. */
 #define PAINTED_MAX 4
@@ -5589,11 +5622,12 @@ void app_car_packs_free(void) {
 }
 
 #ifndef FURA_LITE
-/* the car packs changed in the DLC Manager: the car select has them at once. Only there, or on the way out of it: no car is on show, none is in hand after it */
+/* the car packs changed in the DLC Manager: the car select has them once it is left (the page made again at each press took a second with a hundred
+ * cars). Only on the way out of it: no car is on show, none is in hand after it */
 static void car_packs_watch(void) {
   static unsigned seen;
   if (!seen) seen = 1; /* (the scan as the game started) */
-  if (seen == dlc_changes() || !G.in_menu || (G.menu.screen != MENU_DLC && G.menu.screen != MENU_EXTRAS && G.menu.screen != MENU_START)) return;
+  if (seen == dlc_changes() || !G.in_menu || (G.menu.screen != MENU_EXTRAS && G.menu.screen != MENU_OPTION && G.menu.screen != MENU_START)) return;
   seen = dlc_changes();
   if (!cardlc_changed()) return;
   garage_save();
@@ -9542,6 +9576,7 @@ static void menu_frame(float dt, double frame_start) {
   load_wants want;
   load_wants_now(has3d ? &scene : NULL, &want);
   if (G.low_memory) car_packs_trim(1, &want);
+  car_dlc_trim(&want);
   car_paints_trim(&want, 0);
   const double mp3 = now_ms();
   load_sync(&want);
@@ -10895,7 +10930,9 @@ static void local_draw_seat_frame(int seat, int vw, int vh) {
 }
 
 /* a seat's cars on show loaded, at once; the maker select's only when the cursor has stood on a button for a third of a second */
+static load_wants local_shown; /* the cars on show in all the views, this frame (car_dlc_trim) */
 static void local_scene_load(menu_state *m, const menu_scene *s) {
+  for (int i = 0; i < s->n && local_shown.n < NPACKS; ++i) local_shown.order[local_shown.n++] = s->cars[i].pack;
   m->maker_ready = scene_ready(s);
   if (m->maker_ready || (m->screen == MENU_MAKER && (m->from >= 0 || m->t < 20))) return;
   for (int i = 0; i < s->n; ++i) pack_load_now(s->cars[i].pack, s->cars[i].paint != 0);
@@ -10999,6 +11036,10 @@ static void local_menu_frame(float dt, double frame_start) {
       }
     }
   }
+
+  for (int p = 0; p < G.local_n && local_shown.n < NPACKS; ++p) local_shown.order[local_shown.n++] = local_color(p)->pack;
+  car_dlc_trim(&local_shown); /* (the last frame's: this one's are loaded as they are drawn) */
+  local_shown.n = 0;
 
   /* Render either Full-Screen 1P (NPC Versus / AUTO) or Split-Viewport Menus */
   int orig_w = G.fb_w, orig_h = G.fb_h;

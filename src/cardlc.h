@@ -27,7 +27,7 @@
 enum { CARDB_CUSTOM = -1 };
 #else
 enum { CARDB_CUSTOM = CARDB_ALL }; /* the packs' page */
-#define CARDLC_MAX 31 /* (CARDB_MAX_CARS: the garage's places) */
+#define CARDLC_MAX 127 /* switched on at once (a car's number is a signed char in many places, and the garage has MENU_GARAGE_CARS a page) */
 extern const cardb_car *cardlc_cars[CARDB_CUSTOM + 1];
 extern int cardlc_n[CARDB_CUSTOM + 1];
 #define CARDLC_COUNT cardlc_n[CARDB_CUSTOM]
