@@ -1,6 +1,6 @@
 # Super3DX+ online services server
 
-The server behind the game's online features (Ghost VS battles now; time attack rankings and the lobby browser next). It runs on Cloudflare Workers, with D1 for the tables and R2 for the ghosts' runs. Anyone can run one: players add it under NETWORK OPTIONS > CHANGE SERVER > ADD SERVER.
+The server behind the game's online features (Ghost VS battles now; time attack rankings and the lobby browser next). It runs on Cloudflare Workers, with D1 for the tables and, if you want, R2 for the ghosts' runs. Anyone can run one: players add it under NETWORK OPTIONS > CHANGE SERVER > ADD SERVER.
 
 It keeps no IP addresses, except while players connect to a versus game: the hosts' and joiners' public addresses for hole punching, deleted within 2 minutes (RELAY.md). A card is known only by the SHA-256 of a token the game makes for this server alone (`src/cardkey.c`), so a server can't pose as a player on another server.
 
@@ -23,6 +23,10 @@ Copy `wrangler.example.toml` to `wrangler.toml` (it is not committed) and choose
     npx wrangler r2 bucket create <your-r2-bucket-name>
     npm run db:remote
     npx wrangler deploy
+
+**Without R2.** Cloudflare asks for a payment card before R2 can be used, even for free use. R2 is optional: take the `[[r2_buckets]]` part out of `wrangler.toml` and skip the `r2 bucket create` line, and the runs are kept in the D1 database. The free plan holds 500 MB there, and one run can be 2 MB at most. If you add R2 later, runs already in D1 are not moved over: those ghosts cannot be raced until their owners send a new run.
+
+**Updating a server you already have:** run `npm run db:remote` before `npx wrangler deploy`, so that new tables are there first. It leaves your data as it is.
 
 It answers at `https://<your-worker-name>.<your account>.workers.dev`. `SERVER_NAME` in `wrangler.toml` is the name the game shows for it.
 

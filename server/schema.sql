@@ -162,3 +162,8 @@ CREATE TABLE IF NOT EXISTS alerts (
   at INTEGER NOT NULL,
   text TEXT NOT NULL
 );
+-- the runs themselves, only when no R2 bucket is bound (src/index.js runsInDb)
+CREATE TABLE IF NOT EXISTS runs (
+  key TEXT PRIMARY KEY,
+  z BLOB NOT NULL
+);

@@ -22,6 +22,7 @@ const ZRUN_MAX = 2 << 20; // as sent
 export default {
   async fetch(req, env, ctx) {
     try {
+      if (!env.RUNS) env = { ...env, RUNS: runsInDb(env.DB) };
       return await route(req, env, ctx);
     } catch (e) {
       if (e instanceof Answer) return e.res;
@@ -35,6 +36,16 @@ export default {
   },
 };
 
+// no R2 bucket bound (it asks for a payment card): the runs kept in D1 instead, behind the three calls used of a bucket
+// shortcut: D1 holds 500 MB on the free plan and 2 MB a row, bind an R2 bucket as RUNS when it fills (the runs here are not moved over)
+const runsInDb = (db) => ({
+  put: (key, z) => db.prepare("INSERT INTO runs (key, z) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET z = ?2").bind(key, z).run(),
+  get: async (key) => {
+    const r = await db.prepare("SELECT z FROM runs WHERE key = ?1").bind(key).first();
+    return r && new Response(new Uint8Array(r.z));
+  },
+  delete: (key) => db.prepare("DELETE FROM runs WHERE key = ?1").bind(key).run(),
+});
 
 async function route(req, env, ctx) {
   const url = new URL(req.url);

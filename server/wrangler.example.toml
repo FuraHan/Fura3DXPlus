@@ -15,6 +15,7 @@ binding = "DB"
 database_name = "<your-d1-database-name>"
 database_id = "<the database_id wrangler d1 create printed>"
 
+# optional: without these three lines the runs are kept in the database above (README.md)
 [[r2_buckets]]
 binding = "RUNS"
 bucket_name = "<your-r2-bucket-name>"
