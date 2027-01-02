@@ -628,8 +628,14 @@ int menu_maker_page(const menu_state *m, int slot, int *car) {
   *car = same ? m->car : page == CARDB_CUSTOM ? cardlc_maker_first(g) : page == CARDB_HIDDEN ? CARDB_DEVILZ : 0;
   return page;
 }
+#ifndef FURA_LITE
+static void mod_slots_drop(menu_state *m);
+#else
+#define mod_slots_drop(m) ((void)(m))
+#endif
 void menu_cars_changed(menu_state *m) {
   if (cardb_is_custom(m->maker)) m->maker = m->car = m->color = 0;
+  mod_slots_drop(m);
   m->maker_scroll = 0, m->hidden_from = 0, m->maker_was = -1;
 #ifndef FURA_LITE
   mods_car_forget();
@@ -750,8 +756,8 @@ static int shown_color(const menu_state *m, int car) {
 }
 
 int menu_cc_unlocked(const menu_state *m, int mk, int sl) {
-  int n = CARDB_CARS[mk][sl % MENU_GARAGE_CARS].ncustom;
-  if (has(CARDB_CARS[mk][sl % MENU_GARAGE_CARS].label, "[R35]")) return 0; /* (the R35 has no special colours in the arcade: the colour select only sounds, issue 9) */
+  int n = CARDB_CARS[mk][menu_slot_car(m, mk, sl)].ncustom;
+  if (has(CARDB_CARS[mk][menu_slot_car(m, mk, sl)].label, "[R35]")) return 0; /* (the R35 has no special colours in the arcade: the colour select only sounds, issue 9) */
   if (m->dress_lv[mk][sl] >= 63) return n;
   int k = m->card_plays[mk][sl] / CC_PLAYS;
   return k < n ? k : n;
@@ -1125,7 +1131,7 @@ static float grid_x(int col) { return GRID_X0 + (GRID_W + GRID_GAP) * (float)col
 
 /* a card's car as the select's tile shows it: its parts and the tune's exhaust and roll cage (its own, not the car on hand's) */
 static void own_wear(const menu_state *m, const menu_own *o, menu_car *c) {
-  int mk = o->maker, sl = menu_own_slot(o);
+  int mk = o->maker, sl = menu_own_slot(m, o);
   c->aero = m->aero[mk][sl];
   c->tuned = 1;
   c->mirror = m->mirror[mk][sl];
@@ -1207,7 +1213,7 @@ int menu_scene3d(const menu_state *m, menu_scene *s) {
       int k = page * 5 + i - 1;
       if (k < 0 || k >= m->n_own) continue;
       const menu_own *o = &m->own[k];
-      const cardb_color *c = color_of(o->maker, o->car, o->color, m->ccolor[o->maker][menu_own_slot(o)]);
+      const cardb_color *c = color_of(o->maker, o->car, o->color, m->ccolor[o->maker][menu_own_slot(m, o)]);
       const float pos[3] = { 0, 0, 0 };
       mat4 mm = tg_rotation(pos, 10.0f, -30.0f, -4.0f);
       for (int e = 0; e < 3; ++e) mm.m[e] *= GRID_CAR_SCALE, mm.m[4 + e] *= GRID_CAR_SCALE, mm.m[8 + e] *= GRID_CAR_SCALE;
@@ -2233,7 +2239,7 @@ static void draw_day_select0(const menu_state *m, int clock, float fade, int bar
  * lights each, x from the table at 0x93f0780 less 34 past 30 points, y 266 and 304; lit by
  * ten in the s1, s2 and s3 colours), the horsepower (GetHorsePower) and the balance badges
  * DG..HG (menu_g_setting_setting's, the car's lit: GetHandling). A tap on the car goes on. */
-typedef char garage_fits[CARDB_ALL <= MENU_GARAGE_MAKERS && CARDB_MAX_CARS <= MENU_GARAGE_CARS && CARDLC_MAX <= MENU_GARAGE_CARS ? 1 : -1];
+typedef char garage_fits[CARDB_ALL <= MENU_GARAGE_MAKERS && CARDB_MAX_CARS <= MENU_GARAGE_CARS ? 1 : -1];
 enum {
   T_SET_BAND = JID(3364), T_SET_POWER = JID(3363), T_SET_HANDLING = JID(5695), T_SET_LIGHT = JID(7315), /* s1..s3 */
   T_SET_EMPTY = JID(6270), T_SET_DIGIT = JID(5684), T_SET_HP = JID(4067), T_SET_COURSE_BAND = JID(6804), T_SET_TITLE = JID(6639),
@@ -6493,12 +6499,60 @@ int menu_slot(const menu_state *m) {
     d = menu_free_dup(m, m->maker, m->car);
     if (d < 0) d = 0;
   }
-  return m->car + MENU_GARAGE_CARS * d;
+  return menu_car_slot(m, m->maker, m->car, d);
+}
+
+#ifndef FURA_LITE
+/* A modded car's slot: the one it was given, or the next that no card in the garage has, nor the car on hand. The last is given to nobody: it is how
+ * an unused one looks in this menu (stock in the garage, fully tuned in a local race), and a slot starts as it does */
+static int mod_slot(menu_state *m, int car, int dup) {
+  enum { N = MENU_GARAGE_SLOTS - 1 };
+  typedef char enough[N > MENU_OWN_MAX + 2 * MENU_DUPS ? 1 : -1];
+  (void)sizeof(enough);
+  for (int i = 0; i < N; ++i)
+    if (m->mod_at[i].car1 == car + 1 && m->mod_at[i].dup == dup) return i;
+  int i;
+  do {
+    i = m->mod_next;
+    m->mod_next = (short)((i + 1) % N);
+  } while (m->mod_at[i].car1 && ((m->maker == CARDB_CUSTOM && m->mod_at[i].car1 == m->car + 1) || menu_own_find(m, CARDB_CUSTOM, m->mod_at[i].car1 - 1, m->mod_at[i].dup) >= 0));
+  m->mod_at[i].car1 = (short)(car + 1), m->mod_at[i].dup = (signed char)dup;
+#define NEW(a) memcpy(&m->a[CARDB_CUSTOM][i], &m->a[CARDB_CUSTOM][N], sizeof m->a[0][0]);
+  NEW(st_bonus_car) NEW(meter_car) NEW(sound_car) NEW(music_car) NEW(tune_full) NEW(tune_power) NEW(st_div_car) NEW(st_bits_car) NEW(st_max_div_car)
+  NEW(st_max_bits_car) NEW(ten_car) NEW(class_car) NEW(st_power) NEW(st_handling) NEW(st_gauge) NEW(dress_lv) NEW(aero) NEW(card_plays) NEW(ccolor)
+  NEW(cage) NEW(mirror) NEW(wing) NEW(bonnet) NEW(wheel) NEW(neon) NEW(vinyl) NEW(livery) NEW(title_car) NEW(st_streak_car) NEW(vs_wins_car)
+  NEW(vs_stars_car) NEW(vs_count_car) NEW(cool_wild_car) NEW(smooth_rough_car)
+#undef NEW
+  return i;
+}
+static void mod_slots_drop(menu_state *m) { memset(m->mod_at, 0, sizeof m->mod_at), m->mod_next = 0; }
+#endif
+
+int menu_car_slot(const menu_state *m, int maker, int car, int dup) {
+#ifndef FURA_LITE
+  if (cardb_is_custom(maker)) return mod_slot((menu_state *)m, car, dup); /* (a menu is never in read-only memory) */
+#endif
+  (void)m, (void)maker;
+  return car + MENU_GARAGE_CARS * dup;
+}
+int menu_slot_car(const menu_state *m, int maker, int slot) {
+#ifndef FURA_LITE
+  if (cardb_is_custom(maker)) return m->mod_at[slot].car1 - 1;
+#endif
+  (void)m, (void)maker;
+  return slot % MENU_GARAGE_CARS;
+}
+int menu_slot_dup(const menu_state *m, int maker, int slot) {
+#ifndef FURA_LITE
+  if (cardb_is_custom(maker)) return m->mod_at[slot].dup;
+#endif
+  (void)m, (void)maker;
+  return slot / MENU_GARAGE_CARS;
 }
 
 void menu_own_store(menu_state *m) {
   if (m->own_sel < 0 || m->own_sel >= m->n_own) return;
-  int mk = m->own[m->own_sel].maker, sl = menu_own_slot(&m->own[m->own_sel]);
+  int mk = m->own[m->own_sel].maker, sl = menu_own_slot(m, &m->own[m->own_sel]);
   m->st_div_car[mk][sl] = m->st_div;
   m->st_bits_car[mk][sl] = m->st_bits;
   menu_story_max(m, mk, sl);
@@ -6510,7 +6564,7 @@ void menu_own_store(menu_state *m) {
 void menu_own_load(menu_state *m, int k) {
   if (k < 0 || k >= m->n_own) return;
   const menu_own *o = &m->own[k];
-  int mk = o->maker, c = o->car, sl = menu_own_slot(o);
+  int mk = o->maker, c = o->car, sl = menu_own_slot(m, o);
   m->own_sel = k;
   m->maker = mk, m->car = c, m->color = o->color, m->dup = o->dup;
   m->st_div = m->st_div_car[mk][sl];
@@ -6523,10 +6577,10 @@ void menu_own_load(menu_state *m, int k) {
 }
 
 void menu_own_sort(menu_state *m) {
-  signed char mk = -1, car = 0, dup = 0;
+  int mk = -1, car = 0, dup = 0;
   int view = m->own_view >= 0 && m->own_view < m->n_own, vk = view ? m->own_view : 0;
   if (m->own_sel >= 0 && m->own_sel < m->n_own) mk = m->own[m->own_sel].maker, car = m->own[m->own_sel].car, dup = m->own[m->own_sel].dup;
-  signed char vmk = view ? m->own[vk].maker : -1, vcar = view ? m->own[vk].car : 0, vdup = view ? m->own[vk].dup : 0;
+  int vmk = view ? m->own[vk].maker : -1, vcar = view ? m->own[vk].car : 0, vdup = view ? m->own[vk].dup : 0;
   for (int i = 1; i < m->n_own; ++i) { /* (an insertion sort, stable: the cars never driven keep their order) */
     menu_own t = m->own[i];
     int j = i;
@@ -6594,7 +6648,7 @@ int menu_class(const menu_state *m, int mk, int sl) {
     for (int level = 0; level < 10; ++level) all &= m->ten_car[mk][sl][course][level] >= 3;
     ten += all;
   }
-  int own = menu_own_find(m, mk, sl % MENU_GARAGE_CARS, sl / MENU_GARAGE_CARS), coin = 0;
+  int own = menu_own_find(m, mk, menu_slot_car(m, mk, sl), menu_slot_dup(m, mk, sl)), coin = 0;
   if (own >= 0) {
     static const short COINS[10] = { 0, 20, 50, 100, 200, 300, 500, 700, 1000, 1500 }; /* (then 2000 and 500 more a row) */
     unsigned id[2];
@@ -6609,7 +6663,7 @@ int menu_class(const menu_state *m, int mk, int sl) {
 void menu_class_update(menu_state *m) {
   menu_own_store(m);
   for (int k = 0; k < m->n_own; ++k) {
-    int mk = m->own[k].maker, sl = menu_own_slot(&m->own[k]), cls = menu_class(m, mk, sl);
+    int mk = m->own[k].maker, sl = menu_own_slot(m, &m->own[k]), cls = menu_class(m, mk, sl);
     if (cls > m->class_car[mk][sl]) m->class_car[mk][sl] = (signed char)cls;
   }
 }
@@ -6652,11 +6706,11 @@ static void own_register(menu_state *m) {
    * the first one again, in the new colour */
   int dup = menu_free_dup(m, mk, c), k = -1;
   if (dup < 0 || (m->save_skip && menu_own_find(m, mk, c, 0) >= 0)) dup = 0, k = menu_own_find(m, mk, c, 0); /* (a test that skips the saves meets its car again, not a new card each time) */
-  int sl = c + MENU_GARAGE_CARS * dup;
+  int sl = menu_car_slot(m, mk, c, dup);
   m->tune_locked = k >= 0;
   if (k < 0 && m->n_own < MENU_OWN_MAX) {
     k = m->n_own++;
-    m->own[k] = (menu_own){ (signed char)mk, (signed char)c, (signed char)m->color, (long long)time(NULL), 0, (signed char)dup, { -1, -1, -1, -1, -1 } };
+    m->own[k] = (menu_own){ (signed char)mk, (short)c, (signed char)m->color, (long long)time(NULL), 0, (signed char)dup, { -1, -1, -1, -1, -1 } };
     /* (the mode the setting chose kept) */
     signed char full = m->tune_full[mk][sl], power = m->tune_power[mk][sl];
     own_clear(m, mk, sl);
@@ -6734,7 +6788,7 @@ static void keep_enter(menu_state *m) {
 static void keep_drop(menu_state *m) {
   int k = menu_own_find(m, m->maker, m->car, m->dup);
   if (k < 0) return;
-  int sl = menu_own_slot(&m->own[k]);
+  int sl = menu_own_slot(m, &m->own[k]);
   unsigned id[2];
   menu_own_id(&m->own[k], id);
   ghost_forget_card(id);
@@ -6947,7 +7001,7 @@ static void draw_grid(const menu_state *m, int clock, float fade, int bars, void
     {
       /* its class on a pill (grey at every class) */
       const menu_own *po = &m->own[j - 1];
-      int cls = m->class_car[po->maker][menu_own_slot(po)];
+      int cls = m->class_car[po->maker][menu_own_slot(m, po)];
       char cn[8];
       grid_class_name(cls, cn, sizeof cn);
       float pr = 0.62f, pg = 0.62f, pb = 0.62f; /* (gray at every class, as the arcade's pill stays) */
@@ -6966,7 +7020,7 @@ static void draw_grid(const menu_state *m, int clock, float fade, int bars, void
     if (j < 1 || j >= n) continue;
     const menu_own *o = &m->own[j - 1];
     const cardb_car *c = &CARDB_CARS[o->maker][o->car];
-    int sl = menu_own_slot(o);
+    int sl = menu_own_slot(m, o);
     /* its name (centred, the fullwidth glyphs a little left), its level badge and title, its model badge, the horsepower of its tune */
     int shown = 0;
     while (shown < 5 && o->name[shown] >= 0) shown++;
@@ -7265,7 +7319,7 @@ static void garage_erase(menu_state *m) {
     menu_own_id(&m->own[k], id);
     ghost_forget_card(id);
   }
-  own_clear(m, m->own[k].maker, menu_own_slot(&m->own[k]));
+  own_clear(m, m->own[k].maker, menu_own_slot(m, &m->own[k]));
   for (int i = k; i + 1 < m->n_own; ++i) m->own[i] = m->own[i + 1];
   m->n_own--;
   if (m->own_sel == k) m->own_sel = -1;
@@ -7875,7 +7929,7 @@ static int card_arrows_on(const menu_state *m) { return m->card_back != MENU_SET
 static void draw_card(const menu_state *m, int clock, float fade, int bars, void (*draw3d)(void *), void *ctx) {
   const menu_own *o = &m->own[m->own_sel >= 0 ? m->own_sel : 0];
   const cardb_car *c = &CARDB_CARS[o->maker][o->car];
-  const cardb_color *oc = color_of(o->maker, o->car, o->color, m->ccolor[o->maker][menu_own_slot(o)]);
+  const cardb_color *oc = color_of(o->maker, o->car, o->color, m->ccolor[o->maker][menu_own_slot(m, o)]);
   draw_back(ID.bg_carsel, clock % 240, fade); /* (the flat horizon, as the car selects') */
   anm_draw(ID.line, clock % anm_frames(ID.line), fade);
   if (draw3d) draw3d(ctx); /* (the car turning, behind the registration's layer) */
@@ -7906,8 +7960,8 @@ static void draw_card(const menu_state *m, int clock, float fade, int bars, void
     /* the class's "B7級　/" (its advances: the sprite less the cell, plus the '/''s half),
      * then the car's title in font 5's glyphs (a menu.bin from before them: the row with
      * 湾岸の新人, or before the classes the title alone) */
-    int cls = m->class_car[o->maker][menu_own_slot(o)], pre = anm_sprite(CARD_CLASSP + cls);
-    int title = m->title_car[o->maker][menu_own_slot(o)] > 0 ? m->title_car[o->maker][menu_own_slot(o)] : TITLE_FIRST;
+    int cls = m->class_car[o->maker][menu_own_slot(m, o)], pre = anm_sprite(CARD_CLASSP + cls);
+    int title = m->title_car[o->maker][menu_own_slot(m, o)] > 0 ? m->title_car[o->maker][menu_own_slot(m, o)] : TITLE_FIRST;
     const unsigned short *g;
     int n = title_glyphs(title, &g);
     if (pre >= 0 && n > 0 && anm_sprite(TITLE_GLYPH5 + g[0]) >= 0) {
@@ -7930,7 +7984,7 @@ static void draw_card(const menu_state *m, int clock, float fade, int bars, void
     anm_draw_sprite(anm_sprite(CARD_COLOR + oc->name - 100002), x, y, fade);
   if (card_field(T_CARD_HP, &x, &y)) {
     int power, handling;
-    slot_tune(m, o->maker, menu_own_slot(o), &power, &handling);
+    slot_tune(m, o->maker, menu_own_slot(m, o), &power, &handling);
     card_power(c, power, handling, x, y, 640.0f, fade);
   }
   if (card_field(T_CARD_ODO, &x, &y)) {
@@ -10063,7 +10117,7 @@ static void menu_aura_of(const menu_state *m, menu_car *c) {
   if (m->screen == MENU_MILAGE) km = m->milage_total0 + m->milage_this;
   else if (m->own_sel >= 0 && m->own_sel < m->n_own) km = (long)(m->own[m->own_sel].odo / 1000.0);
   if (k >= 0 && k < m->n_own) {
-    const int mk = m->own[k].maker, sl = menu_own_slot(&m->own[k]), cool = m->cool_wild_car[mk][sl] >= 3, smooth = m->smooth_rough_car[mk][sl] >= 3;
+    const int mk = m->own[k].maker, sl = menu_own_slot(m, &m->own[k]), cool = m->cool_wild_car[mk][sl] >= 3, smooth = m->smooth_rough_car[mk][sl] >= 3;
     color = cool ? (smooth ? 0 : 3) : (smooth ? 1 : 2);
   }
   const char *e = getenv("MT3DX_AURA"); /* test: "<colour 0..3> <km>" */
@@ -10150,8 +10204,8 @@ static void draw_milage(const menu_state *m, int clock, void (*draw3d)(void *), 
   }
   x = 136.0f;
   {
-    int cls = m->class_car[o->maker][menu_own_slot(o)], pre = anm_sprite(CARD_CLASSP + cls);
-    int title = m->title_car[o->maker][menu_own_slot(o)] > 0 ? m->title_car[o->maker][menu_own_slot(o)] : TITLE_FIRST;
+    int cls = m->class_car[o->maker][menu_own_slot(m, o)], pre = anm_sprite(CARD_CLASSP + cls);
+    int title = m->title_car[o->maker][menu_own_slot(m, o)] > 0 ? m->title_car[o->maker][menu_own_slot(m, o)] : TITLE_FIRST;
     const unsigned short *g;
     int n = title_glyphs(title, &g);
     const float kt = 0.55f;
@@ -10170,7 +10224,7 @@ static void draw_milage(const menu_state *m, int clock, void (*draw3d)(void *), 
   }
   {
     int power, handling;
-    slot_tune(m, o->maker, menu_own_slot(o), &power, &handling);
+    slot_tune(m, o->maker, menu_own_slot(m, o), &power, &handling);
     char hp[24];
     if (is_r35(c)) snprintf(hp, sizeof hp, "STEP%d", power + handling);
     else snprintf(hp, sizeof hp, "%dHP", car_tune_hp(c->hp, power));
@@ -11087,6 +11141,7 @@ void menu_init(menu_state *m) {
 }
 
 void menu_garage_reset(menu_state *m) {
+  mod_slots_drop(m);
   /* every car stock, its full tune leaning to power (the port's tune before the setting) */
   memset(m->tune_full, 0, sizeof m->tune_full);
   memset(m->tune_power, CAR_TUNE_MAX, sizeof m->tune_power);
@@ -14238,8 +14293,8 @@ static void vs_move(menu_state *m, const menu_in *in) {
  * kept (app.c vs_menu keeps it open while vs.away), this player NOT READY until it is back */
 static void vs_away_enter(menu_state *m, int kind) {
   m->vs.away = kind;
-  m->vs.away_car[0] = (signed char)m->maker, m->vs.away_car[1] = (signed char)m->car;
-  m->vs.away_car[2] = (signed char)(m->own_sel >= 0 && m->own_sel < m->n_own ? m->own[m->own_sel].dup : 0);
+  m->vs.away_car[0] = (short)m->maker, m->vs.away_car[1] = (short)m->car;
+  m->vs.away_car[2] = (short)(m->own_sel >= 0 && m->own_sel < m->n_own ? m->own[m->own_sel].dup : 0);
   m->vs.ready = 0;
   m->vs.focus = 0;
   fprintf(stderr, "versus: %s from the lobby\n", kind == 1 ? "CHANGE CAR" : "CUSTOMIZE CAR");
@@ -16999,7 +17054,7 @@ static int viewer_scene3d(const menu_state *m, menu_scene *s) {
   const int k = viewer_own(m);
   if (k >= 0) {
     const menu_own *o = &m->own[k];
-    const cardb_color *c = color_of(o->maker, o->car, o->color, m->ccolor[o->maker][menu_own_slot(o)]);
+    const cardb_color *c = color_of(o->maker, o->car, o->color, m->ccolor[o->maker][menu_own_slot(m, o)]);
     mc->pack = c->pack, mc->paint = c->paint;
     own_wear(m, o, mc);
   } else {
@@ -17840,7 +17895,7 @@ static void step(menu_state *m) {
         }
         if (m->card_page == CP_TOOLS) { /* (the set the story is at, to start from) */
           const menu_own *o = &m->own[m->own_sel >= 0 ? m->own_sel : 0];
-          m->card_set = m->st_div_car[o->maker][menu_own_slot(o)];
+          m->card_set = m->st_div_car[o->maker][menu_own_slot(m, o)];
           m->card_knock = 0;
           if (m->card_row < 0 || m->card_row >= CPT_ROWS) m->card_row = 0;
         }

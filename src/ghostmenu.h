@@ -132,7 +132,7 @@ void menu_ghost_look(const ghost *g, int *pack, int *paint) {
 }
 
 void menu_ghost_me(const menu_state *m, ghost *me) {
-  int mk = m->maker, sl = menu_slot(m), k = menu_own_find(m, mk, m->car, sl / MENU_GARAGE_CARS), p, h;
+  int mk = m->maker, sl = menu_slot(m), k = menu_own_find(m, mk, m->car, menu_slot_dup(m, mk, sl)), p, h;
   ghost_stats st;
   memset(me, 0, sizeof *me);
   if (k >= 0) menu_own_id(&m->own[k], me->id);
@@ -188,7 +188,7 @@ static void gb_enter(menu_state *m) {
   /* the online services on: the server's store, as this card (its key made the first time); else this machine's */
   m->gb.online = m->gb.fail = m->gb.taken = 0;
   if (!cardb_is_custom(m->maker) && MENU_SRV_GB(m) && !MENU_GATED(m, MENU_OFF_GB) && !m->srv.gate_offline && m->srv.sel >= 0 && m->srv.sel < m->srv.n && m->srv.list[m->srv.sel].url[0]) {
-    const int k = menu_own_find(m, m->maker, m->car, menu_slot(m) / MENU_GARAGE_CARS);
+    const int k = menu_own_find(m, m->maker, m->car, menu_slot_dup(m, m->maker, menu_slot(m)));
     char tok[65];
     if (k >= 0 && app_card_token(k, tok)) {
       ghost_online(m->srv.list[m->srv.sel].url, tok);
@@ -1186,7 +1186,7 @@ static int gb_match_end(const menu_state *m) { return (m->gb.who.crown ? 260 : 2
 /* the player's card on this machine's own pages: the car itself, where gb.me has a car pack's as its base car */
 static ghost gb_me_shown(const menu_state *m) {
   ghost g = m->gb.me;
-  if (cardb_is_custom(m->maker)) g.maker = (signed char)m->maker, g.car = (signed char)m->car, g.color = (signed char)m->color;
+  if (cardb_is_custom(m->maker)) g.maker = (signed char)m->maker, g.car = (short)m->car, g.color = (signed char)m->color;
   return g;
 }
 static void gb_match_open(menu_state *m) {

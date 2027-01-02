@@ -26,8 +26,11 @@ enum { PIC_LOGO = 0, PIC_BGLOGO = 1, PIC_PLATE = 2, PIC_BADGE = 3 /* the manufac
 #define CARD_CAR 105100              /* (menu.c's: a card's car name is CARD_CAR + 2 * card, */
 #define CARD_COLOR (118000 - 100002) /* its colour's CARD_COLOR + the colour's name) */
 
+/* (the card's colours of one car must not be another car's pictures) */
+typedef char card_colors_apart[(CARD_COLOR + PIC_COLOR) % PIC_STEP >= PIC_CARD_COLOR && (CARD_COLOR + PIC_COLOR) % PIC_STEP + PIC_DIAL - PIC_CARD_COLOR <= PIC_STEP ? 1 : -1];
+
 static cardb_car CARS[CARDLC_MAX];
-static struct { int pose; char label[80], name[64], model[700], sound[700], maker[32], livery[32]; unsigned id; unsigned long long source; uint8_t *pictures; dlc_gauge gauge; struct { int w, h; uint32_t at, size; } dial[CARDLC_DIALS]; } PACK[CARDLC_MAX];
+static struct { int pose; char label[80], name[64], model[700], sound[700], maker[32], livery[32]; unsigned id; unsigned long long source; char file[700]; uint8_t *pictures; dlc_gauge gauge; struct { int w, h; uint32_t at, size; } dial[CARDLC_DIALS]; } PACK[CARDLC_MAX];
 static unsigned MADE_FROM; /* (signature: the packs the page was made from) */
 static int MAKER[CARDLC_MAX + 1], NMAKERS; /* (each one's first car, and the page's end) */
 
@@ -94,8 +97,13 @@ unsigned char *cardlc_dial(int pack, int which, int *w, int *h) {
       uLongf got = *w = PACK[i].dial[which].w;
       got *= 4 * (uLongf)(*h = PACK[i].dial[which].h);
       const uLongf want = got;
-      unsigned char *px = malloc(got);
-      if (px && uncompress(px, &got, PACK[i].pictures + PACK[i].dial[which].at, PACK[i].dial[which].size) == Z_OK && got == want) return px;
+      const size_t size = PACK[i].dial[which].size;
+      unsigned char *px = malloc(got), *z = malloc(size);
+      FILE *f = fopen(PACK[i].file, "rb");
+      const int ok = f && px && z && !fseek(f, (long)PACK[i].dial[which].at, SEEK_SET) && fread(z, 1, size, f) == size && uncompress(px, &got, z, size) == Z_OK && got == want;
+      if (f) fclose(f);
+      free(z);
+      if (ok) return px;
       free(px);
       return NULL;
     }
@@ -123,14 +131,13 @@ static int pictures(const char *path, int first) {
   enum { MOST = 4 << 20 };
   FILE *f = fopen(path, "rb");
   if (!f) return -1;
-  uint8_t *d = malloc(MOST); /* (kept while the page is: anm.c reads the pictures from it) */
+  uint8_t *d = malloc(MOST);
   const size_t len = d ? fread(d, 1, MOST, f) : 0;
   fclose(f);
   if (len < 8 || len == MOST || memcmp(d, "WMN3", 4) || rd32(d + 4) > PIC_STEP) return free(d), -1;
-  uint8_t *fit = realloc(d, len); /* (before anm_add keeps pointers into it: 4 MB a pack is 500 MB with all there can be) */
-  if (fit) d = fit;
-  size_t at = 8;
-  int added = 0;
+  size_t at = 8, kept = 0; /* (the names move to its front and stay in memory, anm.c reads them from there; the dials, most of it, stay in the file) */
+  struct { int id, w, h; size_t at; uint32_t size; } name[PIC_STEP];
+  int names = 0, added = 0;
   static uint8_t px[512 * 128 * 4]; /* (the biggest picture there is) */
   for (uint32_t n = rd32(d + 4); n > 0; --n) {
     if (len - at < 12) break;
@@ -144,11 +151,20 @@ static int pictures(const char *path, int first) {
       continue;
     }
     uLongf got = sizeof px;
-    if (uncompress(px, &got, d + at, size) == Z_OK && got == (uLongf)w * h * 4) added += anm_add(rel >= PIC_CARD_COLOR ? CARD_COLOR + first + PIC_COLOR + (int)rel - PIC_CARD_COLOR : first + (int)rel, w, h, d + at, size);
+    if (uncompress(px, &got, d + at, size) == Z_OK && got == (uLongf)w * h * 4) {
+      memmove(d + kept, d + at, size);
+      name[names].id = rel >= PIC_CARD_COLOR ? CARD_COLOR + first + PIC_COLOR + (int)rel - PIC_CARD_COLOR : first + (int)rel;
+      name[names].w = w, name[names].h = h, name[names].at = kept, name[names++].size = size;
+      kept += size;
+    }
     at += size;
   }
+  uint8_t *fit = kept ? realloc(d, kept) : NULL;
+  if (fit) d = fit;
+  for (int k = 0; k < names; ++k) added += anm_add(name[k].id, name[k].w, name[k].h, d + name[k].at, name[k].size);
   if (!added) return memset(PACK[CARDLC_COUNT].dial, 0, sizeof PACK[0].dial), free(d), -1;
   PACK[CARDLC_COUNT].pictures = d;
+  snprintf(PACK[CARDLC_COUNT].file, sizeof PACK[0].file, "%s", path);
   return 0;
 }
 
@@ -192,7 +208,7 @@ static unsigned signature(void) {
 }
 int cardlc_changed(void) { return signature() != MADE_FROM; }
 
-void cardlc_load(int pack0) {
+void cardlc_load(int pack0, const char *owned) {
   anm_drop_added();
   for (int i = 0; i < CARDLC_MAX; ++i) free(PACK[i].pictures), PACK[i].pictures = NULL;
   MADE_FROM = signature();
@@ -203,6 +219,13 @@ void cardlc_load(int pack0) {
   for (int k = 0; order && k < dlc_count(); ++k)
     if (dlc_get(k)->type == DLC_TYPE_CARS && dlc_get(k)->enabled) order[n++] = k;
   if (n > 1) qsort(order, (size_t)n, sizeof order[0], before);
+  for (int k = n - 1; k >= 0 && n > CARDLC_MAX; --k) { /* more than fit: the last ones nobody owns go */
+    char id[200];
+    snprintf(id, sizeof id, "\n%s\n", dlc_get(order[k])->id);
+    if (owned && strstr(owned, id)) continue;
+    fprintf(stderr, "car pack %s left out: too many car packs\n", dlc_get(order[k])->id);
+    memmove(order + k, order + k + 1, (size_t)(--n - k) * sizeof *order);
+  }
   for (int k = 0; k < n; ++k) {
     const dlc_pack *p = dlc_get(order[k]);
     const int i = CARDLC_COUNT, first = PIC0 + PIC_STEP * i;

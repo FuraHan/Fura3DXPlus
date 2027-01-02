@@ -23,7 +23,9 @@ typedef struct {
   short name[5];             /* namedb.h's characters, -1 past its end */
   short title;
   signed char cls;           /* 0 N .. 46 SSS */
-  signed char maker, car, color; /* src/cardb.h */
+  signed char maker;
+  short car; /* src/cardb.h */
+  signed char color;
   unsigned char ccolor, vinyl, bonnet, wing, aero, mirror, wheel, neon; /* menu.h's numbers */
   unsigned char power, handling, dress;
   int wins, odo;             /* ghost battles won, km */

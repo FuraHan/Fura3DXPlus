@@ -1801,7 +1801,7 @@ static void title_race_over(int mode, int won, const car_race *race, int course,
     }
   p.log = race->title_log_on ? race->title_log : NULL;
   if (mode == TITLE_GHOST) { /* (the card's ghost battle wins, this race's counted: ghost_submit_step judges after the store has it) */
-    int own = menu_own_find(m, m->maker, menu_slot(m) % MENU_GARAGE_CARS, menu_slot(m) / MENU_GARAGE_CARS);
+    int own = menu_own_find(m, m->maker, m->car, menu_slot_dup(m, m->maker, menu_slot(m)));
     if (own >= 0) {
       unsigned id[2];
       ghost_stats st;
@@ -1848,7 +1848,7 @@ static int car_by_label(const char *label, int *maker, int *car, int *slot) {
     for (int mk = 0; mk < CARDB_ALL; ++mk)
       for (int c = 0; c < CARDB_NCARS[mk]; ++c)
         if (same_name(CARDB_CARS[mk][c].label, want)) {
-          *maker = mk, *car = c, *slot = c + MENU_GARAGE_CARS * dup;
+          *maker = mk, *car = c, *slot = menu_car_slot(&G.menu, mk, c, dup);
           return 1;
         }
   }
@@ -1869,7 +1869,7 @@ static const char *card_label(const menu_own *o, char *buf, size_t n) {
 static void garage_adopt_cars(int legacy) {
   int best = -1, best_score = -1;
   for (int mk = 0; mk < CARDB_ALL; ++mk)
-    for (int c = 0; c < CARDB_NCARS[mk]; ++c) {
+    for (int c = 0; c < CARDB_NCARS[mk] && !cardb_is_custom(mk); ++c) { /* (no garage that old has a modded car) */
       const menu_state *m = &G.menu;
       int used = m->tune_full[mk][c] || m->st_power[mk][c] || m->st_handling[mk][c] || m->st_gauge[mk][c] ||
                  m->dress_lv[mk][c] || m->aero[mk][c] || m->mirror[mk][c] || m->wing[mk][c] || m->bonnet[mk][c] ||
@@ -1877,7 +1877,7 @@ static void garage_adopt_cars(int legacy) {
       if (!used || G.menu.n_own >= MENU_OWN_MAX) continue;
       int score = 4 * m->dress_lv[mk][c] + m->st_power[mk][c] + m->st_handling[mk][c] + m->st_gauge[mk][c];
       if (score > best_score) best_score = score, best = G.menu.n_own;
-      G.menu.own[G.menu.n_own++] = (menu_own){ (signed char)mk, (signed char)c, 0, (long long)time(NULL), 0 };
+      G.menu.own[G.menu.n_own++] = (menu_own){ (signed char)mk, (short)c, 0, (long long)time(NULL), 0 };
     }
   if (best >= 0 && legacy) {
     int mk = G.menu.own[best].maker, c = G.menu.own[best].car;
@@ -2384,6 +2384,37 @@ static int garage_unknown(const char *line, const char *label) {
   return 1;
 }
 
+#ifndef FURA_LITE
+static int car_packs_on(void) {
+  int cars = 0;
+  for (int i = 0; i < dlc_count(); ++i) cars += dlc_get(i)->type == DLC_TYPE_CARS && dlc_get(i)->enabled;
+  return cars;
+}
+/* the car packs' page; with more of them than fit, those with a card in a save come before the others */
+static void car_packs_load(void) {
+  char path[1100], line[256], *ids = NULL;
+  size_t len = 0;
+  for (int n = 1; n <= MENU_SAVES && car_packs_on() > CARDLC_MAX; ++n) {
+    snprintf(path, sizeof path, "%s/garage%d", G.save_dir, n);
+    FILE *f = fopen(path, "r");
+    while (f && fgets(line, sizeof line, f)) {
+      char id[200];
+      if (sscanf(line, "own %*d %*d %*f CUSTOM %199[^\n]", id) != 1) continue;
+      char *dup = strstr(id, " #");
+      if (dup) *dup = 0;
+      const size_t l = strlen(id);
+      char *more = realloc(ids, len + l + 3);
+      if (!more) break;
+      ids = more;
+      len += (size_t)sprintf(ids + len, "\n%s\n", id);
+    }
+    if (f) fclose(f);
+  }
+  cardlc_load(CARDLC_PACK0, ids);
+  free(ids);
+}
+#endif
+
 static void garage_keys_load(void);
 static void garage_load(void) {
   char path[1100], line[256], label[200];
@@ -2424,9 +2455,9 @@ static void garage_load(void) {
       int mk, c, sl;
       const int known = car_by_label(label, &mk, &c, &sl);
       if (known && cardb_is_custom(mk) && a >= CARDB_CARS[mk][c].ncolors) a = 0; /* (its pack made again with fewer colours: the card stays) */
-      if (known && menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS) < 0 && G.menu.n_own < MENU_OWN_MAX &&
+      if (known && menu_own_find(&G.menu, mk, c, menu_slot_dup(&G.menu, mk, sl)) < 0 && G.menu.n_own < MENU_OWN_MAX &&
           a >= 0 && a < CARDB_CARS[mk][c].ncolors) {
-        G.menu.own[G.menu.n_own++] = (menu_own){ (signed char)mk, (signed char)c, (signed char)a, born, odo, (signed char)((sl - c) / MENU_GARAGE_CARS), { -2, -1, -1, -1, -1 } };
+        G.menu.own[G.menu.n_own++] = (menu_own){ (signed char)mk, (short)c, (signed char)a, born, odo, (signed char)(menu_slot_dup(&G.menu, mk, sl)), { -2, -1, -1, -1, -1 } };
         G.menu.own[G.menu.n_own - 1].odo0 = odo; /* (this time's distance counts from here) */
       }
       continue;
@@ -2436,7 +2467,7 @@ static void garage_load(void) {
       if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl)) {
-        int k = menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS);
+        int k = menu_own_find(&G.menu, mk, c, menu_slot_dup(&G.menu, mk, sl));
         if (k >= 0 && cardkey_unhex(hx, G.menu.own[k].key)) G.menu.own[k].has_key = 1;
       }
       continue;
@@ -2446,7 +2477,7 @@ static void garage_load(void) {
       if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl)) {
-        int k = menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS);
+        int k = menu_own_find(&G.menu, mk, c, menu_slot_dup(&G.menu, mk, sl));
         if (k >= 0) G.menu.own[k].used = used;
       }
       continue;
@@ -2455,7 +2486,7 @@ static void garage_load(void) {
       if (garage_unknown(line, label)) continue;
       int mk, c, sl;
       if (car_by_label(label, &mk, &c, &sl)) {
-        int k = menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS);
+        int k = menu_own_find(&G.menu, mk, c, menu_slot_dup(&G.menu, mk, sl));
         for (int i = 0, end = 0; k >= 0 && i < 5; ++i) {
           end |= t5[i] < 0 || t5[i] >= 256;
           G.menu.own[k].name[i] = (short)(end ? -1 : t5[i]);
@@ -2622,12 +2653,12 @@ static void garage_load(void) {
         }
   }
   fclose(f);
-  for (int k = 0; k < G.menu.n_own; ++k) menu_story_max(&G.menu, G.menu.own[k].maker, menu_own_slot(&G.menu.own[k])); /* (a save from before cstorymax: the set it is at) */
+  for (int k = 0; k < G.menu.n_own; ++k) menu_story_max(&G.menu, G.menu.own[k].maker, menu_own_slot(&G.menu, &G.menu.own[k])); /* (a save from before cstorymax: the set it is at) */
   if (!G.menu.n_own && !GARAGE_KEPT_OWN) garage_adopt_cars(legacy); /* (a garage with cards, all of a car this build has not, is not one from before the cars) */
   if (GARAGE_KEPT_OWN) fprintf(stderr, "garage%d: %d card(s) of cars this build has not, kept as they are (not shown)\n", G.menu.save_slot, GARAGE_KEPT_OWN);
   /* a card with no "cdress" line is from before the dress-up parts were won in Ghost Versus Battle: it had every part open, and keeps them */
   for (int k = 0; k < G.menu.n_own; ++k) {
-    int mk = G.menu.own[k].maker, sl = menu_own_slot(&G.menu.own[k]);
+    int mk = G.menu.own[k].maker, sl = menu_own_slot(&G.menu, &G.menu.own[k]);
     if (cardb_is_rival(mk, G.menu.own[k].car)) { /* (a story rival's car wears nothing, whatever the file says) */
       G.menu.dress_lv[mk][sl] = G.menu.aero[mk][sl] = G.menu.mirror[mk][sl] = G.menu.wing[mk][sl] = G.menu.bonnet[mk][sl] = G.menu.neon[mk][sl] = G.menu.ccolor[mk][sl] = 0;
       G.menu.wheel[mk][sl] = G.menu.vinyl[mk][sl] = 0;
@@ -2663,7 +2694,7 @@ static void garage_keys_load(void) {
     if (sscanf(line, "key %64s %lld %199[^\n]", hx, &born, label) != 3 || strlen(hx) != 64) continue;
     int mk, c, sl;
     if (!car_by_label(label, &mk, &c, &sl)) continue;
-    const int k = menu_own_find(&G.menu, mk, c, (sl - c) / MENU_GARAGE_CARS);
+    const int k = menu_own_find(&G.menu, mk, c, menu_slot_dup(&G.menu, mk, sl));
     if (k < 0 || G.menu.own[k].has_key || G.menu.own[k].born != born) continue;
     if (cardkey_unhex(hx, G.menu.own[k].key)) G.menu.own[k].has_key = 1, ++back, G.menu.garage_changed = 1;
   }
@@ -2731,7 +2762,7 @@ static void garage_save(void) {
     const menu_own *o = &G.menu.own[k];
     char lb[220];
     const char *label = card_label(o, lb, sizeof lb);
-    int mk = o->maker, sl = menu_own_slot(o);
+    int mk = o->maker, sl = menu_own_slot(&G.menu, o);
     fprintf(f, "own %d %lld %.0f %s\n", o->color, o->born, o->odo, label);
     fprintf(f, "cname %d %d %d %d %d %s\n", o->name[0], o->name[1], o->name[2], o->name[3], o->name[4], label);
     if (o->used) fprintf(f, "cused %lld %s\n", o->used, label);
@@ -2772,9 +2803,9 @@ static void garage_save(void) {
       for (int c = 0; c < CARDB_NCARS[mk]; ++c) {
         int dups = pass ? MENU_DUPS : 1;
         for (int d = pass; d < dups; ++d) {
-          if (d && menu_own_find(&G.menu, mk, c, d) < 0) continue; /* (no card: nothing to keep) */
-          int sl = c + MENU_GARAGE_CARS * d;
-          menu_own tmpo = { (signed char)mk, (signed char)c, 0, 0, 0, (signed char)d };
+          if ((d || cardb_is_custom(mk)) && menu_own_find(&G.menu, mk, c, d) < 0) continue; /* (no card: nothing to keep) */
+          int sl = menu_car_slot(&G.menu, mk, c, d);
+          menu_own tmpo = { (signed char)mk, (short)c, 0, 0, 0, (signed char)d };
           char lb[220];
           const char *label = card_label(&tmpo, lb, sizeof lb);
           fprintf(f, "tune %d %d %s\n", G.menu.tune_full[mk][sl], G.menu.tune_power[mk][sl], label);
@@ -3238,7 +3269,7 @@ int app_init(const char *data_dir, int fb_width, int fb_height, float screen_w, 
     dlc_on_work(dlc_busy);
     dlc_init(dlc_dir, G.save_dir); /* (new archives are unpacked: here, where the menus' pictures are loaded for the page that shows it) */
   }
-  cardlc_load(CARDLC_PACK0); /* (before the menus and the garage) */
+  car_packs_load(); /* (before the menus and the garage) */
 #endif
   if (getenv("MT3DX_ANM_LIST")) { /* test: the arcade ids of the pictures the named animations use (comma-separated) */
     char names[512];
@@ -3632,8 +3663,7 @@ int app_dlc_importing(void) { return IMP.at < IMP.n; }
 
 /* the line under the list, with what the game has no place for */
 void app_dlc_limits(char *s, unsigned long n) {
-  int cars = 0;
-  for (int i = 0; i < dlc_count(); ++i) cars += dlc_get(i)->type == DLC_TYPE_CARS && dlc_get(i)->enabled;
+  const int cars = car_packs_on();
   const size_t at = strlen(s);
   if (cars > CARDLC_MAX) snprintf(s + at, n - at, ". ONLY %d CARS FIT: %d LEFT OUT, SWITCH SOME OFF", CARDLC_MAX, cars - CARDLC_MAX);
 }
@@ -5633,7 +5663,7 @@ static void car_packs_watch(void) {
   if (!cardlc_changed()) return;
   garage_save();
   app_car_packs_free();
-  cardlc_load(CARDLC_PACK0);
+  car_packs_load();
   menu_cars_changed(&G.menu);
   for (int p = 0; p < (int)(sizeof G.local_menu / sizeof G.local_menu[0]); ++p) menu_cars_changed(&G.local_menu[p]);
   menu_garage_reset(&G.menu);

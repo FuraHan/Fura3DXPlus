@@ -386,12 +386,22 @@ static int same_sprite(int a, int b) {
 }
 
 static uint32_t ADDED; /* (the table's last ones) */
+static uint32_t *ADDED_AT, ADDED_IDS; /* each of their ids' place in the table + 1, 0 none: a thousand cars have some ten thousand pictures */
 int anm_add(int id, int w, int h, const unsigned char *z, unsigned zsize) {
   const uint32_t i = A.nsprites, n = i + 1;
   if (!A.ext || !A.emb || n > 65535 || id < ANM_ADDED_ID) return 0; /* (no menu_extra.bin: nowhere to note that it is not in menu.bin) */
 #define GROW(p) { void *g = realloc(p, (i + 256) * sizeof *(p)); if (!g) return 0; (p) = g; }
   if (ADDED % 256 == 0) { GROW(A.ext) GROW(A.emb) GROW(A.tex) GROW(A.offset) GROW(A.zsize) GROW(A.used) GROW(A.size) GROW(A.ids) GROW(A.cols) }
 #undef GROW
+  const uint32_t k = (uint32_t)(id - ANM_ADDED_ID);
+  if (k >= ADDED_IDS) {
+    if (k >= 1u << 20) return 0;
+    uint32_t *g = realloc(ADDED_AT, (k + 4096) * sizeof *g);
+    if (!g) return 0;
+    memset(g + ADDED_IDS, 0, (k + 4096 - ADDED_IDS) * sizeof *g);
+    ADDED_AT = g, ADDED_IDS = k + 4096;
+  }
+  if (!ADDED_AT[k]) ADDED_AT[k] = i + 1;
   A.tex[i] = 0, A.used[i] = 0, A.cols[i][0] = A.cols[i][1] = 0;
   A.ids[i] = id, A.offset[i] = 0, A.zsize[i] = zsize, A.ext[i] = 1, A.emb[i] = z;
   A.size[i][0] = (float)w, A.size[i][1] = (float)h;
@@ -400,13 +410,14 @@ int anm_add(int id, int w, int h, const unsigned char *z, unsigned zsize) {
   return 1;
 }
 void anm_drop_added(void) {
+  if (ADDED_AT) memset(ADDED_AT, 0, ADDED_IDS * sizeof *ADDED_AT);
   for (; ADDED > 0; --ADDED)
     if (A.tex[--A.nsprites]) glDeleteTextures(1, &A.tex[A.nsprites]);
 }
 
 int anm_sprite(int arcade_id) {
-  const uint32_t own = A.nsprites - ADDED; /* (the car packs' thousands apart: no other picture is among them) */
-  for (uint32_t i = arcade_id >= ANM_ADDED_ID ? own : 0, end = arcade_id >= ANM_ADDED_ID ? A.nsprites : own; i < end; ++i)
+  if (arcade_id >= ANM_ADDED_ID) return (uint32_t)(arcade_id - ANM_ADDED_ID) < ADDED_IDS ? (int)ADDED_AT[arcade_id - ANM_ADDED_ID] - 1 : -1;
+  for (uint32_t i = 0, end = A.nsprites - ADDED; i < end; ++i)
     if (A.ids[i] == arcade_id) return (int)i;
   return -1;
 }

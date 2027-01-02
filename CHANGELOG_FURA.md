@@ -15,7 +15,7 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 
 ### DLC packs and modded cars
 - **As many packs as you like.** Before, only 64 worked and the rest were left out (#32).
-- **127 modded cars at once,** up from 31 (#32). The game holds only the models near the car you are looking at, so many cars need no more memory than a few.
+- **All your modded cars at once,** not only 31 (#32): up to 1,000, with nothing to switch on or off. If you ever have more, the cars in your garage come first. The game holds only the models near the car you are looking at, so many cars need little more memory than a few.
 - **Switching a car pack on or off** no longer stops the DLC Manager for a moment. The car select changes when you leave it.
 
 ### CPU drivers

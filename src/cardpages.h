@@ -80,7 +80,7 @@ static void cp_sprite(int id, float x, float y, float a) { anm_draw_sprite(anm_s
 typedef struct { int mk, sl; const menu_own *o; } cp_car;
 static cp_car cp_of(const menu_state *m) {
   const menu_own *o = &m->own[m->own_sel >= 0 ? m->own_sel : 0];
-  return (cp_car){ o->maker, menu_own_slot(o), o };
+  return (cp_car){ o->maker, menu_own_slot(m, o), o };
 }
 
 /* ---- 3: the ghost versus battle: the dress-up level, the Maxi Coins, the results, the crowns held (src/ghost.h) ---- */

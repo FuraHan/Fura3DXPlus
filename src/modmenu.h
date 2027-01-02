@@ -126,12 +126,11 @@ static void md_entry(int tab, int i, char *out, size_t n) {
   else if (tab == MD_SONGS) snprintf(out, n, "%s", music_at(md.mu)->song[i].title);
   else snprintf(out, n, "%s", md.lv.name[i][0] ? md.lv.name[i] : "No name");
 }
-static int md_slot(const menu_own *o) { return o->car + MENU_GARAGE_CARS * o->dup; } /* (menu_slot's, of one of the garage's cars) */
 static int md_lv_in_use(const menu_state *m, int slot);
 static int md_in_use(const menu_state *m, int tab, int i) {
   if (tab == MD_MUSIC) { /* (every car in the garage has it) */
     int n = 0;
-    for (int k = 0; k < m->n_own; ++k) n += music_by_key(m->music_car[m->own[k].maker][md_slot(&m->own[k])]) == music_at(i);
+    for (int k = 0; k < m->n_own; ++k) n += music_by_key(m->music_car[m->own[k].maker][menu_own_slot(m, &m->own[k])]) == music_at(i);
     return n > 0 && n == m->n_own;
   }
   return tab == MD_PLATES ? hud_plate_now() == i - 1 : md_lv_in_use(m, md.lv.slot[i]);
@@ -395,7 +394,7 @@ static void md_music_use(menu_state *m, int i) {
   if (!music_at(i)->n) md_say(1, "It has no song yet. EDIT adds them");
   else if (!m->n_own) md_say(1, "No car in your garage yet");
   else {
-    for (int k = 0; k < m->n_own; ++k) m->music_car[m->own[k].maker][md_slot(&m->own[k])] = (short)(off ? 0 : music_key(music_at(i)->id));
+    for (int k = 0; k < m->n_own; ++k) m->music_car[m->own[k].maker][menu_own_slot(m, &m->own[k])] = (short)(off ? 0 : music_key(music_at(i)->id));
     m->garage_changed = 1;
     md_say(0, off ? "Your cars have the arcade's music again" : "All your cars play it now. For one car alone: its METER & BGM screen");
     snd_menu(SND_START);
@@ -417,7 +416,7 @@ static const struct { const char *name; int rgb; } MD_FILL[] = {
 };
 #define MD_FILLS ((int)(sizeof MD_FILL / sizeof MD_FILL[0]))
 
-static const cardb_color *md_car(const menu_state *m) { return color_of(md.lv.mk, md.lv.cr, md.lv.col, md.lv.own >= 0 ? m->ccolor[md.lv.mk][md_slot(&m->own[md.lv.own])] : 0); }
+static const cardb_color *md_car(const menu_state *m) { return color_of(md.lv.mk, md.lv.cr, md.lv.col, md.lv.own >= 0 ? m->ccolor[md.lv.mk][menu_own_slot(m, &m->own[md.lv.own])] : 0); }
 static void viewer_label(const char *in, char *out, size_t cap);
 static const char *md_car_name(void) {
   static char name[96];
@@ -468,14 +467,14 @@ static int md_lv_wears(const menu_state *m, int k) { return md.lv.own >= 0 ? k =
 static int md_lv_in_use(const menu_state *m, int slot) {
   int n = 0, on = 0;
   for (int k = 0; k < m->n_own; ++k)
-    if (md_lv_wears(m, k)) ++n, on += m->livery[m->own[k].maker][md_slot(&m->own[k])] == slot;
+    if (md_lv_wears(m, k)) ++n, on += m->livery[m->own[k].maker][menu_own_slot(m, &m->own[k])] == slot;
   return n && on == n;
 }
 static void md_lv_use(menu_state *m, int slot) {
   const int off = md_lv_in_use(m, slot);
   int n = 0;
   for (int k = 0; k < m->n_own; ++k)
-    if (md_lv_wears(m, k)) ++n, m->livery[m->own[k].maker][md_slot(&m->own[k])] = (unsigned char)(off ? 0 : slot);
+    if (md_lv_wears(m, k)) ++n, m->livery[m->own[k].maker][menu_own_slot(m, &m->own[k])] = (unsigned char)(off ? 0 : slot);
   if (!n) md_say(1, "This car is not in your garage yet");
   else m->garage_changed = 1, md_say(0, off ? "Taken off" : "Your car wears it now"), snd_menu(SND_START);
 }
@@ -863,7 +862,7 @@ static void md_car_back(menu_state *m) {
 }
 static void md_car_picked(menu_state *m, int own, int maker, int car, int color) {
   md_car_back(m), md_car_set(m, own, maker, car, color);
-  if (md.lv.own >= 0) md_select(MD_LIVERIES, md_lv_row(m->livery[md.lv.mk][md_slot(&m->own[md.lv.own])])); /* (on the one it wears) */
+  if (md.lv.own >= 0) md_select(MD_LIVERIES, md_lv_row(m->livery[md.lv.mk][menu_own_slot(m, &m->own[md.lv.own])])); /* (on the one it wears) */
 }
 
 /* ---- files coming in ---- */
@@ -1546,7 +1545,7 @@ static void md_do(menu_state *m, int id) {
       const cardb_color *c = md_car(m);
       const int slot = md.lv.slot[row];
       for (int k = 0; k < m->n_own; ++k) { /* (no car goes on wearing what is not there: the next one in that slot would be put on it) */
-        unsigned char *w = &m->livery[m->own[k].maker][md_slot(&m->own[k])];
+        unsigned char *w = &m->livery[m->own[k].maker][menu_own_slot(m, &m->own[k])];
         if (*w == slot && color_of(m->own[k].maker, m->own[k].car, m->own[k].color, 0)->pack == c->pack) *w = 0, m->garage_changed = 1;
       }
       s3_remove(liv_dir(md_car_id(m), slot)), liv_changed(), md.shown = 0, md_lv_scan(m);
@@ -2241,7 +2240,7 @@ static void draw_md_right(const menu_state *m) {
   }
   /* the name, who made it and the words, up from the buttons */
   const char *last = tab == MD_LIVERIES ? "Only you see it. Others see your car's own paint." : "At the bottom right in a race.", *warn = "";
-  if (tab == MD_LIVERIES && md.lv.own >= 0 && app_livery_kit(md_car(m)->pack, m->aero[md.lv.mk][md_slot(&m->own[md.lv.own])])) warn = "This car's body kit shows no livery.";
+  if (tab == MD_LIVERIES && md.lv.own >= 0 && app_livery_kit(md_car(m)->pack, m->aero[md.lv.mk][menu_own_slot(m, &m->own[md.lv.own])])) warn = "This car's body kit shows no livery.";
   else if (tab == MD_LIVERIES && md.lv.locked[row]) warn = "Locked: it stays as its maker made it.";
   const float in = w - 32.0f, step = MD_STEP(MD_BODY);
   const int n = md_words(words, 0, 0, in, MD_BODY, 0, 3, 0);

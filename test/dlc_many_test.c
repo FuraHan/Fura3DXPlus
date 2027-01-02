@@ -46,18 +46,18 @@ static void w32(unsigned char **p, unsigned v) { w16(p, v & 65535), w16(p, v >> 
 /* car i: its plate is a picture of one shade, i */
 static void put_car(const char *dir, int i) {
   char rel[200], m[600];
-  snprintf(rel, sizeof rel, "%s/car%03d/manifest.json", dir, i);
-  snprintf(m, sizeof m, "{\"id\":\"car%03d\",\"name\":\"Car %03d\",\"type\":\"car\",\"car_model\":\"m.wpk\",\"car_pictures\":\"names.bin\",\"car_base\":\"%s\",\"car_maker\":\"MAKER %02d\"}",
+  snprintf(rel, sizeof rel, "%s/car%04d/manifest.json", dir, i);
+  snprintf(m, sizeof m, "{\"id\":\"car%04d\",\"name\":\"Car %04d\",\"type\":\"car\",\"car_model\":\"m.wpk\",\"car_pictures\":\"names.bin\",\"car_base\":\"%s\",\"car_maker\":\"MAKER %03d\"}",
            i, i, CARDB_PACKS[CARDB_CARS[0][0].colors[0].pack], i / 5);
   put(rel, m, strlen(m));
   unsigned char model[256] = "WPK1", px[64 * 16 * 4], file[2000] = "WMN3", *p = file + 4; /* (a model with nothing in it) */
-  snprintf(rel, sizeof rel, "%s/car%03d/m.wpk", dir, i);
+  snprintf(rel, sizeof rel, "%s/car%04d/m.wpk", dir, i);
   put(rel, model, sizeof model);
   memset(px, i, sizeof px);
   uLongf z = sizeof file - 20;
   assert(compress(file + 20, &z, px, sizeof px) == Z_OK);
   w32(&p, 1), w32(&p, 2), w16(&p, 64), w16(&p, 16), w32(&p, (unsigned)z);
-  snprintf(rel, sizeof rel, "%s/car%03d/names.bin", dir, i);
+  snprintf(rel, sizeof rel, "%s/car%04d/names.bin", dir, i);
   put(rel, file, 20 + z);
 }
 static void put_track(const char *dir, int i) {
@@ -108,9 +108,9 @@ static void check_page(int cars) {
     unsigned char px[64 * 16 * 4];
     char name[33], want[33];
     uLongf n = sizeof px;
-    cardlc_row_name(i, name, sizeof name), snprintf(want, sizeof want, "Car %03d", i);
-    assert(!strcmp(name, want) && at >= 0 && uncompress(px, &n, PIC[at].z, PIC[at].size) == Z_OK && n == sizeof px && px[0] == i && px[n - 1] == i);
-    assert(c->colors[0].pack == PACK0 + i && cardlc_find(cardlc_id(i), 0) == i && (signed char)i == i);
+    cardlc_row_name(i, name, sizeof name), snprintf(want, sizeof want, "Car %04d", i);
+    assert(!strcmp(name, want) && at >= 0 && uncompress(px, &n, PIC[at].z, PIC[at].size) == Z_OK && n == sizeof px && px[0] == (i & 255) && px[n - 1] == (i & 255));
+    assert(c->colors[0].pack == PACK0 + i && cardlc_find(cardlc_id(i), 0) == i);
     int mk = CARDB_CUSTOM, car = i;
     cardlc_told(&mk, &car);
     assert(mk == 0 && car == 0);
@@ -131,7 +131,7 @@ static void many(int cars) {
   snprintf(full, sizeof full, "%s/%s", ROOT, dir), snprintf(save, sizeof save, "%s/%s", ROOT, rel);
   log_from_here();
   dlc_init(full, save);
-  cardlc_load(PACK0);
+  cardlc_load(PACK0, NULL);
   assert(dlc_count() == cars + TRACKS && dlc_course_count() == TRACKS);
   check_page(active);
   assert(logged("drives as") == active && logged("left out: too many car packs") == cars - active && logged("left out") == cars - active);
@@ -139,23 +139,32 @@ static void many(int cars) {
 
   /* what is switched off stays off over a scan, however many packs there are, and the next car takes its place */
   for (int i = 0; i < dlc_count(); ++i) dlc_set_enabled(i, 1);
-  assert(dlc_set_enabled(pack_at("car000"), 0) == 0 && dlc_set_enabled(pack_at("track8"), 0) == 0 && cardlc_changed());
+  assert(dlc_set_enabled(pack_at("car0000"), 0) == 0 && dlc_set_enabled(pack_at("track8"), 0) == 0 && cardlc_changed());
   char last[20], next[33];
-  snprintf(last, sizeof last, "car%03d", cars - 1);
+  snprintf(last, sizeof last, "car%04d", cars - 1);
   dlc_set_enabled(pack_at(last), 0);
   log_from_here();
   dlc_scan();
-  cardlc_load(PACK0);
+  cardlc_load(PACK0, NULL);
   const int on = cars - 2;
   assert(dlc_count() == cars + TRACKS && dlc_course_count() == TRACKS - 1);
-  assert(!dlc_is_enabled("car000") && !dlc_is_enabled(last) && !dlc_is_enabled("track8") && dlc_is_enabled("car001"));
+  assert(!dlc_is_enabled("car0000") && !dlc_is_enabled(last) && !dlc_is_enabled("track8") && dlc_is_enabled("car0001"));
   assert(CARDLC_COUNT == (on < CARDLC_MAX ? on : CARDLC_MAX) && logged("too many car packs") == on - CARDLC_COUNT);
-  snprintf(next, sizeof next, "Car %03d", CARDLC_COUNT);
-  assert(car_at("Car 000") < 0 && car_at(next) == CARDLC_COUNT - 1);
+  snprintf(next, sizeof next, "Car %04d", CARDLC_COUNT);
+  assert(car_at("Car 0000") < 0 && car_at(next) == CARDLC_COUNT - 1);
 
-  assert(dlc_uninstall(pack_at("car001")) == 0 && dlc_count() == cars + TRACKS - 1);
-  cardlc_load(PACK0);
-  assert(car_at("Car 001") < 0 && car_at("Car 002") == 0);
+  assert(dlc_uninstall(pack_at("car0001")) == 0 && dlc_count() == cars + TRACKS - 1);
+  cardlc_load(PACK0, NULL);
+  assert(car_at("Car 0001") < 0 && car_at("Car 0002") == 0);
+  if (on > CARDLC_MAX) { /* a card's car stays, the last without one goes */
+    dlc_set_enabled(pack_at(last), 1);
+    char owned[40], name[33];
+    snprintf(owned, sizeof owned, "\n%s\n", last), snprintf(name, sizeof name, "Car %04d", cars - 1);
+    cardlc_load(PACK0, owned);
+    assert(CARDLC_COUNT == CARDLC_MAX && car_at(name) == CARDLC_MAX - 1 && car_at("Car 0002") == 0);
+    cardlc_load(PACK0, NULL);
+    assert(car_at(name) < 0);
+  }
   printf("%d cars and %d tracks: all listed, %d cars in use\n", cars, TRACKS, active);
 }
 
@@ -181,9 +190,9 @@ int main(int argc, char **argv) {
   assert(argc > 1);
   snprintf(ROOT, sizeof ROOT, "%s", argv[1]), snprintf(LOG, sizeof LOG, "%s/log.txt", ROOT);
   if (!freopen(LOG, "w", stderr)) return 1; /* (a failed assert is its last line) */
-  cardlc_load(PACK0); /* (no pack yet: the table alone) */
+  cardlc_load(PACK0, NULL); /* (no pack yet: the table alone) */
   assert(CARDLC_COUNT == 0);
-  many(200), many(127), many(64), many(31);
+  many(CARDLC_MAX + 10), many(200), many(127), many(64), many(31);
   many_archives();
   puts("dlc_many_test: all passed");
   return 0;

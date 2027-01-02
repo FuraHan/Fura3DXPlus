@@ -112,7 +112,9 @@ typedef struct {
  * parts, story and 10-in-a-row results are menu_state's per car arrays. */
 #define MENU_OWN_MAX 72
 typedef struct {
-  signed char maker, car, color;
+  signed char maker;
+  short car;
+  signed char color;
   long long born;
   double odo;
   signed char dup; /* which card of its model (0 the first: a save may hold MENU_DUPS of one model) */
@@ -122,12 +124,10 @@ typedef struct {
   unsigned char key[32]; /* the online services' key (cardkey.h), made the first time the card goes online: has_key */
   signed char has_key;
 } menu_own;
-#ifdef FURA_LITE
-#define MENU_GARAGE_CARS 32  /* CARDB_MAX_CARS at most */
-#else
-#define MENU_GARAGE_CARS 128 /* (and CARDLC_MAX) */
-#endif
-/* The per-car arrays below are indexed by a card's slot: its model's car plus MENU_GARAGE_CARS times its dup (menu_slot, menu_own_slot) */
+#define MENU_GARAGE_CARS 32 /* CARDB_MAX_CARS at most */
+/* The per-car arrays below are indexed by a card's slot (menu_slot, menu_own_slot, menu_car_slot): its model's car plus MENU_GARAGE_CARS times its
+ * dup. A modded car has no fixed one, there can be a thousand of them: it is given one when it is first asked for, and the garage's keep theirs
+ * (menu.c mod_slot, whose list of these arrays a new one must be added to) */
 #define MENU_DUPS 8
 #define MENU_GARAGE_SLOTS (MENU_GARAGE_CARS * MENU_DUPS)
 
@@ -258,6 +258,10 @@ typedef struct {
    * story race lost this loop: hasStoryLose +0x187); the ones due (the same bits 1, 2, 4), the
    * one up and its frame */
   unsigned char st_bonus_car[MENU_GARAGE_MAKERS][MENU_GARAGE_SLOTS];
+#ifndef FURA_LITE
+  struct { short car1; signed char dup; } mod_at[MENU_GARAGE_SLOTS]; /* whose slot each of the car packs' page is: 1 + the car, 0 nobody's yet */
+  short mod_next;
+#endif
   /* The card's settings (MENU_CARDSET, the card check's cardcheck_7 and _8, from the car
    * setting): its meter (clV386CardData +0x26c: 0 Normal, 1 For Racing, 2 SPECIAL, which the
    * second undefeated bonus unlocks) and BGM sound source (0 3/3DX/3DX+, 1 Maximum Tune & 2:
@@ -670,7 +674,7 @@ typedef struct {
     int free; /* FREE DRIVE (hidden, experimental): this machine's own versus game, started at once, 99 km (app.c vs_menu) */
     int free_disc;      /* the game select's disc free drive was opened from, on again after it */
     int km_before_free; /* the lobby's distance before free drive set its 99 km, put back when it is left (issue 109) */
-    signed char away_car[3]; /* the car it left with (maker, car, dup): put back if it comes back with none in hand (a new car registered and taken out again) */
+    short away_car[3]; /* the car it left with (maker, car, dup): put back if it comes back with none in hand (a new car registered and taken out again) */
     int away; /* out of the lobby, still in its game: 1 CHANGE CAR (the garage's cars, or a new one registered: issue 172), 2 CUSTOMIZE CAR (no delete), 3 the online lobby's GARAGE discs
                * (CHANGE CAR or CUSTOMIZE CAR); NOT READY meanwhile, back to the lobby after */
     int practice; /* the online lobby's PRACTICE: a free drive of this machine's own (its area, time and HP screens, then the race) while the lobby goes on;
@@ -1090,7 +1094,10 @@ int menu_cc_unlocked(const menu_state *m, int mk, int sl);
 float menu_mip_bias(const menu_state *m);
 /* a race ended for the current car: one more play */
 void menu_card_play(menu_state *m);
-static inline int menu_own_slot(const menu_own *o) { return o->car + MENU_GARAGE_CARS * o->dup; }
+int menu_car_slot(const menu_state *m, int maker, int car, int dup); /* a card's place in the per-car arrays, */
+int menu_slot_car(const menu_state *m, int maker, int slot);          /* and back */
+int menu_slot_dup(const menu_state *m, int maker, int slot);
+static inline int menu_own_slot(const menu_state *m, const menu_own *o) { return menu_car_slot(m, o->maker, o->car, o->dup); }
 /* Back to the mode select (after a race). */
 void menu_open(menu_state *m);
 /* The chosen car's tune as car_spec has it: power and handling, 0 and 0 when stock. */

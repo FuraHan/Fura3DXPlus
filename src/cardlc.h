@@ -27,14 +27,14 @@
 enum { CARDB_CUSTOM = -1 };
 #else
 enum { CARDB_CUSTOM = CARDB_ALL }; /* the packs' page */
-#define CARDLC_MAX 127 /* switched on at once (a car's number is a signed char in many places, and the garage has MENU_GARAGE_CARS a page) */
+#define CARDLC_MAX 1000 /* switched on at once. shortcut: some 3 MB of tables are this long, make them grow if anyone has more */
 extern const cardb_car *cardlc_cars[CARDB_CUSTOM + 1];
 extern int cardlc_n[CARDB_CUSTOM + 1];
 #define CARDLC_COUNT cardlc_n[CARDB_CUSTOM]
 
 /* the page filled from the packs that are switched on, their models from number pack0 on: as the game starts, and again after a change of the packs
  * (cardlc_changed), with none of its models in GL and the garage read again after it, as that goes by the page's places */
-void cardlc_load(int pack0);
+void cardlc_load(int pack0, const char *owned); /* (owned: the packs' ids that stay when not all fit, a "\n<id>\n" each; NULL none) */
 int cardlc_changed(void);
 const char *cardlc_model(int i);  /* car i's model file */
 unsigned long long cardlc_source(int i); /* the mod's own number (dlc_pack.car_source), 0 none */
