@@ -1639,7 +1639,7 @@ int main(int argc, char **argv) {
 #ifdef WMMT_DK
         dkgl_wait_idle();
 #endif
-        nx_keyboard("Online Versus Address / Room Code", "Enter IPv4, host:port, or 15-digit room code", "e.g. 192.168.1.50 or vs.example.com:27015", kbd_buf, sizeof kbd_buf, (int)sizeof kbd_buf - 1);
+        nx_keyboard("Online Versus Address / Room Code", "Enter a room code, IPv4 address or host:port", "e.g. ABCD-1234 or 192.168.1.50:27015", kbd_buf, sizeof kbd_buf, (int)sizeof kbd_buf - 1);
         app_vs_set_addr(kbd_buf);
         last = now_s();
 #endif
