@@ -347,7 +347,7 @@ static struct {
   char fr_pack_id[64];
   /* DLC course (v1.3.3): a Tier A route on a stock city (dlc_tier_a) or a Tier B track (track_on, the gates run by track.c) */
   char dlc_course_id[64];
-  const dlc_pack *track_pk; /* the Tier B pack on the road (its gates) */
+  dlc_pack track_pk; /* the Tier B pack on the road: a copy, as track.c keeps its gates and the list of packs can move */
   char dlc_course_name[64];
   int dlc_tier_a, track_on, track_prev_ok, track_finish_shown;
   float track_t, track_prev[3], track_start[4], track_toast_s;
@@ -4099,11 +4099,11 @@ static void track_fmt(char *out, size_t n, float s) {
 }
 static void track_run_begin(const dlc_pack *pk) { /* the timer from the start line, the stored bests behind it */
   int lap_ms = 0, best_ms = app_dlc_best_ms(pk->id, G.car.own_gears != 0, &lap_ms);
-  G.track_pk = pk;
+  if (pk != &G.track_pk) G.track_pk = *pk;
   snprintf(G.dlc_course_id, sizeof G.dlc_course_id, "%s", pk->id);
   snprintf(G.dlc_course_name, sizeof G.dlc_course_name, "%s", pk->name);
   hud_set_records((float)best_ms * 0.001f, (float)best_ms * 0.001f);
-  track_begin(pk->gates, pk->n_gates, pk->track_laps, (float)best_ms * 0.001f, (float)lap_ms * 0.001f);
+  track_begin(G.track_pk.gates, pk->n_gates, pk->track_laps, (float)best_ms * 0.001f, (float)lap_ms * 0.001f);
   float s[DLC_MAX_GATES];
   if (pk->track_laps > 0 && lap_ms > 0 && dlc_splits_load(dlc_time_id(pk->id, G.car.own_gears != 0), lap_ms, pk->n_gates, s)) track_set_best_splits(s);
   G.top_kmh = 0;
@@ -5564,6 +5564,7 @@ static void car_dlc_trim(const load_wants *w) {
     for (int k = CARDLC_PACK0; k < NPACKS; ++k) {
       int used = k == chosen_color()->pack || k == G.race_pack;
       for (int i = 0; G.dressed && i < G.n_rival; ++i) used |= G.rival_pack[i] == k;
+      for (int i = 0; i < G.wants.n; ++i) used |= G.wants.order[i] == k; /* (the loading still goes by these: it would read a freed one again) */
       if (G.pack_state[k] <= 0 || used || asked[k - CARDLC_PACK0] == now) continue;
       ++spare;
       if (oldest < 0 || asked[k - CARDLC_PACK0] < asked[oldest - CARDLC_PACK0]) oldest = k;
@@ -13319,7 +13320,7 @@ static void app_frame_body(float dt) {
         G.paused = 0;
         G.hud.pause_pressed = 0;
         if (G.track_on) { /* a track: the start again, the timer cleared */
-          track_run_begin(G.track_pk);
+          track_run_begin(&G.track_pk);
           car_custom_map_teleport(G.track_start, G.track_start[3]);
         }
         car_custom_map_reset();

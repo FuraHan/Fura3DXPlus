@@ -127,6 +127,8 @@ static int pictures(const char *path, int first) {
   const size_t len = d ? fread(d, 1, MOST, f) : 0;
   fclose(f);
   if (len < 8 || len == MOST || memcmp(d, "WMN3", 4) || rd32(d + 4) > PIC_STEP) return free(d), -1;
+  uint8_t *fit = realloc(d, len); /* (before anm_add keeps pointers into it: 4 MB a pack is 500 MB with all there can be) */
+  if (fit) d = fit;
   size_t at = 8;
   int added = 0;
   static uint8_t px[512 * 128 * 4]; /* (the biggest picture there is) */

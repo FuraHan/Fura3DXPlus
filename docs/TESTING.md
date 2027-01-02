@@ -129,6 +129,7 @@ Desktop programs that exercise the physics and the story's start without a windo
 They are built by hand against `src/` (see the head of each file) and need the generated sources.
 `ai_path_test.c` (the CPU drivers' path search and the Free Cam's camera car on made-up roads) needs neither game data nor generated sources.
 `dlc_test.c` and `wpk_test.c` check that damaged packs, collision files and models are refused or harmless.
+`dlc_many_test.c` installs up to 200 car packs: all are listed, the first 127 are in use, the log names the rest. It needs no game data.
 
 `s3mod_test.c` checks the mods' files ([guide](features/MODS.md)) and needs none of the game's data: a mod of each type goes out and comes back the same, and damaged or changed files, names that lead out of their folder and liveries with a broken seal are refused.
 
