@@ -39,7 +39,7 @@ HELLO, LOBBY, START, GO, RACE, BYE, PING, PONG = 1, 2, 3, 4, 5, 6, 10, 11
 RACEZ = 14  # (RACE with the car link packet deflated; relayed the same way)
 MAX_PLAYERS = 4
 TIMEOUT = 6.0
-TIMEOUT_RACING = 20.0  # a player loading or racing (status 1), or practising (13): its device may stall a while at the start
+TIMEOUT_RACING = 20.0  # a player loading or racing (status 1), loaded (70), or practising (13): its device may stall a while at the start
 TIMEOUT_RACED = 5.0    # once race packets started arriving, drop quickly if they stop (matches vs_host.c)
 TAKEOVER_AFTER = 3.0   # prevent an active player's id from being hijacked by another address
 RACE_PACKET_MAX = 5 + 0x278 + 3  # race id, pcb, CAR_LINK_PACKET, u16 rtt, u8 flags
@@ -74,7 +74,7 @@ def main():
 
     players = []  # in join order: slot = index
     ramp, km, race_id = 0, 13, 0
-    races = {}    # race id -> list of (pcb, Player)
+    races = {}    # race id -> its players' ids (a player who timed out and came back is another Player)
     relayed = 0
     last_report = time.monotonic()
 
@@ -97,7 +97,7 @@ def main():
         now = time.monotonic()
         gone = [
             p for p in players
-            if now - p.seen > (TIMEOUT_RACED if p.raced else TIMEOUT_RACING if p.status in (1, 13) else TIMEOUT)
+            if now - p.seen > (TIMEOUT_RACED if p.raced else TIMEOUT_RACING if p.status in (1, 13, 70) else TIMEOUT)
         ]
         for p in gone:
             print("%s left (timed out)" % p.name.rstrip(b"\0").decode("latin-1"), flush=True)
@@ -123,10 +123,10 @@ def main():
             sender.seen = now
             sender.raced = True
             race_list = races.get(rid, ())
-            if not any(q is sender for _, q in race_list):
+            if sender.id not in race_list:
                 continue
-            for q_pcb, q in race_list:
-                if q is not sender and q in players:
+            for q in players:
+                if q is not sender and q.id in race_list:
                     s.sendto(data, q.addr)
                     relayed += 1
             continue
@@ -167,7 +167,7 @@ def main():
             race_id = (race_id + 1) & 0xffffffff or 1
             seed = random.getrandbits(31)
             machines = list(players)
-            races[race_id] = [(i, p) for i, p in enumerate(machines)]
+            races[race_id] = [p.id for p in machines]
             for old in [r for r in races if r < race_id - 4]:
                 del races[old]
             print("race %d: ramp %d, %d km, %d players" % (race_id, ramp, km, len(machines)), flush=True)
