@@ -9,7 +9,8 @@ VERSION MISMATCH and holds the start). The Nintendo Switch, Windows, Linux/Pi, m
 2. One player: LAN → **HOST A GAME**. The others: LAN; the game appears under GAMES NEARBY, tap it.
 3. The host presses START in the lobby.
 
-If nothing appears, allow the game through the host's firewall (UDP, private networks).
+If nothing appears, allow the game through the host's firewall (UDP, private networks). On Linux with `ufw`: `sudo ufw allow 27015:27024/udp`.
+To get round a Wi-Fi that drops the search, put the host's IPv4 address on a line of its own in `lan_peers.txt` in the searching game's save folder, or type `<host's address>:27015` in ONLINE VERSUS.
 
 ## Online
 

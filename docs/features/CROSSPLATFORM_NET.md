@@ -189,6 +189,7 @@ Once `stderr` goes to `save/log.txt`, write the address and the connection there
   sudo ufw allow in proto udp from 192.168.0.0/16 port 27015:27024
   ```
   Or type the Switch's address in `ONLINE VERSUS`: that `HELLO` goes straight to it, and `conntrack` lets the answer in.
+- **Linux as the host:** the same rule is needed for the Switch to find and join the game; typing the address does not help there, as the firewall drops the Switch's `HELLO` too.
 - **AI driver (`VS_AI`, `MT3DX_VS_AI=1..5`):** lets two machines race without anybody at the wheel, to test the network. The `MENU_VS` lobby has a `DRIVER: HUMAN / AI (EASY..ACE)` row (`m->vs.ai_driver`). During `G.vs_race`, `race_frame()` then drives `G.car` with `ai_step()` (automatic gears, the road, the traffic and the others' `rival_body`) and logs a `vs_ai` line with speed, RTT and steering every 5 s.
 
 ## 4. Typing an address
