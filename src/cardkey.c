@@ -7,6 +7,8 @@
 #ifdef _WIN32
 #include <windows.h>
 BOOLEAN NTAPI SystemFunction036(PVOID, ULONG); /* RtlGenRandom (advapi32) */
+#elif defined(__SWITCH__)
+#include <switch/kernel/random.h> /* (no /dev/urandom there) */
 #endif
 
 static const uint32_t K[64] = {
@@ -67,6 +69,9 @@ void hmac_sha256(const uint8_t *key, size_t key_len, const void *msg, size_t len
 int cardkey_random(uint8_t *out, size_t n) {
 #ifdef _WIN32
   return SystemFunction036(out, (ULONG)n) != 0;
+#elif defined(__SWITCH__)
+  randomGet(out, n);
+  return 1;
 #else
   FILE *f = fopen("/dev/urandom", "rb");
   if (!f) return 0;
