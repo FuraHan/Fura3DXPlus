@@ -43,6 +43,11 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **When the relay refuses,** the game asks three times and then shows the reason (#28).
 - **Time attack runs that could not be sent** are sent again later, for as long as the game is open (#18).
 - **Your own server:** one slow client no longer holds up the others (#12), a banned card's run cannot be downloaded (#13), and behind a proxy the address is the one the proxy saw (#14).
+- **Android:** other devices find a LAN game hosted on a phone more reliably (#34).
+- **Relay:** a player who drops out of a race and comes back is connected to the others again (#35).
+- **Players in the same house** find each other more often in an online game (#36). Your own server needs the update for it.
+- **Switch:** the keyboard for an address shows what today's room codes look like (#38).
+- **Guide:** how to open the firewall on a Linux PC that hosts, and how to join when the search finds nothing (#39, [Versus](docs/VERSUS.md)).
 - **The Cloudflare server works without R2,** which asks for a payment card. Crowns, ghosts and time attack runs are then saved in its database (#33). On a server you already have, run `npm run db:remote` before `npx wrangler deploy`.
 
 Checked by script on Linux, and the servers and the network parts with their own tests. Not tried yet: a Switch, a phone, a real Windows PC, and a real router.
