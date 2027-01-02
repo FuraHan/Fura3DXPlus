@@ -616,9 +616,23 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
   @Override public void surfaceChanged(SurfaceHolder h, int fmt, int w, int ht) { nativeSurface(h.getSurface(), w, ht); }
   @Override public void surfaceDestroyed(SurfaceHolder h) { nativeSurface(null, 0, 0); }
 
+  private android.net.wifi.WifiManager.MulticastLock lanLock;
+  /* many phones drop Wi-Fi broadcasts without this lock: another machine's search for LAN games would never reach a game hosted here */
+  private void lanListen(boolean on) {
+    if (lanLock == null) {
+      android.net.wifi.WifiManager w = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+      if (w == null) return; /* (a TV box with a cable only) */
+      lanLock = w.createMulticastLock("fura-lan");
+      lanLock.setReferenceCounted(false);
+    }
+    if (on) lanLock.acquire();
+    else if (lanLock.isHeld()) lanLock.release();
+  }
+
   @Override protected void onPause() {
     super.onPause();
     resumed = false;
+    lanListen(false);
     if (!started) return;
     nativePause(true);
     sensors.unregisterListener(this);
@@ -631,6 +645,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Se
     super.onResume();
     hideBars();
     resumed = true;
+    lanListen(true);
     if (!started) return;
     scanPads();
     nativePause(false);
