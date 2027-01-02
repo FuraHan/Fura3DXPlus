@@ -1,10 +1,14 @@
-import json, os, sys, urllib.request, urllib.error
+import functools, http.client, json, os, sys, urllib.request, urllib.error
 U = os.environ.get("S3DX_URL", "http://127.0.0.1:8791")
-def call(path, tok, body=None):
+TWO = U.startswith("http://127.") and sys.platform != "darwin"  # (this machine has a second address, 127.0.0.2, to call from)
+class From(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(functools.partial(http.client.HTTPConnection, source_address=("127.0.0.2", 0)), req)
+def call(path, tok, body=None, other=False):
     r = urllib.request.Request(U + path, data=json.dumps(body).encode() if body is not None else None, method="POST" if body is not None else "GET"); r.add_header("X-S3DX-Build", "180")
     if tok: r.add_header("Authorization", "Card " + tok)
     try:
-        return 200, json.loads(urllib.request.urlopen(r, timeout=20).read())
+        return 200, json.loads((urllib.request.build_opener(From) if other and TWO else urllib.request.build_opener()).open(r, timeout=20).read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
 ok = True
@@ -27,6 +31,10 @@ want("poll other card", call("/api/punch/poll", join, {"code": code})[0], 404)
 # the host's LAN address: to a joiner asking from the same address as the host (the tests: both from here), private ranges only
 call("/api/punch/host", host, {"code": code, "ip": "203.0.113.5", "port": 40001, "lan": "192.168.1.20", "lan_port": 40001})
 st, r = call("/api/punch/join", join, {"code": code}); want("lan to the same house", (st, r.get("lan"), r.get("lan_port")), (200, "192.168.1.20", 40001))
+# and to one whose call comes from another address (IPv6, a server in the house) but whose game socket has the host's public one
+st, r = call("/api/punch/join", join, {"code": code, "ip": "203.0.113.5", "port": 40002}, True); want("lan by the socket's address", (st, r.get("lan")), (200, "192.168.1.20"))
+if TWO:
+    st, r = call("/api/punch/join", join, {"code": code, "ip": "198.51.100.7", "port": 5555}, True); want("no lan to another house", (st, r.get("lan")), (200, None))
 call("/api/punch/host", host, {"code": code, "ip": "203.0.113.5", "port": 40001, "lan": "8.8.8.8", "lan_port": 40001})
 st, r = call("/api/punch/join", join, {"code": code}); want("no public lan", (st, r.get("lan")), (200, None))
 call("/api/punch/host", host, {"code": code, "ip": "203.0.113.5", "port": 40001})

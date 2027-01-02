@@ -1071,7 +1071,9 @@ class Server:
         host = self.one("SELECT ip, port, pub, lan FROM punch_hosts WHERE code = ?1 AND seen >= ?2", c, now() - HOST_FRESH)
         if not host:
             fail(404, "no such game")
-        same = host["lan"] and host["pub"] and host["pub"] == h.client_ip()  # (one house: the host's LAN address too)
+        # one house: the host's LAN address too. By the address the call comes from, or the game socket's own (STUN): the calls' differ when one goes
+        # over IPv6, or this server is in the house
+        same = host["lan"] and (host["pub"] == h.client_ip() or (a and a[0] == host["ip"]))
         if a and self.one("SELECT COUNT(*) AS n FROM punch_joins WHERE code = ?1", c)["n"] < 20:
             self.run("INSERT INTO punch_joins (code, ip, port, at) VALUES (?1, ?2, ?3, ?4)", c, a[0], a[1], now())
         out = {"ip": host["ip"], "port": host["port"], "relay": self.relay_block(s) == ""}
