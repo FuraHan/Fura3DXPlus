@@ -50,7 +50,7 @@ Patches 1 to 5 are for faults in Horizon OS's `bsd:u` / `nifm` and a gap in `vs_
   sock_cfg.udp_tx_buf_size  = 0x10000; /* 64 KB */
   sock_cfg.udp_rx_buf_size  = 0x20000; /* 128 KB */
   sock_cfg.sb_efficiency    = 4;
-  sock_cfg.num_bsd_sessions = 4;
+  sock_cfg.num_bsd_sessions = 8; /* one is held by each thread waiting in poll or select */
   sock_cfg.bsd_service_type = BsdServiceType_User;
   Result sock_rc = socketInitialize(&sock_cfg);
   int sock_ok = R_SUCCEEDED(sock_rc);
