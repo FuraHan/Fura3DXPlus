@@ -13,6 +13,11 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **A track's best lap and its times at the gates** are kept as soon as the lap ends, also when you leave before the finish (#20).
 - **The map tool** keeps textures of `.obj` materials with spaces in their name or options on the texture line, and names a missing texture (#24). Its guide has the right commands (#23).
 
+### DLC packs and modded cars
+- **As many packs as you like.** Before, only 64 worked and the rest were left out (#32).
+- **127 modded cars at once,** up from 31 (#32). The game holds only the models near the car you are looking at, so many cars need no more memory than a few.
+- **Switching a car pack on or off** no longer stops the DLC Manager for a moment. The car select changes when you leave it.
+
 ### CPU drivers
 - **Toll gates:** they go through at full speed. Before, every level lost 63 to 78 km/h at each one. They also braked before every split in the road, for a bend that was not there (#4).
 - **At a split** they change sides only when the leader clearly has (#7). They no longer wait off the gas behind a car that stands still (#6).
@@ -33,10 +38,12 @@ For upstream Super3DX+ changes, see [`CHANGELOG.md`](CHANGELOG.md).
 - **Recording:** a new window size ends the recording with a message. A photo that could not be written says so (#16).
 
 ### Online and servers
+- **Switch: online works with a new card.** The server browser said `CHOOSE A CARD FIRST` with a card chosen, and exporting a livery failed (#31).
 - **Leaving a game you host** no longer waits for the router. Routers that only take lasting openings work too (#25, #26).
 - **When the relay refuses,** the game asks three times and then shows the reason (#28).
 - **Time attack runs that could not be sent** are sent again later, for as long as the game is open (#18).
 - **Your own server:** one slow client no longer holds up the others (#12), a banned card's run cannot be downloaded (#13), and behind a proxy the address is the one the proxy saw (#14).
+- **The Cloudflare server works without R2,** which asks for a payment card. Crowns, ghosts and time attack runs are then saved in its database (#33). On a server you already have, run `npm run db:remote` before `npx wrangler deploy`.
 
 Checked by script on Linux, and the servers and the network parts with their own tests. Not tried yet: a Switch, a phone, a real Windows PC, and a real router.
 
