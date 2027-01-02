@@ -211,7 +211,9 @@ export async function punchJoin(req, env, card) {
   if (s.punch_on !== "1") fail(404, "punching is off");
   const h = await env.DB.prepare("SELECT ip, port, pub, lan FROM punch_hosts WHERE code = ?1 AND seen >= ?2").bind(c, now() - HOST_FRESH).first();
   if (!h) fail(404, "no such game");
-  const same = h.lan && h.pub && h.pub === fromIp(req); // (one house: the host's LAN address too)
+  // one house: the host's LAN address too. By the address the call comes from, or the game socket's own (STUN): the calls' differ when one goes
+  // over IPv6, or the server is in the house
+  const same = h.lan && (h.pub === fromIp(req) || (a && a.ip === h.ip));
   if (a) {
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM punch_joins WHERE code = ?1").bind(c).first();
     if (n.n < 20) await env.DB.prepare("INSERT INTO punch_joins (code, ip, port, at) VALUES (?1, ?2, ?3, ?4)").bind(c, a.ip, a.port, now()).run();
